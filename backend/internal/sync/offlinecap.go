@@ -98,10 +98,10 @@ func capVerdict(typ string, env Envelope, arrival time.Time, key []byte) (refuse
 // saleServerTime is when the sale happened on the server's clock, for comparing it with a stock
 // count. With a verified contact and an offline duration it does not depend on what the tablet's
 // clock says, only on how far that clock ran since the contact: from the contact to the capture, or
-// the offline duration when that is not known or negative. The offline duration never goes down
-// between contacts, so it keeps a clock that ran ahead for a moment. A clock changed in between
-// still shifts the result, within contact and arrival. Otherwise it is the bounded or the tablet's time, never
-// after arrival.
+// the offline duration when that is not known or negative. The capture comes first because the
+// offline duration never goes down between contacts, not even after a clock that ran ahead is
+// corrected. A clock changed in between still shifts the result, within contact and arrival.
+// Otherwise it is the bounded or the tablet's time, never after arrival.
 func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Time {
 	if ev.LOK && ev.HasE {
 		ran := ev.E
