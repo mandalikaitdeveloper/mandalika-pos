@@ -5,6 +5,8 @@ import type { CountReadiness } from '@mandalika/api'
 /** Always last: a recent contact does not show that a tablet has sent everything. */
 export const READINESS_REMINDER = 'Server tidak bisa melihat antrean tablet. Cek di setiap tablet bahwa semua transaksi sudah terkirim.'
 export const READINESS_FAILED = 'Status tablet gagal dimuat. Cek antrean di setiap tablet.'
+/** The check is only advice and Mulai, Selesai and Ajukan wait for it, so it gives up early. */
+export const READINESS_TIMEOUT_MS = 5000
 
 const lastSeen = (iso: string) => format(parseISO(iso), 'dd MMM HH.mm', { locale: idLocale })
 

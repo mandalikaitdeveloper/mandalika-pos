@@ -31,6 +31,11 @@ describe('late sales of a count', () => {
     ])
   })
 
+  it('closes only the open marks of a line', () => {
+    const settled = sale(4, { resolution: 'recounted' })
+    expect(lateSaleRows(count([settled, sale(1)])).map((r) => r.closes)).toEqual([null, ['m1']])
+  })
+
   it('words the status', () => {
     expect(lateSaleStatus(sale(1))).toBe('Perlu hitung ulang')
     expect(lateSaleStatus(sale(1, { resolution: 'recounted' }))).toBe('Sudah dihitung ulang')

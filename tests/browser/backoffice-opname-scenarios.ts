@@ -11,6 +11,9 @@ const ING_COUNT_ID = '00000000-0000-4000-8f6b-0000000000e3'
 const MOVED_ID = '00000000-0000-4000-8f6b-0000000000e4'
 const LATE_ID = '00000000-0000-4000-8f6b-0000000000e5'
 const RECOUNT_ID = '00000000-0000-4000-8f6b-0000000000e6'
+const SLOW_ID = '00000000-0000-4000-8f6b-0000000000e7'
+const WH_COUNT_ID = '00000000-0000-4000-8f6b-0000000000e8'
+const WAREHOUSE = '00000000-0000-4000-8f6b-0000000000f1'
 const user = { id: 'synthetic-admin', displayName: 'MV Admin', role: 'admin', outletId: null, permissions: [] }
 const check = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg) }
 
@@ -54,13 +57,17 @@ async function mockApi(page: ScenarioPage) {
   // "Opname Lewat" is added by the last step: a completed count with two sales that arrived after it.
   const late = { marks: [] as Record<string, unknown>[], closes: [] as unknown[], recounts: 0, listFilters: [] as (string | null)[] }
   const openMarks = () => late.marks.filter((m) => !m.resolution)
-  const uploads: { dryRun: boolean; movedChoice?: string }[] = []
+  const uploads: { dryRun: boolean; movedChoice?: string; key?: string }[] = []
+  // What the other calls about a count were sent with, and how the next readiness and counter answers go wrong.
+  const sent = { readiness: [] as (string | undefined)[], close: [] as (string | undefined)[], recount: [] as (string | undefined)[] }
+  const fault = { readiness: null as null | 'missing' | 'hanging', openCount: null as string | null, applyConflicts: 0 }
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (path.includes('/auth/')) return route.fulfill({ json: { data: { access: 'SYNTHETIC-NON-TOKEN', refresh: 'SYNTHETIC-NON-TOKEN', user } } })
     if (path.endsWith('/outlets')) return route.fulfill({ json: { data: [{ id: OUTLET, name: 'MV Outlet', isActive: true, timezone: 'Asia/Jakarta' }] } })
+    if (path.endsWith('/warehouses')) return route.fulfill({ json: { data: [{ id: WAREHOUSE, name: 'MV Gudang', isActive: true }] } })
     if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: settings } })
     if (path.endsWith('/ingredient-stock-counts') && request.method() === 'GET') {
       // Like the real list endpoint (backend/internal/read/ingredient_stock_counts.go): the lines are NOT in the list.
@@ -87,7 +94,11 @@ async function mockApi(page: ScenarioPage) {
     }
     if (path.endsWith(`/stock-counts/${MOVED_ID}/import`)) {
       const body = request.postDataJSON() as (typeof uploads)[number]
-      uploads.push(body)
+      uploads.push({ ...body, key: request.headers()['idempotency-key'] })
+      if (!body.dryRun && fault.applyConflicts > 0) {
+        fault.applyConflicts -= 1
+        return route.fulfill({ status: 409, json: { error: 'conflict', data: { code: 'idempotency_conflict' } } })
+      }
       const report = {
         kind: 'stock_count', delimiter: ',', fileSha256: 'abc', totalRows: 1, fileIssues: [], issues: [], uncounted: [], movedLines: 1,
         summary: { matched: 1, unknown: 0, ambiguous: 0, notOnCount: 0, uncounted: 0, changed: 1, digest: 'd' },
@@ -99,19 +110,25 @@ async function mockApi(page: ScenarioPage) {
       return route.fulfill({ json: { data: report } })
     }
     if (path.endsWith('/stock-counts/late-sales/open-count')) {
-      return route.fulfill({ json: { data: { openCount: new Set(openMarks().map((m) => m.productId)).size } } })
+      return route.fulfill({ json: { data: { openCount: fault.openCount ?? new Set(openMarks().map((m) => m.productId)).size } } })
     }
     if (path.endsWith(`/stock-counts/${LATE_ID}/late-sales/close`)) {
       const body = request.postDataJSON() as { movementIds: string[]; note: string }
       late.closes.push(body)
+      sent.close.push(request.headers()['x-outlet-id'])
       for (const m of late.marks) if (body.movementIds.includes(m.movementId as string)) Object.assign(m, { resolution: 'closed', note: body.note, resolvedByName: 'MV Admin' })
       return route.fulfill({ json: { data: null } })
     }
     if (path.endsWith(`/stock-counts/${LATE_ID}/recount`)) {
       late.recounts += 1
+      sent.recount.push(request.headers()['x-outlet-id'])
       return route.fulfill({ status: 201, json: { data: { id: RECOUNT_ID } } })
     }
     if (path.endsWith('/inventory/count-readiness')) {
+      sent.readiness.push(request.headers()['x-outlet-id'])
+      if (fault.readiness === 'missing') return route.fulfill({ status: 404, json: { error: 'not found' } })
+      // Longer than the screen waits.
+      if (fault.readiness === 'hanging') await new Promise((resolve) => setTimeout(resolve, 9000))
       return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2 } } })
     }
     if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
@@ -169,12 +186,17 @@ async function mockApi(page: ScenarioPage) {
     added.status = 'completed'
     ;(counts as Record<string, typeof added>)[LATE_ID] = Object.assign(added, { lateSales: late.marks })
   }
-  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads, gerak }
+  const addStartCounts = () => {
+    const all = counts as Record<string, ReturnType<typeof count>>
+    all[SLOW_ID] = count(SLOW_ID, 'Opname Lambat', [item('p7', 'Parfum G', 3, null)], '2026-01-07')
+    all[WH_COUNT_ID] = Object.assign(count(WH_COUNT_ID, 'Opname Gudang', [item('p8', 'Parfum H', 3, null)], '2026-01-08'), { outletId: undefined, warehouseId: WAREHOUSE }) as ReturnType<typeof count>
+  }
+  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads, gerak, sent, fault, addStartCounts }
 }
 
 export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads, gerak } = await mockApi(page)
+  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads, gerak, sent, fault, addStartCounts } = await mockApi(page)
   await openBackoffice(page)
   await deepLink(page, '#/inventori/opname')
   await page.getByRole('heading', { name: 'Opname Produk' }).waitFor()
@@ -387,14 +409,25 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const apply = preview.getByRole('button', { name: 'Terapkan', exact: true })
   await preview.getByText('Pilih dulu kapan rak discan.').waitFor()
   check(await apply.isDisabled(), 'Terapkan waits for the choice')
+  await preview.getByText('Kolom Sistem dan Selisih dihitung dari stok saat opname dimulai.').waitFor()
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-scan', ['bo-1024', 'bo-desktop'])
   await preview.getByRole('radio', { name: 'Tidak yakin: lewati baris itu dan hitung ulang' }).check()
   await preview.getByText('Tidak ada baris lain yang berubah').waitFor()
   check(await apply.isDisabled(), 'skip with nothing else to store stays off')
-  await preview.getByRole('radio', { name: 'Setelah stok bergerak', exact: true }).check()
+  const after = preview.getByRole('radio', { name: 'Setelah stok bergerak', exact: true })
+  await after.check()
+  fault.applyConflicts = 1
+  await apply.click()
+  await preview.getByText('Unggahan ini sudah pernah dikirim dengan pilihan lain.').waitFor()
+  await preview.getByRole('button', { name: 'Pratinjau ulang', exact: true }).click()
+  await preview.getByText('Pilih dulu kapan rak discan.').waitFor()
+  check(!(await after.isChecked()) && (await apply.isDisabled()), 'a new preview asks again')
+  await after.check()
   await apply.click()
   await preview.getByText('1 baris tersimpan.').waitFor()
-  check(uploads.length === 2 && uploads[0].movedChoice === undefined && uploads[1].movedChoice === 'after_movement', `the choice goes with the apply, got ${JSON.stringify(uploads.map((u) => u.movedChoice))}`)
+  const applies = uploads.filter((u) => !u.dryRun)
+  check(applies.length === 2 && applies.every((u) => u.movedChoice === 'after_movement') && uploads[0].movedChoice === undefined, `the choice goes with the apply, got ${JSON.stringify(uploads)}`)
+  check(!!applies[0].key && !!applies[1].key && applies[0].key !== applies[1].key, `a refused key is not reused, got ${JSON.stringify(applies.map((u) => u.key))}`)
   await preview.getByRole('button', { name: 'Selesai', exact: true }).click()
   await preview.waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Selesai', exact: true }).click()
@@ -408,6 +441,13 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
 
   // (i) late sales: the menu and the strip count the lines, "Tampilkan" filters the list, a mark is closed only
   // with a reason, and "Hitung ulang" starts the new count.
+  fault.openCount = '7'
+  const counted = page.waitForResponse((r) => r.url().endsWith('/late-sales/open-count'))
+  await page.evaluate(() => window.dispatchEvent(new Event('mandalika:late-sales-changed')))
+  await counted
+  await page.waitForTimeout(300)
+  check((await page.getByText('baris opname perlu dihitung ulang').count()) === 0, 'an answer that is not a number counts as none')
+  fault.openCount = null
   addLateCount()
   await page.evaluate(() => window.dispatchEvent(new Event('mandalika:late-sales-changed')))
   await page.getByText('2 baris opname perlu dihitung ulang.', { exact: true }).waitFor()
@@ -432,7 +472,39 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await panel.getByRole('button', { name: 'Hitung ulang baris ini', exact: true }).click()
   await page.getByRole('button', { name: 'Buka rincian Opname Uji', exact: true }).waitFor()
   check(late.recounts === 1 && late.listFilters.at(-1) === null, 'one recount, and the whole list is shown again')
+  check(sent.close.at(-1) === OUTLET && sent.recount.at(-1) === OUTLET, `close and recount name the count's outlet, got ${JSON.stringify(sent)}`)
   results.push({ step: 'late-sales-are-shown-and-settled' })
+
+  // (j) the tablet check is advice: Mulai still opens when it is missing or does not answer, a warehouse count has
+  // none, and the approval form carries it too.
+  addStartCounts()
+  await deepLink(page, '#/inventori/opname')
+  const startOf = async (name: string) => {
+    await page.locator('.inventory-count-row').filter({ hasText: name }).getByRole('button', { name: 'Mulai', exact: true }).click()
+    const dialog = page.getByRole('alertdialog', { name: `Mulai opname ${name}?` })
+    await dialog.waitFor({ timeout: 7500 })
+    const body = (await dialog.textContent()) ?? ''
+    await dialog.getByRole('button', { name: 'Batal', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    return body
+  }
+  const asked = sent.readiness.length
+  const warehouse = await startOf('Opname Gudang')
+  check(!warehouse.includes('tablet') && sent.readiness.length === asked, `a warehouse count has no tablet check, got: ${warehouse}`)
+  for (const readiness of ['missing', 'hanging'] as const) {
+    fault.readiness = readiness
+    check((await startOf('Opname Lambat')).includes('Status tablet gagal dimuat'), `Mulai opens when the check is ${readiness}`)
+  }
+  fault.readiness = null
+  check(sent.readiness.every((outlet) => outlet === OUTLET), `the check names the count's outlet, got ${JSON.stringify(sent.readiness)}`)
+  settings.inventoryApprovalRequired = true
+  await deepLink(page, '#/inventori/opname')
+  await page.getByRole('button', { name: 'Ajukan Persetujuan', exact: true }).click()
+  const submitNote = page.getByRole('dialog').getByRole('note')
+  await submitNote.waitFor()
+  check(((await submitNote.textContent()) ?? '').includes('T1 terakhir'), 'the approval form carries the tablet check')
+  settings.inventoryApprovalRequired = false
+  results.push({ step: 'tablet-check-is-advice' })
 
   return results
 }

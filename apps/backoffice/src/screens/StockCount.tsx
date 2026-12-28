@@ -38,7 +38,7 @@ import { cancelCountConfirm, completeCountConfirm, leaveProductCountConfirm, lin
 import { afterRefusal, isOpenQuestion, movedFields, movedLinesFrom, type CountedWhen, type MovedEntries } from './stockcount/movedLines'
 import { useMovedLines } from './stockcount/useMovedLines'
 import { MovedLineChoice } from './stockcount/MovedLineChoice'
-import { READINESS_FAILED, readinessLines } from './stockcount/tabletReadiness'
+import { READINESS_FAILED, READINESS_TIMEOUT_MS, readinessLines } from './stockcount/tabletReadiness'
 import { TabletNotice } from './stockcount/TabletNotice'
 import { LateSalesPanel } from './stockcount/LateSalesPanel'
 import { canCountStock, notifyLateSalesChanged, openLateSaleLines } from './stockcount/lateSales'
@@ -64,7 +64,7 @@ const hasOpenQuestion = (sc: StockCount, entries: MovedEntries, pending: Pending
 const tabletLines = (sc: StockCount): Promise<string[]> =>
   sc.warehouseId || !sc.outletId
     ? Promise.resolve([])
-    : api.getCountReadiness(outletOpts(sc.outletId)).then(readinessLines, () => [READINESS_FAILED])
+    : api.getCountReadiness({ ...outletOpts(sc.outletId), timeoutMs: READINESS_TIMEOUT_MS }).then(readinessLines, () => [READINESS_FAILED])
 
 /** How long leaving the screen waits for saves that are still on their way before it asks. */
 const LEAVE_WAIT_MS = 5000
