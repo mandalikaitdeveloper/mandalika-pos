@@ -34,4 +34,14 @@ func TestStockWriteNeedsNumber(t *testing.T) {
 			}
 		}
 	}
+	// A Permintaan Barang decision line without its qty is not "approve 0".
+	for _, line := range []string{`{"itemId":"` + covA + `"}`, `{"itemId":"` + covA + `","approvedQty":null}`} {
+		r := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{"warehouseId":"`+covA+`","items":[`+line+`]}`))
+		r.Header.Set("Idempotency-Key", "k")
+		w := httptest.NewRecorder()
+		h.ApproveRequisition(w, r)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), msgApprovedQtyRequired) {
+			t.Errorf("approve %s: %d %s", line, w.Code, w.Body.String())
+		}
+	}
 }
