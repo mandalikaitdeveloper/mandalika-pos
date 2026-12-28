@@ -253,6 +253,24 @@ func createTransferTx(ctx context.Context, tx pgx.Tx, createdBy string, t Transf
 	return id, insertTransferItems(ctx, tx, id, t.Items)
 }
 
+// refuseBeyondRequest refuses draft lines above what a Permintaan Barang approved: a second
+// person approved those quantities, so an edit may ship less, never more or something else.
+func refuseBeyondRequest(ctx context.Context, tx pgx.Tx, transferID string) error {
+	var beyond bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM stock_requisitions q
+		  JOIN transfer_items ti ON ti.transfer_id = q.transfer_id
+		  LEFT JOIN stock_requisition_items i ON i.requisition_id = q.id
+		       AND i.product_id = ti.product_id AND i.variant_size = ti.variant_size
+		 WHERE q.transfer_id = $1 AND ti.sent_qty > COALESCE(i.approved_qty, 0))`, transferID).Scan(&beyond); err != nil {
+		return err
+	}
+	if beyond {
+		return fmt.Errorf("jumlah melebihi yang disetujui pada Permintaan Barang")
+	}
+	return nil
+}
+
 // UpdateTransferDraft replaces a draft's note + items. Source/dest are fixed at
 // create and ignored here. Only drafts are editable.
 func (r *Repo) UpdateTransferDraft(ctx context.Context, id string, t TransferCreate) error {
@@ -277,7 +295,10 @@ func (r *Repo) UpdateTransferDraft(ctx context.Context, id string, t TransferCre
 		if _, e := tx.Exec(ctx, `DELETE FROM transfer_items WHERE transfer_id=$1`, id); e != nil {
 			return e
 		}
-		return insertTransferItems(ctx, tx, id, t.Items)
+		if e := insertTransferItems(ctx, tx, id, t.Items); e != nil {
+			return e
+		}
+		return refuseBeyondRequest(ctx, tx, id)
 	}))
 }
 

@@ -252,6 +252,8 @@ func TestOutletScopePostgres(t *testing.T) {
 			requests++
 			exec(`INSERT INTO stock_requisitions(number,status,outlet_id,warehouse_id,requested_by,submitted_at,transfer_id)
 				VALUES($1,'fulfilled',$2,$3,$4,now(),$5)`, fmt.Sprintf("PB-OSC-%d", requests), dst.id, src.id, admin, id)
+			exec(`INSERT INTO stock_requisition_items(requisition_id,product_id,variant_size,requested_qty,approved_qty)
+				SELECT id,$2,'110ml',1,1 FROM stock_requisitions WHERE transfer_id=$1`, id, prod)
 		}
 		if sent {
 			if err := wr.SendTransfer(ctx, id); err != nil {
@@ -376,6 +378,26 @@ func TestOutletScopePostgres(t *testing.T) {
 			}
 		}
 		want(200, asNone, "", "GET", "/transfers/"+id, nil)
+	})
+
+	sub("an edit of a request transfer stays within the approved quantities", func(t *testing.T) {
+		id := newTransfer(w1, c, false, true)
+		const other = "00000000-0000-4000-8e00-0000000000d2"
+		exec(`INSERT INTO products(id,name) VALUES($1,'OSC other')`, other)
+		exec(`INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,'110ml',100000,0,'OSC2')`, other)
+		line := func(pid string, qty int) write.TransferItemInput {
+			return write.TransferItemInput{ProductID: pid, VariantSize: "110ml", Qty: qty}
+		}
+		for _, lines := range [][]write.TransferItemInput{{line(prod, 2)}, {line(prod, 1), line(other, 1)}} {
+			for _, tok := range []string{asNone, asAdmin} {
+				before := transferState(id)
+				out := want(400, tok, "", "PUT", "/transfers/"+id, map[string]any{"items": lines})
+				if !strings.Contains(out, "melebihi yang disetujui") || transferState(id) != before {
+					t.Fatalf("%s", out)
+				}
+			}
+		}
+		want(200, asNone, "", "PUT", "/transfers/"+id, map[string]any{"note": "kurang", "items": []any{line(prod, 1)}})
 	})
 
 	sub("a received line needs its number", func(t *testing.T) {
@@ -556,8 +578,10 @@ func TestOutletScopePostgres(t *testing.T) {
 			for _, l := range v.Locations {
 				ns = append(ns, l.Name)
 			}
-			if path == "/inventory/overview" && len(v.Rows) == 1 {
-				total = float64(v.Rows[0].Total)
+			for _, row := range v.Rows { // the ingredient overview has no product rows
+				if row.ProductId.String() == prod {
+					total = float64(row.Total)
+				}
 			}
 			return strings.Join(ns, ","), total
 		}
