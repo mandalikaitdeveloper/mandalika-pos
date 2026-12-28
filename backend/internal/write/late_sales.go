@@ -21,8 +21,9 @@ import (
 // The count row is never locked for a mark (a sale locks stock first, a count locks its row first).
 //
 // A transfer receipt that waited for approval is the same case the other way round: the goods were
-// there when they were counted in (requested_at) and are booked only at the approval, so a line
-// weighed in between gets them twice. Its transfer_in movement is marked in the same way.
+// there when they were first counted in (the earliest requested_at, also of a rejected count) and are
+// booked only later, so a line weighed in between gets them twice. The transfer_in movement is marked
+// in the same way.
 
 // markLateSQL marks the movements of source (stock_movements rows with happened_at, the moment the
 // goods moved) that the newest completed count of their item weighed the shelf after.
@@ -44,8 +45,8 @@ ON CONFLICT (movement_id) DO NOTHING`
 var (
 	markLateSalesSQL = markLateSQL(`SELECT *, sold_at AS happened_at FROM stock_movements
     WHERE kind = 'sale' AND ref_type = 'order' AND ref_id = $1 AND qty < 0`)
-	markLateReceiptSQL = markLateSQL(`SELECT sm.*, q.requested_at AS happened_at FROM stock_movements sm
-    JOIN transfer_receive_requests q ON q.transfer_id = sm.ref_id AND q.status = 'approved'
+	markLateReceiptSQL = markLateSQL(`SELECT sm.*, q.at AS happened_at FROM stock_movements sm
+    CROSS JOIN LATERAL (SELECT min(requested_at) AS at FROM transfer_receive_requests WHERE transfer_id = sm.ref_id) q
     WHERE sm.kind = 'transfer_in' AND sm.ref_type = 'transfer' AND sm.ref_id = $1 AND sm.qty > 0`)
 )
 
@@ -68,9 +69,9 @@ SELECT m.id, c.outlet_id, c.id, m.product_id, m.variant_size, m.ref_id, m.ref_nu
   JOIN stock_count_items i ON i.stock_count_id = c.id AND i.actual_qty IS NOT NULL
   JOIN stock_movements m ON m.location_type = 'outlet' AND m.location_id = c.outlet_id
        AND m.product_id = i.product_id AND m.variant_size = i.variant_size
-  LEFT JOIN transfer_receive_requests q ON m.kind = 'transfer_in' AND m.ref_type = 'transfer' AND m.qty > 0
-       AND q.transfer_id = m.ref_id AND q.status = 'approved'
- CROSS JOIN LATERAL (SELECT CASE WHEN m.kind = 'sale' AND m.qty < 0 THEN m.sold_at ELSE q.requested_at END AS at) h
+  LEFT JOIN LATERAL (SELECT min(requested_at) AS at FROM transfer_receive_requests
+       WHERE m.kind = 'transfer_in' AND m.ref_type = 'transfer' AND m.qty > 0 AND transfer_id = m.ref_id) q ON true
+ CROSS JOIN LATERAL (SELECT CASE WHEN m.kind = 'sale' AND m.qty < 0 THEN m.sold_at ELSE q.at END AS at) h
  WHERE c.id = $1 AND h.at IS NOT NULL
    AND m.recorded_at > c.started_at - interval '10 minutes'
    AND ( ( h.at < COALESCE(i.counted_at, now())

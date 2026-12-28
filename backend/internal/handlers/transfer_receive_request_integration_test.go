@@ -639,6 +639,46 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("a rejected count still says when the bottles were there", func(t *testing.T) {
+		// counted hands in 18 of 20, counts the shelf with the bottles on it and rejects that count.
+		counted := func(t *testing.T) (string, string) {
+			t.Helper()
+			setStock(t, 22)
+			id := sent(t, 20)
+			held(t, id, 18)
+			c := startCount(t, "M")
+			saveLine(t, c, "M", 40)
+			return id, c
+		}
+		reject := func(t *testing.T, id string) {
+			t.Helper()
+			decided(t, 200, asApprover, id, "reject", pendingID(t, id), "hitung ulang")
+		}
+		id, c := counted(t)
+		finish(t, c)
+		reject(t, id)
+		want(t, 200, asCounter, "POST", "/transfers/"+id+"/receive", map[string]any{"items": items(20)})
+		if got := marks(t, id); got != c+" M 20 open" {
+			t.Fatalf("received in full: %q", got)
+		}
+		id, c = counted(t)
+		finish(t, c)
+		reject(t, id)
+		held(t, id, 19)
+		approve(t, id)
+		if got := marks(t, id); got != c+" M 19 open" {
+			t.Fatalf("counted again: %q", got)
+		}
+		id, c = counted(t)
+		reject(t, id)
+		held(t, id, 19)
+		approve(t, id)
+		finish(t, c)
+		if got := marks(t, id); got != c+" M 19 open" {
+			t.Fatalf("stock count finished later: %q", got)
+		}
+	})
+
 	t.Run("a count that could not have seen the bottles is not marked", func(t *testing.T) {
 		setStock(t, 22)
 		id := sent(t, 20)

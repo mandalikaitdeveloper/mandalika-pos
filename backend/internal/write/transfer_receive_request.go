@@ -175,14 +175,9 @@ func (r *Repo) ApproveTransferReceiveTx(ctx context.Context, tx pgx.Tx, transfer
 	for i, l := range q.items {
 		items[i] = TransferReceiveItem{ProductID: l.ProductID, VariantSize: l.VariantSize, ReceivedQty: l.ReceivedQty}
 	}
-	// It ends with the destination's stock counter; the marks below lock nothing shared.
-	if err := receiveTransferTx(ctx, tx, transferID, TransferReceive{Items: items, DiscrepancyReason: q.reason},
-		ReceiveMeta{ReceivedBy: receivedBy, ReceivedVia: q.via, IdempotencyKey: q.key, approved: true}); err != nil {
-		return err
-	}
-	// A count of the destination made during the wait found these goods on the shelf already.
-	_, err = tx.Exec(ctx, markLateReceiptSQL, transferID)
-	return err
+	// Last: it ends with the destination's stock counter.
+	return receiveTransferTx(ctx, tx, transferID, TransferReceive{Items: items, DiscrepancyReason: q.reason},
+		ReceiveMeta{ReceivedBy: receivedBy, ReceivedVia: q.via, IdempotencyKey: q.key, approved: true})
 }
 
 // RejectTransferReceiveTx declines a waiting count: no stock moves and the transfer can be

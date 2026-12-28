@@ -84,7 +84,9 @@ bump" to tell their own changes from foreign ones. Do not "fix" that.
 
 A sale movement also keeps `sold_at`, when it was sold on the server's clock (NULL: not known). A sale sold before a
 completed count weighed its line, but stored after it, gets one row in `stock_count_late_sales` (no foreign key, so a
-sale never locks the count). The row is only a mark to count again or to close with a reason; stock is not changed.
+sale never locks the count). A transfer receipt that waited for approval gets such a row for a line weighed after the
+goods were first counted in (`transfer_receive_requests`) and before they were booked. The row is only a mark to count
+again or to close with a reason; stock is not changed.
 
 After any database restore, advance `outlet_stock_seq` past its pre-restore maximum (migration 0057 explains why).
 

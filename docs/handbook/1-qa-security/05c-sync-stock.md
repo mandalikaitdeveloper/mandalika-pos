@@ -183,7 +183,8 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
   file asks once for all moved lines and can skip them. The question only covers stock that moved after the count was
   started, so the shelf is counted after "Mulai", never before. A sale sold before its line was counted and stored after it
   is marked "perlu dihitung ulang": the count shows it, and a person who counts stock either starts a recount of the
-  marked lines or closes the mark with a reason. Stock is never corrected by itself. Before starting or finishing an
+  marked lines or closes the mark with a reason. A transfer receipt that waited for approval marks a line the same way when
+  it was counted between the first count of the receipt and its booking. Stock is never corrected by itself. Before starting or finishing an
   outlet count the Backoffice lists tablets without recent contact and sales waiting in "Tinjauan Sinkron".
 - **Transfers** (product): create, send, receive, cancel. A concurrency fix (A13) stops two receivers from
   applying the same transfer twice. The POS can receive a transfer (queued item type `transfer_receive`).

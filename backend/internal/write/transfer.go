@@ -548,6 +548,12 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 		return e
 	}
 
+	// A stock count of the destination made since these goods were first counted in found them on
+	// the shelf already (only for a transfer that waited for approval).
+	if _, e := tx.Exec(ctx, markLateReceiptSQL, id); e != nil {
+		return e
+	}
+
 	// A15 Phase B: the destination outlet's stock just rose. LAST, once, after the TT
 	// stamp so the counter row lock is held for the shortest time. The replay branch
 	// above returns before this and so never bumps.
