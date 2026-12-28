@@ -1,7 +1,8 @@
 /*
  * Sidebar count badges and what their colour means (D-71):
  *   red   = a person has to decide (Persetujuan Stok, Tinjauan Sinkron, Integrasi ERP: dokumen gagal)
- *   amber = worth checking, blocks nothing (Stok minus belum dicek, on Laporan)
+ *   amber = worth checking, blocks nothing (Stok minus belum dicek, on Laporan; baris opname perlu dihitung ulang,
+ *           on Inventori)
  */
 import type { NavId } from '../lib/router/routes'
 
@@ -14,8 +15,10 @@ export interface NavBadge {
   label: string
 }
 
-export const badgeFor = (id: NavId, counts: { review: number; approval: number; oversell: number; erpDead: number }): NavBadge | null => {
+export const badgeFor = (id: NavId, counts: { review: number; approval: number; oversell: number; erpDead: number; lateSales: number }): NavBadge | null => {
   switch (id) {
+    case 'warehouses':
+      return counts.lateSales > 0 ? { count: counts.lateSales, tone: 'warn', label: `${counts.lateSales} baris opname perlu dihitung ulang` } : null
     case 'reports':
       return counts.oversell > 0 ? { count: counts.oversell, tone: 'warn', label: `${counts.oversell} stok minus belum dicek` } : null
     case 'approvals':

@@ -40,6 +40,9 @@ import { useMovedLines } from './stockcount/useMovedLines'
 import { MovedLineChoice } from './stockcount/MovedLineChoice'
 import { READINESS_FAILED, readinessLines } from './stockcount/tabletReadiness'
 import { TabletNotice } from './stockcount/TabletNotice'
+import { LateSalesPanel } from './stockcount/LateSalesPanel'
+import { canCountStock, notifyLateSalesChanged, openLateSaleLines } from './stockcount/lateSales'
+import { useLateSalesCount } from './stockcount/useLateSalesCount'
 
 
 const tone = countStatusTone
@@ -67,7 +70,18 @@ export default function StockCount() {
   const { user } = useAuth()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
-  const scq = usePolledQuery<ListResult<StockCount>>(() => api.listStockCounts(page, pageSize), [outletId, page, pageSize])
+  const canCount = canCountStock(user)
+  // "Tampilkan": only the counts with a late sale still to look at, so one on a later page is not lost.
+  const [lateOnly, setLateOnly] = useState(false)
+  const lateCount = useLateSalesCount(canCount, outletId)
+  const scq = usePolledQuery<ListResult<StockCount>>(
+    () => api.listStockCounts(page, pageSize, lateOnly ? 'open' : undefined),
+    [outletId, page, pageSize, lateOnly],
+  )
+  const showLate = (only: boolean) => {
+    setLateOnly(only)
+    setPage(1)
+  }
   // The whole product list is read once per outlet scope (shared cache), not on the 12 s poll.
   const pq = useCachedList(productCatalogue)
   const ouq = usePolledQuery<Outlet[]>(() => api.listOutlets(), [])
@@ -355,6 +369,7 @@ export default function StockCount() {
         async () => {
           await onCount(sc, () => api.completeStockCount(sc.id))
           dropEdits(sc.id)
+          notifyLateSalesChanged()
           await scq.refetch()
         },
       )
@@ -393,6 +408,18 @@ export default function StockCount() {
     setSubmitFor(null)
     await scq.refetch()
     notifyApprovalsChanged()
+    notifyLateSalesChanged()
+  }
+
+  const recounted = async (newCountId: string) => {
+    notifyLateSalesChanged()
+    showLate(false)
+    setExpanded(newCountId)
+    await scq.refetch()
+  }
+  const marksClosed = async () => {
+    notifyLateSalesChanged()
+    await scq.refetch()
   }
 
   const exportStockCounts = async (fmt: 'csv' | 'xlsx') => {
@@ -432,7 +459,7 @@ export default function StockCount() {
           <>
             <ImportExportMenu
               onExport={(fmt) => void exportStockCounts(fmt)}
-              exportDisabled={scTotal === 0}
+              exportDisabled={scTotal === 0 && !lateOnly}
             />
             <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setErr(null); setOpen(true) }}>
               Tambah opname
@@ -454,6 +481,15 @@ export default function StockCount() {
         </p>
       )}
 
+      {canCount && (lateCount > 0 || lateOnly) && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 bg-warn-bg text-warn-strong rounded-xl px-4 py-3 text-sm">
+          <span>{lateCount > 0 ? `${lateCount} baris opname perlu dihitung ulang.` : 'Tidak ada lagi baris opname yang perlu dihitung ulang.'}</span>
+          <Button variant="secondary" size="sm" onClick={() => showLate(!lateOnly)}>
+            {lateOnly ? 'Tampilkan semua' : 'Tampilkan'}
+          </Button>
+        </div>
+      )}
+
       <div className="space-y-3">
         {scq.error && (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-danger">
@@ -465,11 +501,12 @@ export default function StockCount() {
           <TableSkeleton />
         ) : stockCounts.length === 0 && scq.error ? null : stockCounts.length === 0 ? (
           <Card>
-            <EmptyState icon={<ClipboardList />} title="Belum ada opname produk" />
+            <EmptyState icon={<ClipboardList />} title={lateOnly ? 'Tidak ada opname yang perlu dihitung ulang' : 'Belum ada opname produk'} />
           </Card>
         ) : (
           stockCounts.map((sc) => {
             const items = itemsFor(sc)
+            const lateLines = canCount ? openLateSaleLines(sc) : new Set<string>()
             return (
               <Card key={sc.id} className="inventory-count-row">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
@@ -487,6 +524,7 @@ export default function StockCount() {
                   </div>
                   <div className="inventory-count-actions flex flex-wrap items-center gap-2">
                     <Badge tone={tone(sc.status)}>{label(sc.status)}</Badge>
+                    {lateLines.size > 0 && <Badge tone="warning">{lateLines.size} baris perlu dihitung ulang</Badge>}
                     {sc.status === 'planned' && (
                       <Button size="sm" icon={<Play className="w-3 h-3" />} disabled={activeId === sc.id} onClick={() => start(sc)}>
                         Mulai
@@ -538,6 +576,7 @@ export default function StockCount() {
                     Disetujui {sc.approvedAt ? format(parseISO(sc.approvedAt), 'dd MMM yyyy HH:mm') : ''} oleh {sc.approvedByName ?? sc.approvedBy.slice(0, 8)}.
                   </p>
                 )}
+                {expanded === sc.id && canCount && <LateSalesPanel count={sc} onRecounted={recounted} onClosed={marksClosed} />}
                 {expanded === sc.id && (
                   <div className="border-t border-gray-100 overflow-x-auto">
                     <table className="w-full">
@@ -551,7 +590,10 @@ export default function StockCount() {
                       <tbody className="divide-y divide-gray-50">
                         {items.map((it) => (
                           <tr key={`${it.productId}-${it.variantSize}`} className="hover:bg-gray-50">
-                            <td data-col-label="Produk" className="px-4 py-2 text-sm font-bold text-gray-900">{it.productName}</td>
+                            <td data-col-label="Produk" className="px-4 py-2 text-sm font-bold text-gray-900">
+                              {it.productName}
+                              {lateLines.has(lineKey(it)) && <Badge tone="warning" className="ml-2">Perlu hitung ulang</Badge>}
+                            </td>
                             <td data-col-label="Varian" className="px-4 py-2 text-xs text-gray-600">{it.variantSize}</td>
                             <td data-col-label="SKU" className="px-4 py-2 text-xs text-gray-400 font-mono">{it.sku}</td>
                             <td data-col-label="Stok sistem" className="px-4 py-2 text-sm font-bold text-gold-700">{it.frozenQty}</td>

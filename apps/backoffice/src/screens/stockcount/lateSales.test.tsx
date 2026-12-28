@@ -1,0 +1,61 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import type { StockCount, StockCountLateSale } from '@mandalika/api'
+import { canCountStock, lateSaleRows, lateSaleStatus, openLateSaleLines } from './lateSales'
+import { LateSalesPanel } from './LateSalesPanel'
+
+const sale = (n: number, over: Partial<StockCountLateSale> = {}): StockCountLateSale => ({
+  movementId: `m${n}`, productId: 'p1', variantSize: '30ml', qty: 2, orderNumber: `TRX-${n}`,
+  soldAt: '2026-05-10T02:00:00Z', arrivedAt: '2026-05-10T05:00:00Z', ...over,
+})
+const closed = sale(3, { productId: 'p2', resolvedAt: '2026-05-11T02:00:00Z', resolution: 'closed', note: 'sudah dicek', resolvedByName: 'Sari' })
+const item = (productId: string, productName: string) => ({ productId, productName, variantSize: '30ml', sku: productId, frozenQty: 10 })
+const count = (lateSales?: StockCountLateSale[], over: Partial<StockCount> = {}): StockCount => ({
+  id: 'c1', name: 'Opname', status: 'completed', type: 'regular', outletId: 'o1', createdBy: 'u', createdAt: '2026-05-10T01:00:00Z',
+  items: [item('p1', 'Parfum A'), item('p2', 'Parfum B')], lateSales, ...over,
+})
+const panel = (sc: StockCount) => renderToStaticMarkup(<LateSalesPanel count={sc} onRecounted={() => {}} onClosed={() => {}} />)
+
+describe('late sales of a count', () => {
+  it('counts count lines with an open mark, not sales', () => {
+    expect(openLateSaleLines(count([sale(1), sale(2), closed]))).toEqual(new Set(['p1|30ml']))
+    expect(openLateSaleLines(count())).toEqual(new Set())
+  })
+
+  it('groups the sales of a line and offers its open marks once', () => {
+    const rows = lateSaleRows(count([sale(1), closed, sale(2)]))
+    expect(rows.map((r) => [r.sale.movementId, r.productName, r.closes])).toEqual([
+      ['m1', 'Parfum A', ['m1', 'm2']],
+      ['m2', 'Parfum A', null],
+      ['m3', 'Parfum B', null],
+    ])
+  })
+
+  it('words the status', () => {
+    expect(lateSaleStatus(sale(1))).toBe('Perlu hitung ulang')
+    expect(lateSaleStatus(sale(1, { resolution: 'recounted' }))).toBe('Sudah dihitung ulang')
+    expect(lateSaleStatus(closed)).toBe('Ditutup: sudah dicek (Sari)')
+  })
+
+  it('is for admins and people who count stock', () => {
+    expect(canCountStock({ role: 'admin' })).toBe(true)
+    expect(canCountStock({ role: 'manager', permissions: ['manage_stock_count'] })).toBe(true)
+    expect(canCountStock({ role: 'manager', permissions: ['manage_inventory'] })).toBe(false)
+    expect(canCountStock(null)).toBe(false)
+  })
+
+  it('shows open marks with their actions', () => {
+    const html = panel(count([sale(1), closed]))
+    expect(html).toContain('Penjualan masuk terlambat (2)')
+    expect(html).toContain('TRX-1')
+    expect(html).toContain('Hitung ulang baris ini')
+    expect(html).toContain('Tutup tanda')
+  })
+
+  it('shows closed marks without actions and nothing without marks', () => {
+    const html = panel(count([closed]))
+    expect(html).toContain('Ditutup: sudah dicek (Sari)')
+    expect(html).not.toContain('<button')
+    expect(panel(count())).toBe('')
+  })
+})

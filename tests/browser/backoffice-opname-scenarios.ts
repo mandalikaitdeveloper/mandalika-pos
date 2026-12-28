@@ -9,6 +9,8 @@ const RUN_ID = '00000000-0000-4000-8f6b-0000000000e1'
 const DROP_ID = '00000000-0000-4000-8f6b-0000000000e2'
 const ING_COUNT_ID = '00000000-0000-4000-8f6b-0000000000e3'
 const MOVED_ID = '00000000-0000-4000-8f6b-0000000000e4'
+const LATE_ID = '00000000-0000-4000-8f6b-0000000000e5'
+const RECOUNT_ID = '00000000-0000-4000-8f6b-0000000000e6'
 const user = { id: 'synthetic-admin', displayName: 'MV Admin', role: 'admin', outletId: null, permissions: [] }
 const check = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg) }
 
@@ -47,6 +49,10 @@ async function mockApi(page: ScenarioPage) {
   }
   // "Opname Gerak" is added by the last step: its one line moved twice since the start.
   const movedAnswers: { movementSeen?: number; countedWhen?: string; actualQty?: number | null }[] = []
+  // "Opname Lewat" is added by the last step: a completed count with two sales that arrived after it.
+  const late = { marks: [] as Record<string, unknown>[], closes: [] as unknown[], recounts: 0, listFilters: [] as (string | null)[] }
+  const openMarks = () => late.marks.filter((m) => !m.resolution)
+  const uploads: { dryRun: boolean; movedChoice?: string }[] = []
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
     const request = route.request()
@@ -71,8 +77,37 @@ async function mockApi(page: ScenarioPage) {
       return route.fulfill({ json: { data: null } })
     }
     if (path.endsWith('/stock-counts') && request.method() === 'GET') {
-      const data = Object.values(counts)
+      const filter = new URL(request.url()).searchParams.get('lateSales')
+      late.listFilters.push(filter)
+      const all = Object.values(counts) as (ReturnType<typeof count> & { lateSales?: unknown[] })[]
+      const data = filter === 'open' ? all.filter((c) => c.id === LATE_ID && openMarks().length > 0) : all
       return route.fulfill({ json: { data, meta: { total: data.length, page: 1, limit: 25 } } })
+    }
+    if (path.endsWith(`/stock-counts/${MOVED_ID}/import`)) {
+      const body = request.postDataJSON() as (typeof uploads)[number]
+      uploads.push(body)
+      const report = {
+        kind: 'stock_count', delimiter: ',', fileSha256: 'abc', totalRows: 1, fileIssues: [], issues: [], uncounted: [], movedLines: 1,
+        summary: { matched: 1, unknown: 0, ambiguous: 0, notOnCount: 0, uncounted: 0, changed: 1, digest: 'd' },
+        rows: [{ row: 1, code: '9001', counted: 7, expected: 10, difference: -3, previous: 8, movedQty: -2, movementCount: 2,
+          firstMovedAt: '2026-01-04T02:00:00Z', lastMovedAt: '2026-01-04T03:00:00Z', warnings: ['stock_moved_since_start'],
+          matchedLine: { productId: 'p4', variantSize: '30ml', productName: 'Parfum D' } }],
+        ...(body.movedChoice ? { movedChoice: body.movedChoice } : {}),
+      }
+      return route.fulfill({ json: { data: report } })
+    }
+    if (path.endsWith('/stock-counts/late-sales/open-count')) {
+      return route.fulfill({ json: { data: { openCount: new Set(openMarks().map((m) => m.productId)).size } } })
+    }
+    if (path.endsWith(`/stock-counts/${LATE_ID}/late-sales/close`)) {
+      const body = request.postDataJSON() as { movementIds: string[]; note: string }
+      late.closes.push(body)
+      for (const m of late.marks) if (body.movementIds.includes(m.movementId as string)) Object.assign(m, { resolution: 'closed', note: body.note, resolvedByName: 'MV Admin' })
+      return route.fulfill({ json: { data: null } })
+    }
+    if (path.endsWith(`/stock-counts/${LATE_ID}/recount`)) {
+      late.recounts += 1
+      return route.fulfill({ status: 201, json: { data: { id: RECOUNT_ID } } })
     }
     if (path.endsWith('/inventory/count-readiness')) {
       return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2 } } })
@@ -114,12 +149,22 @@ async function mockApi(page: ScenarioPage) {
     added.status = 'in_progress'
     ;(counts as Record<string, typeof added>)[MOVED_ID] = added
   }
-  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount }
+  const addLateCount = () => {
+    const mark = (n: number, productId: string) => ({
+      movementId: `00000000-0000-4000-8f6b-00000000b00${n}`, productId, variantSize: '30ml', qty: n, orderNumber: `TRX-00${n}`,
+      soldAt: '2026-01-06T02:00:00Z', arrivedAt: '2026-01-06T05:00:00Z',
+    })
+    late.marks.push(mark(1, 'p5'), mark(2, 'p6'))
+    const added = count(LATE_ID, 'Opname Lewat', [item('p5', 'Parfum E', 10, 8), item('p6', 'Parfum F', 6, 6)], '2026-01-06')
+    added.status = 'completed'
+    ;(counts as Record<string, typeof added>)[LATE_ID] = Object.assign(added, { lateSales: late.marks })
+  }
+  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads }
 }
 
 export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount } = await mockApi(page)
+  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads } = await mockApi(page)
   await openBackoffice(page)
   await deepLink(page, '#/inventori/opname')
   await page.getByRole('heading', { name: 'Opname Produk' }).waitFor()
@@ -258,7 +303,7 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await question.waitFor()
   await page.getByText('Jawab pertanyaan di baris itu').waitFor()
   check(movedAnswers.length === 1 && movedAnswers[0].movementSeen === 0 && movedAnswers[0].countedWhen === undefined, `the first save asks, got ${JSON.stringify(movedAnswers)}`)
-  if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-moved', BO_SHOT_VIEWPORTS)
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-moved', ['bo-1024', 'bo-desktop'])
   await question.getByRole('button', { name: 'Hitung ulang', exact: true }).click()
   await question.waitFor({ state: 'detached' })
   check((await moved.inputValue()) === '' && movedAnswers.length === 1, 'Hitung ulang drops the number and sends nothing')
@@ -271,6 +316,60 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const answered = movedAnswers.at(-1)
   check(movedAnswers.length === 3 && answered?.countedWhen === 'after_movement' && answered.movementSeen === 7, `the answer is sent once, got ${JSON.stringify(movedAnswers)}`)
   results.push({ step: 'moved-line-is-asked' })
+
+  // (h) a scanner file with a moved line applies only after the person says when the shelf was scanned, and the
+  // finish dialog carries the tablet warning.
+  await page.getByLabel('File hasil scan (CSV)').setInputFiles({ name: 'scan.csv', mimeType: 'text/csv', buffer: Buffer.from('barcode,counted_qty\n9001,7\n') })
+  const preview = page.getByRole('dialog', { name: 'Hasil Scan' })
+  const apply = preview.getByRole('button', { name: 'Terapkan', exact: true })
+  await preview.getByText('Pilih dulu kapan rak discan.').waitFor()
+  check(await apply.isDisabled(), 'Terapkan waits for the choice')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-scan', ['bo-1024', 'bo-desktop'])
+  await preview.getByRole('radio', { name: 'Tidak yakin: lewati baris itu dan hitung ulang' }).check()
+  await preview.getByText('Tidak ada baris lain yang berubah').waitFor()
+  check(await apply.isDisabled(), 'skip with nothing else to store stays off')
+  await preview.getByRole('radio', { name: 'Setelah stok bergerak', exact: true }).check()
+  await apply.click()
+  await preview.getByText('1 baris tersimpan.').waitFor()
+  check(uploads.length === 2 && uploads[0].movedChoice === undefined && uploads[1].movedChoice === 'after_movement', `the choice goes with the apply, got ${JSON.stringify(uploads.map((u) => u.movedChoice))}`)
+  await preview.getByRole('button', { name: 'Selesai', exact: true }).click()
+  await preview.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Selesai', exact: true }).click()
+  const finish = page.getByRole('alertdialog', { name: 'Selesaikan opname Opname Gerak?' })
+  await finish.getByRole('note').waitFor()
+  const finishText = (await finish.textContent()) ?? ''
+  check(finishText.includes('Penjualan yang masuk terlambat akan ditandai') && finishText.includes('T1 terakhir'), `the finish dialog warns, got: ${finishText}`)
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-finish', ['bo-1024'])
+  await finish.getByRole('button', { name: 'Batal', exact: true }).click()
+  results.push({ step: 'scanner-choice-and-finish-warning' })
+
+  // (i) late sales: the menu and the strip count the lines, "Tampilkan" filters the list, a mark is closed only
+  // with a reason, and "Hitung ulang" starts the new count.
+  addLateCount()
+  await page.evaluate(() => window.dispatchEvent(new Event('mandalika:late-sales-changed')))
+  await page.getByText('2 baris opname perlu dihitung ulang.', { exact: true }).waitFor()
+  await page.getByLabel('2 baris opname perlu dihitung ulang').first().waitFor()
+  await page.getByRole('button', { name: 'Tampilkan', exact: true }).click()
+  await page.getByRole('button', { name: 'Buka rincian Opname Uji', exact: true }).waitFor({ state: 'detached' })
+  check(late.listFilters.at(-1) === 'open', `the list is filtered, got ${late.listFilters.at(-1)}`)
+  await page.getByRole('button', { name: 'Buka rincian Opname Lewat', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Penjualan masuk terlambat' })
+  await panel.getByText('TRX-001').waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-late', ['bo-1024', 'bo-desktop'])
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await panel.getByRole('button', { name: 'Tutup tanda Parfum E 30ml', exact: true }).click()
+  const closeDialog = page.getByRole('alertdialog', { name: 'Tutup tanda Parfum E 30ml?' })
+  const confirmClose = closeDialog.getByRole('button', { name: 'Tutup tanda', exact: true })
+  check(await confirmClose.isDisabled(), 'closing needs a reason')
+  await closeDialog.getByLabel('Alasan').fill('sudah dicek di rak')
+  await confirmClose.click()
+  await panel.getByText('Ditutup: sudah dicek di rak (MV Admin)').waitFor()
+  await page.getByText('1 baris opname perlu dihitung ulang.', { exact: true }).waitFor()
+  check(late.closes.length === 1, `one close call, got ${JSON.stringify(late.closes)}`)
+  await panel.getByRole('button', { name: 'Hitung ulang baris ini', exact: true }).click()
+  await page.getByRole('button', { name: 'Buka rincian Opname Uji', exact: true }).waitFor()
+  check(late.recounts === 1 && late.listFilters.at(-1) === null, 'one recount, and the whole list is shown again')
+  results.push({ step: 'late-sales-are-shown-and-settled' })
 
   return results
 }

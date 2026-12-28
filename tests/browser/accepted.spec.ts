@@ -365,7 +365,7 @@ test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, 
 
 test('BO-OPNAME-CONFIRM Mulai, Selesai and cancel on a product Opname ask first, Selesai names the net difference, Batal changes nothing, and a confirm writes once', async ({ page }, info) => {
   const result = await opnameConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(7)
+  expect(result).toHaveLength(9)
   await evidence(info, result)
 })
 

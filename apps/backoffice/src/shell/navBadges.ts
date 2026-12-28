@@ -3,6 +3,8 @@ import { useErpDeadCount } from '../screens/integration/useErpDeadCount'
 import { useApprovalCount } from '../screens/approvals/useApprovalCount'
 import { useOversellOpenCount } from '../screens/reports/useOversellOpenCount'
 import { useSyncReviewCount } from '../screens/syncReview/useSyncReviewCount'
+import { useLateSalesCount } from '../screens/stockcount/useLateSalesCount'
+import { canCountStock } from '../screens/stockcount/lateSales'
 import type { NavUser } from '../lib/navAccess'
 import type { NavId, RouteDef } from '../lib/router/routes'
 import { badgeFor, type NavBadge } from './navBadgeModel'
@@ -10,7 +12,7 @@ import { badgeFor, type NavBadge } from './navBadgeModel'
 // Dashboard work items share the sidebar counts and their polling lifecycle.
 export const NavBadgeContext = createContext<(id: NavId) => NavBadge | null>(() => null)
 
-/** The four polled counts, each fetched only when its menu item is visible to this user. */
+/** The five polled counts, each fetched only when its menu item is visible to this user. */
 export function useNavBadges(visible: readonly RouteDef[], user: NavUser | null, outletId: string | null): (id: NavId) => NavBadge | null {
   const review = useSyncReviewCount(visible.some((r) => r.id === 'syncReview'))
   const approval = useApprovalCount(visible.some((r) => r.id === 'approvals'))
@@ -20,5 +22,6 @@ export function useNavBadges(visible: readonly RouteDef[], user: NavUser | null,
     user?.role === 'admin' || (user?.permissions ?? []).includes('view_reports'),
     outletId,
   )
-  return (id) => badgeFor(id, { review, approval, oversell, erpDead })
+  const lateSales = useLateSalesCount(visible.some((r) => r.id === 'warehouses') && canCountStock(user), outletId)
+  return (id) => badgeFor(id, { review, approval, oversell, erpDead, lateSales })
 }
