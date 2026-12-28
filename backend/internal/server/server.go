@@ -182,10 +182,9 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 			r.Get("/categories", h.Categories)
 			r.Get("/bundles", h.Bundles)
 			r.Get("/outlets", h.Outlets)
-			r.Get("/warehouses", h.Warehouses)
-			r.Get("/warehouses/{id}/stock", h.WarehouseStock)
+			// Not for a plain cashier; the stock rows are under manage_inventory below.
+			r.With(handlers.RequireWarehouseListReader()).Get("/warehouses", h.Warehouses)
 			r.Get("/promotions", h.Promotions)
-			r.Get("/discount-codes", h.DiscountCodes)
 			r.Get("/loyalty-conditions", h.LoyaltyConditions)
 			r.Get("/settings/app", h.AppSettings)
 			r.Get("/settings/bundles", h.GetBundleSettings)
@@ -337,6 +336,8 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				r.Post("/promotions", h.CreatePromotion)
 				r.Put("/promotions/{id}", h.UpdatePromotion)
 				r.Delete("/promotions/{id}", h.DeletePromotion)
+				// The whole code list; tablets get the codes they check through /sync/pull.
+				r.Get("/discount-codes", h.DiscountCodes)
 				r.Post("/discount-codes", h.CreateDiscountCode)
 				r.Post("/discount-codes/batch", h.CreateDiscountCodeBatch)
 				r.Put("/discount-codes/{id}", h.UpdateDiscountCode)
@@ -351,6 +352,7 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 			})
 			r.Group(func(r chi.Router) {
 				r.Use(mw.RequirePermission("manage_inventory"))
+				r.Get("/warehouses/{id}/stock", h.WarehouseStock)
 				r.Post("/warehouses", h.CreateWarehouse)
 				r.Put("/warehouses/{id}", h.UpdateWarehouse)
 				r.Delete("/warehouses/{id}", h.DeleteWarehouse)

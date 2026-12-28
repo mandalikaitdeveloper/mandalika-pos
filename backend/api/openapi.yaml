@@ -6218,6 +6218,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DiscountCodeListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/discount-codes/batch:
     post:
       operationId: createDiscountCodeBatch
@@ -6681,6 +6682,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WarehouseListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/warehouses/{id}:
     parameters:
       - name: id
@@ -6732,6 +6734,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/WarehouseStockResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/inventory/goods-receipt:
     post:
       operationId: createLocationGoodsReceipt

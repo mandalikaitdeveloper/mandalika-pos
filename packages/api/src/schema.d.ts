@@ -10981,6 +10981,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiscountCodeListResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
         };
     };
     createDiscountCode: {
@@ -11853,6 +11854,7 @@ export interface operations {
                     "application/json": components["schemas"]["WarehouseListResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
         };
     };
     createWarehouse: {
@@ -11958,6 +11960,7 @@ export interface operations {
                     "application/json": components["schemas"]["WarehouseStockResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
