@@ -52,6 +52,10 @@ func (h *Handlers) TransferLocationStock(w http.ResponseWriter, r *http.Request)
 		httpx.Err(w, http.StatusBadRequest, "id wajib")
 		return
 	}
+	if !locationInScope(r, kind, id) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
+		return
+	}
 	rows, err := h.Repo.LocationStock(r.Context(), kind, id)
 	if err != nil {
 		writeErr(w, r, 500, err)

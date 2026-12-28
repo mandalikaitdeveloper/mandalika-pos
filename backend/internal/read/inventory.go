@@ -32,18 +32,27 @@ func (r *Repo) LocationStock(ctx context.Context, kind, id string) ([]api.Wareho
 	return rows, err
 }
 
+// OutletLimit narrows a list over several outlets to the ones the caller covers. On false
+// means every outlet; On true with no IDs means no outlet. Warehouses are never limited.
+type OutletLimit struct {
+	On  bool
+	IDs []string
+}
+
 // InventoryOverview returns the read-only product-stock matrix: every active
-// location (outlets then warehouses) × every active product variant, with a
-// per-row total and a per-outlet-cell belowPar flag for low-stock highlighting.
-func (r *Repo) InventoryOverview(ctx context.Context) (api.InventoryOverviewResponse, error) {
-	var resp api.InventoryOverviewResponse
+// location the caller may see (outlets then warehouses) × every active product variant, with
+// a per-row total and a per-outlet-cell belowPar flag for low-stock highlighting.
+func (r *Repo) InventoryOverview(ctx context.Context, lim OutletLimit) (api.InventoryOverviewResponse, error) {
+	// Never null in JSON, also for a caller who sees no location.
+	resp := api.InventoryOverviewResponse{Locations: []api.InventoryOverviewLocation{}}
 
 	// 1) Locations (outlets first, then warehouses), active only.
 	lrows, err := r.Pool.Query(ctx, `
-		SELECT id::text, 'outlet' AS kind, name FROM outlets WHERE is_active
+		SELECT id::text, 'outlet' AS kind, name FROM outlets
+		WHERE is_active AND (NOT $1::boolean OR id = ANY($2::uuid[]))
 		UNION ALL
 		SELECT id::text, 'warehouse' AS kind, name FROM warehouses WHERE is_active
-		ORDER BY kind ASC, name`) // 'outlet' < 'warehouse' lexically, so ASC puts outlets first
+		ORDER BY kind ASC, name`, lim.On, lim.IDs) // 'outlet' < 'warehouse' lexically, so ASC puts outlets first
 	if err != nil {
 		return resp, err
 	}
@@ -140,6 +149,7 @@ func (r *Repo) InventoryOverview(ctx context.Context) (api.InventoryOverviewResp
 			ProductName: name,
 			VariantSize: size,
 			Sku:         sku,
+			Cells:       []api.InventoryOverviewCell{},
 		}
 		total := 0
 		for _, l := range resp.Locations {
@@ -166,16 +176,17 @@ func (r *Repo) InventoryOverview(ctx context.Context) (api.InventoryOverviewResp
 
 // IngredientOverview returns the read-only ingredient-stock matrix: every
 // active location (outlets then warehouses) × every active ingredient, with a
-// per-row total (float). No PAR threshold or belowPar flag.
-func (r *Repo) IngredientOverview(ctx context.Context) (api.IngredientOverviewResponse, error) {
-	var resp api.IngredientOverviewResponse
+// per-row total (float). No PAR threshold or belowPar flag. Outlets follow lim.
+func (r *Repo) IngredientOverview(ctx context.Context, lim OutletLimit) (api.IngredientOverviewResponse, error) {
+	resp := api.IngredientOverviewResponse{Locations: []api.InventoryOverviewLocation{}}
 
 	// 1) Locations (outlets first, then warehouses), active only.
 	lrows, err := r.Pool.Query(ctx, `
-		SELECT id::text, 'outlet' AS kind, name FROM outlets WHERE is_active
+		SELECT id::text, 'outlet' AS kind, name FROM outlets
+		WHERE is_active AND (NOT $1::boolean OR id = ANY($2::uuid[]))
 		UNION ALL
 		SELECT id::text, 'warehouse' AS kind, name FROM warehouses WHERE is_active
-		ORDER BY kind ASC, name`) // 'outlet' < 'warehouse' lexically
+		ORDER BY kind ASC, name`, lim.On, lim.IDs) // 'outlet' < 'warehouse' lexically
 	if err != nil {
 		return resp, err
 	}
@@ -266,6 +277,7 @@ func (r *Repo) IngredientOverview(ctx context.Context) (api.IngredientOverviewRe
 			IngredientName: name,
 			Sku:            sku,
 			Unit:           unit,
+			Cells:          []api.IngredientOverviewCell{},
 		}
 		var total float64
 		for _, l := range resp.Locations {

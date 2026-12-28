@@ -45,7 +45,7 @@ func slDeleteZeroed(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	router := chi.NewRouter()
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auth.CtxUserID, slInvUser)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(context.WithValue(r.Context(), auth.CtxUserID, slInvUser), auth.CtxRole, "admin")))
 		})
 	})
 	router.Post("/inventory/goods-receipt", h.CreateLocationGoodsReceipt)
