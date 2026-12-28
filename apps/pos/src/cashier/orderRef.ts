@@ -41,7 +41,7 @@ export interface PeekedOrderNo {
 
 /** Highest SEQ among `orderNumbers` that carry device `code` ({OUTLET}-{CODE}{SEQ}); 0 if none.
  *  Codes are unique fleet-wide, so any outlet prefix is accepted. */
-export function highestQueuedSeq(code: string, orderNumbers: readonly string[]): number {
+export function highestUsedSeq(code: string, orderNumbers: readonly string[]): number {
   const re = new RegExp('^[A-Z0-9]+-' + code + '([0-9]+)$')
   let max = 0
   for (const n of orderNumbers) {
@@ -54,21 +54,21 @@ export function highestQueuedSeq(code: string, orderNumbers: readonly string[]):
 /**
  * Format the next order number from the stored counter WITHOUT advancing it.
  * `boundOutletId` is the terminal's bound outlet: a device code registered for
- * another outlet is ignored. `queuedOrderNumbers` (numbers still in the outbox) raise
- * the counter floor, so a counter that was rolled back never re-issues a queued number.
+ * another outlet is ignored. `usedOrderNumbers` (outbox and receipt archive) raise
+ * the counter floor, so a counter that was rolled back never re-issues one of them.
  */
 export function peekOrderNo(
   outletCode: string | null | undefined,
   deviceId: string,
   boundOutletId: string | null = null,
   kv: KV = getKV(),
-  queuedOrderNumbers: readonly string[] = [],
+  usedOrderNumbers: readonly string[] = [],
 ): PeekedOrderNo {
   const code = readDeviceCode(kv, boundOutletId)
   const seqKey = code ? `${SEQ_KEY}.${code}` : SEQ_KEY
   const stored = parseInt(kv.get(seqKey) ?? '0', 10) || 0
-  const next = (code ? Math.max(stored, highestQueuedSeq(code, queuedOrderNumbers)) : stored) + 1
   const dev = code ?? deviceTag(deviceId)
+  const next = Math.max(stored, highestUsedSeq(dev, usedOrderNumbers)) + 1
   return { orderNo: `${outletPart(outletCode)}-${dev}${String(next).padStart(4, '0')}`, seqKey, next }
 }
 
@@ -77,21 +77,19 @@ export function peekOrderNo(
  * rejects and never blocks a sale: if the write fails the in-memory mirror is still
  * advanced and the error is returned for reporting.
  *
- * Guarantees: the counter write is awaited, and the number is above every number of this
- * device code still in the outbox (`queuedOrderNumbers`). Not guaranteed: on Android the
- * Preferences write resolves once it is handed to the OS (apply()), so a process kill right
- * after can roll the counter back; the outbox floor then covers every sale not yet acked.
- * A number whose sale was already acked and pruned is not covered; it stays safe only
- * because the counter write normally lands long before that.
+ * Guarantees: the number is above the stored counter and above every number of this device part in
+ * `usedOrderNumbers` (outbox and receipt archive). On Android the counter write can be lost when the app
+ * dies right after it; the sale is then still in the journal, and {@link raiseOrderSeqs} repairs the
+ * counter at the next start, before receipts can be pruned.
  */
 export async function reserveOrderNo(
   outletCode: string | null | undefined,
   deviceId: string,
   boundOutletId: string | null = null,
   kv: KV = getKV(),
-  queuedOrderNumbers: readonly string[] = [],
+  usedOrderNumbers: readonly string[] = [],
 ): Promise<{ orderNo: string; error?: unknown }> {
-  const { orderNo, seqKey, next } = peekOrderNo(outletCode, deviceId, boundOutletId, kv, queuedOrderNumbers)
+  const { orderNo, seqKey, next } = peekOrderNo(outletCode, deviceId, boundOutletId, kv, usedOrderNumbers)
   try {
     await kv.setDurable(seqKey, String(next))
     return { orderNo }
@@ -99,6 +97,35 @@ export async function reserveOrderNo(
     kv.set(seqKey, String(next))
     return { orderNo, error }
   }
+}
+
+/** {OUTLET}-{DEV}{SEQ}: DEV is a device code (2+ letters) or the one-character fallback tag. */
+const NUMBER_RE = /^[A-Z0-9]+-([A-Z]{2,}|[A-Z0-9])([0-9]+)$/
+
+/**
+ * Raise every stored counter to the highest number of its device part in `usedOrderNumbers`; never lower one.
+ * Run at app start: receipts can be removed from the tablet once they are sent. A failed write does not stop
+ * the other counters; the number is kept for this start and the first error is thrown at the end.
+ */
+export async function raiseOrderSeqs(kv: KV, usedOrderNumbers: readonly string[]): Promise<void> {
+  const highest = new Map<string, number>()
+  for (const n of usedOrderNumbers) {
+    const m = NUMBER_RE.exec(n)
+    if (!m) continue
+    const seqKey = m[1].length > 1 ? `${SEQ_KEY}.${m[1]}` : SEQ_KEY
+    highest.set(seqKey, Math.max(highest.get(seqKey) ?? 0, parseInt(m[2], 10) || 0))
+  }
+  let failure: { error: unknown } | undefined
+  for (const [seqKey, seq] of highest) {
+    if (seq <= (parseInt(kv.get(seqKey) ?? '0', 10) || 0)) continue
+    try {
+      await kv.setDurable(seqKey, String(seq))
+    } catch (error) {
+      kv.set(seqKey, String(seq))
+      failure ??= { error }
+    }
+  }
+  if (failure) throw failure.error
 }
 
 /**

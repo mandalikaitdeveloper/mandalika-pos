@@ -3,7 +3,7 @@ import type { KV } from '@mandalika/sync'
 import { OUTLET_CACHE_KEYS, clearOutletCaches } from '../terminalBinding'
 import { ApiError } from '@mandalika/api'
 import { DEVICE_CODE_KEY, ensureDeviceCode, readDeviceCode, registrationGaveUp, resetRegistrationBackoff } from './deviceCode'
-import { highestQueuedSeq, localOrderRef, peekOrderNo, receiptRefLabel, reserveOrderNo } from './orderRef'
+import { highestUsedSeq, localOrderRef, peekOrderNo, receiptRefLabel, reserveOrderNo } from './orderRef'
 
 describe('receiptRefLabel', () => {
   const uuid = '11111111-2222-4333-8444-555555555555'
@@ -229,10 +229,10 @@ describe('ensureDeviceCode timed back-off', () => {
   })
 })
 
-describe('highestQueuedSeq / reserve-time floor from the pending queue', () => {
+describe('highestUsedSeq / reserve-time floor from the used numbers', () => {
   it('finds the highest sequence for the code and ignores other formats', () => {
-    expect(highestQueuedSeq('AA', ['BSD-AA0003', 'BSD-AA0010', 'BSD-AB0099', 'BSD-A0500', 'BSD-AA', 'x', 'OUT-AA10000'])).toBe(10000)
-    expect(highestQueuedSeq('AA', [])).toBe(0)
+    expect(highestUsedSeq('AA', ['BSD-AA0003', 'BSD-AA0010', 'BSD-AB0099', 'BSD-A0500', 'BSD-AA', 'x', 'OUT-AA10000'])).toBe(10000)
+    expect(highestUsedSeq('AA', [])).toBe(0)
   })
 
   it('a rolled-back counter is raised above the numbers still queued', async () => {
@@ -247,7 +247,7 @@ describe('highestQueuedSeq / reserve-time floor from the pending queue', () => {
     expect((await reserveOrderNo('BSD', 'device-1', OUTLET, kv, ['BSD-AA0001'])).orderNo).toBe('BSD-AA0010')
   })
 
-  it('ignores the queue in the legacy format', async () => {
+  it('numbers with a device code do not move the counter without a code', async () => {
     const kv = memKV({ 'mandalika.pos.orderSeq': '1' })
     const r = await reserveOrderNo('BSD', 'device-1', OUTLET, kv, ['BSD-AA0050'])
     expect(r.orderNo).toMatch(/^BSD-[0-9A-Z]0002$/)

@@ -17,6 +17,7 @@ import type { WallState } from '@mandalika/sync'
 import type { components } from '@mandalika/api'
 import { api, authStore, probeApiHost } from '../api'
 import { ensureDeviceCode, resetRegistrationBackoff } from './deviceCode'
+import { raiseOrderSeqs } from './orderRef'
 import { currentActor } from '../actor'
 import { hideSplash } from '../native'
 import { currentAppVersion } from '../appVersion'
@@ -181,6 +182,12 @@ export function SyncProvider({
         await engine.rehydrate()
       } catch (err) {
         console.error('[sync] could not refresh the queue before start', err)
+      }
+      // Before anything is sent: repair a receipt counter that lost its last write.
+      try {
+        await raiseOrderSeqs(getKV(), engine.usedOrderNumbers())
+      } catch (err) {
+        console.error('[sync] could not repair the receipt counter', err)
       }
       if (!live) return
       // Bootstrap: pull snapshot, then start periodic polling

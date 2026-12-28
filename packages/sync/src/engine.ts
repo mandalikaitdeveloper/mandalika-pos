@@ -1525,6 +1525,17 @@ export class SyncEngine {
     return this.receiptArchive.entries().some((e) => e.orderUuid === orderUuid) ? 'acked' : 'unknown'
   }
 
+  /** Every receipt number this tablet still knows it used: the sales in the outbox in any state (a void's replacement
+   *  included) and the archived receipts, of every outlet. For the receipt counter only; unsorted, may repeat. */
+  usedOrderNumbers(): string[] {
+    const out = this.receiptArchive.entries().map((e) => e.orderNumber)
+    for (const i of this.outbox.all()) {
+      const n = salePayloadOf(i)?.orderNumber
+      if (typeof n === 'string' && n) out.push(n)
+    }
+    return out
+  }
+
   /** Sales made on this tablet at the outlet in effect: the ones still in the outbox plus the archived
    *  receipts, newest first. A derived view; nothing here is stored twice. */
   localReceipts(): LocalReceipt[] {

@@ -1033,12 +1033,7 @@ export default function CashierScreen() {
       // The sale only counts once it is durably queued: await the outbox write
       // BEFORE any success state, cart reset or receipt print.
       const outcome = await saleGate.current.run(async () => {
-        const queuedNumbers = engine.outbox.all().flatMap((i) => {
-          // A void's replacement holds a number too.
-          const p = i.type === 'void' ? (i.payload.replacement as { orderNumber?: unknown } | undefined) : i.type === 'order' ? i.payload : undefined
-          return typeof p?.orderNumber === 'string' ? [p.orderNumber] : []
-        })
-        const reserved = await reserveOrderNo(engine.getSnapshot().outletCode, engine.deviceId, authStore.outletId, undefined, queuedNumbers)
+        const reserved = await reserveOrderNo(engine.getSnapshot().outletCode, engine.deviceId, authStore.outletId, undefined, engine.usedOrderNumbers())
         orderNo = reserved.orderNo
         if (reserved.error !== undefined) {
           void reportErrors([{ source: 'runtime', kind: 'order_seq_write', action: `Simpan nomor struk ${orderNo}`, message: reserved.error instanceof Error ? reserved.error.message : 'penyimpanan nomor struk gagal', outletName: snapshot.outletName }])
