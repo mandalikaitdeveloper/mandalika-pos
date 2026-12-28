@@ -268,18 +268,19 @@ func TestOutletScopePostgres(t *testing.T) {
 		fromRequest bool
 	}{
 		{"A to B", a, b, false}, {"B to C", b, c, false}, {"gudang to A", w1, a, false},
-		{"gudang to C", w1, c, false}, {"gudang to gudang", w1, w2, false}, {"request gudang to C", w1, c, true},
+		{"gudang to C", w1, c, false}, {"gudang to gudang", w1, w2, false}, {"B to gudang", b, w1, false},
+		{"request gudang to C", w1, c, true},
 	}
 	// reach lists, per caller, which of kinds has a side the caller covers.
 	callers := []struct {
 		name, tok string
-		reach     [6]bool
+		reach     [7]bool
 	}{
-		{"admin", asAdmin, [6]bool{true, true, true, true, true, true}},
-		{"all outlets", asAll, [6]bool{true, true, true, true, true, true}},
-		{"manager A", asA, [6]bool{true, false, true, false, false, false}},
-		{"manager A+B", asAB, [6]bool{true, true, true, false, false, false}},
-		{"warehouse user", asNone, [6]bool{}},
+		{"admin", asAdmin, [7]bool{true, true, true, true, true, true, true}},
+		{"all outlets", asAll, [7]bool{true, true, true, true, true, true, true}},
+		{"manager A", asA, [7]bool{true, false, true, false, false, false, false}},
+		{"manager A+B", asAB, [7]bool{true, true, true, false, false, true, false}},
+		{"warehouse user", asNone, [7]bool{}},
 	}
 	transferState := func(id string) string {
 		cur.Helper()
@@ -352,7 +353,7 @@ func TestOutletScopePostgres(t *testing.T) {
 
 	sub("a new transfer needs a covered side", func(t *testing.T) {
 		for _, who := range callers {
-			for i, k := range kinds[:5] {
+			for i, k := range kinds[:6] {
 				before := str(`SELECT count(*)::text FROM transfers`)
 				code, out := call(who.tok, "", "POST", "/transfers",
 					map[string]any{"source": loc(k.src), "dest": loc(k.dst), "items": items})
