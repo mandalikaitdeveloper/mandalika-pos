@@ -1051,15 +1051,26 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		exec(`UPDATE app_settings SET receive_approver_roles='{manager}' WHERE id=1`)
 		defer exec(`UPDATE app_settings SET inventory_approval_required=false WHERE id=1`)
 		re := ok(counter, "POST", "/stock-counts/"+id+"/recount", nil, 201)["data"].(map[string]any)["id"].(string)
-		saveLine(re, p, n(10))
-		ok(counter, "POST", "/stock-counts/"+re+"/submit", map[string]any{"reasonCode": "count_variance"}, 200)
-		tx, err := pool.Begin(ctx)
-		if err != nil {
+		// Someone else counts and submits, so only having started it can refuse the creator.
+		const second = "00000000-0000-4000-8d00-000000000008"
+		exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id) VALUES($1,'lsn@example.invalid','x','LS second','manager',$2)`, second, outlet)
+		if err := wr.UpdateStockCountBy(ctx, re, outlet, second, false, write.StockCountUpdate{Items: []write.StockCountItem{countLine(p, n(10))}}); err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(ctx)
-		if err := wr.ApproveStockCountTx(ctx, tx, re, creator, false, ""); !errors.Is(err, write.ErrApprovalSelf) {
+		ok(token(second, "manager", outlet, "manage_stock_count"), "POST", "/stock-counts/"+re+"/submit", map[string]any{"reasonCode": "count_variance"}, 200)
+		approve := func(uid string) error {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback(ctx)
+			return wr.ApproveStockCountTx(ctx, tx, re, uid, false, "")
+		}
+		if err := approve(creator); !errors.Is(err, write.ErrApprovalSelf) {
 			t.Fatalf("own recount: %v", err)
+		}
+		if err := approve(admin); err != nil {
+			t.Fatalf("another approver: %v", err)
 		}
 	})
 
