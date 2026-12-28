@@ -5,7 +5,19 @@ import { api, authStore } from '../../api'
 import { withCountScope } from './countScope'
 import { Button } from '../../ui/Button'
 import { Modal } from '../../ui/Modal'
-import { canApplyCount, reportFromErrorBody, rowWarnings, summaryChips } from './countCsvState'
+import {
+  MOVED_CHOICES,
+  appliedText,
+  canApplyCount,
+  keyFor,
+  movedLineCount,
+  reportFromErrorBody,
+  rowWarnings,
+  savedWithSkip,
+  summaryChips,
+  type ApplyKey,
+  type MovedChoice,
+} from './countCsvState'
 
 interface CountCsvPanelProps {
   count: StockCount
@@ -44,8 +56,10 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null)
   const [report, setReport] = useState<StockCountImportReport | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  // One Idempotency-Key per file content: kept across failed applies so a retry cannot double-apply.
-  const key = useRef('')
+  // When the shelf of the moved lines was scanned; asked again after every preview.
+  const [choice, setChoice] = useState<MovedChoice | null>(null)
+  // One Idempotency-Key per file content and choice: kept across failed applies so a retry cannot double-apply.
+  const applyKey = useRef<ApplyKey | null>(null)
   const busy = phase === 'previewing' || phase === 'applying'
 
   const download = async () => {
@@ -60,6 +74,7 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
   const runPreview = async (f: { name: string; csv: string }) => {
     setPhase('previewing')
     setMessage(null)
+    setChoice(null)
     try {
       setReport(await withCountScope(authStore, count, () => api.importStockCount(count.id, { csv: f.csv, fileName: f.name, dryRun: true })))
       setPhase('ready')
@@ -75,21 +90,23 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
     e.target.value = ''
     if (!chosen) return
     const next = { name: chosen.name, csv: await chosen.text() }
-    key.current = crypto.randomUUID()
+    applyKey.current = null
     setFile(next)
     setReport(null)
     await runPreview(next)
   }
 
   const apply = async () => {
-    if (!file || !report || blocked || !canApplyCount(report, busy)) return
+    if (!file || !report || blocked || !canApplyCount(report, busy, choice)) return
+    const movedChoice = movedLineCount(report) > 0 ? choice : null
+    const { key } = (applyKey.current = keyFor(applyKey.current, movedChoice, () => crypto.randomUUID()))
     setPhase('applying')
     setMessage(null)
     try {
       const applied = await withCountScope(authStore, count, () => api.importStockCount(
         count.id,
-        { csv: file.csv, fileName: file.name, dryRun: false, fileSha256: report.fileSha256, expectedSummary: report.summary },
-        key.current,
+        { csv: file.csv, fileName: file.name, dryRun: false, fileSha256: report.fileSha256, expectedSummary: report.summary, ...(movedChoice ? { movedChoice } : {}) },
+        key,
       ))
       setReport(applied)
       setPhase('applied')
@@ -100,9 +117,10 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
         const code = (e.body as { data?: { code?: string } } | null)?.data?.code
         if (code === 'import_stale') {
           setMessage('Data berubah sejak pratinjau (hitungan atau stok bergerak). Pratinjau ulang sebelum menerapkan.')
-          key.current = crypto.randomUUID() // the old key belongs to the old preview
+          applyKey.current = null // the old key belongs to the old preview
         } else if (code === 'idempotency_conflict') {
-          setMessage('Kunci unggahan ini sudah dipakai untuk file lain. Pilih file lagi.')
+          setMessage('Unggahan ini sudah pernah dikirim dengan pilihan lain. Pratinjau ulang sebelum menerapkan.')
+          applyKey.current = null
         } else {
           setMessage(errorMessage(e)) // e.g. the count is no longer in progress
         }
@@ -144,6 +162,8 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
           title="Hasil Scan"
           subtitle={file?.name}
           size="2xl"
+          // The only input is the choice about moved lines; closing loses nothing that was saved.
+          confirmDiscard={false}
           footer={
             <>
               <Button variant="secondary" onClick={close} disabled={phase === 'applying'}>
@@ -159,7 +179,8 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
                       Pratinjau ulang
                     </Button>
                   )}
-                  <Button className="ml-auto" onClick={() => void apply()} disabled={blocked || !canApplyCount(report, busy)} loading={phase === 'applying'}>
+                  <span className="ml-auto self-center text-xs text-amber-700">{applyHint(report, choice)}</span>
+                  <Button onClick={() => void apply()} disabled={blocked || !canApplyCount(report, busy, choice)} loading={phase === 'applying'}>
                     Terapkan
                   </Button>
                 </>
@@ -167,14 +188,57 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
             </>
           }
         >
-          <PreviewBody phase={phase} report={report} message={message} />
+          <PreviewBody phase={phase} report={report} message={message} choice={choice} onChoice={setChoice} />
         </Modal>
       )}
     </>
   )
 }
 
-function PreviewBody({ phase, report, message }: { phase: Phase; report: StockCountImportReport | null; message: string | null }) {
+/** Why "Terapkan" is off, when the moved lines are the reason. */
+function applyHint(report: StockCountImportReport | null, choice: MovedChoice | null): string | null {
+  if (!report || movedLineCount(report) === 0) return null
+  if (!choice) return 'Pilih dulu kapan rak discan.'
+  if (choice === 'skip' && savedWithSkip(report) === 0) return 'Tidak ada baris lain yang berubah. Hitung ulang baris yang bergerak.'
+  return null
+}
+
+function MovedChoiceFields({ report, choice, onChoice }: { report: StockCountImportReport; choice: MovedChoice | null; onChoice: (c: MovedChoice) => void }) {
+  const severalMoves = report.rows.some((r) => (r.movementCount ?? 0) > 1)
+  const saved = choice === 'skip' ? savedWithSkip(report) : null
+  return (
+    <fieldset className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      <legend className="sr-only">Kapan rak baris yang stoknya bergerak discan</legend>
+      <p role="alert" className="flex items-start gap-2 font-bold">
+        <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" /> {movedLineCount(report)} baris stoknya bergerak sejak opname dimulai. Kapan rak baris
+        itu discan?
+      </p>
+      {MOVED_CHOICES.map((c) => (
+        <label key={c.value} className="mt-2 flex items-start gap-2">
+          <input type="radio" name="movedChoice" checked={choice === c.value} onChange={() => onChoice(c.value)} className="mt-1" />
+          {c.label}
+        </label>
+      ))}
+      {severalMoves && (
+        <p className="mt-2 text-xs">
+          Ada baris yang bergerak lebih dari sekali: "Setelah" berarti setelah pergerakan terakhir, "Sebelum" berarti sebelum pergerakan pertama. Bila
+          rak discan di antaranya, kedua jawaban tidak tepat. Pilih "Tidak yakin", itu yang aman.
+        </p>
+      )}
+      {saved !== null && <p className="mt-2 text-xs font-bold">Yang akan disimpan: {saved} baris.</p>}
+    </fieldset>
+  )
+}
+
+interface PreviewBodyProps {
+  phase: Phase
+  report: StockCountImportReport | null
+  message: string | null
+  choice: MovedChoice | null
+  onChoice: (c: MovedChoice) => void
+}
+
+function PreviewBody({ phase, report, message, choice, onChoice }: PreviewBodyProps) {
   return (
     <div className="space-y-4" aria-live="polite">
       {phase === 'previewing' && (
@@ -189,10 +253,11 @@ function PreviewBody({ phase, report, message }: { phase: Phase; report: StockCo
       )}
       {phase === 'applied' && report && (
         <p role="status" className="flex items-start gap-2 rounded-xl bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
-          <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> {report.summary.changed} baris tersimpan. Stok tidak berubah. Lanjutkan dengan
+          <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> {appliedText(report)} Stok tidak berubah. Lanjutkan dengan
           &quot;Ajukan Persetujuan&quot; / &quot;Selesai&quot;.
         </p>
       )}
+      {report && phase !== 'applied' && movedLineCount(report) > 0 && <MovedChoiceFields report={report} choice={choice} onChoice={onChoice} />}
       {report && <ReportTables report={report} />}
       <p className="text-xs text-gray-400">
         Unggahan hanya menyimpan jumlah hitung; stok baru berubah saat opname disetujui/selesai. Kode yang sama dijumlahkan. Barcode didahulukan

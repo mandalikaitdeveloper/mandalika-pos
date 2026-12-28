@@ -8,6 +8,7 @@ const OUTLET = '00000000-0000-4000-8f6b-0000000000a1'
 const RUN_ID = '00000000-0000-4000-8f6b-0000000000e1'
 const DROP_ID = '00000000-0000-4000-8f6b-0000000000e2'
 const ING_COUNT_ID = '00000000-0000-4000-8f6b-0000000000e3'
+const MOVED_ID = '00000000-0000-4000-8f6b-0000000000e4'
 const user = { id: 'synthetic-admin', displayName: 'MV Admin', role: 'admin', outletId: null, permissions: [] }
 const check = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg) }
 
@@ -44,6 +45,8 @@ async function mockApi(page: ScenarioPage) {
     [RUN_ID]: count(RUN_ID, 'Opname Uji', [item('p1', 'Parfum A', 10, 7), item('p2', 'Parfum B', 5, 6)], '2026-01-03'),
     [DROP_ID]: count(DROP_ID, 'Opname Batal', [item('p3', 'Parfum C', 4, null)], '2026-01-02'),
   }
+  // "Opname Gerak" is added by the last step: its one line moved twice since the start.
+  const movedAnswers: { movementSeen?: number; countedWhen?: string; actualQty?: number | null }[] = []
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
     const request = route.request()
@@ -71,6 +74,19 @@ async function mockApi(page: ScenarioPage) {
       const data = Object.values(counts)
       return route.fulfill({ json: { data, meta: { total: data.length, page: 1, limit: 25 } } })
     }
+    if (path.endsWith('/inventory/count-readiness')) {
+      return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2 } } })
+    }
+    if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
+      const [line] = (request.postDataJSON() as { items: typeof movedAnswers }).items
+      movedAnswers.push(line)
+      if (line.countedWhen && line.movementSeen === 7) {
+        ;(counts as Record<string, ReturnType<typeof count>>)[MOVED_ID].items[0].actualQty = line.actualQty ?? null
+        return route.fulfill({ json: { data: null } })
+      }
+      const moved = { productId: 'p4', variantSize: '30ml', movedQty: -2, movementCount: 2, movementSeq: 7, firstMovedAt: '2026-01-04T02:00:00Z', lastMovedAt: '2026-01-04T03:00:00Z' }
+      return route.fulfill({ status: 409, json: { error: 'Stok baris ini bergerak', data: { code: 'count_line_moved', lines: [moved] } } })
+    }
     const one = /\/stock-counts\/([^/]+)(\/complete)?$/.exec(path)
     const found = one ? counts[one[1] as keyof typeof counts] : undefined
     if (one && found) {
@@ -93,12 +109,17 @@ async function mockApi(page: ScenarioPage) {
     }
     return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
   })
-  return { calls, ingredientSaves, ingredientCount }
+  const addMovedCount = () => {
+    const added = count(MOVED_ID, 'Opname Gerak', [item('p4', 'Parfum D', 10, null)], '2026-01-05')
+    added.status = 'in_progress'
+    ;(counts as Record<string, typeof added>)[MOVED_ID] = added
+  }
+  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount }
 }
 
 export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const { calls, ingredientSaves, ingredientCount } = await mockApi(page)
+  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount } = await mockApi(page)
   await openBackoffice(page)
   await deepLink(page, '#/inventori/opname')
   await page.getByRole('heading', { name: 'Opname Produk' }).waitFor()
@@ -109,6 +130,8 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const startDialog = page.getByRole('alertdialog', { name: 'Mulai opname Opname Uji?' })
   await page.getByRole('button', { name: 'Mulai', exact: true }).first().click()
   await startDialog.waitFor()
+  const warned = (await startDialog.textContent()) ?? ''
+  check(warned.includes('T1 terakhir') && warned.includes('2 penjualan masih menunggu') && warned.includes('Server tidak bisa melihat antrean tablet'), `the dialog warns about the tablets, got: ${warned}`)
   await startDialog.getByRole('button', { name: 'Batal', exact: true }).click()
   await startDialog.waitFor({ state: 'detached' })
   check(calls.length === 0, 'Batal on Mulai sends nothing')
@@ -222,6 +245,32 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await page.getByRole('button', { name: 'Buka rincian Opname Bahan Uji', exact: true }).click()
   check((await rows.nth(2).inputValue()) === '', 'the discarded entry is gone')
   results.push({ step: 'ingredient-unsaved-leave-guard' })
+
+  // (g) a line whose stock moved is asked about in its own row; nothing is preselected, "Hitung ulang" throws the
+  // number away, and only an answered line sends countedWhen.
+  addMovedCount()
+  await page.locator('[data-tab-key="opname.produk"]').click()
+  await page.getByRole('button', { name: 'Buka rincian Opname Gerak', exact: true }).click()
+  const moved = page.getByLabel('Jumlah dihitung Parfum D 30ml')
+  const question = page.getByRole('group', { name: 'Waktu hitung Parfum D 30ml' })
+  await moved.fill('8')
+  await moved.blur()
+  await question.waitFor()
+  await page.getByText('Jawab pertanyaan di baris itu').waitFor()
+  check(movedAnswers.length === 1 && movedAnswers[0].movementSeen === 0 && movedAnswers[0].countedWhen === undefined, `the first save asks, got ${JSON.stringify(movedAnswers)}`)
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-moved', BO_SHOT_VIEWPORTS)
+  await question.getByRole('button', { name: 'Hitung ulang', exact: true }).click()
+  await question.waitFor({ state: 'detached' })
+  check((await moved.inputValue()) === '' && movedAnswers.length === 1, 'Hitung ulang drops the number and sends nothing')
+  await moved.fill('8')
+  await moved.blur()
+  await question.waitFor()
+  await question.getByRole('button', { name: 'Setelah yang terakhir', exact: true }).click()
+  await question.waitFor({ state: 'detached' })
+  await page.getByText('Jawab pertanyaan di baris itu').waitFor({ state: 'detached' })
+  const answered = movedAnswers.at(-1)
+  check(movedAnswers.length === 3 && answered?.countedWhen === 'after_movement' && answered.movementSeen === 7, `the answer is sent once, got ${JSON.stringify(movedAnswers)}`)
+  results.push({ step: 'moved-line-is-asked' })
 
   return results
 }

@@ -35,6 +35,11 @@ import { countCreateTarget, countErrorMessage, freezeSummary, newestFirst, withC
 import { GO_LIVE_CHECKLIST, goLiveWarningFor, typeForLocation, type LoadedGoLive } from './stockcount/goLive'
 import { outletOpts } from './stockio/outletOpts'
 import { cancelCountConfirm, completeCountConfirm, lineDifference, startCountConfirm, summarizeCount } from './stockcount/countConfirm'
+import { afterRefusal, isOpenQuestion, movedFields, movedLinesFrom, type CountedWhen, type MovedEntries } from './stockcount/movedLines'
+import { useMovedLines } from './stockcount/useMovedLines'
+import { MovedLineChoice } from './stockcount/MovedLineChoice'
+import { READINESS_FAILED, readinessLines } from './stockcount/tabletReadiness'
+import { TabletNotice } from './stockcount/TabletNotice'
 
 
 const tone = countStatusTone
@@ -44,6 +49,18 @@ const locKind = (sc: StockCount) => (sc.warehouseId ? 'Gudang' : 'Outlet')
 /** Products are counted in whole units: digits only. */
 const isWholeCount = (text: string) => /^\d+$/.test(text)
 const lineKey = (it: StockCountItem) => `${it.productId}|${it.variantSize}`
+const badKey = (scId: string, it: StockCountItem) => `${scId}|${lineKey(it)}`
+
+/** Whether a line of a running count waits for an answer about moved stock. */
+const hasOpenQuestion = (sc: StockCount, entries: MovedEntries, pending: PendingEdits) =>
+  sc.status === 'in_progress' &&
+  sc.items.some((it) => isOpenQuestion(entries[badKey(sc.id, it)], pending[sc.id]?.[lineKey(it)]))
+
+/** The tablet notice of one count; none for a warehouse, which no tablet sells from. Never blocks. */
+const tabletLines = (sc: StockCount): Promise<string[]> =>
+  sc.warehouseId || !sc.outletId
+    ? Promise.resolve([])
+    : api.getCountReadiness(outletOpts(sc.outletId)).then(readinessLines, () => [READINESS_FAILED])
 
 export default function StockCount() {
   const { outletId, activeOutletId, activeOutletName, outlets: ctxOutlets, allowCombined } = useOutlet()
@@ -58,6 +75,8 @@ export default function StockCount() {
   const setq = usePolledQuery<AppSettings>(() => api.getAppSettings(), [], 300000)
   const approvalOn = setq.data?.inventoryApprovalRequired === true
   const [submitFor, setSubmitFor] = useState<StockCount | null>(null)
+  const [submitNotice, setSubmitNotice] = useState<string[]>([])
+  const moved = useMovedLines()
   const ask = useConfirm()
   const stockCounts = useMemo(() => newestFirst(scq.data?.data ?? []), [scq.data])
   const scTotal = scq.data?.meta?.total ?? 0
@@ -97,7 +116,16 @@ export default function StockCount() {
         const owner = countsRef.current.find((c) => c.id === scId)
         const line = owner?.items.find((i) => lineKey(i) === key)
         if (!owner || !line) throw new Error('Baris tidak ditemukan. Muat ulang halaman.')
-        await onCount(owner, () => api.updateStockCount(scId, { items: [{ ...line, actualQty: value }] }))
+        const movedKey = `${scId}|${key}`
+        const fields = movedFields(moved.ref.current[movedKey], value)
+        try {
+          await onCount(owner, () => api.updateStockCount(scId, { items: [{ ...line, actualQty: value, ...fields }] }))
+        } catch (e) {
+          const refused = movedLinesFrom(e)?.find((l) => `${l.productId}|${l.variantSize}` === key)
+          if (refused && value !== null) moved.set(movedKey, afterRefusal(moved.ref.current[movedKey], refused, value, fields.countedWhen))
+          throw e
+        }
+        if (moved.ref.current[movedKey]?.value === value) moved.drop(movedKey)
       },
       refresh: () => refetchRef.current(),
     }),
@@ -139,8 +167,8 @@ export default function StockCount() {
         })
   // Typed text that is not a whole number (e.g. 1.9, -2): shown with a message, never turned into a count or saved.
   const [badInput, setBadInput] = useState<Record<string, string>>({})
-  const badKey = (scId: string, it: StockCountItem) => `${scId}|${lineKey(it)}`
   const dropEdits = (scId: string) => {
+    moved.dropCount(scId)
     setBadInput((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !k.startsWith(`${scId}|`))))
     dropEditsOnly(scId)
   }
@@ -155,6 +183,12 @@ export default function StockCount() {
   const pendingLines = (sc: StockCount) =>
     sc.items.filter((it) => editsRef.current[sc.id]?.[lineKey(it)] !== undefined)
   const fail = (e: unknown, fallback: string) => setPageErr(countErrorMessage(e, fallback))
+  // A line that waits for an answer is shown by its own question, not as a failed save.
+  const hasQuestion = (sc: StockCount) => hasOpenQuestion(sc, moved.ref.current, editsRef.current)
+  const reportUnsaved = (sc: StockCount) => {
+    if (hasQuestion(sc)) setExpanded(sc.id)
+    else setPageErr((m) => m ?? 'Ada hitungan yang belum tersimpan. Periksa lalu coba lagi.')
+  }
 
   const createSC = async () => {
     if (!form.name.trim()) return setErr('Nama wajib diisi')
@@ -217,7 +251,11 @@ export default function StockCount() {
   }
 
   const start = async (sc: StockCount) => {
-    if (!(await ask(startCountConfirm(sc.name))).confirmed) return
+    setActiveId(sc.id)
+    const notice = await tabletLines(sc)
+    setActiveId(null)
+    const question = startCountConfirm(sc.name, !sc.warehouseId)
+    if (!(await ask({ ...question, consequence: <>{question.consequence}<TabletNotice lines={notice} /></> })).confirmed) return
     setPageErr(null)
     try {
       await onCount(sc, () => api.updateStockCount(sc.id, { status: 'in_progress' }))
@@ -240,6 +278,9 @@ export default function StockCount() {
   }
   const setQty = (sc: StockCount, it: StockCountItem, raw: string) => {
     const text = raw.trim()
+    // Another entry is another count: an answer given for the old number does not carry over.
+    const asked = moved.ref.current[badKey(sc.id, it)]
+    if (!asked || text !== String(asked.value)) moved.drop(badKey(sc.id, it))
     if (text !== '' && !isWholeCount(text)) {
       setBadInput((b) => ({ ...b, [badKey(sc.id, it)]: raw }))
       return
@@ -260,9 +301,24 @@ export default function StockCount() {
       setPageErr(null)
       return true
     } catch (e) {
-      fail(e, 'Gagal menyimpan hitungan.')
+      if (!movedLinesFrom(e)) fail(e, 'Gagal menyimpan hitungan.')
       return false
     }
+  }
+  const answerMoved = (sc: StockCount, it: StockCountItem, when: CountedWhen) => {
+    const entry = moved.ref.current[badKey(sc.id, it)]
+    if (!entry) return
+    moved.set(badKey(sc.id, it), { ...entry, when })
+    void saveLine(sc, it)
+  }
+  // Throws the typed number away; the line is then counted and typed again.
+  const recountLine = (sc: StockCount, it: StockCountItem) => {
+    moved.drop(badKey(sc.id, it), true)
+    updateEdits((d) => {
+      const lines = { ...d[sc.id] }
+      delete lines[lineKey(it)]
+      return { ...d, [sc.id]: lines }
+    })
   }
   // Save every pending line (each through its own queue); true only if none is left pending.
   const flushPending = async (sc: StockCount): Promise<boolean> => {
@@ -276,7 +332,7 @@ export default function StockCount() {
     setActiveId(sc.id)
     setPageErr(null)
     try {
-      await flushPending(sc)
+      if (!(await flushPending(sc)) && hasQuestion(sc)) setExpanded(sc.id)
     } finally {
       setActiveId(null)
     }
@@ -287,9 +343,11 @@ export default function StockCount() {
     try {
       // Save pending lines first: saving re-captures each line's baseline from live stock, so only the saved count
       // tells the net the server will apply. Saving moves no stock, so a Batal after it is harmless.
-      if (!(await flushPending(sc))) return setPageErr((m) => m ?? 'Ada hitungan yang belum tersimpan. Periksa lalu coba lagi.')
+      if (!(await flushPending(sc))) return reportUnsaved(sc)
       const saved = await onCount(sc, () => api.getStockCount(sc.id))
-      const { confirmed } = await ask(completeCountConfirm(saved.name, summarizeCount(saved.items)))
+      const notice = await tabletLines(sc)
+      const question = completeCountConfirm(saved.name, summarizeCount(saved.items), !sc.warehouseId)
+      const { confirmed } = await ask({ ...question, consequence: <>{question.consequence}<TabletNotice lines={notice} /></> })
       if (!confirmed) return
       // Nothing is pending now; the flush stays as the guard it was.
       const done = await completeAfterFlush(
@@ -300,7 +358,7 @@ export default function StockCount() {
           await scq.refetch()
         },
       )
-      if (!done) setPageErr((m) => m ?? 'Ada hitungan yang belum tersimpan. Periksa lalu coba lagi.')
+      if (!done) reportUnsaved(sc)
     } catch (e) {
       if (isApprovalRequired(e)) {
         setPageErr('Persetujuan stok wajib. Gunakan "Ajukan Persetujuan".')
@@ -318,8 +376,10 @@ export default function StockCount() {
     setPageErr(null)
     try {
       const ok = await flushPending(sc)
-      if (!ok) return setPageErr((m) => m ?? 'Ada hitungan yang belum tersimpan. Periksa lalu coba lagi.')
-      setSubmitFor(await onCount(sc, () => api.getStockCount(sc.id)))
+      if (!ok) return reportUnsaved(sc)
+      const [saved, notice] = [await onCount(sc, () => api.getStockCount(sc.id)), await tabletLines(sc)]
+      setSubmitNotice(notice)
+      setSubmitFor(saved)
     } catch (e) {
       fail(e, 'Gagal memuat opname.')
     } finally {
@@ -367,7 +427,7 @@ export default function StockCount() {
       <ListTitle
         className="px-0 py-0"
         title="Opname Produk"
-        description="Selisih hitungan diterapkan ke stok saat ini. Transaksi tetap berjalan."
+        description="Kirim dulu semua penjualan dari tablet, baru hitung. Selisih diterapkan ke stok saat opname selesai."
         actions={
           <>
             <ImportExportMenu
@@ -386,6 +446,12 @@ export default function StockCount() {
           <span>{pageErr}</span>
           <button type="button" className="font-bold" onClick={() => setPageErr(null)}>Tutup</button>
         </div>
+      )}
+
+      {stockCounts.some((sc) => hasOpenQuestion(sc, moved.entries, edits)) && (
+        <p role="status" className="bg-warn-bg text-warn-strong rounded-xl px-4 py-3 text-sm">
+          Ada baris yang stoknya bergerak sejak opname dimulai. Jawab pertanyaan di baris itu.
+        </p>
       )}
 
       <div className="space-y-3">
@@ -422,7 +488,7 @@ export default function StockCount() {
                   <div className="inventory-count-actions flex flex-wrap items-center gap-2">
                     <Badge tone={tone(sc.status)}>{label(sc.status)}</Badge>
                     {sc.status === 'planned' && (
-                      <Button size="sm" icon={<Play className="w-3 h-3" />} onClick={() => start(sc)}>
+                      <Button size="sm" icon={<Play className="w-3 h-3" />} disabled={activeId === sc.id} onClick={() => start(sc)}>
                         Mulai
                       </Button>
                     )}
@@ -499,6 +565,18 @@ export default function StockCount() {
                                   {it.countedAt && edits[sc.id]?.[lineKey(it)] === undefined && (
                                     <span className="text-xs text-gray-400">dihitung {format(parseISO(it.countedAt), 'HH:mm')}</span>
                                   )}
+                                  {moved.recounts[badKey(sc.id, it)] && (
+                                    <span role="status" className="text-xs text-warn-strong">Angka yang diketik dibuang. Hitung lagi rak ini.</span>
+                                  )}
+                                  {isOpenQuestion(moved.entries[badKey(sc.id, it)], edits[sc.id]?.[lineKey(it)]) && (
+                                    <MovedLineChoice
+                                      line={moved.entries[badKey(sc.id, it)].line}
+                                      allSinceStart={it.baselineQty == null}
+                                      label={`${it.productName} ${it.variantSize}`}
+                                      onAnswer={(when) => answerMoved(sc, it, when)}
+                                      onRecount={() => recountLine(sc, it)}
+                                    />
+                                  )}
                                 </div>
                               ) : (
                                 <span className="text-sm font-bold text-gray-900">{it.actualQty ?? '—'}</span>
@@ -546,6 +624,7 @@ export default function StockCount() {
           lines={varianceLines(submitFor.items)}
           onSubmit={submitCount}
           onClose={() => setSubmitFor(null)}
+          notice={<TabletNotice lines={submitNotice} />}
         />
       )}
 

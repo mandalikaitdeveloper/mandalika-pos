@@ -30,10 +30,14 @@ export function summarizeCount(items: readonly CountLine[]): CountSummary {
 
 const units = (n: number) => `${Math.abs(n).toLocaleString('id-ID')} unit`
 
-export function startCountConfirm(name: string): ConfirmOptions {
+/** outlet: tablets sell from it, so the question also speaks about their sales. */
+export function startCountConfirm(name: string, outlet = true): ConfirmOptions {
+  const tablets = outlet
+    ? ' Pastikan semua tablet sudah mengirim penjualannya. Bila memakai file scanner, jangan berjualan sampai file diunggah.'
+    : ''
   return {
     title: `Mulai opname ${name}?`,
-    consequence: 'Stok sistem saat ini dibekukan sebagai acuan. Stok tidak berubah sampai opname diselesaikan.',
+    consequence: `Stok sistem saat ini dibekukan sebagai acuan. Stok tidak berubah sampai opname diselesaikan.${tablets}`,
     confirmLabel: 'Mulai opname',
   }
 }
@@ -52,7 +56,7 @@ export function cancelCountConfirm(name: string, status: string): ConfirmOptions
 }
 
 /** Completing applies the difference of every counted line to the stock as it is now. */
-export function completeCountConfirm(name: string, s: CountSummary): ConfirmOptions {
+export function completeCountConfirm(name: string, s: CountSummary, outlet = true): ConfirmOptions {
   const effect =
     s.counted === 0
       ? 'Belum ada baris yang dihitung, jadi stok tidak berubah.'
@@ -62,7 +66,7 @@ export function completeCountConfirm(name: string, s: CountSummary): ConfirmOpti
   const rest = s.uncounted > 0 && s.counted > 0 ? ` ${s.uncounted} baris yang belum dihitung tidak diubah.` : ''
   return {
     title: `Selesaikan opname ${name}?`,
-    consequence: `${effect}${rest} Penjualan selama penghitungan tetap dihitung.`,
+    consequence: `${effect}${rest}${outlet ? ' Penjualan yang masuk terlambat akan ditandai untuk dihitung ulang.' : ''}`,
     confirmLabel: 'Selesaikan opname',
   }
 }

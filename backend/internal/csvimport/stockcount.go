@@ -416,7 +416,7 @@ func planMatched(b *Builder, rep *StockCountReport, plan *StockCountPlan, ix *co
 		rep.Summary.Changed++
 		if line.HasBaseline && line.Actual != nil {
 			row.Warnings = append(row.Warnings, WarnBaselineReplaced)
-			b.Issue(g.row, "barcode", SevWarning, WarnBaselineReplaced, "baseline input manual akan diganti snapshot awal opname", g.code)
+			b.Issue(g.row, "barcode", SevWarning, WarnBaselineReplaced, "baseline input manual bisa diganti oleh hasil scan", g.code)
 		}
 	}
 	if line.Moved {
