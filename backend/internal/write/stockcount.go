@@ -400,8 +400,9 @@ func refreezeCount(ctx context.Context, t pgx.Tx, id string, loc countLoc) error
 
 // saveCountLines stores actualQty on existing lines only (no adds or removals).
 // captureBaseline is true for per-line saves: a changed value records the live
-// stock at that moment as the line's baseline and stamps counted_at. A line whose
-// value is unchanged keeps its baseline; a cleared line drops all three. Lines
+// stock at that moment as the line's baseline and stamps counted_at, and counted_seq
+// (the item's last stock movement, read by the same statement so the two agree). A line
+// whose value is unchanged keeps all of them; a cleared line drops them. Lines
 // first set at completion get no baseline and fall back to frozen_qty. Callers pass the saving actor; the
 // 'updated' event is written here so no save path can skip it.
 func saveCountLines(ctx context.Context, t pgx.Tx, id string, loc countLoc, items []StockCountItem, captureBaseline bool, actor string) error {
@@ -413,18 +414,27 @@ func saveCountLines(ctx context.Context, t pgx.Tx, id string, loc countLoc, item
 // the strict four-eyes check (touchedBy); exactly one event per save.
 func saveCountLinesAs(ctx context.Context, t pgx.Tx, id string, loc countLoc, items []StockCountItem, captureBaseline bool, actor, action string, extra map[string]any) error {
 	_, _, lid := loc.stock()
+	lt := ledger.LocOutlet
+	if loc.isWarehouse() {
+		lt = ledger.LocWarehouse
+	}
 	q := `UPDATE stock_count_items SET
 		baseline_qty = CASE WHEN $4::int IS NULL THEN NULL
 		                    WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN baseline_qty
 		                    WHEN $5::boolean THEN ` + loc.liveStockSQL("$6", "$2::uuid", "$3::text") + `
 		                    ELSE NULL END,
+		counted_seq = CASE WHEN $4::int IS NULL THEN NULL
+		                   WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN counted_seq
+		                   WHEN $5::boolean THEN (SELECT COALESCE(max(m.seq),0) FROM stock_movements m
+		                         WHERE m.location_type=$7::text AND m.location_id=$6::uuid AND m.product_id=$2::uuid AND m.variant_size=$3::text)
+		                   ELSE NULL END,
 		counted_at = CASE WHEN $4::int IS NULL THEN NULL
 		                  WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN counted_at
 		                  ELSE now() END,
 		actual_qty = $4::int
 		WHERE stock_count_id=$1::uuid AND product_id=$2::uuid AND variant_size=$3::text`
 	for _, i := range items {
-		ct, e := t.Exec(ctx, q, id, i.ProductID, i.VariantSize, i.ActualQty, captureBaseline, lid)
+		ct, e := t.Exec(ctx, q, id, i.ProductID, i.VariantSize, i.ActualQty, captureBaseline, lid, string(lt))
 		if e != nil {
 			return e
 		}
@@ -584,7 +594,10 @@ func finishCount(ctx context.Context, t pgx.Tx, id string, c countRow, actor, ap
 		  WHERE id=$1`, id, nullUUID(approvedBy)); e != nil {
 		return e
 	}
-	if !c.loc.isWarehouse() { // warehouse: no POS resync needed
+	if !c.loc.isWarehouse() { // warehouse: no tablet sales, no POS resync needed
+		if e := settleLateSales(ctx, t, id, c.loc.outletID, actor); e != nil {
+			return fmt.Errorf("late sales: %w", e)
+		}
 		if e := bumpVersion(ctx, t, "products"); e != nil {
 			return fmt.Errorf("bump version: %w", e)
 		}
@@ -633,10 +646,8 @@ func checkReplayItems(ctx context.Context, t pgx.Tx, id string, items []StockCou
 	return nil
 }
 
-// Known limit (needs the A17 stock movement ledger): an offline sale made before an
-// item was counted but synced after its baseline was captured is subtracted twice,
-// and the baseline read is not locked, so a sale landing in the millisecond between
-// that read and the count's own write can do the same.
+// A sale made before an item was counted but stored after its baseline was captured is
+// subtracted twice. It is not corrected: it is marked for a recount (late_sales.go).
 //
 // applyCountDeltas adds each counted line's delta to live stock, records the stock
 // seen before/after on the line, and writes the ledger rows (kind count, one per
