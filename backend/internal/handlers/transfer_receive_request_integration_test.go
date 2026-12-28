@@ -274,6 +274,15 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			if !strings.Contains(detail, `"pendingReceive":{`) || !strings.Contains(detail, fmt.Sprintf(`"receivedQty":%d`, c.got)) {
 				t.Fatalf("detail: %s", detail)
 			}
+			// Who took part, so a page can say why one of them has no Setujui.
+			for _, field := range []string{`"createdBy":"` + creator, `"sentBy":"` + sender, `"requestedBy":"` + counter} {
+				if !strings.Contains(detail, field) {
+					t.Fatalf("detail lacks %s: %s", field, detail)
+				}
+			}
+			if strings.Contains(detail, `"pinApprovedBy":"`) {
+				t.Fatalf("a Backoffice receipt has no PIN: %s", detail)
+			}
 			request := pendingID(t, id)
 			decided(t, 200, asApprover, id, "approve", request, "cek")
 			decided(t, 409, asApprover, id, "approve", request, "")
@@ -426,6 +435,9 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 		// The person who typed the PIN took part in the receipt, so the decision is someone else's.
 		start, request := stockA(t), pendingID(t, id)
+		if out := want(t, 200, asApprover, "GET", "/transfers/"+id, nil); !strings.Contains(out, `"pinApprovedBy":"`+adminU) {
+			t.Fatalf("detail: %s", out)
+		}
 		for _, what := range []string{"approve", "reject"} {
 			if code, out := decide(asAdmin, id, what, request, "salah"); code != 409 {
 				t.Fatalf("PIN approver %s = %d %s", what, code, out)

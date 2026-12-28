@@ -911,6 +911,9 @@ components:
         requestedBy: { type: string, format: uuid }
         requestedByName: { type: string }
         requestedAt: { type: string, format: date-time }
+        createdBy: { type: string, description: Who created the transfer. They may not approve. }
+        sentBy: { type: string, description: Who sent it. They may not approve. }
+        pinApprovedBy: { type: string, description: "Who typed the PIN for a tablet count. They may neither approve nor reject, like the counter." }
         reason: { type: string }
         items:
           type: array

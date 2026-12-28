@@ -46,6 +46,9 @@ const transferObj = `json_build_object(
                   FROM store_returns sr WHERE sr.transfer_id = t.id),
   'pendingReceive', (SELECT json_build_object('id', rr.id, 'requestedBy', rr.requested_by,
      'requestedByName', ru.display_name, 'requestedAt', rr.requested_at,
+     'createdBy', t.created_by, 'pinApprovedBy', rr.received_by,
+     'sentBy', (SELECT m.actor FROM stock_movements m
+                 WHERE m.ref_type='transfer' AND m.ref_id=t.id AND m.kind='transfer_out' LIMIT 1),
      'reason', rr.discrepancy_reason, 'items', rr.items)
      FROM transfer_receive_requests rr LEFT JOIN users ru ON ru.id = rr.requested_by
      WHERE rr.transfer_id = t.id AND rr.status = 'pending_approval' AND t.status = 'in_transit'),

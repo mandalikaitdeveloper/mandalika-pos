@@ -4871,6 +4871,12 @@ export interface components {
             requestedByName?: string;
             /** Format: date-time */
             requestedAt: string;
+            /** @description Who created the transfer. They may not approve. */
+            createdBy?: string;
+            /** @description Who sent it. They may not approve. */
+            sentBy?: string;
+            /** @description Who typed the PIN for a tablet count. They may neither approve nor reject, like the counter. */
+            pinApprovedBy?: string;
             reason: string;
             /** @description One row per product and size. */
             items: components["schemas"]["TransferPendingReceiveItem"][];
