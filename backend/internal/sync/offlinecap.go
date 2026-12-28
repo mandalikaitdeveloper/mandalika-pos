@@ -92,8 +92,10 @@ func capVerdict(typ string, env Envelope, arrival time.Time, key []byte) (refuse
 }
 
 // saleServerTime is when the sale happened on the server's clock, for comparing it with a stock
-// count. With a verified contact and an offline duration it does not depend on the tablet's clock;
-// otherwise it is the bounded or the tablet's time, never after arrival.
+// count. With a verified contact and an offline duration it does not depend on what the tablet's
+// clock says, only on how far that clock ran since the contact (a clock changed in between shifts
+// the result, within contact and arrival). Otherwise it is the bounded or the tablet's time, never
+// after arrival.
 func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Time {
 	if ev.LOK && ev.HasE {
 		t := ev.L.Add(ev.E)
