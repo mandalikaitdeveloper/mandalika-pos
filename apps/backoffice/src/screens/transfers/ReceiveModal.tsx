@@ -144,7 +144,7 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
                     className={`${fieldClass} py-1.5`}
                   />
                   {diff !== 0 && (
-                    <span className={`text-[11px] font-bold ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>
+                    <span className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>
                       {diff > 0 ? `+${diff}` : diff}
                     </span>
                   )}

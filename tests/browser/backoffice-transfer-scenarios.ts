@@ -1,7 +1,7 @@
 // Fase D3b: Kirim and Batalkan on a transfer ask first, and a confirm calls the write once with one Idempotency-Key
 // (synthetic API, no real backend).
 import type { ScenarioPage } from './fixture'
-import { openBackoffice } from './fixture'
+import { deepLink, openBackoffice } from './fixture'
 import { BO_SHOT_VIEWPORTS, captureShot } from './shots'
 
 const OUTLET = '00000000-0000-4000-8f6b-0000000000a1'
@@ -156,5 +156,175 @@ export const transferConfirmFlow = async (page: ScenarioPage) => {
   check(calls.filter((c) => c.action === 'receive').length === 1, 'one receive call')
   results.push({ step: 'forced-receipt-asks-first' })
 
+  await outletManagersPart(page, results)
+  await waitingDifferencePart(page, results)
   return results
+}
+
+// ── Between two outlets: each side gets its own buttons, and a difference waits for a second person ──
+
+const SOURCE = '00000000-0000-4000-8f6b-0000000000b2'
+const OTHER = '00000000-0000-4000-8f6b-0000000000c3'
+const PAIR_ID = '00000000-0000-4000-8f6b-0000000000d2'
+const PAIR = 'TRF-DUA-1'
+const WIDTHS = ['bo-1024', 'bo-desktop'] as const
+
+const manager = (id: string, outletId: string) =>
+  ({ id, displayName: 'Manajer Uji', role: 'manager', outletId, outletIds: [outletId], allOutlets: false, permissions: ['manage_inventory'] })
+
+interface Pair {
+  user: ReturnType<typeof manager>
+  status: Status
+  waiting: boolean
+  refuseSend: boolean
+  decisions: Array<{ what: string; key: string | null; body: { requestId: string; note?: string } }>
+}
+
+async function mockPair(page: ScenarioPage) {
+  const state: Pair = { user: manager('m-source', SOURCE), status: 'draft', waiting: false, refuseSend: false, decisions: [] }
+  const pair = () => ({
+    id: PAIR_ID, transferNo: PAIR, status: state.status, createdAt: '2026-01-03T05:00:00Z',
+    source: { kind: 'outlet', id: SOURCE, name: 'MV Asal Cabang Serpong' }, dest: { kind: 'outlet', id: OUTLET, name: 'MV Tujuan Cabang Bekasi' },
+    items: [{ productId: 'p1', productName: 'Parfum A Eau de Parfum', variantSize: '30ml', sentQty: 4 }],
+    ...(state.waiting ? { pendingReceive: {
+      id: 'req-1', requestedBy: 'u-counter', requestedByName: 'Penghitung', createdBy: 'u-creator', sentBy: 'u-sender',
+      requestedAt: '2026-01-03T06:00:00Z', reason: 'Satu botol pecah di jalan',
+      items: [{ productId: 'p1', variantSize: '30ml', sentQty: 4, receivedQty: 3 }],
+    } } : {}),
+  })
+  await page.unrouteAll({ behavior: 'wait' })
+  await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.includes('/auth/')) return route.fulfill({ json: { data: { access: 'SYNTHETIC-NON-TOKEN', refresh: 'SYNTHETIC-NON-TOKEN', user: state.user } } })
+    if (path.endsWith('/outlets')) return route.fulfill({ json: { data: [
+      { id: OUTLET, name: 'MV Tujuan Cabang Bekasi', isActive: true }, { id: SOURCE, name: 'MV Asal Cabang Serpong', isActive: true }, { id: OTHER, name: 'MV Lain', isActive: true },
+    ] } })
+    if (path.endsWith('/warehouses')) return route.fulfill({ json: { data: [{ id: 'w1', name: 'Gudang Pusat', isActive: true }] } })
+    if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: { ...settings, inventoryApprovalRequired: true } } })
+    if (path.endsWith('/inventory/approvals')) {
+      const rows = state.waiting ? [{
+        type: 'transfer_receive', id: PAIR_ID, number: PAIR, locationType: 'outlet', locationId: OUTLET, locationName: 'MV Tujuan Cabang Bekasi',
+        requestedBy: 'u-counter', requestedByName: 'Penghitung', at: '2026-01-03T06:00:00Z', lines: 1, netDelta: -1,
+      }] : []
+      return route.fulfill({ json: { data: rows, pendingCount: rows.length, meta: { total: rows.length, page: 1, limit: 25 } } })
+    }
+    if (path.endsWith(`/transfers/${PAIR_ID}`) && request.method() === 'GET') return route.fulfill({ json: { data: pair() } })
+    const decision = /\/receive\/(approve|reject)$/.exec(path)
+    if (decision && request.method() === 'POST') {
+      state.decisions.push({ what: decision[1], key: request.headers()['idempotency-key'] ?? null, body: request.postDataJSON() })
+      state.waiting = false
+      if (decision[1] === 'approve') state.status = 'completed'
+      return route.fulfill({ json: { data: { ok: true } } })
+    }
+    if (path.endsWith(`/transfers/${PAIR_ID}/send`)) {
+      if (state.refuseSend) return route.fulfill({ status: 403, json: { error: 'Hanya outlet asal yang bisa mengirim transfer ini.' } })
+      state.status = 'in_transit'
+      return route.fulfill({ json: { data: { ok: true } } })
+    }
+    return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
+  })
+  return state
+}
+
+const button = (page: ScenarioPage, name: string) => page.getByRole('button', { name, exact: true })
+
+async function openPair(page: ScenarioPage) {
+  await openBackoffice(page)
+  await deepLink(page, `#/inventori/transfer/${PAIR_ID}`)
+  await page.getByRole('heading', { name: PAIR }).waitFor()
+}
+
+async function outletManagersPart(page: ScenarioPage, results: object[]) {
+  const state = await mockPair(page)
+
+  // (g) the manager of the source sends and takes back, and reads who receives
+  await openPair(page)
+  await button(page, 'Kirim').waitFor()
+  state.refuseSend = true
+  await button(page, 'Kirim').click()
+  const sendDialog = page.getByRole('alertdialog', { name: `Kirim transfer ${PAIR}?` })
+  await sendDialog.getByRole('button', { name: 'Kirim transfer', exact: true }).click()
+  await sendDialog.getByText('Hanya outlet asal yang bisa mengirim transfer ini.').waitFor()
+  await sendDialog.getByRole('button', { name: 'Batal', exact: true }).click()
+  state.status = 'in_transit'
+  await openPair(page)
+  await page.getByText('Menunggu diterima oleh MV Tujuan Cabang Bekasi.').waitFor()
+  check(await button(page, 'Batalkan').isVisible(), 'the source may take the goods back')
+  check(await button(page, 'Terima paksa').count() === 0, 'the source does not receive')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'transfer-sumber', WIDTHS)
+  results.push({ step: 'source-manager' })
+
+  // the new transfer form: sources are warehouses and the own outlet; a warehouse sends only to it
+  await deepLink(page, '#/inventori/transfer/baru')
+  const source = page.getByLabel('Sumber', { exact: true })
+  const dest = page.getByLabel('Tujuan', { exact: true })
+  await source.locator('option', { hasText: 'MV Asal' }).waitFor({ state: 'attached' })
+  check((await source.locator('option').allTextContents()).join('|') === 'Pilih sumber…|Gudang · Gudang Pusat|Outlet · MV Asal Cabang Serpong', 'the covered outlet and the warehouse are the sources')
+  await source.selectOption(`warehouse:w1`)
+  check((await dest.locator('option').allTextContents()).join('|') === 'Pilih tujuan…|Outlet · MV Asal Cabang Serpong', 'from a warehouse only the covered outlet')
+  await page.getByText('Sumber hanya outlet yang Anda kelola atau gudang.').waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'transfer-baru', WIDTHS)
+  results.push({ step: 'form-offers-covered' })
+
+  // (h) the manager of the destination receives, and reads who sends
+  state.user = manager('m-dest', OUTLET)
+  state.status = 'draft'
+  await openPair(page)
+  await page.getByText('Menunggu dikirim oleh MV Asal Cabang Serpong.').waitFor()
+  check(await button(page, 'Kirim').count() === 0, 'the destination does not send')
+  state.status = 'in_transit'
+  await openPair(page)
+  await button(page, 'Terima paksa').waitFor()
+  check(await button(page, 'Batalkan').count() === 0, 'the destination does not take back what was sent')
+  await button(page, 'Terima paksa').click()
+  await page.getByLabel(/Qty diterima Parfum A/).fill('3')
+  await page.getByText('Selisih perlu disetujui orang lain. Stok masuk setelah disetujui.').waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'transfer-terima-selisih', WIDTHS)
+  results.push({ step: 'destination-manager' })
+}
+
+async function waitingDifferencePart(page: ScenarioPage, results: object[]) {
+  const state = await mockPair(page)
+  state.status = 'in_transit'
+  state.waiting = true
+
+  // (i) the counter reads why, on the transfer and in the queue, and gets no decision
+  state.user = manager('u-counter', OUTLET)
+  await openPair(page)
+  await page.getByText('Anda menghitung penerimaan ini.', { exact: false }).waitFor()
+  check(await button(page, 'Batalkan').count() === 0 && await button(page, 'Terima paksa').count() === 0, 'a waiting transfer is neither received nor cancelled')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'transfer-menunggu', WIDTHS)
+  await deepLink(page, '#/persetujuan-stok')
+  await button(page, PAIR).click()
+  const panel = page.getByRole('dialog')
+  await panel.getByText('Anda menghitung penerimaan ini.', { exact: false }).waitFor()
+  check(await panel.getByRole('button', { name: 'Setujui', exact: true }).count() === 0, 'no Setujui for the counter')
+  check(await panel.getByRole('button', { name: 'Tolak', exact: true }).count() === 0, 'no Tolak for the counter')
+  results.push({ step: 'counter-reads-why' })
+
+  // (j) another approver rejects with a note, then approves the next count; each names the count looked at
+  state.user = manager('u-approver', OUTLET)
+  await openPair(page)
+  await button(page, 'Buka Persetujuan Stok').click()
+  await button(page, PAIR).click()
+  await panel.getByText('Satu botol pecah di jalan').waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'persetujuan-transfer', [...WIDTHS, 'bo-phone'])
+  await panel.getByRole('button', { name: 'Tolak', exact: true }).click()
+  await panel.getByText('Transfer kembali dalam perjalanan dan dapat diterima ulang.').waitFor()
+  await panel.getByLabel('Alasan penolakan').fill('Hitung ulang')
+  await panel.getByRole('button', { name: 'Ya, tolak' }).click()
+  await page.getByText(`${PAIR} ditolak.`).waitFor()
+  state.waiting = true
+  await page.reload()
+  await button(page, PAIR).click()
+  await panel.getByRole('button', { name: 'Setujui', exact: true }).click()
+  await panel.getByText('Stok tujuan bertambah sesuai jumlah diterima.').waitFor()
+  await panel.getByRole('button', { name: 'Ya, setujui' }).dblclick()
+  await page.getByText(`${PAIR} disetujui.`).waitFor()
+  const [rejected, approved] = state.decisions
+  check(state.decisions.length === 2 && rejected.what === 'reject' && rejected.body.note === 'Hitung ulang' && approved.what === 'approve',
+    `one reject and one approve, got ${JSON.stringify(state.decisions)}`)
+  check(rejected.body.requestId === 'req-1' && approved.body.requestId === 'req-1' && !!approved.key && approved.key !== rejected.key, 'each decision names the count and has its own key')
+  results.push({ step: 'approver-rejects-and-approves' })
 }
