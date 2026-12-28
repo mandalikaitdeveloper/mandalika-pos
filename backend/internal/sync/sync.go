@@ -360,12 +360,16 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 		if err != nil {
 			return fail(err)
 		}
-		evalTime, skew := boundSaleTime(readEvidence(env, e.now(), e.ContactKey), p.ClientCreatedAt, e.now())
+		arrival := e.now()
+		ev := readEvidence(env, arrival, e.ContactKey)
+		evalTime, skew := boundSaleTime(ev, p.ClientCreatedAt, arrival)
 		if skew {
 			slog.Warn("sale clock disagrees with offline evidence; promo/loyalty evaluated at a bounded time",
 				"idempotencyKey", it.IdempotencyKey, "deviceId", env.DeviceID)
 		}
 		in := p.createInput(c, it.IdempotencyKey, shiftID, evalTime, skew)
+		soldAt := saleServerTime(ev, p.ClientCreatedAt, arrival)
+		in.ServerSaleTime = &soldAt
 		if shiftID == "" {
 			in.ShiftID, in.PendingShiftOpenKey = c.EnvelopeShiftID, c.PendingShiftOpenKey
 		}

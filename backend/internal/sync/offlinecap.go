@@ -91,6 +91,29 @@ func capVerdict(typ string, env Envelope, arrival time.Time, key []byte) (refuse
 	return false, inconsistent
 }
 
+// saleServerTime is when the sale happened on the server's clock, for comparing it with a stock
+// count. With a verified contact and an offline duration it does not depend on the tablet's clock;
+// otherwise it is the bounded or the tablet's time, never after arrival.
+func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Time {
+	if ev.LOK && ev.HasE {
+		t := ev.L.Add(ev.E)
+		if t.Before(ev.L) {
+			t = ev.L
+		}
+		if t.After(arrival) {
+			t = arrival
+		}
+		return t
+	}
+	if t, _ := boundSaleTime(ev, c, arrival); t != nil {
+		return *t
+	}
+	if c != nil && !c.After(arrival) {
+		return *c
+	}
+	return arrival
+}
+
 // boundSaleTime bounds the time promo and loyalty rules evaluate at (A05). It never
 // changes the stored client_created_at; it returns the evaluation time to use (nil =
 // keep the client's) and whether the clock disagreed with the evidence.

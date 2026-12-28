@@ -86,6 +86,7 @@ type Document struct {
 	Actor        string // optional
 	DeviceID     string // optional
 	OccurredAt   time.Time
+	SoldAt       time.Time // sales: the time of sale on the server's clock; zero = not known (NULL)
 	Lines        []Line
 }
 
@@ -298,8 +299,8 @@ func insertDocument(ctx context.Context, tx pgx.Tx, doc Document, lines []Line) 
 const insertMovementSQL = `
 INSERT INTO stock_movements (id, document_id, dedupe_key, kind, location_type, location_id,
   product_id, variant_id, variant_size, qty, qty_before, qty_after, ref_type, ref_id,
-  ref_number, ref_line, actor, device_id, occurred_at, flags, refund_of_movement_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,(SELECT m.id FROM stock_movements m WHERE m.id = $21::uuid))
+  ref_number, ref_line, actor, device_id, occurred_at, flags, refund_of_movement_id, sold_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,(SELECT m.id FROM stock_movements m WHERE m.id = $21::uuid),$22)
 ON CONFLICT (dedupe_key) DO NOTHING`
 
 // insertLines sends the lines plus the part's outbox enqueue as one batch (enqueue
@@ -316,7 +317,7 @@ func insertLines(ctx context.Context, tx pgx.Tx, doc Document, docID string, lin
 			l.ProductID, nullable(l.VariantID), l.VariantSize, l.Qty, l.QtyBefore, l.QtyAfter,
 			doc.RefType, nullable(doc.RefID), nullable(doc.RefNumber), nullable(l.RefLine),
 			nullable(doc.Actor), nullable(doc.DeviceID), doc.OccurredAt, flags,
-			nullable(l.RefundOfMovementID))
+			nullable(l.RefundOfMovementID), nullableTime(doc.SoldAt))
 	}
 	batch.Queue(enqueueOutboxSQL, ob.args()...)
 	br := tx.SendBatch(ctx, batch)
@@ -350,6 +351,14 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
+}
+
+// nullableTime maps the zero time to SQL NULL.
+func nullableTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }
 
 const (

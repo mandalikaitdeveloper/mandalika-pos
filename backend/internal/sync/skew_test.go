@@ -38,3 +38,36 @@ func TestBoundSaleTime(t *testing.T) {
 		})
 	}
 }
+
+// saleServerTime places a sale on the server's clock, whatever the tablet's clock says.
+func TestSaleServerTime(t *testing.T) {
+	A := capA
+	L := A.Add(-10 * time.Hour)
+	seen := offlineEvidence{Any: true, LOK: true, L: L, HasE: true, E: time.Hour}
+	cases := []struct {
+		name string
+		ev   offlineEvidence
+		c    *time.Time
+		want time.Time
+	}{
+		{"tablet clock 20 minutes ahead", seen, tp(L.Add(80 * time.Minute)), L.Add(time.Hour)},
+		{"tablet clock 20 minutes behind", seen, tp(L.Add(40 * time.Minute)), L.Add(time.Hour)},
+		{"no tablet time", seen, nil, L.Add(time.Hour)},
+		{"negative offline time: not before the contact", offlineEvidence{LOK: true, L: L, HasE: true, E: -time.Hour}, tp(L), L},
+		{"offline time past arrival: arrival", offlineEvidence{LOK: true, L: L, HasE: true, E: 30 * time.Hour}, tp(A), A},
+		{"contact without offline time: tablet time in the window", offlineEvidence{LOK: true, L: L}, tp(L.Add(time.Hour)), L.Add(time.Hour)},
+		{"contact without offline time: tablet time before the contact", offlineEvidence{LOK: true, L: L}, tp(L.Add(-48 * time.Hour)), L},
+		{"no contact: tablet time", offlineEvidence{Any: true, HasE: true, E: time.Hour}, tp(A.Add(-3 * time.Hour)), A.Add(-3 * time.Hour)},
+		{"no evidence: tablet time", offlineEvidence{}, tp(A.Add(-72 * time.Hour)), A.Add(-72 * time.Hour)},
+		{"no evidence, future tablet time", offlineEvidence{}, tp(A.Add(48 * time.Hour)), A},
+		{"no evidence, slightly future tablet time", offlineEvidence{}, tp(A.Add(time.Minute)), A},
+		{"no evidence, no tablet time", offlineEvidence{}, nil, A},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := saleServerTime(tc.ev, tc.c, A); !got.Equal(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

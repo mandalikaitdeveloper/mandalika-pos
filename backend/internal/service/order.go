@@ -164,7 +164,10 @@ type CreateOrderInput struct {
 	// ClientCreated stays the recorded fact; EvalTime only changes the evaluation.
 	EvalTime  *time.Time
 	ClockSkew bool
-	Offline   bool
+	// ServerSaleTime is set by the sync batch only: the time of sale on the server's clock, stored on
+	// the sale's stock movements for comparing it with stock counts. nil = the sale happens now.
+	ServerSaleTime *time.Time
+	Offline        bool
 }
 
 // pickSaleTime is the time promo and loyalty rules evaluate at: the bounded EvalTime,

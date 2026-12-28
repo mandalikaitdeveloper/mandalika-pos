@@ -135,12 +135,16 @@ func recordSaleMovements(ctx context.Context, tx pgx.Tx, orderID, orderNumber st
 	if at.IsZero() {
 		at = time.Now() // a sale that succeeds today must not fail the ledger's occurred_at check
 	}
+	soldAt := time.Now()
+	if in.ServerSaleTime != nil {
+		soldAt = *in.ServerSaleTime
+	}
 	_, err = ledger.Record(ctx, tx, ledger.Document{
 		Key: "sale:" + orderID, Kind: ledger.KindSale,
 		LocationType: ledger.LocOutlet, LocationID: in.OutletID,
 		RefType: "order", RefID: orderID, RefNumber: orderNumber,
 		Actor: in.CashierID, DeviceID: in.DeviceID,
-		OccurredAt: at, Lines: lines,
+		OccurredAt: at, SoldAt: soldAt, Lines: lines,
 	})
 	if err != nil {
 		return fmt.Errorf("record sale movements: %w", err)
