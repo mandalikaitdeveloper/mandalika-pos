@@ -1,6 +1,9 @@
 package csvimport
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func iptr(n int) *int { return &n }
 
@@ -152,5 +155,29 @@ func TestPlanStockCountDigestChangesWhenBarcodesAreSwapped(t *testing.T) {
 	}
 	if a.Report.Summary.Digest == b.Report.Summary.Digest {
 		t.Fatal("a barcode swap puts the quantities on other lines: the digest must change")
+	}
+}
+
+func TestPlanStockCountCountsTheMovedLinesTheFileWouldChange(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	cat := countCatalog()
+	cat.Lines[0].Moved, cat.Lines[0].MovedSeq, cat.Lines[0].MovedQty, cat.Lines[0].LastMovedAt = true, 7, -2, at
+	// Line 1 moved too (countCatalog) but the file repeats its stored value.
+	p := PlanStockCount(Read([]byte("barcode,counted_qty\n111,8\n112,4\n222,1\n"), StockCountSpec), cat)
+	if p.Report.MovedLines != 1 {
+		t.Fatalf("movedLines %d, want 1", p.Report.MovedLines)
+	}
+	if r := p.Report.Rows[0]; r.MovedQty == nil || *r.MovedQty != -2 || r.LastMovedAt == nil || !r.LastMovedAt.Equal(at) {
+		t.Fatalf("row movement: %+v", r)
+	}
+	if r := p.Report.Rows[2]; r.MovedQty != nil || r.LastMovedAt != nil {
+		t.Fatalf("a line that did not move says nothing: %+v", r)
+	}
+	if s := p.Saves[0]; s.MovedSeq != 7 || !s.Moved {
+		t.Fatalf("save: %+v", s)
+	}
+	cat.Lines[0].MovedSeq = 9 // another movement on a line that had already moved
+	if d := PlanStockCount(Read([]byte("barcode,counted_qty\n111,8\n112,4\n222,1\n"), StockCountSpec), cat).Report.Summary.Digest; d == p.Report.Summary.Digest {
+		t.Fatal("digest must change with the last movement")
 	}
 }

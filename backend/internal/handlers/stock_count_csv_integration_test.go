@@ -543,4 +543,111 @@ func TestStockCountCsvPostgres(t *testing.T) {
 			t.Fatal("the replay wrote a second run")
 		}
 	})
+
+	t.Run("moved lines: the choice says when the shelf was scanned", func(t *testing.T) {
+		sold := 0
+		sell := func(qty int) {
+			t.Helper()
+			sold++
+			if _, _, _, err := svc.CreateOrder(ctx, service.CreateOrderInput{OutletID: outC, CashierID: adminU, CashierName: "CV",
+				IdempotencyKey: fmt.Sprintf("cv-sale-%d", sold), OrderUUID: fmt.Sprintf("00000000-0000-4000-8d20-%012d", sold),
+				OrderNumber: fmt.Sprintf("CV-%d", sold), PaymentMethod: "cash", AmountPaid: float64(1000 * qty),
+				Items: []service.OrderItem{{ProductID: prodA, ProductName: "CV A", VariantSize: "M", Price: 1000, Quantity: qty, Subtotal: float64(1000 * qty)}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		moved := func(name string) string {
+			t.Helper()
+			exec(`UPDATE stock_counts SET status='cancelled' WHERE status IN ('planned','in_progress','pending_approval') AND outlet_id=$1`, outC)
+			exec(`UPDATE outlet_variant_stock SET stock=10 WHERE outlet_id=$1`, outC)
+			id := newCount(name)
+			start(id)
+			sell(2)
+			return id
+		}
+		type movedReport struct {
+			Data struct {
+				FileSha256 string  `json:"fileSha256"`
+				Summary    summary `json:"summary"`
+				MovedLines int     `json:"movedLines"`
+				Rows       []struct {
+					MovedQty    *int    `json:"movedQty"`
+					LastMovedAt *string `json:"lastMovedAt"`
+				}
+			}
+		}
+		const file = "barcode,counted_qty\n9001,8\n9002,10\n"
+		prev := func(id string) movedReport {
+			t.Helper()
+			var out movedReport
+			_, raw := preview(tokImp, id, file)
+			if err := json.Unmarshal([]byte(raw), &out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		apply := func(id, choice string, p movedReport) (int, string) {
+			t.Helper()
+			s := p.Data.Summary
+			body := map[string]any{"csv": file, "dryRun": false, "fileSha256": p.Data.FileSha256,
+				"expectedSummary": map[string]any{"matched": s.Matched, "unknown": s.Unknown, "ambiguous": s.Ambiguous,
+					"notOnCount": s.NotOnCount, "uncounted": s.Uncounted, "changed": s.Changed, "digest": s.Digest}}
+			if choice != "" {
+				body["movedChoice"] = choice
+			}
+			code, _, out := call("POST", "/stock-counts/"+id+"/import", tokImp, nextKey(), body)
+			return code, out
+		}
+		line := func(id, col string) string {
+			return str(`SELECT COALESCE(`+col+`::text,'null') FROM stock_count_items WHERE stock_count_id=$1 AND variant_size='M'`, id)
+		}
+
+		id := moved("cv-after")
+		p := prev(id)
+		if p.Data.MovedLines != 1 || len(p.Data.Rows) != 2 || p.Data.Rows[0].MovedQty == nil || *p.Data.Rows[0].MovedQty != -2 ||
+			p.Data.Rows[0].LastMovedAt == nil || p.Data.Rows[1].MovedQty != nil {
+			t.Fatalf("preview: %+v", p.Data)
+		}
+		code, out := apply(id, "after_movement", p)
+		mustCode("after", 200, code, out)
+		if line(id, "baseline_qty") != "8" || line(id, "counted_seq") == "null" {
+			t.Fatalf("after: baseline %s seq %s", line(id, "baseline_qty"), line(id, "counted_seq"))
+		}
+		code, _, out = call("POST", "/stock-counts/"+id+"/complete", tokCre, nextKey(), nil)
+		mustCode("complete", 200, code, out)
+		if n := num(`SELECT stock FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2 AND variant_size='M'`, outC, prodA); n != 8 {
+			t.Fatalf("stock after: %d", n)
+		}
+
+		id = moved("cv-before")
+		code, out = apply(id, "before_movement", prev(id))
+		mustCode("before", 200, code, out)
+		if line(id, "baseline_qty") != "null" || line(id, "counted_seq") == "null" || actual(id, "M") != "8" {
+			t.Fatalf("before: baseline %s seq %s", line(id, "baseline_qty"), line(id, "counted_seq"))
+		}
+
+		id = moved("cv-skip")
+		code, out = apply(id, "skip", prev(id))
+		mustCode("skip", 200, code, out)
+		if actual(id, "M") != "null" || actual(id, "L") != "10" {
+			t.Fatalf("skip: M %s L %s", actual(id, "M"), actual(id, "L"))
+		}
+
+		id = moved("cv-none")
+		code, out = apply(id, "", prev(id))
+		mustCode("no choice", 200, code, out)
+		if line(id, "baseline_qty") != "null" || line(id, "counted_seq") != "null" || actual(id, "M") != "8" {
+			t.Fatalf("no choice must behave as before: seq %s", line(id, "counted_seq"))
+		}
+
+		id = moved("cv-stale")
+		p = prev(id)
+		sell(1) // another movement on a line that had already moved
+		code, out = apply(id, "after_movement", p)
+		if code != 409 || !strings.Contains(out, "import_stale") || actual(id, "M") != "null" {
+			t.Fatalf("stale: %d %s", code, out)
+		}
+		code, out = apply(id, "counted_later", prev(id))
+		mustCode("unknown choice", 400, code, out)
+	})
 }

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // KindStockCount is the scanner CSV upload of an in-progress stock count (inventory S4). The
@@ -76,6 +77,9 @@ type StockCountRow struct {
 	Previous    *int               `json:"previous,omitempty"`
 	Difference  *int               `json:"difference,omitempty"`
 	Warnings    []string           `json:"warnings"`
+	// MovedQty and LastMovedAt are set when the line's stock moved since the count started.
+	MovedQty    *int       `json:"movedQty,omitempty"`
+	LastMovedAt *time.Time `json:"lastMovedAt,omitempty"`
 }
 
 // StockCountReport is the one shape shared by preview, apply (200), 422 and replay.
@@ -89,8 +93,11 @@ type StockCountReport struct {
 	Issues     []Issue             `json:"issues"`
 	Rows       []StockCountRow     `json:"rows"`
 	Uncounted  []StockCountLineRef `json:"uncounted"`
-	RunID      string              `json:"runId,omitempty"`
-	AppliedAt  string              `json:"appliedAt,omitempty"`
+	// MovedLines counts the lines this file would change whose stock moved. Not part of Summary:
+	// a commit echoes the summary back and it must compare equal for every client.
+	MovedLines int    `json:"movedLines"`
+	RunID      string `json:"runId,omitempty"`
+	AppliedAt  string `json:"appliedAt,omitempty"`
 
 	errorRows int // rows with an error issue (not serialised; the planner's refusal signal)
 }
@@ -124,12 +131,15 @@ func (r StockCountReport) Redacted() StockCountReport {
 
 // StockCountLine is one line of the count as the planner sees it. Actual is the value
 // already stored (nil = not counted yet); Moved says the ledger recorded a movement of the
-// variant after the count started.
+// variant after the count started, MovedSeq the last of those movements, MovedQty their sum.
 type StockCountLine struct {
 	ProductID, VariantSize, ProductName, SKU string
 	Frozen                                   int
 	Actual                                   *int
 	Moved                                    bool
+	MovedSeq                                 int64
+	MovedQty                                 int
+	LastMovedAt                              time.Time
 	// HasBaseline: the line carries a per-line baseline from a manual save. A CSV save that changes
 	// the value clears it (the CSV measures against the count-start snapshot), so the preview flags it.
 	HasBaseline bool
@@ -148,6 +158,8 @@ type StockCountCatalog struct {
 type StockCountSave struct {
 	ProductID, VariantSize string
 	Qty                    int
+	Moved                  bool // the line's stock moved since the count started
+	MovedSeq               int64
 }
 
 // StockCountPlan is the outcome of planning a scanner file. Saves is every matched line (an
@@ -393,6 +405,9 @@ func planMatched(b *Builder, rep *StockCountReport, plan *StockCountPlan, ix *co
 	row.Expected, row.Difference, row.Previous = &expected, &diff, line.Actual
 	if line.Actual == nil || *line.Actual != g.qty {
 		rep.Summary.Changed++
+		if line.Moved {
+			rep.MovedLines++
+		}
 		if line.HasBaseline && line.Actual != nil {
 			row.Warnings = append(row.Warnings, WarnBaselineReplaced)
 			b.Issue(g.row, "barcode", SevWarning, WarnBaselineReplaced, "baseline input manual akan diganti snapshot awal opname", g.code)
@@ -400,9 +415,12 @@ func planMatched(b *Builder, rep *StockCountReport, plan *StockCountPlan, ix *co
 	}
 	if line.Moved {
 		row.Warnings = append(row.Warnings, WarnStockMovedSinceStart)
+		qty, at := line.MovedQty, line.LastMovedAt
+		row.MovedQty, row.LastMovedAt = &qty, &at
 		b.Issue(g.row, "barcode", SevWarning, WarnStockMovedSinceStart, "stok bergerak sejak opname dimulai", g.code)
 	}
-	plan.Saves = append(plan.Saves, StockCountSave{ProductID: line.ProductID, VariantSize: line.VariantSize, Qty: g.qty})
+	plan.Saves = append(plan.Saves, StockCountSave{ProductID: line.ProductID, VariantSize: line.VariantSize, Qty: g.qty,
+		Moved: line.Moved, MovedSeq: line.MovedSeq})
 }
 
 // listUncounted lists the count lines absent from the file that are still not counted. The
@@ -422,7 +440,7 @@ func listUncounted(rep *StockCountReport, cat StockCountCatalog, matched map[lin
 
 // planDigest hashes what a preview saw of every matched line: its stored counted value, whether it
 // carries a manual baseline, the quantity planned for it (so a catalog barcode swap changes the
-// digest), and whether stock moved since the count started. The commit recomputes
+// digest), and whether and up to which movement stock moved since the count started. The commit recomputes
 // it, so a manual save or a new movement between preview and commit is a stale preview even when the
 // counters are unchanged. Sorted by line, so the file's row order does not matter.
 func planDigest(cat StockCountCatalog, matched map[lineKey]int) string {
@@ -436,7 +454,7 @@ func planDigest(cat StockCountCatalog, matched map[lineKey]int) string {
 		if l.Actual != nil {
 			prev = strconv.Itoa(*l.Actual)
 		}
-		parts = append(parts, fmt.Sprintf("%s|%s|%s|%d|%t|%t", l.ProductID, l.VariantSize, prev, qty, l.HasBaseline, l.Moved))
+		parts = append(parts, fmt.Sprintf("%s|%s|%s|%d|%t|%t|%d", l.ProductID, l.VariantSize, prev, qty, l.HasBaseline, l.Moved, l.MovedSeq))
 	}
 	sort.Strings(parts)
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))

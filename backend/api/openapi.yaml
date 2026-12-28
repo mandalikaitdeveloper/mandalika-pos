@@ -2367,6 +2367,8 @@ components:
         stockAfter: { type: integer, nullable: true, description: "Live stock after the difference was applied at completion. Server-recorded." }
         reasonCode: { $ref: '#/components/schemas/InventoryReasonCode' }
         reasonText: { type: string, description: "Per-line reason set at submit; server-recorded." }
+        movementSeen: { type: integer, format: int64, description: "Request only, PUT of a running count. Send it (0 when none is known) to be asked about a line whose stock moved since the count started: the save is then refused with 409 count_line_moved unless countedWhen answers for exactly that movement." }
+        countedWhen: { type: string, enum: [before_movement, after_movement], description: "Request only, with movementSeen. after_movement compares the number with stock now, before_movement with the stock at the start." }
     StockCount:
       type: object
       required: [id, name, status, type, items, createdBy, createdAt]
@@ -2742,6 +2744,26 @@ components:
           type: array
           nullable: true
           items: { $ref: '#/components/schemas/StockCountItem' }
+    StockCountConflictResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        data:
+          type: object
+          required: [code]
+          properties:
+            code: { type: string, enum: [count_line_moved] }
+            lines: { type: array, items: { $ref: '#/components/schemas/StockCountMovedLine' } }
+    StockCountMovedLine:
+      type: object
+      required: [productId, variantSize, movedQty, lastMovedAt, movementSeq]
+      properties:
+        productId: { type: string }
+        variantSize: { type: string }
+        movedQty: { type: integer, description: Net stock change since the count started. }
+        lastMovedAt: { type: string, format: date-time, description: "When the last movement happened; for a sale, when it was sold." }
+        movementSeq: { type: integer, format: int64, description: Send back as movementSeen with the answer. }
     StockCountCompleteInput:
       type: object
       properties:
@@ -4828,14 +4850,16 @@ components:
         previous: { type: integer, description: "The counted value this upload overwrites, when the line was already counted." }
         difference: { type: integer, description: Counted minus expected. }
         warnings: { type: array, items: { $ref: '#/components/schemas/StockCountImportWarning' } }
+        movedQty: { type: integer, description: "Net stock change of the line since the count started; absent when it did not move." }
+        lastMovedAt: { type: string, format: date-time, description: When the line's last movement happened. }
     StockCountImportSummary:
       type: object
       description: >
         Counters of one count import. All are exact (not capped like rows). The commit's
         expectedSummary is this object from the preview; the server recomputes it and answers 409
         import_stale when any counter or the digest differs. The digest is a server-computed sha256 over
-        every matched line's stored counted value, whether it carries a manual baseline, and whether stock
-        moved since the count started, so a manual save or a new stock movement between preview and commit
+        every matched line's stored counted value, whether it carries a manual baseline, and the last stock
+        movement since the count started, so a manual save or a new stock movement between preview and commit
         is stale even when the counters are equal.
       required: [matched, unknown, ambiguous, notOnCount, uncounted, changed, digest]
       properties:
@@ -4856,6 +4880,7 @@ components:
         dryRun: { type: boolean }
         fileSha256: { type: string, description: 'the preview hash; required when dryRun=false' }
         expectedSummary: { $ref: '#/components/schemas/StockCountImportSummary' }
+        movedChoice: { type: string, enum: [before_movement, after_movement, skip], description: "When the shelf of the moved lines was scanned; skip stores nothing for them. Absent: they are compared with the stock at the start, without the line being marked as counted at a known moment." }
     StockCountImportReport:
       type: object
       required: [kind, delimiter, fileSha256, totalRows, summary, fileIssues, issues, rows, uncounted]
@@ -4869,6 +4894,7 @@ components:
         issues: { type: array, description: 'every error and warning, capped at 5000', items: { $ref: '#/components/schemas/ImportIssue' } }
         rows: { type: array, description: 'first 500 rows only (counts are exact)', items: { $ref: '#/components/schemas/StockCountImportRow' } }
         uncounted: { type: array, description: Count lines absent from the file and never counted; they stay uncounted., items: { $ref: '#/components/schemas/StockCountImportLineRef' } }
+        movedLines: { type: integer, description: "Lines this file would change whose stock moved since the count started." }
         runId: { type: string }
         appliedAt: { type: string }
     StockCountImportReportResponse:
@@ -7650,7 +7676,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OkResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: "action not allowed in this status, another count at the location is in progress, or lock conflict (retryable)" }
+        '409':
+          description: >
+            action not allowed in this status, another count at the location is in progress, or lock conflict
+            (retryable). With data.code count_line_moved nothing was saved: a line that sent movementSeen needs
+            countedWhen.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockCountConflictResponse' }
     get:
       operationId: getStockCount
       tags: [sales]

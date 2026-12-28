@@ -122,6 +122,12 @@ type StockCountItem struct {
 	FrozenQty  int  `json:"frozenQty"`
 	ActualQty  *int `json:"actualQty"`
 	Difference *int `json:"difference"`
+	// MovementSeen and CountedWhen answer the moved-line question of a PUT (count_moves.go). Both
+	// omitempty: the completion's idempotency payload holds these items.
+	MovementSeen *int64 `json:"movementSeen,omitempty"`
+	CountedWhen  string `json:"countedWhen,omitempty"`
+	// answer is the accepted answer of a moved line; only the server sets it.
+	answer string
 }
 
 type StockCountCreate struct {
@@ -280,6 +286,9 @@ func validateCountItems(items []StockCountItem) error {
 			return fmt.Errorf("produk %s (%s) muncul lebih dari sekali", i.ProductName, i.VariantSize)
 		}
 		seen[k] = true
+		if err := validateCountedWhen(i); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -402,7 +411,9 @@ func refreezeCount(ctx context.Context, t pgx.Tx, id string, loc countLoc) error
 // captureBaseline is true for per-line saves: a changed value records the live
 // stock at that moment as the line's baseline and stamps counted_at, and counted_seq
 // (the item's last stock movement, read by the same statement so the two agree). A line
-// whose value is unchanged keeps all of them; a cleared line drops them. Lines
+// whose value is unchanged keeps all of them; a cleared line drops them. A moved line's answer
+// overrides captureBaseline: after_movement captures, before_movement keeps counted_seq and
+// counted_at but no baseline, so the line is compared with the stock at the start. Lines
 // first set at completion get no baseline and fall back to frozen_qty. Callers pass the saving actor; the
 // 'updated' event is written here so no save path can skip it.
 func saveCountLines(ctx context.Context, t pgx.Tx, id string, loc countLoc, items []StockCountItem, captureBaseline bool, actor string) error {
@@ -425,7 +436,7 @@ func saveCountLinesAs(ctx context.Context, t pgx.Tx, id string, loc countLoc, it
 		                    ELSE NULL END,
 		counted_seq = CASE WHEN $4::int IS NULL THEN NULL
 		                   WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN counted_seq
-		                   WHEN $5::boolean THEN (SELECT COALESCE(max(m.seq),0) FROM stock_movements m
+		                   WHEN $8::boolean THEN (SELECT COALESCE(max(m.seq),0) FROM stock_movements m
 		                         WHERE m.location_type=$7::text AND m.location_id=$6::uuid AND m.product_id=$2::uuid AND m.variant_size=$3::text)
 		                   ELSE NULL END,
 		counted_at = CASE WHEN $4::int IS NULL THEN NULL
@@ -434,7 +445,14 @@ func saveCountLinesAs(ctx context.Context, t pgx.Tx, id string, loc countLoc, it
 		actual_qty = $4::int
 		WHERE stock_count_id=$1::uuid AND product_id=$2::uuid AND variant_size=$3::text`
 	for _, i := range items {
-		ct, e := t.Exec(ctx, q, id, i.ProductID, i.VariantSize, i.ActualQty, captureBaseline, lid, string(lt))
+		live, weighed := captureBaseline, captureBaseline
+		switch i.answer {
+		case countedAfterMovement:
+			live, weighed = true, true
+		case countedBeforeMovement:
+			live, weighed = false, true
+		}
+		ct, e := t.Exec(ctx, q, id, i.ProductID, i.VariantSize, i.ActualQty, live, lid, string(lt), weighed)
 		if e != nil {
 			return e
 		}
@@ -511,7 +529,7 @@ func (r *Repo) updateStockCount(ctx context.Context, id, outletID, actor string,
 				return e
 			}
 		} else {
-			if e := saveCountLines(ctx, t, id, c.loc, u.Items, true, actor); e != nil {
+			if e := saveTypedLines(ctx, t, id, c.loc, u.Items, actor); e != nil {
 				return e
 			}
 		}

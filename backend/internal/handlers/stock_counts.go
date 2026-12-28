@@ -51,6 +51,8 @@ func (h *Handlers) GoLiveCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.GoLiveCheckResponse{Data: v})
 }
 
+const msgCountLineMoved = "Stok baris ini bergerak sejak opname dimulai. Pilih kapan rak dihitung, atau hitung ulang."
+
 func (h *Handlers) UpdateStockCount(w http.ResponseWriter, r *http.Request) {
 	body, ok := decodeWrite[write.StockCountUpdate](w, r)
 	if !ok {
@@ -60,6 +62,12 @@ func (h *Handlers) UpdateStockCount(w http.ResponseWriter, r *http.Request) {
 	// No outlet guard — the repo (lockCount) authorizes: outlet counts must match
 	// the caller's outlet; warehouse counts need manage_inventory too.
 	err := h.Write.UpdateStockCountBy(r.Context(), chi.URLParam(r, "id"), c.outletID, callerUserID(r), warehouseCountAccess(r), body)
+	var moved *write.CountLineMovedError
+	if errors.As(err, &moved) { // before countConflict: this 409 carries the lines
+		writeJSON(w, http.StatusConflict, map[string]any{"error": msgCountLineMoved,
+			"data": map[string]any{"code": "count_line_moved", "lines": moved.Lines}})
+		return
+	}
 	if countConflict(w, r, err) {
 		return
 	}

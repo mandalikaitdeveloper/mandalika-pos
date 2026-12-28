@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"testing"
@@ -759,6 +760,140 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		want("sold_at", count(`SELECT count(*) FROM stock_movements WHERE product_id=$1 AND kind='sale' AND sold_at BETWEEN now()-interval '1 minute' AND now()`, p), 1)
+	})
+
+	// typed saves one line the way the Backoffice does: movementSeen is always sent.
+	typed := func(id, pid string, actual int, seen int64, when string) error {
+		item := countLine(pid, n(actual))
+		item.MovementSeen, item.CountedWhen = &seen, when
+		return wr.UpdateStockCountBy(ctx, id, outlet, user, false, write.StockCountUpdate{Items: []write.StockCountItem{item}})
+	}
+	// wantMoved expects the question about one moved line and returns it.
+	wantMoved := func(err error, pid string, qty int) write.CountLineMoved {
+		cur.Helper()
+		var moved *write.CountLineMovedError
+		if !errors.As(err, &moved) || len(moved.Lines) != 1 || moved.Lines[0].ProductID != pid || moved.Lines[0].MovedQty != qty ||
+			moved.Lines[0].MovementSeq <= 0 || moved.Lines[0].LastMovedAt.IsZero() {
+			cur.Fatalf("want the line to be refused as moved, got %v", err)
+		}
+		return moved.Lines[0]
+	}
+	actualOf := func(id, pid string) string {
+		cur.Helper()
+		return str(`SELECT coalesce(actual_qty::text,'null') FROM stock_count_items WHERE stock_count_id=$1 AND product_id=$2`, id, pid)
+	}
+
+	sub("typed: a moved line is saved only with an answer", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		q := wantMoved(typed(id, p, 10, 0, ""), p, -2)
+		if actualOf(id, p) != "null" {
+			t.Fatal("a refused save stores nothing")
+		}
+		// An answer for an older movement than the current one is no answer.
+		wantOK(late(p, 1))
+		again := wantMoved(typed(id, p, 10, q.MovementSeq, "before_movement"), p, -3)
+		if err := typed(id, p, 10, again.MovementSeq, "before_movement"); err != nil {
+			t.Fatal(err)
+		}
+		want("counted_seq", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1 AND baseline_qty IS NULL
+			AND counted_seq=$2 AND counted_at IS NOT NULL`, id, again.MovementSeq), 1)
+		complete(id)
+		want("stock", stockOf(p), 7)
+		want("marks", marks(p), 0)
+	})
+
+	sub("typed: counted after the movement compares with stock now", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		q := wantMoved(typed(id, p, 8, 0, ""), p, -2)
+		if err := typed(id, p, 8, q.MovementSeq, "after_movement"); err != nil {
+			t.Fatal(err)
+		}
+		complete(id)
+		want("stock", stockOf(p), 8)
+		want("marks", marks(p), 0)
+	})
+
+	sub("typed: before the movement still marks a sale sold before the start", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		wantOK(early(p, 2))
+		q := wantMoved(typed(id, p, 10, 0, ""), p, -2)
+		if err := typed(id, p, 10, q.MovementSeq, "before_movement"); err != nil {
+			t.Fatal(err)
+		}
+		complete(id)
+		want("open marks", openOn(p, id), 1)
+	})
+
+	sub("typed: unmoved, unchanged and cleared lines are not asked about", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		if err := typed(id, p, 10, 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		wantOK(late(p, 1))
+		if err := typed(id, p, 10, 0, ""); err != nil {
+			t.Fatalf("an unchanged value: %v", err)
+		}
+		clear := countLine(p, nil)
+		zero := int64(0)
+		clear.MovementSeen = &zero
+		if err := wr.UpdateStockCountBy(ctx, id, outlet, user, false, write.StockCountUpdate{Items: []write.StockCountItem{clear}}); err != nil {
+			t.Fatalf("a cleared line: %v", err)
+		}
+		saveLine(id, p, n(10)) // without movementSeen, as an older Backoffice saves
+		if actualOf(id, p) != "10" {
+			t.Fatal("saved without the field")
+		}
+		for _, bad := range []struct {
+			seen *int64
+			when string
+		}{{&zero, "skip"}, {&zero, "later"}, {nil, "after_movement"}} {
+			item := countLine(p, n(9))
+			item.MovementSeen, item.CountedWhen = bad.seen, bad.when
+			err := wr.UpdateStockCountBy(ctx, id, outlet, user, false, write.StockCountUpdate{Items: []write.StockCountItem{item}})
+			if err == nil || actualOf(id, p) != "10" {
+				t.Errorf("countedWhen %q must be refused: %v", bad.when, err)
+			}
+		}
+		complete(id)
+	})
+
+	sub("typed: the answer of a moved line is a 409 with its movement", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		put := chi.NewRouter()
+		put.With(authWrap).Put("/stock-counts/{id}", h.UpdateStockCount)
+		body, _ := json.Marshal(map[string]any{"items": []any{map[string]any{"productId": p, "variantSize": "110ml", "actualQty": 10, "movementSeen": 0}}})
+		r := httptest.NewRequest("PUT", "/stock-counts/"+id, bytes.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		put.ServeHTTP(w, r)
+		var out struct {
+			Error string
+			Data  struct {
+				Code  string
+				Lines []map[string]any
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 409 || out.Data.Code != "count_line_moved" || len(out.Data.Lines) != 1 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		l := out.Data.Lines[0]
+		if l["productId"] != p || l["variantSize"] != "110ml" || l["movedQty"] != float64(-2) || l["lastMovedAt"] == nil || l["movementSeq"] == nil {
+			t.Fatalf("line: %v", l)
+		}
+		if out.Error != "Stok baris ini bergerak sejak opname dimulai. Pilih kapan rak dihitung, atau hitung ulang." {
+			t.Fatalf("message: %s", out.Error)
+		}
+		if err := wr.UpdateStockCountBy(ctx, id, outlet, user, false, write.StockCountUpdate{Status: "cancelled"}); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	sub("a warehouse count reads counted_seq from the warehouse's movements", func(t *testing.T) {

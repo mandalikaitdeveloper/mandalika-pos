@@ -74,6 +74,13 @@ func (h *Handlers) ImportStockCount(w http.ResponseWriter, r *http.Request) {
 	if body.FileName != nil {
 		req.FileName = *body.FileName
 	}
+	if body.MovedChoice != nil {
+		req.MovedChoice = string(*body.MovedChoice)
+	}
+	if !write.ValidMovedChoice(req.MovedChoice) {
+		httpx.Err(w, http.StatusBadRequest, "movedChoice tidak dikenal")
+		return
+	}
 	if !body.DryRun {
 		key, ok := commitKey(w, r)
 		if !ok {
