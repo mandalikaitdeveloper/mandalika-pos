@@ -147,8 +147,14 @@ func decideReceiveRequest(ctx context.Context, tx pgx.Tx, requestID, status, use
 	return err
 }
 
+// tookPartInReceipt reports whether the user handed in the count or typed the PIN for it on the
+// tablet.
+func (q receiveRequest) tookPartInReceipt(userID string) bool {
+	return strings.EqualFold(q.requestedBy, userID) || strings.EqualFold(q.receivedBy, userID)
+}
+
 // ApproveTransferReceiveTx books a waiting count inside the caller's transaction. The approver is
-// never the counter, the creator or the sender of the transfer.
+// never the counter, the PIN approver, the creator or the sender of the transfer.
 func (r *Repo) ApproveTransferReceiveTx(ctx context.Context, tx pgx.Tx, transferID, requestID, approverID, note string) error {
 	t, q, err := lockReceiveRequest(ctx, tx, transferID, requestID, approverID)
 	if err != nil {
@@ -161,7 +167,7 @@ func (r *Repo) ApproveTransferReceiveTx(ctx context.Context, tx pgx.Tx, transfer
 	if err != nil {
 		return err
 	}
-	if took || strings.EqualFold(q.requestedBy, approverID) {
+	if took || q.tookPartInReceipt(approverID) {
 		return ErrApprovalSelf
 	}
 	if err := decideReceiveRequest(ctx, tx, requestID, "approved", approverID, note); err != nil {
@@ -181,7 +187,7 @@ func (r *Repo) ApproveTransferReceiveTx(ctx context.Context, tx pgx.Tx, transfer
 }
 
 // RejectTransferReceiveTx declines a waiting count: no stock moves and the transfer can be
-// received again. The decider is an approver other than the counter.
+// received again. The decider is an approver other than the counter and the PIN approver.
 func (r *Repo) RejectTransferReceiveTx(ctx context.Context, tx pgx.Tx, transferID, requestID, userID, note string) error {
 	t, q, err := lockReceiveRequest(ctx, tx, transferID, requestID, userID)
 	if err != nil {
@@ -190,7 +196,7 @@ func (r *Repo) RejectTransferReceiveTx(ctx context.Context, tx pgx.Tx, transferI
 	if q.status != "pending_approval" {
 		return ErrApprovalNotPending
 	}
-	if strings.EqualFold(q.requestedBy, userID) {
+	if q.tookPartInReceipt(userID) {
 		return ErrApprovalSelf
 	}
 	if err := decideReceiveRequest(ctx, tx, requestID, "rejected", userID, note); err != nil {

@@ -1915,7 +1915,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting transfer count and book it (manage_inventory and the approver rule)
-         * @description The approver covers the destination and did not count, create or send the transfer.
+         * @description The approver covers the destination, did not count, create or send the transfer and did not type the PIN for the count.
          */
         post: operations["approveTransferReceive"];
         delete?: never;

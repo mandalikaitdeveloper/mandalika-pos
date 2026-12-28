@@ -95,6 +95,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	asAdmin, asCounter, asCreator := token(adminU, "admin", ""), token(counter, "manager", outA), token(creator, "manager", outA)
 	asSender, asApprover, asC := token(sender, "manager", outA), token(approver, "manager", outA), token(mgrC, "manager", outC)
 	asCashier, asB := token(cashA, "cashier", outA), token(mgrB, "manager", outB)
+	asSecond := token(counter, "manager", outA) // the requester of a tablet receipt is the cashier
 
 	router := chi.NewRouter()
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: secret}))
@@ -422,8 +423,17 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		if requests(t, id) != "rejected,pending_approval" {
 			t.Fatal(requests(t, id))
 		}
-		start := stockA(t)
-		decided(t, 200, asApprover, id, "approve", pendingID(t, id), "")
+		// The person who typed the PIN took part in the receipt, so the decision is someone else's.
+		start, request := stockA(t), pendingID(t, id)
+		for _, what := range []string{"approve", "reject"} {
+			if code, out := decide(asAdmin, id, what, request, "salah"); code != 409 {
+				t.Fatalf("PIN approver %s = %d %s", what, code, out)
+			}
+		}
+		if state(t, id) != before || requests(t, id) != "rejected,pending_approval" {
+			t.Fatalf("a refusal changed: %s %s", state(t, id), requests(t, id))
+		}
+		decided(t, 200, asApprover, id, "approve", request, "")
 		booked := state(t, id)
 		for _, k := range []string{key, second} {
 			if r := batch(t, k, payload); r.Status != "ok" {
@@ -459,7 +469,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 		start, request := stockA(t), pendingID(t, id)
 		codes := make([]int, 2)
-		for i, tok := range []string{asApprover, asAdmin} {
+		for i, tok := range []string{asApprover, asSecond} {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
