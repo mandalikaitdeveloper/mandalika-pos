@@ -79,7 +79,7 @@ it at the next flush.
 
 | `status` | Meaning |
 |---|---|
-| `ok` | Applied. May carry `orderId`, `stockWarning`, `refundState` (`full` or `partial`), `replacementOrderId`, `stockSeq`, a created transfer. |
+| `ok` | Applied. May carry `orderId`, `stockWarning`, `refundState` (`full` or `partial`), `replacementOrderId`, `stockSeq`, a created transfer. A `transfer_receive` whose difference waits for approval is `ok` with `waitingApproval` and no transfer: no stock moved yet. |
 | `duplicate` | The key already landed. Nothing moved. No counter value is returned. |
 | `error` | Refused or failed. Always has `code` and `retryable`. |
 
@@ -89,7 +89,7 @@ it at the next flush.
 | `forbidden` | no | Permission, approver or scope. |
 | `not_found` | no | A referenced record does not exist. |
 | `conflict` | no | Invalid state transition. |
-| `competing_receipt` | no | A transfer was already completed by a different receive. |
+| `competing_receipt` | no | A transfer was already completed by a different receive, or another count of it waits for approval. |
 | `key_conflict` | no | The idempotency key was reused for another operation. |
 | `actor_mismatch` | no | The envelope does not match the caller (A04). |
 | `offline_expired` | no | Captured more than 12 hours after the tablet's last online contact (A05). |

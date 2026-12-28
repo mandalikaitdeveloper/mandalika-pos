@@ -59,7 +59,7 @@ open UI finding (not re-verified).
 
 **Design facts that are not bugs.**
 
-- `GET /orders`, `GET /reports/dashboard`, shifts, stock counts, cash flows and discount codes are readable by
+- `GET /orders`, `GET /reports/dashboard`, shifts, stock counts and cash flows are readable by
   any signed-in role, limited to its outlet. This is by design (`server.go` comments).
 - There is no permission gate on manual discount, and no PINs. These are owner decisions.
 
@@ -74,6 +74,21 @@ Owner rules (`docs/plans/2026-11-23-multi-outlet-coverage-design.md`, HANDOFF de
 - A manager or cashier with no outlet is blocked.
 - Catalogue-wide actions (shared product catalogue, bottle targets and bottle sizes) need an admin or a
   "Semua Outlet" manager (`RequireCatalogueWide` in `backend/internal/middleware/`).
+
+Stock work and coverage:
+
+- Every stock action (goods in, adjustment, transfer, count) needs the outlet to be in the person's coverage:
+  any covered outlet, not only the one selected now. A page that lists several outlets shows the covered ones.
+- **Warehouse staff need "Semua Outlet".** A manager with no outlet is blocked, and a manager of chosen outlets
+  cannot work on a transfer between two warehouses, nor receive goods between a warehouse and an uncovered outlet.
+  They can view, send and cancel a transfer made from an outlet's "Permintaan Barang".
+- A transfer between two outlets: both sides see it. The server accepts a draft from either side, but the Backoffice
+  form offers only a covered outlet (or a warehouse) as the source, so a receiving outlet asks the sending one to
+  draft it. Only the **sending** outlet presses "Kirim" (or
+  "Batalkan" after sending) and only the **receiving** outlet presses "Terima". Goods that an outlet sends to a
+  warehouse are received by whoever covers the sending outlet. Admins and "Semua Outlet" managers may do all of it.
+- Warehouse stock needs `manage_inventory` and the discount code list needs `manage_promotions`, so a cashier reads
+  neither; a cashier also needs a stock or outlet permission for the warehouse list.
 
 How the server applies it (`backend/internal/middleware/middleware.go`, `RequireAuth`):
 

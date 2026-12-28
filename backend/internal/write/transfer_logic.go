@@ -45,11 +45,29 @@ func errTransitionDenied(from string) error {
 	return apperr.Wrap(apperr.Conflict, fmt.Errorf("aksi tidak diizinkan dari status '%s'", from))
 }
 
+// ErrCancelSentSourceOnly refuses the cancel of a sent transfer by someone who may only drop
+// its draft: the goods go back to the source, so its outlet decides.
+var ErrCancelSentSourceOnly = apperr.New(apperr.Forbidden, MsgCancelSentSourceOnly)
+
+// MsgCancelSentSourceOnly is the text the caller reads with it.
+const MsgCancelSentSourceOnly = "Hanya outlet asal yang bisa membatalkan transfer yang sudah dikirim."
+
+// The texts of a transfer whose count waits for a second person.
+const (
+	MsgReceiveWaiting     = "Penerimaan transfer ini menunggu persetujuan."
+	MsgCancelWhileWaiting = "Penerimaan transfer ini menunggu persetujuan. Setujui atau tolak dulu."
+)
+
 // errCompetingReceipt is returned when a receive finds the transfer already
 // completed by a different receive. The text matches errTransitionDenied so the
 // message every client sees today is unchanged; only the machine code differs.
 func errCompetingReceipt(from string) error {
 	return apperr.Wrap(apperr.CompetingReceipt, fmt.Errorf("aksi tidak diizinkan dari status '%s'", from))
+}
+
+// errReceivedTooLarge keeps a received count within the stock columns, also while it only waits.
+func errReceivedTooLarge() error {
+	return apperr.Wrap(apperr.Rejected, fmt.Errorf("jumlah terima tidak boleh lebih dari %d", MaxReceiptQty))
 }
 
 // receivedPerLine resolves the received qty of every line (same order as lines)
@@ -64,6 +82,9 @@ func receivedPerLine(lines []transferLine, items []TransferReceiveItem) ([]int, 
 	for _, it := range items {
 		if it.ReceivedQty < 0 {
 			return nil, apperr.Wrap(apperr.Rejected, fmt.Errorf("jumlah terima tidak boleh negatif"))
+		}
+		if it.ReceivedQty > MaxReceiptQty {
+			return nil, errReceivedTooLarge()
 		}
 		k := it.ProductID + "|" + it.VariantSize
 		supplied[k] = it.ReceivedQty // last wins (single-line keys)
@@ -95,6 +116,9 @@ func receivedPerLine(lines []transferLine, items []TransferReceiveItem) ([]int, 
 			continue
 		}
 		rem := remaining[k]
+		if rem > MaxReceiptQty {
+			return nil, errReceivedTooLarge()
+		}
 		got := rem
 		if seen[k] < count[k] && l.sent < rem {
 			got = l.sent

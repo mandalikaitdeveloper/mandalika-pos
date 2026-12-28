@@ -45,6 +45,7 @@ const KIND_OPTIONS = [
   { value: 'count', label: 'Opname' },
   { value: 'stock_io', label: 'Stok Masuk/Keluar' },
   { value: 'store_return', label: 'Retur ke Gudang' },
+  { value: 'transfer_receive', label: 'Penerimaan Transfer' },
 ]
 
 const locLabel = (t: string) => (t === 'warehouse' ? 'Gudang' : 'Outlet')
@@ -139,7 +140,7 @@ export default function ApprovalQueue() {
         loading={q.loading && items.length === 0}
         error={q.error ? 'Antrean persetujuan gagal dimuat.' : null}
         onRetry={() => void q.refetch()}
-        empty={<EmptyState icon={<ClipboardCheck />} title="Tidak ada yang menunggu persetujuan" subtitle={activeCount > 0 ? 'Tidak ada dokumen yang cocok dengan filter. Atur ulang filter untuk melihat semuanya.' : 'Pengajuan penyesuaian, opname, stok masuk/keluar dan retur gudang muncul di sini.'} />}
+        empty={<EmptyState icon={<ClipboardCheck />} title="Tidak ada yang menunggu persetujuan" subtitle={activeCount > 0 ? 'Tidak ada dokumen yang cocok dengan filter. Atur ulang filter untuk melihat semuanya.' : 'Pengajuan penyesuaian, opname, stok masuk/keluar, retur gudang dan penerimaan transfer yang berselisih muncul di sini.'} />}
         onRowClick={setSelected}
         selectedKey={selected ? `${selected.type}-${selected.id}` : null}
         footer={

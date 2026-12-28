@@ -638,7 +638,7 @@ func TestListParamsPostgres(t *testing.T) {
 		} {
 			for _, pg := range [][2]int{{1, 2}, {2, 2}, {3, 2}, {9, 2}} {
 				page, limit := pg[0], pg[1]
-				got, total, err := rd.IngredientTransfers(ctx, page, limit, c.status, c.from, c.to, c.kind, c.locID)
+				got, total, err := rd.IngredientTransfers(ctx, read.OutletLimit{}, page, limit, c.status, c.from, c.to, c.kind, c.locID)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Ingredient, Outlet, Warehouse, IngredientTransferCreateInput } from '@mandalika/api'
 import { Save } from 'lucide-react'
 import { api } from '../../api'
+import { useAuth } from '../../auth'
+import { NO_DEST_HINT, SOURCE_LIMIT_HINT, destAllowed, sourceOutlets, transferAccessOf } from '../transfers/transferEnds'
 import { loadAllIngredients } from '../../lib/loadAll'
 import { Button } from '../../ui/Button'
 import { Field, Textarea, fieldClass } from '../../ui/Field'
@@ -35,6 +37,8 @@ const parse = (v: string): LocPick | null => {
 
 /** Create a draft ingredient transfer: pick source + dest (mesh: outlet or warehouse), then add items. */
 export function IngredientTransferForm({ onClose, onCreated }: IngredientTransferFormProps) {
+  const { user } = useAuth()
+  const access = transferAccessOf(user)
   const [loading, setLoading] = useState(true)
   const [outlets, setOutlets] = useState<Outlet[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
@@ -69,6 +73,13 @@ export function IngredientTransferForm({ onClose, onCreated }: IngredientTransfe
     ],
     [warehouses, outlets],
   )
+
+  const sourceValues = new Set([
+    ...warehouses.map((w) => `warehouse:${w.id}`),
+    ...sourceOutlets(access, outlets).map((o) => `outlet:${o.id}`),
+  ])
+  const sourceOptions = options.filter((o) => sourceValues.has(o.value))
+  const destOptions = options.filter((o) => destAllowed(access, source, parse(o.value)!))
 
   const setItem = (index: number, patch: Partial<FormItem>) =>
     setItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)))
@@ -149,19 +160,19 @@ export function IngredientTransferForm({ onClose, onCreated }: IngredientTransfe
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Sumber *">
+            <Field label="Sumber *" hint={access.wide ? undefined : SOURCE_LIMIT_HINT}>
               <select
                 value={source ? `${source.kind}:${source.id}` : ''}
                 onChange={(e) => { setSource(parse(e.target.value)); setDest(null) }}
                 className={fieldClass}
               >
                 <option value="">Pilih sumber…</option>
-                {options.map((o) => (
+                {sourceOptions.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
             </Field>
-            <Field label="Tujuan *">
+            <Field label="Tujuan *" hint={source && destOptions.length === 0 ? NO_DEST_HINT : undefined}>
               <select
                 value={dest ? `${dest.kind}:${dest.id}` : ''}
                 onChange={(e) => setDest(parse(e.target.value))}
@@ -169,7 +180,7 @@ export function IngredientTransferForm({ onClose, onCreated }: IngredientTransfe
                 disabled={!source}
               >
                 <option value="">Pilih tujuan…</option>
-                {options.map((o) => (
+                {destOptions.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>

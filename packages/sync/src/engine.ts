@@ -85,6 +85,9 @@ export interface SyncEvents {
    *  resolved receiver letterhead) so the UI can render the post-receive slip
    *  without a second roundtrip. */
   onReceiveAccepted?: (transfer: Transfer) => void
+  /** Fired when the server took a transfer_receive whose difference waits for approval: the
+   *  stock is not booked yet. */
+  onReceiveWaiting?: () => void
   /** Head office resolved review items and they were removed from the queue (toast). */
   onReviewResolved?: (items: ReviewResolvedNotice[]) => void
 }
@@ -2120,6 +2123,9 @@ export class SyncEngine {
         // the cashier already saw the prompt — skip the second modal).
         if (type === 'transfer_receive' && res.status === 'ok' && res.transfer) {
           this.events.onReceiveAccepted?.(res.transfer)
+        }
+        if (type === 'transfer_receive' && res.status === 'ok' && res.waitingApproval) {
+          this.events.onReceiveWaiting?.()
         }
         continue
       }

@@ -47,6 +47,10 @@ type ReceiveMeta struct {
 	Approval *ApprovalBinding
 	// viaReturn marks the warehouse check-in of a store return (set only by CheckInStoreReturnTx).
 	viaReturn bool
+	// approved marks the booking of a count that waited (set only by ApproveTransferReceiveTx).
+	approved bool
+	// Waiting, when set, is told whether the count was kept for approval instead of booked.
+	Waiting *bool
 }
 
 // loaded transfer row (locations are nil for the leg that is the other kind).
@@ -93,11 +97,13 @@ func validateItems(items []TransferItemInput) error {
 	}
 	seen := make(map[string]struct{}, len(items))
 	for _, it := range items {
-		pid := it.ProductID
-		if u, e := uuid.Parse(pid); e == nil {
-			pid = u.String()
+		// The database reads more spellings of an id than this does, so an unread one is
+		// refused: it could be a product that another line already names.
+		u, e := uuid.Parse(it.ProductID)
+		if e != nil {
+			return fmt.Errorf("produk tidak valid")
 		}
-		k := pid + "|" + it.VariantSize
+		k := u.String() + "|" + it.VariantSize
 		if _, dup := seen[k]; dup {
 			return fmt.Errorf("produk dengan ukuran yang sama muncul lebih dari sekali; gabungkan jumlahnya dalam satu baris")
 		}
@@ -253,6 +259,27 @@ func createTransferTx(ctx context.Context, tx pgx.Tx, createdBy string, t Transf
 	return id, insertTransferItems(ctx, tx, id, t.Items)
 }
 
+// refuseBeyondRequest refuses draft lines above what a Permintaan Barang approved: a second
+// person approved those quantities, so an edit may ship less, never more or something else.
+func refuseBeyondRequest(ctx context.Context, tx pgx.Tx, transferID string) error {
+	var beyond bool
+	// Summed per product and size: several lines of one product share its approval.
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM stock_requisitions q
+		  JOIN (SELECT transfer_id, product_id, variant_size, SUM(sent_qty) AS qty
+		          FROM transfer_items WHERE transfer_id = $1
+		         GROUP BY transfer_id, product_id, variant_size) ti ON ti.transfer_id = q.transfer_id
+		  LEFT JOIN stock_requisition_items i ON i.requisition_id = q.id
+		       AND i.product_id = ti.product_id AND i.variant_size = ti.variant_size
+		 WHERE q.transfer_id = $1 AND ti.qty > COALESCE(i.approved_qty, 0))`, transferID).Scan(&beyond); err != nil {
+		return err
+	}
+	if beyond {
+		return fmt.Errorf("jumlah melebihi yang disetujui pada Permintaan Barang")
+	}
+	return nil
+}
+
 // UpdateTransferDraft replaces a draft's note + items. Source/dest are fixed at
 // create and ignored here. Only drafts are editable.
 func (r *Repo) UpdateTransferDraft(ctx context.Context, id string, t TransferCreate) error {
@@ -277,14 +304,24 @@ func (r *Repo) UpdateTransferDraft(ctx context.Context, id string, t TransferCre
 		if _, e := tx.Exec(ctx, `DELETE FROM transfer_items WHERE transfer_id=$1`, id); e != nil {
 			return e
 		}
-		return insertTransferItems(ctx, tx, id, t.Items)
+		if e := insertTransferItems(ctx, tx, id, t.Items); e != nil {
+			return e
+		}
+		return refuseBeyondRequest(ctx, tx, id)
 	}))
 }
 
 // SendTransfer deducts each line from the source (guarding against oversend),
 // marks the transfer in_transit, and bumps the source outlet leg if any.
 func (r *Repo) SendTransfer(ctx context.Context, id string) error {
-	return retryBusy(ctx, func() error { return r.inTx(ctx, func(tx pgx.Tx) error { return r.sendTransfer(ctx, tx, id, "") }) })
+	return r.SendTransferBy(ctx, id, "")
+}
+
+// SendTransferBy is SendTransfer recording actor ("" allowed) on the ledger rows.
+func (r *Repo) SendTransferBy(ctx context.Context, id, actor string) error {
+	return retryBusy(ctx, func() error {
+		return r.inTx(ctx, func(tx pgx.Tx) error { return r.sendTransfer(ctx, tx, id, actor) })
+	})
 }
 
 // SendTransferTx is SendTransfer inside the caller's transaction (an idempotency
@@ -368,7 +405,8 @@ func (r *Repo) receiveTransfer(ctx context.Context, id string, rcv TransferRecei
 	return r.inTx(ctx, func(tx pgx.Tx) error { return receiveTransferTx(ctx, tx, id, rcv, meta) })
 }
 
-// receiveTransferTx is the receive body inside the caller's transaction. It neither
+// receiveTransferTx is the receive body inside the caller's transaction. While stock approval
+// is on, a count with a difference is only kept for approval (holdReceive). It neither
 // begins, commits nor retries; the caller's commit applies it (a same-key replay leaves
 // the transaction read-only, so that commit is a no-op).
 func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferReceive, meta ReceiveMeta) error {
@@ -380,6 +418,25 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 		if e := refuseReturnTransfer(ctx, tx, id); e != nil {
 			return e
 		}
+	}
+
+	if meta.Waiting != nil {
+		*meta.Waiting = false
+	}
+	var waiting bool
+	if !meta.approved {
+		mine, mineWaiting, anyWaiting, e := receiveRequests(ctx, tx, id, meta.IdempotencyKey)
+		if e != nil {
+			return e
+		}
+		// A count handed in under this key was taken, whatever was decided since.
+		if mine {
+			if meta.Waiting != nil {
+				*meta.Waiting = mineWaiting
+			}
+			return nil
+		}
+		waiting = anyWaiting
 	}
 
 	// A transfer that is already completed was received by someone. By THIS exact
@@ -400,6 +457,10 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 
 	if _, e := transferTransition(t.status, "receive"); e != nil {
 		return e
+	}
+	// Before the grant: a resend must not find its grant spent.
+	if waiting {
+		return ErrReceiveWaiting
 	}
 	// A08: spend the approval grant (lock order: transfer row, then grant row). Any
 	// later error rolls the whole transaction back, so the grant is not burnt.
@@ -429,6 +490,19 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 	}
 	if anyDiff && rcv.DiscrepancyReason == "" {
 		return apperr.Wrap(apperr.Rejected, fmt.Errorf("alasan selisih wajib diisi"))
+	}
+	// The check-in of a store return has its own second person.
+	if anyDiff && !meta.viaReturn && !meta.approved {
+		on, e := approvalRequiredOn(ctx, tx)
+		if e != nil {
+			return e
+		}
+		if on {
+			if meta.Waiting != nil {
+				*meta.Waiting = true
+			}
+			return holdReceive(ctx, tx, id, t, lines, received, rcv.DiscrepancyReason, meta)
+		}
 	}
 
 	for i, l := range lines {
@@ -474,6 +548,12 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 		return e
 	}
 
+	// A stock count of the destination made since these goods were first counted in found them on
+	// the shelf already (only for a transfer that waited for approval).
+	if _, e := tx.Exec(ctx, markLateReceiptSQL, id); e != nil {
+		return e
+	}
+
 	// A15 Phase B: the destination outlet's stock just rose. LAST, once, after the TT
 	// stamp so the counter row lock is held for the shortest time. The replay branch
 	// above returns before this and so never bumps.
@@ -489,14 +569,30 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 // transfer (restore each line's sent qty to the source, bump source outlet leg).
 func (r *Repo) CancelTransfer(ctx context.Context, id string) error {
 	return retryBusy(ctx, func() error {
-		return r.inTx(ctx, func(tx pgx.Tx) error { return r.cancelTransfer(ctx, tx, id, "", false) })
+		return r.inTx(ctx, func(tx pgx.Tx) error { return r.cancelTransfer(ctx, tx, id, "", cancelOpts{}) })
 	})
 }
+
+// CancelDraftTransfer is CancelTransfer for a caller who may not take sent goods back: a
+// transfer already in transit answers ErrCancelSentSourceOnly.
+func (r *Repo) CancelDraftTransfer(ctx context.Context, id string) error {
+	return retryBusy(ctx, func() error {
+		return r.inTx(ctx, func(tx pgx.Tx) error { return r.cancelTransfer(ctx, tx, id, "", cancelOpts{draftOnly: true}) })
+	})
+}
+
+// CancelDraftTransferTx is CancelDraftTransfer inside the caller's transaction.
+func (r *Repo) CancelDraftTransferTx(ctx context.Context, tx pgx.Tx, id, actor string) error {
+	return r.cancelTransfer(ctx, tx, id, actor, cancelOpts{draftOnly: true})
+}
+
+// cancelOpts: viaReturn is the Retur's own cancel; draftOnly refuses a sent transfer.
+type cancelOpts struct{ viaReturn, draftOnly bool }
 
 // CancelTransferTx is CancelTransfer inside the caller's transaction (an idempotency
 // receipt claim). It neither begins, commits nor retries. actor as in SendTransferTx.
 func (r *Repo) CancelTransferTx(ctx context.Context, tx pgx.Tx, id, actor string) error {
-	return r.cancelTransfer(ctx, tx, id, actor, false)
+	return r.cancelTransfer(ctx, tx, id, actor, cancelOpts{})
 }
 
 // refuseReturnTransfer refuses a generic receive or cancel on a transfer a Retur owns. A plain read, never a lock:
@@ -526,12 +622,12 @@ func IsReturnTransferRefusal(err error) bool {
 	return errors.As(err, &e)
 }
 
-func (r *Repo) cancelTransfer(ctx context.Context, tx pgx.Tx, id, actor string, viaReturn bool) error {
+func (r *Repo) cancelTransfer(ctx context.Context, tx pgx.Tx, id, actor string, opts cancelOpts) error {
 	t, e := loadTransfer(ctx, tx, id)
 	if e != nil {
 		return e
 	}
-	if !viaReturn {
+	if !opts.viaReturn {
 		if e := refuseReturnTransfer(ctx, tx, id); e != nil {
 			return e
 		}
@@ -539,7 +635,15 @@ func (r *Repo) cancelTransfer(ctx context.Context, tx pgx.Tx, id, actor string, 
 	if _, e := transferTransition(t.status, "cancel"); e != nil {
 		return e
 	}
+	if opts.draftOnly && t.status != "draft" {
+		return ErrCancelSentSourceOnly
+	}
 	if t.status == "in_transit" {
+		if _, _, waiting, e := receiveRequests(ctx, tx, id, ""); e != nil {
+			return e
+		} else if waiting {
+			return ErrCancelWhileWaiting
+		}
 		lines, e := transferLines(ctx, tx, id)
 		if e != nil {
 			return e

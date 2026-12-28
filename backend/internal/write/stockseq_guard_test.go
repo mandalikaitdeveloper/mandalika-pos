@@ -347,8 +347,9 @@ var stockSQLPins = map[string][2]int{
 
 // stockHelperCallers: every stock-changing helper and the only functions allowed to call it.
 var stockHelperCallers = map[string][]string{
-	"addStockDelta":     {"cancelTransfer", "receiveTransferTx"},
-	"receiveTransferTx": {"CheckInStoreReturnTx", "receiveTransfer"}, // the receive body; its callers must do no outlet stock/version work after it
+	"addStockDelta": {"cancelTransfer", "receiveTransferTx"},
+	// the receive body; its callers must do no outlet stock/version work after it (the approval of a waiting count ends with it)
+	"receiveTransferTx": {"ApproveTransferReceiveTx", "CheckInStoreReturnTx", "receiveTransfer"},
 	// Retur check-in Rusak write-off: warehouse row only, no stock >= qty guard (R5); the one caller validated Rusak <= sent.
 	"writeOffReturnDamaged": {"CheckInStoreReturnTx"},
 	"deductStockGuarded":    {"sendTransfer"},

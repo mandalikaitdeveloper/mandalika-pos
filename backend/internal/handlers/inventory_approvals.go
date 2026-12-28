@@ -27,9 +27,19 @@ const (
 	msgApprovalRequired       = "persetujuan diperlukan untuk perubahan stok ini"
 	// approvalRequiredCode is the machine code of the InventoryConflictError 409 that closes the
 	// direct adjust / complete endpoints while approval is on. No other 409 sends data.code.
-	approvalRequiredCode = "approval_required"
-	maxApprovalNoteLen   = 500
-	maxSubmitLines       = 5000
+	approvalRequiredCode  = "approval_required"
+	maxApprovalNoteLen    = 500
+	maxSubmitLines        = 5000
+	msgLocationOutOfScope = "lokasi di luar jangkauan"
+	msgNewQtyRequired     = "Jumlah stok baru wajib diisi."
+
+	msgTransferOutOfScope    = "Transfer ini di luar outlet yang Anda kelola."
+	msgWarehouseTransferWide = "Transfer antar gudang hanya untuk admin atau Manajer Semua Outlet."
+	msgTransferSourceSends   = "Hanya outlet asal yang bisa mengirim transfer ini."
+	msgTransferDestReceives  = "Hanya outlet tujuan yang bisa menerima transfer ini."
+	msgReceivedQtyRequired   = "Jumlah diterima wajib diisi untuk setiap baris."
+	msgCountedRequired       = "Jumlah dihitung wajib diisi untuk setiap baris."
+	msgApprovedQtyRequired   = "Qty disetujui wajib diisi untuk setiap baris."
 )
 
 var errKeyRequired = errors.New(msgIdempotencyKeyRequired)
@@ -78,17 +88,17 @@ func inventoryErr(r *http.Request) func(http.ResponseWriter, error) bool {
 	}
 }
 
-// locationInScope is the explicit location check of a request body: admins reach every
-// location, other users only their own outlet; a warehouse is permission-gated by the route.
+// locationInScope is the explicit check of the location a stock action names: admins reach
+// every location, other users all the outlets they cover (not only the selected one); a
+// warehouse is permission-gated by the route.
 func locationInScope(r *http.Request, locationType, locationID string) bool {
-	if role, _ := r.Context().Value(auth.CtxRole).(string); role == "admin" {
-		return true
-	}
-	if locationType == "warehouse" {
-		return true
-	}
-	sc := scope(r)
-	return sc.CrossAll || (!noActiveOutlet(sc) && strings.EqualFold(sc.OutletID, locationID))
+	return locationType == "warehouse" || canEditOutletID(r, locationID)
+}
+
+// adjustmentRequestBody is write.AdjustmentRequestInput with a newQty that must be present.
+type adjustmentRequestBody struct {
+	write.AdjustmentRequestInput
+	NewQty *int `json:"newQty"`
 }
 
 // adjustmentOutcome builds the {"data": request} body of an adjustment request write.
@@ -115,12 +125,18 @@ func (h *Handlers) CreateAdjustmentRequest(w http.ResponseWriter, r *http.Reques
 	if !requireIdempotencyKey(w, r) {
 		return
 	}
-	in, ok := decodeWrite[write.AdjustmentRequestInput](w, r)
+	body, ok := decodeWrite[adjustmentRequestBody](w, r)
 	if !ok {
 		return
 	}
+	if body.NewQty == nil {
+		httpx.Err(w, http.StatusBadRequest, msgNewQtyRequired)
+		return
+	}
+	in := body.AdjustmentRequestInput
+	in.NewQty = *body.NewQty
 	if !locationInScope(r, in.LocationType, in.LocationID) {
-		httpx.Err(w, http.StatusForbidden, "lokasi di luar jangkauan")
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
 		return
 	}
 	uid := callerUserID(r)

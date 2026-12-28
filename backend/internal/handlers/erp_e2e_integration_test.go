@@ -493,11 +493,11 @@ func obrE2ECases(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 			ON CONFLICT (warehouse_id,product_id,variant_size) DO UPDATE SET stock = EXCLUDED.stock`, obeWarehouse, p, obeSize)
 		e.open()
 		repo := write.New(pool)
-		h := &Handlers{Write: repo}
+		h := &Handlers{Repo: read.New(pool), Write: repo}
 		router := chi.NewRouter()
 		router.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auth.CtxUserID, "u-obe")))
+				next.ServeHTTP(w, r.WithContext(context.WithValue(context.WithValue(r.Context(), auth.CtxUserID, "u-obe"), auth.CtxRole, "admin")))
 			})
 		})
 		router.Post("/transfers/{id}/send", h.SendTransfer)

@@ -359,7 +359,7 @@ test('BO-SPIN-WHEEL-GRANTS Hadiah Promo filtered by Jenis Spin Wheel sends promo
 
 test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once', async ({ page }, info) => {
   const result = await transferConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(6)
+  expect(result).toHaveLength(11)
   await evidence(info, result)
 })
 

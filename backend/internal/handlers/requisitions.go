@@ -192,13 +192,33 @@ func (h *Handlers) CancelRequisition(w http.ResponseWriter, r *http.Request) {
 		})
 }
 
+// requisitionApproveBody is write.RequisitionApproval with an approvedQty that must be
+// present on every line. 0 is a number.
+type requisitionApproveBody struct {
+	write.RequisitionApproval
+	Items []struct {
+		write.RequisitionApproveItem
+		ApprovedQty *int `json:"approvedQty"`
+	} `json:"items"`
+}
+
 func (h *Handlers) ApproveRequisition(w http.ResponseWriter, r *http.Request) {
 	if !requireRequisitionKey(w, r) {
 		return
 	}
-	body, ok := decodeWrite[write.RequisitionApproval](w, r)
+	in, ok := decodeWrite[requisitionApproveBody](w, r)
 	if !ok {
 		return
+	}
+	body := in.RequisitionApproval
+	for _, line := range in.Items {
+		if line.ApprovedQty == nil {
+			httpx.Err(w, http.StatusBadRequest, msgApprovedQtyRequired)
+			return
+		}
+		item := line.RequisitionApproveItem
+		item.ApprovedQty = *line.ApprovedQty
+		body.Items = append(body.Items, item)
 	}
 	id, uid, viewer := chi.URLParam(r, "id"), callerUserID(r), ctxOutlet(r)
 	h.requisitionWrite(w, r, "bo.requisition.approve", map[string]any{"id": id, "body": body},

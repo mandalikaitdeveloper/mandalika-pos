@@ -41,7 +41,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 
 | Group (path prefix) | Routes | Guard |
 |---|---|---|
-| `/inventory/*` (stock, ledger, approvals, store returns, stock I/O, min/max) | 47 | Mostly `manage_inventory`; outlet-side reads and requests use `request_stock`; `count-readiness` needs `manage_stock_count` |
+| `/inventory/*` (stock, ledger, approvals, store returns, stock I/O, min/max) | 47 | Mostly `manage_inventory`; outlet-side reads and requests use `request_stock`; `count-readiness` needs `manage_stock_count` (with `warehouseId` also `manage_inventory`) |
 | `/customers/*`, `/tags`, `/segments` | 28 | Customer reader (admin, or `manage_customers` for non-cashiers); cashiers use only `/sync/customers/lookup`. `DELETE /customers/{id}` is admin-only |
 | `/products/*`, `/categories`, `/bundles`, `/price-groups` | about 25 | `manage_products` plus `RequireCatalogueWide` for shared catalogue; bundle prices admin only |
 | `/sync/*`, `/pos/*`, `/sync-review-items` | about 15 | Any authenticated role (tablet), review items need `resolve_sync_review` |
@@ -54,6 +54,11 @@ The router groups follow the guard, not the feature. Counts are registrations in
 | `/ota/*`, `/internal/erp/*`, `/r/*`, health | 9 | See chapter 3 |
 
 Counts come from grouping `server.go` registrations by first path segment; the "about" rows are approximate.
+
+Besides the guard, stock routes check outlet coverage in the handler (`canEditOutletID`, and for transfers
+`handlers/transfers.go`: reaching a transfer, then the side whose stock the action changes). A transfer count that
+differs while stock approval is on is decided with `POST /transfers/{id}/receive/approve` or `/reject`
+(`manage_inventory`, an approver who took no part), naming the waiting count's `requestId`.
 
 ## 5.3 Conventions
 

@@ -118,6 +118,8 @@ export type TransferItem = S['TransferItem']
 export type TransferLocation = S['TransferLocation']
 export type TransferCreateInput = S['TransferCreateInput']
 export type TransferReceiveInput = S['TransferReceiveInput']
+export type TransferPendingReceive = S['TransferPendingReceive']
+export type TransferReceiveDecisionInput = S['TransferReceiveDecisionInput']
 export type Ingredient = S['Ingredient']
 export type IngredientInput = S['IngredientInput']
 export type IngredientCategory = S['IngredientCategory']
@@ -634,7 +636,8 @@ export interface Api {
   /** Close late-sale marks of one count with a reason; stock is not changed. */
   closeLateSales: (id: string, input: LateSalesCloseInput) => Promise<void>
   /** Tablets in use and sales waiting for review at the active outlet, to check before a count. */
-  getCountReadiness: (reqOpts?: RequestOptions) => Promise<CountReadiness>
+  /** Without warehouseId: the active outlet. */
+  getCountReadiness: (reqOpts?: RequestOptions, warehouseId?: string) => Promise<CountReadiness>
   getStockCount: (id: string) => Promise<StockCount>
   createStockCount: (input: {
     name: string
@@ -742,7 +745,11 @@ export interface Api {
   createTransfer: (input: TransferCreateInput) => Promise<{ id: string }>
   updateTransfer: (id: string, input: TransferCreateInput) => Promise<void>
   sendTransfer: (id: string, idempotencyKey: string) => Promise<void>
-  receiveTransfer: (id: string, input: TransferReceiveInput) => Promise<void>
+  /** waitingApproval: the count differs and waits for a second person, so no stock moved yet. */
+  receiveTransfer: (id: string, input: TransferReceiveInput) => Promise<{ waitingApproval: boolean }>
+  /** Books a waiting count; requestId is the transfer's pendingReceive.id. */
+  approveTransferReceive: (id: string, input: TransferReceiveDecisionInput, idempotencyKey: string) => Promise<void>
+  rejectTransferReceive: (id: string, input: TransferReceiveDecisionInput, idempotencyKey: string) => Promise<void>
   cancelTransfer: (id: string, idempotencyKey: string) => Promise<void>
   outletTransfers: (status: 'completed' | 'cancelled') => Promise<Transfer[]>
 
@@ -1303,7 +1310,8 @@ export function createClient(opts: ClientOptions): Api {
     closeLateSales: async (id, input) => {
       await request('POST', `${API}/stock-counts/${id}/late-sales/close`, input)
     },
-    getCountReadiness: (reqOpts) => data<CountReadiness>('GET', `${API}/inventory/count-readiness`, undefined, reqOpts),
+    getCountReadiness: (reqOpts, warehouseId) =>
+      data<CountReadiness>('GET', `${API}/inventory/count-readiness${warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : ''}`, undefined, reqOpts),
     getStockCount: (id) => data<StockCount>('GET', `${API}/stock-counts/${id}`),
     createStockCount: (input) => data<StockCount>('POST', `${API}/stock-counts`, input),
     updateStockCount: (id, input) =>
@@ -1456,7 +1464,14 @@ export function createClient(opts: ClientOptions): Api {
       await request('POST', `${API}/transfers/${id}/send`, undefined, idemRequired(idempotencyKey))
     },
     receiveTransfer: async (id, input) => {
-      await request('POST', `${API}/transfers/${id}/receive`, input)
+      const r = await request<{ waitingApproval?: boolean }>('POST', `${API}/transfers/${id}/receive`, input)
+      return { waitingApproval: r.waitingApproval === true }
+    },
+    approveTransferReceive: async (id, input, idempotencyKey) => {
+      await request('POST', `${API}/transfers/${id}/receive/approve`, input, idemRequired(idempotencyKey))
+    },
+    rejectTransferReceive: async (id, input, idempotencyKey) => {
+      await request('POST', `${API}/transfers/${id}/receive/reject`, input, idemRequired(idempotencyKey))
     },
     cancelTransfer: async (id, idempotencyKey) => {
       await request('POST', `${API}/transfers/${id}/cancel`, undefined, idemRequired(idempotencyKey))

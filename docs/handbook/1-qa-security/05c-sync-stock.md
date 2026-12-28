@@ -183,10 +183,23 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
   file asks once for all moved lines and can skip them. The question only covers stock that moved after the count was
   started, so the shelf is counted after "Mulai", never before. A sale sold before its line was counted and stored after it
   is marked "perlu dihitung ulang": the count shows it, and a person who counts stock either starts a recount of the
-  marked lines or closes the mark with a reason. Stock is never corrected by itself. Before starting or finishing an
-  outlet count the Backoffice lists tablets without recent contact and sales waiting in "Tinjauan Sinkron".
+  marked lines or closes the mark with a reason. A transfer receipt that waited for approval marks a line the same way when
+  it was counted between the first count of the receipt and its booking. Stock is never corrected by itself. Before starting or finishing an
+  outlet count the Backoffice lists tablets without recent contact and sales waiting in "Tinjauan Sinkron". Before
+  starting, finishing or submitting a count, of an outlet or a warehouse, it also names the transfer receipts that
+  wait for approval there: their bottles are on the shelf but not yet in the stock.
 - **Transfers** (product): create, send, receive, cancel. A concurrency fix (A13) stops two receivers from
-  applying the same transfer twice. The POS can receive a transfer (queued item type `transfer_receive`).
+  applying the same transfer twice. The POS can receive a transfer (queued item type `transfer_receive`). Who may
+  send, take back and receive follows outlet coverage (3.4); the buttons show only to a person who may press them,
+  everybody else reads who acts next ("Menunggu dikirim oleh ...", "Menunggu diterima oleh ...").
+- **A transfer received with a difference** while stock approval is on waits for a second person. The transfer stays
+  "Dikirim", no stock moves (also not for the lines that match), and it can be neither received nor cancelled until
+  decided. The decision is in "Persetujuan Stok" (kind "Penerimaan Transfer"), by an approver who covers the
+  receiving outlet (the sending one when a warehouse receives). Whoever counted it can neither
+  approve nor reject; whoever typed the PIN, created or sent it can reject but not approve. Rejecting (with a note) lets it be received again.
+  A tablet gets the receipt accepted, with no receipt slip (Tanda Terima), and the transfer leaves its list; an app
+  with this update also says "Penerimaan dengan selisih menunggu persetujuan. Stok bertambah setelah disetujui."
+  A Retur ke Gudang check-in does not wait (it has its own approval), and ingredient transfers never wait.
 - **Permintaan Barang** (requisition) and **Retur ke Gudang** (store return) are requested by an outlet and
   approved by a different person.
 - **Stock levels:** the "Stok rendah" and "Stok berlebih" views use the min and max per outlet.
@@ -279,6 +292,17 @@ stock at the start.
 
 Expected: stock leaves W on send, arrives at A on receive, once. A second receive is refused. Cancel before
 send restores nothing because nothing moved; cancel after send follows the documented rule (record it).
+
+**QA-STK-08b: transfer between two outlets, with a difference**
+
+1. Turn stock approval on. Create a transfer from outlet A to outlet B. As a manager of B only, look for "Kirim".
+2. As a manager of A, send it. As the same person, look for "Terima".
+3. As a manager of B, receive one bottle less than sent. Look at the stock of B, then start (and cancel) a count at B.
+4. As the counter, open "Persetujuan Stok". As another approver of B, reject, receive again with a difference, approve.
+
+Expected: B cannot send and A cannot receive (each reads who acts next). The stock of B does not change until the
+approval, the count's start dialog names the waiting transfer, the counter has no "Setujui" or "Tolak", and after the
+approval the stock of B holds exactly the counted number.
 
 **QA-STK-09: transfer receive offline** (BLOCKED until staging APK)
 

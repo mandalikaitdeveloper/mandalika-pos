@@ -72,6 +72,11 @@ export function transferChangedSince(opened: TransferSnapshot, now: Pick<Transfe
   return opened.status !== now.status || opened.units !== transferUnits(now)
 }
 
+/** Toast after a receipt: one that waits for a second person is not received yet. */
+export function receiveToast(transferNo: string, waitingApproval: boolean): string {
+  return `${transferNo} ${waitingApproval ? 'menunggu persetujuan' : 'diterima'}`
+}
+
 /** Text for a refused transfer action, shown inside the dialog. */
 export function transferActionError(e: unknown): string {
   if (isIdempotencyConflict(e)) return IDEMPOTENCY_CONFLICT_MESSAGE

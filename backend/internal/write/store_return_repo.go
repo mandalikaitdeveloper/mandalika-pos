@@ -324,7 +324,7 @@ func (r *Repo) cancelSentStoreReturn(ctx context.Context, tx pgx.Tx, id string, 
 		map[string]any{"transferId": *q.transferID}); e != nil {
 		return e
 	}
-	return r.cancelTransfer(ctx, tx, *q.transferID, actor, true)
+	return r.cancelTransfer(ctx, tx, *q.transferID, actor, cancelOpts{viaReturn: true})
 }
 
 // msgReturnShort is the refusal of a send when the outlet no longer holds a line's quantity.

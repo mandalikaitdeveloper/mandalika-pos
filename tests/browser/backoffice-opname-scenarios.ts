@@ -125,11 +125,14 @@ async function mockApi(page: ScenarioPage) {
       return route.fulfill({ status: 201, json: { data: { id: RECOUNT_ID } } })
     }
     if (path.endsWith('/inventory/count-readiness')) {
+      if (new URL(request.url()).searchParams.get('warehouseId') === WAREHOUSE) {
+        return route.fulfill({ json: { data: { tablets: [], waitingReviewSales: 0, waitingReceipts: 2 } } })
+      }
       sent.readiness.push(request.headers()['x-outlet-id'])
       if (fault.readiness === 'missing') return route.fulfill({ status: 404, json: { error: 'not found' } })
       // Unanswered until the scenario releases it, after the screen has given up.
       if (fault.readiness === 'hanging') await new Promise<void>((resolve) => { fault.release = resolve })
-      return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2 } } })
+      return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2, waitingReceipts: 1 } } })
     }
     if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
       const [line] = (request.postDataJSON() as { items: typeof movedAnswers }).items
@@ -209,6 +212,8 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await startDialog.waitFor()
   const warned = (await startDialog.textContent()) ?? ''
   check(warned.includes('T1 terakhir') && warned.includes('2 penjualan masih menunggu') && warned.includes('Server tidak bisa melihat antrean tablet'), `the dialog warns about the tablets, got: ${warned}`)
+  check(warned.includes('1 transfer menunggu persetujuan. Barangnya sudah di rak, tetapi belum masuk stok.'), `the dialog names the waiting receipt, got: ${warned}`)
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'opname-mulai-menunggu', ['bo-1024', 'bo-desktop'])
   await startDialog.getByRole('button', { name: 'Batal', exact: true }).click()
   await startDialog.waitFor({ state: 'detached' })
   check(calls.length === 0, 'Batal on Mulai sends nothing')
@@ -502,6 +507,7 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const asked = sent.readiness.length
   const warehouse = await startOf('Opname Gudang')
   check(!warehouse.includes('tablet') && sent.readiness.length === asked, `a warehouse count has no tablet check, got: ${warehouse}`)
+  check(warehouse.includes('2 transfer menunggu persetujuan.'), `a warehouse count names the waiting receipts, got: ${warehouse}`)
   for (const readiness of ['missing', 'hanging'] as const) {
     fault.readiness = readiness
     check((await startOf('Opname Lambat')).includes('Status tablet gagal dimuat'), `Mulai opens when the check is ${readiness}`)

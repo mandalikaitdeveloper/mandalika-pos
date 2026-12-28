@@ -26,6 +26,10 @@ func (h *Handlers) CreateLocationGoodsReceipt(w http.ResponseWriter, r *http.Req
 		httpx.Err(w, http.StatusBadRequest, "kind ('outlet'/'warehouse') dan id wajib")
 		return
 	}
+	if !locationInScope(r, kind, id) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
+		return
+	}
 	g, ok := decodeWrite[write.GoodsReceipt](w, r)
 	if !ok {
 		return
@@ -40,16 +44,32 @@ func (h *Handlers) CreateLocationGoodsReceipt(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// stockAdjustBody is write.WarehouseAdjust with a newQty that must be present.
+type stockAdjustBody struct {
+	write.WarehouseAdjust
+	NewQty *int `json:"newQty"`
+}
+
 func (h *Handlers) AdjustLocationStock(w http.ResponseWriter, r *http.Request) {
 	kind, id, ok := locTarget(r)
 	if !ok {
 		httpx.Err(w, http.StatusBadRequest, "kind ('outlet'/'warehouse') dan id wajib")
 		return
 	}
-	a, ok := decodeWrite[write.WarehouseAdjust](w, r)
+	if !locationInScope(r, kind, id) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
+		return
+	}
+	body, ok := decodeWrite[stockAdjustBody](w, r)
 	if !ok {
 		return
 	}
+	if body.NewQty == nil {
+		httpx.Err(w, http.StatusBadRequest, msgNewQtyRequired)
+		return
+	}
+	a := body.WarehouseAdjust // the keyed payload keeps this shape, so older keys still replay
+	a.NewQty = *body.NewQty
 	uid := callerUserID(r)
 	h.keyedMutated(w, r, keyedWrite{
 		OpType: "bo.inventory.adjust", Payload: map[string]any{"kind": kind, "id": id, "body": a},
@@ -108,7 +128,7 @@ func (h *Handlers) SetOutletMax(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) InventoryOverview(w http.ResponseWriter, r *http.Request) {
-	resp, err := h.Repo.InventoryOverview(r.Context())
+	resp, err := h.Repo.InventoryOverview(r.Context(), outletLimit(r))
 	if err != nil {
 		writeErr(w, r, 500, err)
 		return
@@ -117,7 +137,7 @@ func (h *Handlers) InventoryOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) IngredientOverview(w http.ResponseWriter, r *http.Request) {
-	resp, err := h.Repo.IngredientOverview(r.Context())
+	resp, err := h.Repo.IngredientOverview(r.Context(), outletLimit(r))
 	if err != nil {
 		writeErr(w, r, 500, err)
 		return
@@ -132,6 +152,10 @@ func (h *Handlers) MovementSummary(w http.ResponseWriter, r *http.Request) {
 	to := r.URL.Query().Get("to")
 	if (kind != "outlet" && kind != "warehouse") || id == "" || from == "" || to == "" {
 		httpx.Err(w, http.StatusBadRequest, "kind, id, from, to wajib")
+		return
+	}
+	if !locationInScope(r, kind, id) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
 		return
 	}
 	p, l := pageLimit(r)

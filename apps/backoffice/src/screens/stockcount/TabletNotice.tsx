@@ -1,4 +1,4 @@
-/** What to check on the tablets, shown inside the dialog that starts or finishes an outlet count. */
+/** What to check before a count (tablets, waiting receipts), shown inside its start, finish and submit dialogs. */
 export function TabletNotice({ lines }: { lines: readonly string[] }) {
   if (lines.length === 0) return null
   return (

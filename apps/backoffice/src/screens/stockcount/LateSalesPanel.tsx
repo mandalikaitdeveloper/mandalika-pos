@@ -28,6 +28,11 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
   const rows = lateSaleRows(count)
   if (rows.length === 0) return null
   const open = openLateSaleLines(count).size > 0
+  // A transfer receipt booked after its approval is marked like a late sale.
+  const receipts = rows.some((r) => r.sale.transferId)
+  const sales = rows.some((r) => !r.sale.transferId)
+  const title = receipts ? 'Masuk terlambat' : 'Penjualan masuk terlambat'
+  const closingReceipts = rows.some((r) => r.sale.transferId && closing?.closes?.includes(r.sale.movementId))
 
   const recount = async () => {
     setBusy(true)
@@ -59,11 +64,17 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
   }
 
   return (
-    <section aria-label="Penjualan masuk terlambat" className="border-t border-gray-100 px-5 py-4">
+    <section aria-label={title} className="border-t border-gray-100 px-5 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
-          <h3 className="text-sm font-black text-gray-900">Penjualan masuk terlambat ({rows.length})</h3>
-          {open && (
+          <h3 className="text-sm font-black text-gray-900">{title} ({rows.length})</h3>
+          {open && receipts && (
+            <p className="text-xs text-ink-700">
+              Penerimaan transfer yang menunggu persetujuan dibukukan sesudah barang dihitung, jadi stoknya mungkin tercatat dua kali. Hitung
+              ulang baris ini, atau tutup tanda bila stok sudah benar.
+            </p>
+          )}
+          {open && sales && (
             <p className="text-xs text-ink-700">
               Penjualan ini terjadi sebelum barang dihitung, tetapi baru masuk sesudahnya, jadi stoknya mungkin terpotong dua kali. Hitung ulang
               baris ini, atau tutup tanda bila stok sudah benar.
@@ -81,7 +92,7 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
         <table className="w-full">
           <thead className="bg-gray-50">
             <tr>
-              {HEADERS.map((h) => (
+              {HEADERS.map((h) => (receipts && h === 'Terjual' ? 'Waktu' : h)).map((h) => (
                 <th key={h} className={`px-4 py-2 text-xs font-black text-gray-400 uppercase ${h === 'Jumlah' ? 'text-right' : 'text-left'}`}>{h}</th>
               ))}
             </tr>
@@ -91,8 +102,8 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
               <tr key={row.sale.movementId}>
                 <td data-col-label="Produk" className="px-4 py-2 text-sm font-bold text-gray-900">{row.productName}</td>
                 <td data-col-label="Varian" className="px-4 py-2 text-xs text-gray-600">{row.sale.variantSize}</td>
-                <td data-col-label="Transaksi" className="px-4 py-2 text-xs text-gray-600">{row.sale.orderNumber ?? '—'}</td>
-                <td data-col-label="Terjual" className="px-4 py-2 text-xs text-gray-600">{moment(row.sale.soldAt)}</td>
+                <td data-col-label="Transaksi" className="px-4 py-2 text-xs text-gray-600">{row.sale.transferId ? `Terima ${row.sale.orderNumber ?? 'transfer'}` : (row.sale.orderNumber ?? '—')}</td>
+                <td data-col-label={receipts ? 'Waktu' : 'Terjual'} className="px-4 py-2 text-xs text-gray-600">{moment(row.sale.soldAt)}</td>
                 <td data-col-label="Masuk" className="px-4 py-2 text-xs text-gray-600">{moment(row.sale.arrivedAt)}</td>
                 <td data-col-label="Jumlah" className="px-4 py-2 text-sm font-bold text-right tabular-nums">{row.sale.qty}</td>
                 <td data-col-label="Status" className="px-4 py-2 text-xs">
@@ -120,7 +131,7 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
         key={closing?.sale.movementId ?? 'none'}
         open={!!closing}
         title={`Tutup tanda ${closing?.productName ?? ''} ${closing?.sale.variantSize ?? ''}?`}
-        consequence={`${closing?.closes?.length ?? 0} penjualan di baris ini ditandai selesai. Stok tidak berubah; lakukan bila stok sudah benar.`}
+        consequence={`${closing?.closes?.length ?? 0} ${closingReceipts ? 'catatan' : 'penjualan'} di baris ini ditandai selesai. Stok tidak berubah; lakukan bila stok sudah benar.`}
         confirmLabel="Tutup tanda"
         input={{ label: 'Alasan', required: true, multiline: true, maxLength: 500 }}
         busy={busy}

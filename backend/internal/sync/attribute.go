@@ -168,7 +168,11 @@ func (p poolLookup) Applied(ctx context.Context, typ, key, scope, fp string) (ap
 		err = p.q.QueryRow(ctx, `SELECT p.order_id::text FROM processed_keys p JOIN orders o ON o.id=p.order_id
 			WHERE p.idempotency_key=$1 AND o.outlet_id::text=$2`, key, scope).Scan(&id)
 	case "transfer_receive":
-		err = p.q.QueryRow(ctx, `SELECT id::text FROM transfers WHERE received_idempotency_key=$1 AND dest_outlet_id::text=$2`, key, scope).Scan(&id)
+		// A count that waits or was rejected is under its request's key only, once a later
+		// receipt has replaced the transfer's.
+		err = p.q.QueryRow(ctx, `SELECT id::text FROM transfers WHERE received_idempotency_key=$1 AND dest_outlet_id::text=$2
+			UNION SELECT t.id::text FROM transfer_receive_requests q JOIN transfers t ON t.id=q.transfer_id
+			 WHERE q.idempotency_key=$1 AND t.dest_outlet_id::text=$2 LIMIT 1`, key, scope).Scan(&id)
 	case "refund", "void", "shift_open", "shift_close", "cash_flow", "customer_create":
 		var outcome []byte
 		var stored string

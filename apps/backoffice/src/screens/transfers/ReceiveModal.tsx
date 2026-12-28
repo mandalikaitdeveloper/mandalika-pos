@@ -1,14 +1,19 @@
 import { useMemo, useState } from 'react'
-import type { Transfer, TransferReceiveInput } from '@mandalika/api'
+import type { AppSettings, Transfer, TransferReceiveInput } from '@mandalika/api'
 import { variantLabel } from '@mandalika/types'
 import { api } from '../../api'
+import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { Button } from '../../ui/Button'
 import { Textarea, fieldClass } from '../../ui/Field'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
 import { useToast } from '../../ui/Toast'
+import { receiveToast } from './transferAction'
 
 const lineKey = (productId: string, variantSize: string) => `${productId}|${variantSize}`
+
+const WAITS_FOR_ANOTHER = 'Selisih perlu disetujui orang lain. Stok masuk setelah disetujui.'
 
 interface ReceiveModalProps {
   transfer: Transfer
@@ -41,6 +46,9 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
     [actual, transfer.items],
   )
 
+  // undefined until the settings are read: the question then stays conditional.
+  const approvalOn = usePolledQuery<AppSettings>(() => api.getAppSettings(), [], 300000).data?.inventoryApprovalRequired
+
   const submit = () => {
     if (anyDiff && !reason.trim()) {
       setErr('Alasan selisih wajib diisi.')
@@ -68,9 +76,9 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
         items,
         discrepancyReason: reason.trim() || null,
       }
-      await api.receiveTransfer(transfer.id, body)
+      const { waitingApproval } = await api.receiveTransfer(transfer.id, body)
       setConfirming(false)
-      toast({ message: `${transfer.transferNo} diterima`, tone: 'ok' })
+      toast({ message: receiveToast(transfer.transferNo, waitingApproval), tone: 'ok' })
       onClose()
       await onDone()
     } catch (e: unknown) {
@@ -136,7 +144,7 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
                     className={`${fieldClass} py-1.5`}
                   />
                   {diff !== 0 && (
-                    <span className={`text-[11px] font-bold ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>
+                    <span className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>
                       {diff > 0 ? `+${diff}` : diff}
                     </span>
                   )}
@@ -154,12 +162,17 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
             placeholder="mis. 2 unit rusak / hilang di perjalanan"
           />
         )}
+        {anyDiff && approvalOn === true && <MessageStrip tone="info">{WAITS_FOR_ANOTHER}</MessageStrip>}
         {err && !confirming && <p role="alert" className="text-sm text-danger">{err}</p>}
       </div>
       <ConfirmDialog
         open={confirming}
         title={`Terima paksa ${transfer.transferNo}?`}
-        consequence={`Stok ${totalReceived} unit (dikirim ${totalSent}) masuk ke ${transfer.dest.name} sekarang, tanpa hitung di POS.`}
+        consequence={anyDiff && approvalOn !== false
+          ? `Stok ${totalReceived} unit (dikirim ${totalSent}) untuk ${transfer.dest.name}, tanpa hitung di POS. ${approvalOn
+            ? WAITS_FOR_ANOTHER
+            : 'Bila persetujuan stok aktif, selisih menunggu persetujuan dan stok belum masuk.'}`
+          : `Stok ${totalReceived} unit (dikirim ${totalSent}) masuk ke ${transfer.dest.name} sekarang, tanpa hitung di POS.`}
         confirmLabel="Terima paksa"
         busy={busy}
         error={err}

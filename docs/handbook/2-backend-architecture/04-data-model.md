@@ -32,7 +32,7 @@ procedure for adding a migration. It is not an ERD; read the migration files for
 | Shifts and cash | `shifts`, `shift_corrections`, `cash_flows` | A partial unique index allows only one open shift per outlet. A shift close stores a snapshot that is never recomputed. |
 | Refunds and returns | `order_refunds`, `order_refund_items`, `store_returns`, `store_return_lines`, `cross_outlet_lookups` | See 4.3. `store_returns` is "Retur ke Gudang" (store return to warehouse). |
 | Voids | `order_voids`, `order_void_items`, `order_void_followups` | "Batalkan Transaksi". One void per order (`order_voids.order_id` is unique). The sale becomes `cancelled`; a void never writes `order_refunds`. |
-| Stock ledger and inventory | `stock_movements`, `outlet_variant_stock`, `warehouse_variant_stock`, `warehouse_stock_adjustments`, `goods_receipts` (+items), `stock_counts` (+items), `stock_count_late_sales`, `stock_io_documents`, `stock_io_lines`, `stock_requisitions` (+items), `stock_adjustment_requests`, `transfers` (+items), `transfer_receive_approvals`, `inventory_doc_events`, `doc_sequences` | See 4.4. |
+| Stock ledger and inventory | `stock_movements`, `outlet_variant_stock`, `warehouse_variant_stock`, `warehouse_stock_adjustments`, `goods_receipts` (+items), `stock_counts` (+items), `stock_count_late_sales`, `stock_io_documents`, `stock_io_lines`, `stock_requisitions` (+items), `stock_adjustment_requests`, `transfers` (+items), `transfer_receive_approvals`, `transfer_receive_requests`, `inventory_doc_events`, `doc_sequences` | See 4.4. |
 | Recipes and ingredients | `recipes`, `recipe_versions`, `recipe_ingredients`, `ingredients`, `ingredient_*` tables | A separate module, switched on in settings; routes return 404 when off. Ingredients have their own stock, receipts, transfers and counts. |
 | Targets | `outlet_bottle_targets`, `bottle_sizes` | Weekly achievement report: daily bottle targets per outlet and month. |
 | ERP integration | `erp_outbox`, `erp_sync_runs`, `integration_watermarks` | See chapter 7. |
@@ -84,7 +84,9 @@ bump" to tell their own changes from foreign ones. Do not "fix" that.
 
 A sale movement also keeps `sold_at`, when it was sold on the server's clock (NULL: not known). A sale sold before a
 completed count weighed its line, but stored after it, gets one row in `stock_count_late_sales` (no foreign key, so a
-sale never locks the count). The row is only a mark to count again or to close with a reason; stock is not changed.
+sale never locks the count). A transfer receipt that waited for approval gets such a row for a line weighed after the
+goods were first counted in (`transfer_receive_requests`) and before they were booked. The row is only a mark to count
+again or to close with a reason; stock is not changed.
 
 After any database restore, advance `outlet_stock_seq` past its pre-restore maximum (migration 0057 explains why).
 

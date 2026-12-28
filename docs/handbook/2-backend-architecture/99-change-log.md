@@ -8,6 +8,7 @@
 | 01 | 2026-12-25 | Dependency check also runs weekly. | IT Dev |
 | 02 | 2026-12-25 | Daily encrypted database backup job, counter step after a restore, recovery and backup runbooks. | IT Dev |
 | 03 | 2026-12-28 | Stock counts: time of sale, marks for late sales, moved-line question, recount (4.4, 5.2, 5.3, 6.7). | IT Dev |
+| 04 | 2026-12-28 | Outlet coverage of stock routes, transfer counts that wait for approval, waiting receipts in count readiness (4.4, 5.2, 6.3). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

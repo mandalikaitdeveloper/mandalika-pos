@@ -105,4 +105,14 @@ func TestLocationHelpersFollowCoverage(t *testing.T) {
 	if locationInScope(covReq("manager", "", coverage.Coverage{}, ""), "outlet", read.NoOutlet) {
 		t.Error("unassigned manager must match no location")
 	}
+	ab := coverage.Coverage{OutletIDs: []string{covA, covB}}
+	if !locationInScope(covReq("manager", covA, ab, ""), "outlet", covB) {
+		t.Error("manager [A,B] active A: the covered outlet B is in scope")
+	}
+	if locationInScope(covReq("manager", covA, ab, ""), "outlet", covC) {
+		t.Error("manager [A,B]: outlet C must be out of scope")
+	}
+	if !locationInScope(covReq("manager", "", coverage.Coverage{}, ""), "warehouse", covC) {
+		t.Error("warehouses stay open to the route's permission holders")
+	}
 }

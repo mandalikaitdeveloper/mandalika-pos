@@ -8,6 +8,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -21,6 +22,19 @@ func (h *Handlers) CreateOutlet(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := h.Write.CreateOutlet(r.Context(), o)
 	h.created(w, r, id, err)
+}
+
+// outletLimit is the limit of a page that lists several outlets: none for an admin or a
+// "Semua Outlet" manager, else only the covered outlets (an empty list means none, never all).
+func outletLimit(r *http.Request) read.OutletLimit {
+	if auth.CatalogueWide(r.Context()) {
+		return read.OutletLimit{}
+	}
+	ids := auth.CoverageFrom(r.Context()).OutletIDs
+	if ids == nil {
+		ids = []string{}
+	}
+	return read.OutletLimit{On: true, IDs: ids}
 }
 
 // canEditOutletID: admin always (role read straight from the token, not scope(), which

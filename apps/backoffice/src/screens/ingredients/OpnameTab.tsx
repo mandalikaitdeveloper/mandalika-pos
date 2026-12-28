@@ -4,6 +4,8 @@ import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import { Plus, Play, CheckCircle, XCircle, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react'
 import { api } from '../../api'
+import { useAuth } from '../../auth'
+import { coveredOutlets, outletCoverageOf } from '../../lib/outletCoverage'
 import { localDay } from '../../lib/businessDay'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { TableSkeleton } from '../../components/Skeleton'
@@ -185,7 +187,9 @@ export default function OpnameTab() {
   const stockCounts = scq.data?.data ?? []
   const scTotal = scq.data?.meta?.total ?? 0
   const scTotalPages = Math.max(1, Math.ceil(scTotal / pageSize))
-  const outlets = ouq.data ?? []
+  const { user } = useAuth()
+  // A count of another outlet is refused, so only covered outlets are offered.
+  const outlets = coveredOutlets(ouq.data ?? [], outletCoverageOf(user), user?.role === 'admin')
   const warehouses = (wq.data ?? []).filter((w) => w.isActive)
 
   // All location options encoded as "kind:id"

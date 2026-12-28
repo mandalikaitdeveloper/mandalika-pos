@@ -1891,8 +1891,55 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Receive a transfer (Backoffice) */
+        /**
+         * Receive a transfer (Backoffice)
+         * @description While stock approval is on, a count with a difference waits for a second person.
+         */
         post: operations["receiveTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfers/{id}/receive/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a waiting transfer count and book it (manage_inventory and the approver rule)
+         * @description The approver covers the destination, did not count, create or send the transfer and did not type the PIN for the count.
+         */
+        post: operations["approveTransferReceive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfers/{id}/receive/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a waiting transfer count with a note; the transfer can be received again (manage_inventory and the approver rule)
+         * @description The approver covers the destination and did not count. Who created or sent the transfer or typed the PIN may reject.
+         */
+        post: operations["rejectTransferReceive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2127,7 +2174,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What to check before counting the active outlet (manage_stock_count) */
+        /** What to check before counting the active outlet or a warehouse (manage_stock_count) */
         get: operations["getCountReadiness"];
         put?: never;
         post?: never;
@@ -4816,6 +4863,47 @@ export interface components {
             receiverLetterhead?: components["schemas"]["Letterhead"];
             /** @description Present when a Retur ke Gudang owns this transfer; receive and cancel go through the Retur. */
             storeReturn?: components["schemas"]["StoreReturnRef"];
+            /** @description Present while a count with a difference waits for approval; the transfer stays in_transit. */
+            pendingReceive?: components["schemas"]["TransferPendingReceive"];
+        };
+        TransferPendingReceive: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            requestedBy: string;
+            requestedByName?: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** @description Who created the transfer. They may not approve. */
+            createdBy?: string;
+            /** @description Who sent it. They may not approve. */
+            sentBy?: string;
+            /** @description Who typed the PIN for a tablet count. They may not approve; they may reject. */
+            pinApprovedBy?: string;
+            reason: string;
+            /** @description One row per product and size. */
+            items: components["schemas"]["TransferPendingReceiveItem"][];
+        };
+        TransferPendingReceiveItem: {
+            /** Format: uuid */
+            productId: string;
+            variantSize: string;
+            sentQty: number;
+            receivedQty: number;
+        };
+        TransferReceiveResponse: {
+            ok: boolean;
+            /** @description True when the count was kept for a second person and no stock moved. Absent otherwise. */
+            waitingApproval?: boolean;
+        };
+        TransferReceiveDecisionInput: {
+            /**
+             * Format: uuid
+             * @description pendingReceive.id of the count that was looked at.
+             */
+            requestId: string;
+            /** @description Required to reject. */
+            note?: string;
         };
         StoreReturnRef: {
             /** Format: uuid */
@@ -6382,7 +6470,7 @@ export interface components {
             /** @description Note of the last rejection; the count is back in progress. */
             rejectedNote?: string;
         };
-        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice. Stock is never corrected by itself. */
+        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked after it, so the line may have been added twice. Stock is never corrected by itself. */
         StockCountLateSale: {
             /** Format: uuid */
             movementId: string;
@@ -6390,9 +6478,18 @@ export interface components {
             variantSize: string;
             /** Format: uuid */
             orderId?: string | null;
+            /** @description The sale number, or the transfer number of a receipt. */
             orderNumber?: string | null;
+            /**
+             * Format: uuid
+             * @description Set for a transfer receipt; orderId is then null.
+             */
+            transferId?: string | null;
             qty: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the sale was made, or when the receipt was counted in.
+             */
             soldAt: string;
             /** Format: date-time */
             arrivedAt: string;
@@ -6425,6 +6522,8 @@ export interface components {
             tablets: components["schemas"]["CountReadinessTablet"][];
             /** @description Sales of the outlet still open in the sync review. */
             waitingReviewSales: number;
+            /** @description Transfer counts that wait for approval at the place that is counted: their bottles may be on the shelf but are not in the stock yet. */
+            waitingReceipts?: number;
         };
         CountReadinessResponse: {
             data: components["schemas"]["CountReadiness"];
@@ -7774,6 +7873,8 @@ export interface components {
              */
             stockSeq?: number;
             tandaTerimaNo?: string | null;
+            /** @description A transfer_receive that was taken and waits for approval; no stock moved yet. Absent otherwise. */
+            waitingApproval?: boolean;
             transfer?: components["schemas"]["Transfer"];
         };
         SyncBatchResult: {
@@ -8524,7 +8625,7 @@ export interface components {
         };
         ApprovalQueueItem: {
             /** @enum {string} */
-            type: "count" | "adjustment" | "stock_io" | "store_return";
+            type: "count" | "adjustment" | "stock_io" | "store_return" | "transfer_receive";
             /** Format: uuid */
             id: string;
             /** @description Document number (adjustments and Stok Masuk/Keluar) or name (counts). */
@@ -10981,6 +11082,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiscountCodeListResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
         };
     };
     createDiscountCode: {
@@ -11853,6 +11955,7 @@ export interface operations {
                     "application/json": components["schemas"]["WarehouseListResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
         };
     };
     createWarehouse: {
@@ -11958,6 +12061,7 @@ export interface operations {
                     "application/json": components["schemas"]["WarehouseStockResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -13351,6 +13455,45 @@ export interface operations {
             };
         };
         responses: {
+            /** @description received, or kept for approval (waitingApproval) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferReceiveResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description a count of this transfer already waits for approval */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approveTransferReceive: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. Required because a double-submit would create or apply a second document. */
+                "Idempotency-Key": components["parameters"]["RequiredWriteIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferReceiveDecisionInput"];
+            };
+        };
+        responses: {
             /** @description ok */
             200: {
                 headers: {
@@ -13360,7 +13503,75 @@ export interface operations {
                     "application/json": components["schemas"]["OkResponse"];
                 };
             };
+            /** @description invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description no longer waiting, own document, or Idempotency-Key reused with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rejectTransferReceive: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. Required because a double-submit would create or apply a second document. */
+                "Idempotency-Key": components["parameters"]["RequiredWriteIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferReceiveDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description invalid body or missing note */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description no longer waiting, own count, or Idempotency-Key reused with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     cancelTransfer: {
@@ -13898,7 +14109,10 @@ export interface operations {
     };
     getCountReadiness: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Ask for this warehouse instead of the active outlet (also needs manage_inventory). The answer then has no tablets and no sync review sales. */
+                warehouseId?: string;
+            };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */
                 "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
@@ -13917,7 +14131,7 @@ export interface operations {
                     "application/json": components["schemas"]["CountReadinessResponse"];
                 };
             };
-            /** @description no active outlet */
+            /** @description no active outlet, or warehouseId is not an id */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -18108,7 +18322,7 @@ export interface operations {
                 status?: "pending";
                 /** @description only documents of this outlet (warehouse documents have none) */
                 outletId?: string;
-                kind?: "adjustment" | "count" | "stock_io" | "store_return";
+                kind?: "adjustment" | "count" | "stock_io" | "store_return" | "transfer_receive";
                 page?: components["parameters"]["Page"];
                 limit?: components["parameters"]["Limit"];
             };

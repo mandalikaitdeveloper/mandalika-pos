@@ -900,6 +900,45 @@ components:
         storeReturn:
           $ref: '#/components/schemas/StoreReturnRef'
           description: Present when a Retur ke Gudang owns this transfer; receive and cancel go through the Retur.
+        pendingReceive:
+          $ref: '#/components/schemas/TransferPendingReceive'
+          description: Present while a count with a difference waits for approval; the transfer stays in_transit.
+    TransferPendingReceive:
+      type: object
+      required: [id, requestedBy, requestedAt, reason, items]
+      properties:
+        id: { type: string, format: uuid }
+        requestedBy: { type: string, format: uuid }
+        requestedByName: { type: string }
+        requestedAt: { type: string, format: date-time }
+        createdBy: { type: string, description: Who created the transfer. They may not approve. }
+        sentBy: { type: string, description: Who sent it. They may not approve. }
+        pinApprovedBy: { type: string, description: "Who typed the PIN for a tablet count. They may not approve; they may reject." }
+        reason: { type: string }
+        items:
+          type: array
+          description: One row per product and size.
+          items: { $ref: '#/components/schemas/TransferPendingReceiveItem' }
+    TransferPendingReceiveItem:
+      type: object
+      required: [productId, variantSize, sentQty, receivedQty]
+      properties:
+        productId: { type: string, format: uuid }
+        variantSize: { type: string }
+        sentQty: { type: integer }
+        receivedQty: { type: integer }
+    TransferReceiveResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        waitingApproval: { type: boolean, description: "True when the count was kept for a second person and no stock moved. Absent otherwise." }
+    TransferReceiveDecisionInput:
+      type: object
+      required: [requestId]
+      properties:
+        requestId: { type: string, format: uuid, description: "pendingReceive.id of the count that was looked at." }
+        note: { type: string, description: "Required to reject." }
     StoreReturnRef:
       type: object
       required: [id, number, status]
@@ -2400,16 +2439,18 @@ components:
       type: object
       description: >
         A sale sold before its line was counted and stored after it, so the line may have been taken off stock
-        twice. Stock is never corrected by itself.
+        twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked
+        after it, so the line may have been added twice. Stock is never corrected by itself.
       required: [movementId, productId, variantSize, qty, soldAt, arrivedAt]
       properties:
         movementId: { type: string, format: uuid }
         productId: { type: string }
         variantSize: { type: string }
         orderId: { type: string, format: uuid, nullable: true }
-        orderNumber: { type: string, nullable: true }
+        orderNumber: { type: string, nullable: true, description: 'The sale number, or the transfer number of a receipt.' }
+        transferId: { type: string, format: uuid, nullable: true, description: 'Set for a transfer receipt; orderId is then null.' }
         qty: { type: integer }
-        soldAt: { type: string, format: date-time }
+        soldAt: { type: string, format: date-time, description: 'When the sale was made, or when the receipt was counted in.' }
         arrivedAt: { type: string, format: date-time }
         resolvedAt: { type: string, format: date-time, nullable: true }
         resolution: { type: string, enum: [recounted, closed], nullable: true }
@@ -2446,6 +2487,11 @@ components:
           description: "Tablets with a contact in the last 30 days. A recent contact does not show that a tablet has sent everything."
           items: { $ref: '#/components/schemas/CountReadinessTablet' }
         waitingReviewSales: { type: integer, description: Sales of the outlet still open in the sync review. }
+        waitingReceipts:
+          type: integer
+          description: >
+            Transfer counts that wait for approval at the place that is counted: their bottles may be on the
+            shelf but are not in the stock yet.
     CountReadinessResponse:
       type: object
       required: [data]
@@ -3926,7 +3972,11 @@ components:
             a refund, an error or an order attributed to another outlet carries none. Optional
             and NOT nullable.
         tandaTerimaNo: { type: string, nullable: true }   # set on transfer_receive ok
+        waitingApproval:
+          type: boolean
+          description: A transfer_receive that was taken and waits for approval; no stock moved yet. Absent otherwise.
         transfer:                                          # full completed snapshot on transfer_receive ok
+          # absent (like tandaTerimaNo) while the receipt waits for approval
           $ref: '#/components/schemas/Transfer'
           nullable: true
     SyncBatchResult:
@@ -4705,7 +4755,7 @@ components:
       type: object
       required: [type, id, locationType, locationId, at, lines, netDelta]
       properties:
-        type: { type: string, enum: [count, adjustment, stock_io, store_return] }
+        type: { type: string, enum: [count, adjustment, stock_io, store_return, transfer_receive] }
         id: { type: string, format: uuid }
         number: { type: string, description: "Document number (adjustments and Stok Masuk/Keluar) or name (counts)." }
         locationType: { $ref: '#/components/schemas/InventoryLocationType' }
@@ -6218,6 +6268,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DiscountCodeListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/discount-codes/batch:
     post:
       operationId: createDiscountCodeBatch
@@ -6681,6 +6732,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WarehouseListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/warehouses/{id}:
     parameters:
       - name: id
@@ -6732,6 +6784,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/WarehouseStockResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/inventory/goods-receipt:
     post:
       operationId: createLocationGoodsReceipt
@@ -7427,6 +7480,7 @@ paths:
       operationId: receiveTransfer
       tags: [catalog]
       summary: Receive a transfer (Backoffice)
+      description: While stock approval is on, a count with a difference waits for a second person.
       requestBody:
         required: true
         content:
@@ -7434,11 +7488,62 @@ paths:
             schema: { $ref: '#/components/schemas/TransferReceiveInput' }
       responses:
         '200':
+          description: received, or kept for approval (waitingApproval)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransferReceiveResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: a count of this transfer already waits for approval, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/transfers/{id}/receive/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: approveTransferReceive
+      tags: [catalog]
+      summary: Approve a waiting transfer count and book it (manage_inventory and the approver rule)
+      description: The approver covers the destination, did not count, create or send the transfer and did not type the PIN for the count.
+      parameters:
+        - $ref: '#/components/parameters/RequiredWriteIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferReceiveDecisionInput' }
+      responses:
+        '200':
           description: ok
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OkResponse' }
+        '400': { description: invalid body, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "no longer waiting, own document, or Idempotency-Key reused with a different request", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/transfers/{id}/receive/reject:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: rejectTransferReceive
+      tags: [catalog]
+      summary: Reject a waiting transfer count with a note; the transfer can be received again (manage_inventory and the approver rule)
+      description: The approver covers the destination and did not count. Who created or sent the transfer or typed the PIN may reject.
+      parameters:
+        - $ref: '#/components/parameters/RequiredWriteIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferReceiveDecisionInput' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '400': { description: invalid body or missing note, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "no longer waiting, own count, or Idempotency-Key reused with a different request", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/transfers/{id}/cancel:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -7787,16 +7892,23 @@ paths:
     get:
       operationId: getCountReadiness
       tags: [sales]
-      summary: What to check before counting the active outlet (manage_stock_count)
+      summary: What to check before counting the active outlet or a warehouse (manage_stock_count)
       parameters:
         - $ref: '#/components/parameters/OutletHeader'
+        - name: warehouseId
+          in: query
+          required: false
+          description: >
+            Ask for this warehouse instead of the active outlet (also needs manage_inventory). The answer
+            then has no tablets and no sync review sales.
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: tablets in use and sales waiting in the sync review
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CountReadinessResponse' }
-        '400': { description: no active outlet }
+        '400': { description: "no active outlet, or warehouseId is not an id" }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/stock-counts/{id}:
     parameters:
@@ -10095,7 +10207,7 @@ paths:
       parameters:
         - { name: status, in: query, required: false, schema: { type: string, enum: [pending], default: pending } }
         - { name: outletId, in: query, required: false, description: 'only documents of this outlet (warehouse documents have none)', schema: { type: string, format: uuid } }
-        - { name: kind, in: query, required: false, schema: { type: string, enum: [adjustment, count, stock_io, store_return] } }
+        - { name: kind, in: query, required: false, schema: { type: string, enum: [adjustment, count, stock_io, store_return, transfer_receive] } }
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
       responses:

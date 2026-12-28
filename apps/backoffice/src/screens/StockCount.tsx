@@ -38,7 +38,7 @@ import { cancelCountConfirm, completeCountConfirm, leaveProductCountConfirm, lin
 import { afterRefusal, isOpenQuestion, movedFields, movedLinesFrom, type CountedWhen, type MovedEntries } from './stockcount/movedLines'
 import { useMovedLines } from './stockcount/useMovedLines'
 import { MovedLineChoice } from './stockcount/MovedLineChoice'
-import { READINESS_FAILED, READINESS_TIMEOUT_MS, readinessLines } from './stockcount/tabletReadiness'
+import { READINESS_FAILED, READINESS_TIMEOUT_MS, readinessLines, warehouseFailedLines, warehouseReadinessLines } from './stockcount/tabletReadiness'
 import { TabletNotice } from './stockcount/TabletNotice'
 import { LateSalesPanel } from './stockcount/LateSalesPanel'
 import { canCountStock, notifyLateSalesChanged, openLateSaleLines } from './stockcount/lateSales'
@@ -60,11 +60,14 @@ const hasOpenQuestion = (sc: StockCount, entries: MovedEntries, pending: Pending
   sc.status === 'in_progress' &&
   sc.items.some((it) => isOpenQuestion(entries[badKey(sc.id, it)], pending[sc.id]?.[lineKey(it)]))
 
-/** The tablet notice of one count; none for a warehouse, which no tablet sells from. Never blocks. */
-const tabletLines = (sc: StockCount): Promise<string[]> =>
-  sc.warehouseId || !sc.outletId
-    ? Promise.resolve([])
-    : api.getCountReadiness({ ...outletOpts(sc.outletId), timeoutMs: READINESS_TIMEOUT_MS }).then(readinessLines, () => [READINESS_FAILED])
+/** What to check before one count: tablets (outlets only) and receipts that wait for approval. Never blocks. */
+const tabletLines = (sc: StockCount): Promise<string[]> => {
+  if (sc.warehouseId) {
+    return api.getCountReadiness({ timeoutMs: READINESS_TIMEOUT_MS }, sc.warehouseId).then(warehouseReadinessLines, warehouseFailedLines)
+  }
+  if (!sc.outletId) return Promise.resolve([])
+  return api.getCountReadiness({ ...outletOpts(sc.outletId), timeoutMs: READINESS_TIMEOUT_MS }).then(readinessLines, () => [READINESS_FAILED])
+}
 
 /** How long leaving the screen waits for saves that are still on their way before it asks. */
 const LEAVE_WAIT_MS = 5000
