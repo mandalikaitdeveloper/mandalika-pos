@@ -16,6 +16,7 @@ import { PageHeader } from '../../ui/PageHeader'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { storeReturnHash } from '../storereturns/storeReturnRoute'
 import { navigate } from '../../lib/router/navigate'
+import { outletCoverageOf } from '../../lib/outletCoverage'
 import { buildHash } from '../../lib/router/hash'
 import { transferLockedByReturn, transferReturnBanner } from './transferReturn'
 import { ReceiveModal } from './ReceiveModal'
@@ -199,7 +200,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
           {!mayDecide && <p>Menunggu diputuskan oleh penyetuju {decidedFor.name}.</p>}
           {mayDecide && excluded?.canReject !== false && (
             <>
-              {decidedFor.kind === 'outlet' && <p>Bila tidak tampil di Persetujuan Stok, pilih outlet {decidedFor.name} di bagian atas halaman.</p>}
+              {decidedFor.kind === 'outlet' && outletCoverageOf(user).canSwitch && <p>Bila tidak tampil di Persetujuan Stok, pilih outlet {decidedFor.name} di bagian atas halaman.</p>}
               <Button size="sm" variant="secondary" className="mt-2" onClick={() => void navigate(buildHash(['persetujuan-stok']))}>
                 Buka Persetujuan Stok
               </Button>

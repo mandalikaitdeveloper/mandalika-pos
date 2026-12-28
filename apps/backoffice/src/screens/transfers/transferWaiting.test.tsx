@@ -15,6 +15,7 @@ vi.mock('../../lib/router/navigate', () => ({ navigate: () => {} }))
 import { TransferDetail } from './TransferDetail'
 import { receiveToast } from './transferAction'
 
+const managerOf = (id: string, ...outletIds: string[]) => ({ ...manager(id, outletIds[0]), outletIds })
 const inTransit = (pendingReceive?: Transfer['pendingReceive']): Transfer => ({
   id: 't1', transferNo: 'TRF-1', status: 'in_transit', createdAt: '2026-12-01T00:00:00Z',
   source: { kind: 'outlet', id: 'o1', name: 'Asal' }, dest: { kind: 'outlet', id: 'o2', name: 'Tujuan' },
@@ -90,7 +91,7 @@ describe('who is told what about a waiting difference', () => {
   })
 
   it('shows the counted numbers and lets an approver of the destination open the queue', () => {
-    user = manager('other', 'o2')
+    user = managerOf('other', 'o1', 'o2')
     transfer = held()
     const html = render()
     expect(buttons(html)).toEqual(['Kembali ke Transfer', 'Buka Persetujuan Stok'])
@@ -100,9 +101,16 @@ describe('who is told what about a waiting difference', () => {
   })
 
   it('names the sending outlet in the switcher hint when a warehouse receives', () => {
-    user = manager('other', 'o1')
+    user = managerOf('other', 'o2', 'o1')
     transfer = { ...held(), dest: { kind: 'warehouse', id: 'w1', name: 'Gudang' } }
     expect(render()).toContain('pilih outlet Asal di bagian atas halaman')
+  })
+
+  it('names no switcher to a manager of one outlet, who has none', () => {
+    user = manager('other', 'o2')
+    transfer = held()
+    expect(buttons(render())).toContain('Buka Persetujuan Stok')
+    expect(render()).not.toContain('pilih outlet')
   })
 
   it('tells a person who took part why they cannot approve', () => {
