@@ -80,6 +80,8 @@ func TestValidateItemsRefusesDuplicateLines(t *testing.T) {
 		{"same product and size", []TransferItemInput{{p, "M", 2}, {p, "M", 3}}, true},
 		{"same uuid spelled differently", []TransferItemInput{{p, "M", 2}, {"{" + p + "}", "M", 1}}, true},
 		{"same uuid upper case", []TransferItemInput{{"0000000a-0000-4000-8901-00000000000b", "M", 2}, {"0000000A-0000-4000-8901-00000000000B", "M", 1}}, true},
+		{"unreadable id", []TransferItemInput{{"p1", "M", 1}}, true},
+		{"hyphens in other places", []TransferItemInput{{p, "M", 2}, {"00000000-00004000-89010000-00000001", "M", 1}}, true},
 		{"empty", nil, true},
 		{"zero qty", []TransferItemInput{{p, "M", 0}}, true},
 	} {

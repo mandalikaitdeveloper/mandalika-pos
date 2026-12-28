@@ -93,11 +93,13 @@ func validateItems(items []TransferItemInput) error {
 	}
 	seen := make(map[string]struct{}, len(items))
 	for _, it := range items {
-		pid := it.ProductID
-		if u, e := uuid.Parse(pid); e == nil {
-			pid = u.String()
+		// The database reads more spellings of an id than this does, so an unread one is
+		// refused: it could be a product that another line already names.
+		u, e := uuid.Parse(it.ProductID)
+		if e != nil {
+			return fmt.Errorf("produk tidak valid")
 		}
-		k := pid + "|" + it.VariantSize
+		k := u.String() + "|" + it.VariantSize
 		if _, dup := seen[k]; dup {
 			return fmt.Errorf("produk dengan ukuran yang sama muncul lebih dari sekali; gabungkan jumlahnya dalam satu baris")
 		}
@@ -257,12 +259,15 @@ func createTransferTx(ctx context.Context, tx pgx.Tx, createdBy string, t Transf
 // person approved those quantities, so an edit may ship less, never more or something else.
 func refuseBeyondRequest(ctx context.Context, tx pgx.Tx, transferID string) error {
 	var beyond bool
+	// Summed per product and size: several lines of one product share its approval.
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(
 		SELECT 1 FROM stock_requisitions q
-		  JOIN transfer_items ti ON ti.transfer_id = q.transfer_id
+		  JOIN (SELECT transfer_id, product_id, variant_size, SUM(sent_qty) AS qty
+		          FROM transfer_items WHERE transfer_id = $1
+		         GROUP BY transfer_id, product_id, variant_size) ti ON ti.transfer_id = q.transfer_id
 		  LEFT JOIN stock_requisition_items i ON i.requisition_id = q.id
 		       AND i.product_id = ti.product_id AND i.variant_size = ti.variant_size
-		 WHERE q.transfer_id = $1 AND ti.sent_qty > COALESCE(i.approved_qty, 0))`, transferID).Scan(&beyond); err != nil {
+		 WHERE q.transfer_id = $1 AND ti.qty > COALESCE(i.approved_qty, 0))`, transferID).Scan(&beyond); err != nil {
 		return err
 	}
 	if beyond {

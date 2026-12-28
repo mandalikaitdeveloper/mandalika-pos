@@ -397,6 +397,13 @@ func TestOutletScopePostgres(t *testing.T) {
 				}
 			}
 		}
+		// The same product written with other hyphen positions is still one product.
+		before := transferState(id)
+		out := want(400, asNone, "", "PUT", "/transfers/"+id,
+			map[string]any{"items": []any{line(prod, 1), line("00000000-00004000-8e000000-000000d1", 1)}})
+		if transferState(id) != before {
+			t.Fatalf("%s", out)
+		}
 		want(200, asNone, "", "PUT", "/transfers/"+id, map[string]any{"note": "kurang", "items": []any{line(prod, 1)}})
 	})
 
