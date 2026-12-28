@@ -57,6 +57,20 @@ describe('late sales of a count', () => {
     expect(html).toContain('Tutup tanda')
   })
 
+  it('does not call a transfer receipt a sale', () => {
+    const receipt = sale(5, { orderNumber: 'TRF-1', transferId: 't1' })
+    const only = panel(count([receipt]))
+    expect(only).toContain('Masuk terlambat (1)')
+    expect(only).toContain('Terima TRF-1')
+    expect(only).toContain('tercatat dua kali')
+    expect(only).not.toContain('Penjualan')
+    expect(only).not.toContain('Terjual')
+    const mixed = panel(count([receipt, sale(1)]))
+    expect(mixed).toContain('Masuk terlambat (2)')
+    expect(mixed).toContain('terpotong dua kali')
+    expect(mixed).toContain('tercatat dua kali')
+  })
+
   it('shows closed marks without actions and nothing without marks', () => {
     const html = panel(count([closed]))
     expect(html).toContain('Ditutup: sudah dicek (Sari)')
