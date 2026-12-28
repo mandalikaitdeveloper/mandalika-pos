@@ -307,13 +307,13 @@ function ReportTables({ report }: { report: StockCountImportReport }) {
             <tbody>
               {report.rows.slice(0, ROWS_SHOWN).map((r) => (
                 <tr key={r.row} className="border-t border-gray-50">
-                  <td className="px-3 py-1.5 font-mono break-all">{r.code}</td>
-                  <td className="px-3 py-1.5">{r.matchedLine ? `${r.matchedLine.productName ?? ''} ${r.matchedLine.variantSize}` : ''}</td>
-                  <td className="px-3 py-1.5">{r.expected ?? ''}</td>
-                  <td className="px-3 py-1.5 font-bold">{r.counted}</td>
-                  <td className={`px-3 py-1.5 font-bold ${r.difference ? 'text-red-700' : ''}`}>{r.difference ?? ''}</td>
-                  <td className="px-3 py-1.5 text-gray-500">{r.previous ?? ''}</td>
-                  <td className="px-3 py-1.5 text-amber-700">{rowWarnings(r)}</td>
+                  <td data-col-label="Kode" className="px-3 py-1.5 font-mono break-all">{r.code}</td>
+                  <td data-col-label="Produk" className="px-3 py-1.5">{r.matchedLine ? `${r.matchedLine.productName ?? ''} ${r.matchedLine.variantSize}` : ''}</td>
+                  <td data-col-label="Sistem" className="px-3 py-1.5">{r.expected ?? ''}</td>
+                  <td data-col-label="Hitung" className="px-3 py-1.5 font-bold">{r.counted}</td>
+                  <td data-col-label="Selisih" className={`px-3 py-1.5 font-bold ${r.difference ? 'text-red-700' : ''}`}>{r.difference ?? ''}</td>
+                  <td data-col-label="Sebelumnya" className="px-3 py-1.5 text-gray-500">{r.previous ?? ''}</td>
+                  <td data-col-label="Catatan" className="px-3 py-1.5 text-amber-700">{rowWarnings(r)}</td>
                 </tr>
               ))}
             </tbody>

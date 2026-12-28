@@ -640,17 +640,19 @@ export default function StockCount() {
                             <td data-col-label="Stok sistem" className="px-4 py-2 text-sm font-bold text-gold-700">{it.frozenQty}</td>
                             <td data-col-label="Stok dihitung" className="px-4 py-2">
                               {sc.status === 'in_progress' ? (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <input type="number" min={0} step={1} inputMode="numeric" value={badInput[badKey(sc.id, it)] ?? it.actualQty ?? ''} aria-invalid={badInput[badKey(sc.id, it)] !== undefined} onChange={(e) => setQty(sc, it, e.target.value)} onBlur={() => void saveLine(sc, it)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} aria-label={`Jumlah dihitung ${it.productName}${it.variantSize ? ` ${it.variantSize}` : ''}`} className={`${fieldClass} w-20 min-w-[5rem] shrink-0 px-2 py-1 text-center`} />
-                                  {badInput[badKey(sc.id, it)] !== undefined && (
-                                    <span role="alert" className="text-xs text-danger">Hanya bilangan bulat, 0 atau lebih. Belum disimpan.</span>
-                                  )}
-                                  {it.countedAt && edits[sc.id]?.[lineKey(it)] === undefined && (
-                                    <span className="text-xs text-gray-400">dihitung {format(parseISO(it.countedAt), 'HH:mm')}</span>
-                                  )}
-                                  {moved.recounts[badKey(sc.id, it)] && (
-                                    <span role="status" className="text-xs text-warn-strong">Angka yang diketik dibuang. Hitung lagi rak ini.</span>
-                                  )}
+                                <>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <input type="number" min={0} step={1} inputMode="numeric" value={badInput[badKey(sc.id, it)] ?? it.actualQty ?? ''} aria-invalid={badInput[badKey(sc.id, it)] !== undefined} onChange={(e) => setQty(sc, it, e.target.value)} onBlur={() => void saveLine(sc, it)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} aria-label={`Jumlah dihitung ${it.productName}${it.variantSize ? ` ${it.variantSize}` : ''}`} className={`${fieldClass} w-20 min-w-[5rem] shrink-0 px-2 py-1 text-center`} />
+                                    {badInput[badKey(sc.id, it)] !== undefined && (
+                                      <span role="alert" className="text-xs text-danger">Hanya bilangan bulat, 0 atau lebih. Belum disimpan.</span>
+                                    )}
+                                    {it.countedAt && edits[sc.id]?.[lineKey(it)] === undefined && (
+                                      <span className="text-xs text-gray-400">dihitung {format(parseISO(it.countedAt), 'HH:mm')}</span>
+                                    )}
+                                    {moved.recounts[badKey(sc.id, it)] && (
+                                      <span role="status" className="text-xs text-warn-strong">Angka yang diketik dibuang. Hitung lagi rak ini.</span>
+                                    )}
+                                  </div>
                                   {isOpenQuestion(moved.entries[badKey(sc.id, it)], edits[sc.id]?.[lineKey(it)]) && (
                                     <MovedLineChoice
                                       line={moved.entries[badKey(sc.id, it)].line}
@@ -660,7 +662,7 @@ export default function StockCount() {
                                       onRecount={() => recountLine(sc, it)}
                                     />
                                   )}
-                                </div>
+                                </>
                               ) : (
                                 <span className="text-sm font-bold text-gray-900">{it.actualQty ?? '—'}</span>
                               )}

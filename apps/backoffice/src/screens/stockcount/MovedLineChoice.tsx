@@ -11,11 +11,11 @@ interface MovedLineChoiceProps {
   onRecount: () => void
 }
 
-/** The question in the row of a line whose stock moved: nothing is preselected. */
+/** The question in the row of a line whose stock moved: nothing is preselected. It fills its column without widening it. */
 export function MovedLineChoice({ line, allSinceStart, label, onAnswer, onRecount }: MovedLineChoiceProps) {
   const q = movedQuestion(line, allSinceStart)
   return (
-    <div role="group" aria-label={`Waktu hitung ${label}`} className="mt-2 w-full max-w-md rounded-xl bg-warn-bg px-3 py-2 text-xs">
+    <div role="group" aria-label={`Waktu hitung ${label}`} className="mt-2 w-0 min-w-full rounded-xl bg-warn-bg px-3 py-2 text-xs">
       <p role="alert" className="text-warn-strong">{q.question}</p>
       {q.hint && <p className="mt-1 font-bold text-warn-strong">{q.hint}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
