@@ -115,8 +115,11 @@ async function mockApi(page: ScenarioPage) {
     if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
       const [line] = (request.postDataJSON() as { items: typeof movedAnswers }).items
       movedAnswers.push(line)
-      if (line.countedWhen && line.movementSeen === 7) {
-        ;(counts as Record<string, ReturnType<typeof count>>)[MOVED_ID].items[0].actualQty = line.actualQty ?? null
+      // Like the server: a cleared line drops its number and comparison, an answered one is compared again.
+      if (line.actualQty === null || (line.countedWhen && line.movementSeen === 7)) {
+        const stored = (counts as Record<string, ReturnType<typeof count>>)[MOVED_ID].items[0] as ReturnType<typeof item> & { baselineQty?: number | null }
+        stored.actualQty = line.actualQty ?? null
+        stored.baselineQty = line.actualQty === null ? null : 8
         return route.fulfill({ json: { data: null } })
       }
       const moved = { productId: 'p4', variantSize: '30ml', movedQty: -2, movementCount: 2, movementSeq: 7, firstMovedAt: '2026-01-04T02:00:00Z', lastMovedAt: '2026-01-04T03:00:00Z' }
@@ -316,6 +319,26 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const answered = movedAnswers.at(-1)
   check(movedAnswers.length === 3 && answered?.countedWhen === 'after_movement' && answered.movementSeen === 7, `the answer is sent once, got ${JSON.stringify(movedAnswers)}`)
   results.push({ step: 'moved-line-is-asked' })
+
+  // (g2) "Hitung ulang" on a line that already holds a number clears it on the server too, so the old number is not
+  // applied and the next one is asked about again. The question of a line compared before asks only about later moves.
+  await moved.fill('9')
+  await moved.blur()
+  await question.waitFor()
+  check(!((await question.textContent()) ?? '').includes('sejak opname dimulai'), 'a line compared before is asked about the later movements only')
+  check((await page.getByText('Gagal menyimpan hitungan').count()) === 0 && (await page.getByText('Stok baris ini bergerak').count()) === 0, 'a question is not also a failed save')
+  await question.getByRole('button', { name: 'Hitung ulang', exact: true }).click()
+  await question.waitFor({ state: 'detached' })
+  await page.getByText('0/1 dihitung').waitFor()
+  check((await moved.inputValue()) === '' && movedAnswers.at(-1)?.actualQty === null, `the saved number is cleared, got ${JSON.stringify(movedAnswers.at(-1))}`)
+  await moved.fill('8')
+  await moved.blur()
+  await question.waitFor()
+  check(((await question.textContent()) ?? '').includes('sejak opname dimulai'), 'a cleared line is asked about every movement')
+  await question.getByRole('button', { name: 'Setelah yang terakhir', exact: true }).click()
+  await question.waitFor({ state: 'detached' })
+  await page.getByText('1/1 dihitung').waitFor()
+  results.push({ step: 'recount-clears-the-saved-number' })
 
   // (h) a scanner file with a moved line applies only after the person says when the shelf was scanned, and the
   // finish dialog carries the tablet warning.

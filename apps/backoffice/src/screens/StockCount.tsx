@@ -325,14 +325,18 @@ export default function StockCount() {
     moved.set(badKey(sc.id, it), { ...entry, when })
     void saveLine(sc, it)
   }
-  // Throws the typed number away; the line is then counted and typed again.
+  // Throws the typed number away; the line is then counted and typed again. A number saved earlier is cleared on
+  // the server too, else it would still be applied and the same number typed again would not be asked about.
   const recountLine = (sc: StockCount, it: StockCountItem) => {
     moved.drop(badKey(sc.id, it), true)
+    const saved = sc.items.some((i) => lineKey(i) === lineKey(it) && i.actualQty != null)
     updateEdits((d) => {
       const lines = { ...d[sc.id] }
-      delete lines[lineKey(it)]
+      if (saved) lines[lineKey(it)] = null
+      else delete lines[lineKey(it)]
       return { ...d, [sc.id]: lines }
     })
+    if (saved) void saveLine(sc, it)
   }
   // Save every pending line (each through its own queue); true only if none is left pending.
   const flushPending = async (sc: StockCount): Promise<boolean> => {
