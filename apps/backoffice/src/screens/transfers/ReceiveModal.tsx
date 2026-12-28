@@ -160,7 +160,9 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
       <ConfirmDialog
         open={confirming}
         title={`Terima paksa ${transfer.transferNo}?`}
-        consequence={`Stok ${totalReceived} unit (dikirim ${totalSent}) masuk ke ${transfer.dest.name} sekarang, tanpa hitung di POS.`}
+        consequence={anyDiff
+          ? `Stok ${totalReceived} unit (dikirim ${totalSent}) untuk ${transfer.dest.name}, tanpa hitung di POS. Bila persetujuan stok aktif, selisih menunggu persetujuan dan stok belum masuk.`
+          : `Stok ${totalReceived} unit (dikirim ${totalSent}) masuk ke ${transfer.dest.name} sekarang, tanpa hitung di POS.`}
         confirmLabel="Terima paksa"
         busy={busy}
         error={err}
