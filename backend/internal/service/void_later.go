@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -27,6 +28,7 @@ type laterVoid struct {
 	restored   int64 // order_voids.points_restored: what the void actually gave back
 	cancelled  bool
 	hasVoidRow bool
+	voidedAt   time.Time
 }
 
 // lockLaterVoid locks the cancelled original FOR UPDATE and reads its void row and followup. Both
@@ -55,7 +57,7 @@ func lockLaterVoid(ctx context.Context, tx pgx.Tx, outletID, orderID string) (la
 	if !lv.cancelled {
 		return lv, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT id::text, mode, points_forgiven, points_restored FROM order_voids WHERE order_id=$1`, orderID).Scan(&lv.voidID, &lv.mode, &lv.forgiven, &lv.restored)
+	err = tx.QueryRow(ctx, `SELECT id::text, mode, points_forgiven, points_restored, voided_at FROM order_voids WHERE order_id=$1`, orderID).Scan(&lv.voidID, &lv.mode, &lv.forgiven, &lv.restored, &lv.voidedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return lv, nil // an fsmigrate-imported cancelled order has no void row
 	}
@@ -145,6 +147,8 @@ func (s *OrderService) CreateReplacementOrder(ctx context.Context, in CreateOrde
 	}
 	target := lv.origTotal
 	in.CorrectionTarget = &target
+	// The goods left with the voided sale: a stock count made since the void already saw them gone.
+	in.ServerSaleTime = &lv.voidedAt
 
 	origCust := ""
 	if lv.row.custID != nil {

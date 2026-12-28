@@ -55,6 +55,10 @@ func TestSaleServerTime(t *testing.T) {
 		{"no tablet time", seen, nil, L.Add(time.Hour)},
 		{"negative offline time: not before the contact", offlineEvidence{LOK: true, L: L, HasE: true, E: -time.Hour}, tp(L), L},
 		{"offline time past arrival: arrival", offlineEvidence{LOK: true, L: L, HasE: true, E: 30 * time.Hour}, tp(A), A},
+		{"clock set ahead for a moment and corrected: how far the clock ran since the contact",
+			offlineEvidence{LOK: true, L: L, HasE: true, E: 3 * time.Hour, HasSince: true, Since: time.Hour}, nil, L.Add(time.Hour)},
+		{"clock set back past the contact: the offline time",
+			offlineEvidence{LOK: true, L: L, HasE: true, E: 2 * time.Hour, HasSince: true, Since: -time.Hour}, nil, L.Add(2 * time.Hour)},
 		{"contact without offline time: tablet time in the window", offlineEvidence{LOK: true, L: L}, tp(L.Add(time.Hour)), L.Add(time.Hour)},
 		{"contact without offline time: tablet time before the contact", offlineEvidence{LOK: true, L: L}, tp(L.Add(-48 * time.Hour)), L},
 		{"no contact: tablet time", offlineEvidence{Any: true, HasE: true, E: time.Hour}, tp(A.Add(-3 * time.Hour)), A.Add(-3 * time.Hour)},
@@ -69,5 +73,14 @@ func TestSaleServerTime(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The time since the contact is read from the envelope; the offline cap keeps the larger measure.
+func TestReadEvidenceSinceContact(t *testing.T) {
+	ms, at := (3 * time.Hour).Milliseconds(), capA.Add(-10*time.Hour).UnixMilli()
+	ev := readEvidence(Envelope{OfflineMs: &ms, ContactDeviceAt: &at, CapturedAt: time.UnixMilli(at).Add(time.Hour)}, capA, nil)
+	if !ev.HasSince || ev.Since != time.Hour || ev.E != 3*time.Hour {
+		t.Fatalf("got %+v", ev)
 	}
 }

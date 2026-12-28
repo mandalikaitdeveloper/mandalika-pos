@@ -534,4 +534,182 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		want("stock", stockOf(p), 6)
 		want("open marks", openOn(p, id), 1)
 	})
+
+	// soldAt is a sale of one product sold at t on the server's clock.
+	soldAt := func(at time.Time, pid string, qty int) map[string]any {
+		return sale(time.Since(at), nil, "", soldLine{pid, qty})
+	}
+	// syncedOrder sends a sale and returns the stored order's id.
+	syncedOrder := func(item map[string]any) string {
+		cur.Helper()
+		wantOK(item)
+		return str(`SELECT id::text FROM orders WHERE idempotency_key=$1`, item["idempotencyKey"])
+	}
+
+	sub("a sale made between counting a line and completing is not marked when it arrives later", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		saveLine(id, p, n(10))
+		exec(`UPDATE stock_count_items SET counted_at=now()-interval '2 hours' WHERE stock_count_id=$1`, id)
+		at := time.Now().Add(-time.Hour) // after the line, before the completion
+		complete(id)
+		wantOK(soldAt(at, p, 1))
+		want("marks", marks(p), 0)
+	})
+
+	sub("another size and a line left uncounted are not marked and keep their marks", func(t *testing.T) {
+		p, q := newProduct(10), newProduct(10)
+		exec(`INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,'50ml',100000,0,$2)`, p, "LS50")
+		exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'50ml',10)`, outlet, p)
+		small := func() map[string]any {
+			item := early(p, 1)
+			item["payload"].(map[string]any)["items"].([]map[string]any)[0]["variantSize"] = "50ml"
+			return item
+		}
+		bySize := func(size string) int {
+			return count(`SELECT count(*) FROM stock_count_late_sales WHERE product_id=$1 AND variant_size=$2 AND resolved_at IS NULL`, p, size)
+		}
+		withUncounted := func(during ...map[string]any) {
+			id := start(p, q)
+			saveLine(id, p, n(stockOf(p)))
+			for _, item := range during {
+				wantOK(item)
+			}
+			complete(id)
+		}
+		withUncounted(small()) // arrives while the count runs
+		want("another size sold during the count", marks(p), 0)
+		wantOK(small()) // arrives after it
+		wantOK(early(q, 1))
+		want("another size", marks(p), 0)
+		want("an uncounted line", marks(q), 0)
+
+		both := start(p, q)
+		saveLine(both, q, n(9))
+		items := countLine(p, n(10))
+		items.VariantSize = "50ml"
+		exec(`INSERT INTO stock_count_items(stock_count_id,product_id,product_name,variant_size,sku,frozen_qty) VALUES($1,$2,'LS product','50ml','LS',10)`, both, p)
+		complete(both, items)
+		wantOK(small())
+		wantOK(early(q, 1))
+		want("open on the small size", bySize("50ml"), 1)
+		want("open on the other product", openOn(q, both), 1)
+		withUncounted() // counts the 110ml of p only, q stays uncounted
+		want("the small size stays open", bySize("50ml"), 1)
+		want("the uncounted product stays open", openOn(q, both), 1)
+	})
+
+	sub("a count at another outlet neither gets nor closes a mark", func(t *testing.T) {
+		const other = "00000000-0000-4000-8d00-000000000004"
+		exec(`INSERT INTO outlets(id,name) VALUES($1,'LS other outlet')`, other)
+		p := newProduct(10)
+		exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'110ml',5)`, other, p)
+		countThere := func() {
+			id, err := wr.CreateStockCount(ctx, other, admin, false, write.StockCountCreate{Name: "LS other", Items: []write.StockCountItem{countLine(p, nil)}})
+			if err != nil {
+				cur.Fatal(err)
+			}
+			for _, u := range []write.StockCountUpdate{{Status: "in_progress"}, {Items: []write.StockCountItem{countLine(p, n(5))}}} {
+				if err := wr.UpdateStockCountBy(ctx, id, other, admin, false, u); err != nil {
+					cur.Fatal(err)
+				}
+			}
+			if err := wr.CompleteStockCountBy(ctx, id, other, admin, false, nil); err != nil {
+				cur.Fatal(err)
+			}
+		}
+		countThere()
+		wantOK(early(p, 1))
+		want("no mark from the other outlet's count", marks(p), 0)
+		here := counted(p, 9)
+		wantOK(early(p, 1))
+		want("open here", openOn(p, here), 1)
+		countThere()
+		want("still open here", openOn(p, here), 1)
+	})
+
+	sub("a closed mark stays with its count", func(t *testing.T) {
+		p := newProduct(10)
+		first := counted(p, 10)
+		second := start(p)
+		saveLine(second, p, n(9))
+		wantOK(early(p, 1))
+		exec(`UPDATE stock_count_late_sales SET resolved_at=now(), resolution='closed', note='LS' WHERE product_id=$1`, p)
+		complete(second)
+		want("on the first", count(`SELECT count(*) FROM stock_count_late_sales WHERE product_id=$1 AND stock_count_id=$2 AND resolution='closed'`, p, first), 1)
+	})
+
+	sub("a replacement sent with its void is marked like the sale it replaces", func(t *testing.T) {
+		p := newProduct(10)
+		id := counted(p, 10)
+		orderID := syncedOrder(early(p, 1))
+		repl := early(p, 1)
+		payload := repl["payload"].(map[string]any)
+		delete(payload, "paymentMethod")
+		delete(payload, "amountPaid")
+		payload["tenders"] = []any{map[string]any{"method": "cash", "amount": 100000}}
+		uid := "00000000-0000-4000-8d30-000000000002"
+		env := repl["envelope"]
+		wantOK(map[string]any{"type": "void", "idempotencyKey": device + ":" + uid, "envelope": env,
+			"payload": map[string]any{"orderId": orderID, "reasonCode": "salah_barang", "mode": "replace",
+				"deviceId": device, "orderUuid": uid, "replacement": payload}})
+		want("sale and replacement", openOn(p, id), 2)
+	})
+
+	sub("a replacement made later counts as sold at the time of the void", func(t *testing.T) {
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 2))
+		if _, err := svc.VoidOrder(ctx, service.VoidInput{OutletID: outlet, OrderID: orderID, Reason: "salah_barang",
+			Mode: service.VoidModeLater, Source: service.VoidSourceBackoffice, UserID: admin, UserName: "LS admin",
+			DeviceID: "bo", ClientVoidUUID: "00000000-0000-4000-8d30-000000000003", CanVoidAny: true}); err != nil {
+			t.Fatal(err)
+		}
+		id := counted(p, 8) // the goods of the voided sale are off the shelf
+		item := late(p, 2)
+		payload := item["payload"].(map[string]any)
+		delete(payload, "paymentMethod")
+		delete(payload, "amountPaid")
+		payload["tenders"] = []any{map[string]any{"method": "cash", "amount": 200000}}
+		payload["replacesOrderId"] = orderID
+		wantOK(item)
+		want("stock", stockOf(p), 6)
+		want("open marks", openOn(p, id), 1)
+		want("sold_at is the time of the void", count(`SELECT count(*) FROM stock_movements m JOIN order_voids v ON v.order_id=$2
+			WHERE m.product_id=$1 AND m.kind='sale' AND m.sold_at=v.voided_at`, p, orderID), 1)
+	})
+
+	sub("a sale made directly on the server is sold when it is made", func(t *testing.T) {
+		p := newProduct(10)
+		if _, _, _, err := svc.CreateOrder(ctx, service.CreateOrderInput{OutletID: outlet, CashierID: user, CashierName: "LS cashier",
+			IdempotencyKey: "ls-direct", OrderUUID: "00000000-0000-4000-8d20-999999999999", OrderNumber: "LS-DIRECT", PaymentMethod: "cash", AmountPaid: 100000,
+			Items: []service.OrderItem{{ProductID: p, ProductName: "LS product", VariantSize: "110ml", Price: 100000, Quantity: 1, Subtotal: 100000}}}); err != nil {
+			t.Fatal(err)
+		}
+		want("sold_at", count(`SELECT count(*) FROM stock_movements WHERE product_id=$1 AND kind='sale' AND sold_at BETWEEN now()-interval '1 minute' AND now()`, p), 1)
+	})
+
+	sub("a warehouse count reads counted_seq from the warehouse's movements", func(t *testing.T) {
+		const wh = "00000000-0000-4000-8d50-000000000001"
+		exec(`INSERT INTO warehouses(id,name) VALUES($1,'LS warehouse')`, wh)
+		p := newProduct(0)
+		exec(`INSERT INTO warehouse_variant_stock(warehouse_id,product_id,variant_size,stock) VALUES($1,$2,'110ml',10)`, wh, p)
+		save := func(actual int) string {
+			id, err := wr.CreateStockCount(ctx, "", admin, true, write.StockCountCreate{Name: "LS warehouse", WarehouseID: wh, Items: []write.StockCountItem{countLine(p, nil)}})
+			if err != nil {
+				cur.Fatal(err)
+			}
+			for _, u := range []write.StockCountUpdate{{Status: "in_progress"}, {Items: []write.StockCountItem{countLine(p, n(actual))}}} {
+				if err := wr.UpdateStockCountBy(ctx, id, "", admin, true, u); err != nil {
+					cur.Fatal(err)
+				}
+			}
+			return id
+		}
+		if err := wr.CompleteStockCountBy(ctx, save(8), "", admin, true, nil); err != nil {
+			t.Fatal(err)
+		}
+		id := save(8)
+		want("counted_seq", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1
+			AND counted_seq=(SELECT max(seq) FROM stock_movements WHERE location_type='warehouse' AND product_id=$2)`, id, p), 1)
+	})
 }
