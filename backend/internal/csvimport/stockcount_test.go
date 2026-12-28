@@ -158,14 +158,14 @@ func TestPlanStockCountDigestChangesWhenBarcodesAreSwapped(t *testing.T) {
 	}
 }
 
-func TestPlanStockCountCountsTheMovedLinesTheFileWouldChange(t *testing.T) {
+func TestPlanStockCountCountsEveryMovedLineOfTheFile(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	cat := countCatalog()
 	cat.Lines[0].Moved, cat.Lines[0].MovedSeq, cat.Lines[0].MovedQty, cat.Lines[0].LastMovedAt = true, 7, -2, at
-	// Line 1 moved too (countCatalog) but the file repeats its stored value.
+	// Line 1 moved too (countCatalog) and the file repeats its stored value: an answer can still apply.
 	p := PlanStockCount(Read([]byte("barcode,counted_qty\n111,8\n112,4\n222,1\n"), StockCountSpec), cat)
-	if p.Report.MovedLines != 1 {
-		t.Fatalf("movedLines %d, want 1", p.Report.MovedLines)
+	if p.Report.MovedLines != 2 || p.Report.Summary.Changed != 2 {
+		t.Fatalf("movedLines %d changed %d, want 2 and 2", p.Report.MovedLines, p.Report.Summary.Changed)
 	}
 	if r := p.Report.Rows[0]; r.MovedQty == nil || *r.MovedQty != -2 || r.LastMovedAt == nil || !r.LastMovedAt.Equal(at) {
 		t.Fatalf("row movement: %+v", r)

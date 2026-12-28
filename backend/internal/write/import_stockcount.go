@@ -31,6 +31,12 @@ func planStockCountImport(ctx context.Context, q pgx.Tx, req ImportRequest, t *c
 	}
 	plan := csvimport.PlanStockCount(t, cat)
 	rep := plan.Report
+	rep.MovedChoice = req.MovedChoice
+	for _, s := range plan.Saves {
+		if s.Moved && req.MovedChoice == movedSkip {
+			rep.SkippedLines++
+		}
+	}
 	return &importPlan{count: &rep, apply: func(ctx context.Context, tx pgx.Tx) error {
 		return applyStockCountSaves(ctx, tx, req, c.loc, plan.Saves)
 	}}, nil
@@ -38,9 +44,7 @@ func planStockCountImport(ctx context.Context, q pgx.Tx, req ImportRequest, t *c
 
 func loadCountCatalog(ctx context.Context, q pgx.Tx, countID string, loc countLoc) (csvimport.StockCountCatalog, error) {
 	var cat csvimport.StockCountCatalog
-	// Scans the location's movements since the count started (S1 adds a (location, recorded_at, seq)
-	// index that serves this after the merge; none here).
-	moves, err := countLineMoves(ctx, q, countID, loc, nil)
+	bases, err := readLineBases(ctx, q, countID)
 	if err != nil {
 		return cat, err
 	}
@@ -57,14 +61,29 @@ func loadCountCatalog(ctx context.Context, q pgx.Tx, countID string, loc countLo
 			rows.Close()
 			return cat, err
 		}
-		var m lineMove
-		m, l.Moved = moves[[2]string{l.ProductID, l.VariantSize}]
-		l.MovedSeq, l.MovedQty, l.LastMovedAt = m.seq, m.net, m.lastAt
 		cat.Lines = append(cat.Lines, l)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return cat, err
+	}
+
+	items := make([]StockCountItem, len(cat.Lines))
+	for n, l := range cat.Lines {
+		items[n] = StockCountItem{ProductID: l.ProductID, VariantSize: l.VariantSize}
+		items[n].since = bases[moveKey(items[n])].since()
+	}
+	// Scans the location's movements since the count started (S1 adds a (location, recorded_at, seq)
+	// index that serves this after the merge; none here).
+	moves, err := countLineMoves(ctx, q, countID, loc, items)
+	if err != nil {
+		return cat, err
+	}
+	for n := range cat.Lines {
+		l := &cat.Lines[n]
+		var m lineMove
+		m, l.Moved = moves[moveKey(items[n])]
+		l.MovedSeq, l.MovedQty, l.MovementCount, l.FirstMovedAt, l.LastMovedAt = m.seq, m.net, m.count, m.firstAt, m.lastAt
 	}
 
 	rows, err = q.Query(ctx, `SELECT product_id::text, size, sku, barcode FROM product_variants`)
@@ -84,13 +103,15 @@ func loadCountCatalog(ctx context.Context, q pgx.Tx, countID string, loc countLo
 
 // applyStockCountSaves stores the counted quantities only: no stock change. MovedChoice answers
 // the moved-line question for the lines whose stock moved (count_moves.go): skip leaves them out,
-// after_movement captures their baseline, before_movement only records when they were counted; a
+// after_movement captures their baseline, before_movement only records when they were counted, and
+// lineBasis.basisFor says when a comparison already stored is kept or read again; a
 // movement that lands between the plan and the save makes the preview stale. Otherwise no per-line
 // baseline is kept: a CSV save that changes a line's value clears that line's manual baseline, so the
 // delta stays against the count-start snapshot (the preview flags such lines, baseline_replaced). The upload is a line save, so
 // saveCountLinesAs writes the importer's 'imported' event (data: importRunId, lines), so the history tells scanner
 // imports from manual saves; touchedBy counts it, so the strict four-eyes rule still keeps them from approving.
 func applyStockCountSaves(ctx context.Context, tx pgx.Tx, req ImportRequest, loc countLoc, saves []csvimport.StockCountSave) error {
+	var bases map[[2]string]lineBasis
 	var items, answered []StockCountItem
 	seen := map[[2]string]int64{}
 	for _, s := range saves {
@@ -100,7 +121,13 @@ func applyStockCountSaves(ctx context.Context, tx pgx.Tx, req ImportRequest, loc
 		qty := s.Qty
 		item := StockCountItem{ProductID: s.ProductID, VariantSize: s.VariantSize, ActualQty: &qty}
 		if s.Moved && req.MovedChoice != "" {
-			item.answer = req.MovedChoice
+			if bases == nil {
+				var err error
+				if bases, err = readLineBases(ctx, tx, req.TargetID); err != nil {
+					return err
+				}
+			}
+			item.answer, item.since = req.MovedChoice, bases[moveKey(item)].since()
 			answered, seen[moveKey(item)] = append(answered, item), s.MovedSeq
 		}
 		items = append(items, item)
@@ -108,7 +135,22 @@ func applyStockCountSaves(ctx context.Context, tx pgx.Tx, req ImportRequest, loc
 	if len(items) == 0 {
 		return nil
 	}
-	if err := saveCountLinesAs(ctx, tx, req.TargetID, loc, items, false, req.UserID, "imported", map[string]any{"importRunId": req.RunID}); err != nil {
+	data := map[string]any{"importRunId": req.RunID}
+	if req.MovedChoice != "" {
+		data["movedChoice"] = req.MovedChoice
+	}
+	if len(answered) > 0 {
+		moves, err := countLineMoves(ctx, tx, req.TargetID, loc, answered)
+		if err != nil {
+			return err
+		}
+		for n, item := range items {
+			if m, ok := moves[moveKey(item)]; ok && item.answer != "" {
+				items[n].basis = bases[moveKey(item)].basisFor(item.answer, *item.ActualQty, m)
+			}
+		}
+	}
+	if err := saveCountLinesAs(ctx, tx, req.TargetID, loc, items, false, req.UserID, "imported", data); err != nil {
 		return err
 	}
 	if len(answered) == 0 {

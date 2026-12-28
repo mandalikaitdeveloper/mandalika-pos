@@ -273,7 +273,7 @@ func (r *Repo) commitImport(ctx context.Context, req ImportRequest, table *csvim
 }
 
 // replayImport returns the stored result for a key that already applied: the same file
-// replays it, a different file (or kind) is a key conflict.
+// replays it, a different file (or kind, or movedChoice) is a key conflict.
 func replayImport(ctx context.Context, tx pgx.Tx, req ImportRequest, table *csvimport.Table) (ImportResult, bool, error) {
 	var id, kind, sha, target string
 	var result []byte
@@ -294,6 +294,9 @@ func replayImport(ctx context.Context, tx pgx.Tx, req ImportRequest, table *csvi
 		var cr csvimport.StockCountReport
 		if err := json.Unmarshal(result, &cr); err != nil {
 			return ImportResult{}, false, fmt.Errorf("stored import result: %w", err)
+		}
+		if cr.MovedChoice != req.MovedChoice { // a run stored without the field had no choice
+			return ImportResult{Outcome: ImportKeyConflict}, true, nil
 		}
 		cr.RunID = id
 		return ImportResult{Outcome: ImportReplay, Count: &cr}, true, nil

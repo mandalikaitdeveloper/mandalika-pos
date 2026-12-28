@@ -126,8 +126,11 @@ type StockCountItem struct {
 	// omitempty: the completion's idempotency payload holds these items.
 	MovementSeen *int64 `json:"movementSeen,omitempty"`
 	CountedWhen  string `json:"countedWhen,omitempty"`
-	// answer is the accepted answer of a moved line; only the server sets it.
+	// Only the server sets these: the accepted answer of a moved line, what the save does to the line's
+	// stored comparison (lineBasis.basisFor) and the last movement that comparison covers.
 	answer string
+	basis  *bool
+	since  int64
 }
 
 type StockCountCreate struct {
@@ -431,16 +434,16 @@ func saveCountLinesAs(ctx context.Context, t pgx.Tx, id string, loc countLoc, it
 	}
 	q := `UPDATE stock_count_items SET
 		baseline_qty = CASE WHEN $4::int IS NULL THEN NULL
-		                    WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN baseline_qty
+		                    WHEN COALESCE($9::boolean, actual_qty IS NOT DISTINCT FROM $4::int) THEN baseline_qty
 		                    WHEN $5::boolean THEN ` + loc.liveStockSQL("$6", "$2::uuid", "$3::text") + `
 		                    ELSE NULL END,
 		counted_seq = CASE WHEN $4::int IS NULL THEN NULL
-		                   WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN counted_seq
+		                   WHEN COALESCE($9::boolean, actual_qty IS NOT DISTINCT FROM $4::int) THEN counted_seq
 		                   WHEN $8::boolean THEN (SELECT COALESCE(max(m.seq),0) FROM stock_movements m
 		                         WHERE m.location_type=$7::text AND m.location_id=$6::uuid AND m.product_id=$2::uuid AND m.variant_size=$3::text)
 		                   ELSE NULL END,
 		counted_at = CASE WHEN $4::int IS NULL THEN NULL
-		                  WHEN actual_qty IS NOT DISTINCT FROM $4::int THEN counted_at
+		                  WHEN COALESCE($9::boolean, actual_qty IS NOT DISTINCT FROM $4::int) THEN counted_at
 		                  ELSE now() END,
 		actual_qty = $4::int
 		WHERE stock_count_id=$1::uuid AND product_id=$2::uuid AND variant_size=$3::text`
@@ -452,7 +455,7 @@ func saveCountLinesAs(ctx context.Context, t pgx.Tx, id string, loc countLoc, it
 		case countedBeforeMovement:
 			live, weighed = false, true
 		}
-		ct, e := t.Exec(ctx, q, id, i.ProductID, i.VariantSize, i.ActualQty, live, lid, string(lt), weighed)
+		ct, e := t.Exec(ctx, q, id, i.ProductID, i.VariantSize, i.ActualQty, live, lid, string(lt), weighed, i.basis)
 		if e != nil {
 			return e
 		}

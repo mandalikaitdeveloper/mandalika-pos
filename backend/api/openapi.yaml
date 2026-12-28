@@ -2368,7 +2368,7 @@ components:
         reasonCode: { $ref: '#/components/schemas/InventoryReasonCode' }
         reasonText: { type: string, description: "Per-line reason set at submit; server-recorded." }
         movementSeen: { type: integer, format: int64, description: "Request only, PUT of a running count. Send it (0 when none is known) to be asked about a line whose stock moved since the count started: the save is then refused with 409 count_line_moved unless countedWhen answers for exactly that movement." }
-        countedWhen: { type: string, enum: [before_movement, after_movement], description: "Request only, with movementSeen. after_movement compares the number with stock now, before_movement with the stock at the start." }
+        countedWhen: { type: string, enum: [before_movement, after_movement], description: "Request only, with movementSeen. after_movement: the shelf was counted after the last of the moved-line movements; the number is compared with stock now. before_movement: counted before the first of them; it is compared with the stock at the start, except that a line already compared with the stock of a later moment keeps that when movements came after it. Counted in between: neither is right, count again." }
     StockCount:
       type: object
       required: [id, name, status, type, items, createdBy, createdAt]
@@ -2813,12 +2813,17 @@ components:
             lines: { type: array, items: { $ref: '#/components/schemas/StockCountMovedLine' } }
     StockCountMovedLine:
       type: object
-      required: [productId, variantSize, movedQty, lastMovedAt, movementSeq]
+      required: [productId, variantSize, movedQty, firstMovedAt, lastMovedAt, movementCount, movementSeq]
+      description: >
+        movedQty, firstMovedAt, lastMovedAt and movementCount describe the movements since the count started, or,
+        when the line's stored number already covers some of them and more came after, only those after.
       properties:
         productId: { type: string }
         variantSize: { type: string }
-        movedQty: { type: integer, description: Net stock change since the count started. }
-        lastMovedAt: { type: string, format: date-time, description: "When the last movement happened; for a sale, when it was sold." }
+        movedQty: { type: integer, description: Net stock change of these movements. }
+        firstMovedAt: { type: string, format: date-time, description: "When the first of them happened; for a sale, when it was sold." }
+        lastMovedAt: { type: string, format: date-time, description: "When the last of them happened; for a sale, when it was sold." }
+        movementCount: { type: integer, description: How many movements these are. }
         movementSeq: { type: integer, format: int64, description: Send back as movementSeen with the answer. }
     StockCountCompleteInput:
       type: object
@@ -4907,7 +4912,9 @@ components:
         difference: { type: integer, description: Counted minus expected. }
         warnings: { type: array, items: { $ref: '#/components/schemas/StockCountImportWarning' } }
         movedQty: { type: integer, description: "Net stock change of the line since the count started; absent when it did not move." }
+        firstMovedAt: { type: string, format: date-time, description: "When the first of the movements behind movedQty happened." }
         lastMovedAt: { type: string, format: date-time, description: When the line's last movement happened. }
+        movementCount: { type: integer, description: "How many movements are behind movedQty (see StockCountMovedLine)." }
     StockCountImportSummary:
       type: object
       description: >
@@ -4936,7 +4943,7 @@ components:
         dryRun: { type: boolean }
         fileSha256: { type: string, description: 'the preview hash; required when dryRun=false' }
         expectedSummary: { $ref: '#/components/schemas/StockCountImportSummary' }
-        movedChoice: { type: string, enum: [before_movement, after_movement, skip], description: "When the shelf of the moved lines was scanned; skip stores nothing for them. Absent: they are compared with the stock at the start, without the line being marked as counted at a known moment." }
+        movedChoice: { type: string, enum: [before_movement, after_movement, skip], description: "When the shelf of the moved lines was scanned: after their last movement or before their first (see StockCountItem.countedWhen); skip stores nothing for them. Absent: they are compared with the stock at the start, without the line being marked as counted at a known moment. A commit repeated with the same Idempotency-Key and another choice is answered 409 idempotency_conflict." }
     StockCountImportReport:
       type: object
       required: [kind, delimiter, fileSha256, totalRows, summary, fileIssues, issues, rows, uncounted]
@@ -4950,7 +4957,9 @@ components:
         issues: { type: array, description: 'every error and warning, capped at 5000', items: { $ref: '#/components/schemas/ImportIssue' } }
         rows: { type: array, description: 'first 500 rows only (counts are exact)', items: { $ref: '#/components/schemas/StockCountImportRow' } }
         uncounted: { type: array, description: Count lines absent from the file and never counted; they stay uncounted., items: { $ref: '#/components/schemas/StockCountImportLineRef' } }
-        movedLines: { type: integer, description: "Lines this file would change whose stock moved since the count started." }
+        movedLines: { type: integer, description: "Matched lines whose stock moved since the count started, those with an unchanged number included." }
+        movedChoice: { type: string, enum: [before_movement, after_movement, skip], description: The choice the file was sent with. }
+        skippedLines: { type: integer, description: Moved lines that skip left out. }
         runId: { type: string }
         appliedAt: { type: string }
     StockCountImportReportResponse:

@@ -77,9 +77,12 @@ type StockCountRow struct {
 	Previous    *int               `json:"previous,omitempty"`
 	Difference  *int               `json:"difference,omitempty"`
 	Warnings    []string           `json:"warnings"`
-	// MovedQty and LastMovedAt are set when the line's stock moved since the count started.
-	MovedQty    *int       `json:"movedQty,omitempty"`
-	LastMovedAt *time.Time `json:"lastMovedAt,omitempty"`
+	// Set when the line's stock moved since the count started (since its stored comparison, when
+	// it moved after that).
+	MovedQty      *int       `json:"movedQty,omitempty"`
+	FirstMovedAt  *time.Time `json:"firstMovedAt,omitempty"`
+	LastMovedAt   *time.Time `json:"lastMovedAt,omitempty"`
+	MovementCount *int       `json:"movementCount,omitempty"`
 }
 
 // StockCountReport is the one shape shared by preview, apply (200), 422 and replay.
@@ -93,11 +96,15 @@ type StockCountReport struct {
 	Issues     []Issue             `json:"issues"`
 	Rows       []StockCountRow     `json:"rows"`
 	Uncounted  []StockCountLineRef `json:"uncounted"`
-	// MovedLines counts the lines this file would change whose stock moved. Not part of Summary:
-	// a commit echoes the summary back and it must compare equal for every client.
-	MovedLines int    `json:"movedLines"`
-	RunID      string `json:"runId,omitempty"`
-	AppliedAt  string `json:"appliedAt,omitempty"`
+	// MovedLines counts the matched lines whose stock moved, the same number as stored included: an
+	// answer can still change what it is compared with. Not part of Summary: a commit echoes the summary
+	// back and it must compare equal for every client and every choice.
+	MovedLines int `json:"movedLines"`
+	// MovedChoice is the choice the file was sent with; SkippedLines how many lines skip left out.
+	MovedChoice  string `json:"movedChoice,omitempty"`
+	SkippedLines int    `json:"skippedLines,omitempty"`
+	RunID        string `json:"runId,omitempty"`
+	AppliedAt    string `json:"appliedAt,omitempty"`
 
 	errorRows int // rows with an error issue (not serialised; the planner's refusal signal)
 }
@@ -138,8 +145,8 @@ type StockCountLine struct {
 	Actual                                   *int
 	Moved                                    bool
 	MovedSeq                                 int64
-	MovedQty                                 int
-	LastMovedAt                              time.Time
+	MovedQty, MovementCount                  int
+	FirstMovedAt, LastMovedAt                time.Time
 	// HasBaseline: the line carries a per-line baseline from a manual save. A CSV save that changes
 	// the value clears it (the CSV measures against the count-start snapshot), so the preview flags it.
 	HasBaseline bool
@@ -405,9 +412,6 @@ func planMatched(b *Builder, rep *StockCountReport, plan *StockCountPlan, ix *co
 	row.Expected, row.Difference, row.Previous = &expected, &diff, line.Actual
 	if line.Actual == nil || *line.Actual != g.qty {
 		rep.Summary.Changed++
-		if line.Moved {
-			rep.MovedLines++
-		}
 		if line.HasBaseline && line.Actual != nil {
 			row.Warnings = append(row.Warnings, WarnBaselineReplaced)
 			b.Issue(g.row, "barcode", SevWarning, WarnBaselineReplaced, "baseline input manual akan diganti snapshot awal opname", g.code)
@@ -415,8 +419,9 @@ func planMatched(b *Builder, rep *StockCountReport, plan *StockCountPlan, ix *co
 	}
 	if line.Moved {
 		row.Warnings = append(row.Warnings, WarnStockMovedSinceStart)
-		qty, at := line.MovedQty, line.LastMovedAt
-		row.MovedQty, row.LastMovedAt = &qty, &at
+		rep.MovedLines++
+		qty, count, first, last := line.MovedQty, line.MovementCount, line.FirstMovedAt, line.LastMovedAt
+		row.MovedQty, row.MovementCount, row.FirstMovedAt, row.LastMovedAt = &qty, &count, &first, &last
 		b.Issue(g.row, "barcode", SevWarning, WarnStockMovedSinceStart, "stok bergerak sejak opname dimulai", g.code)
 	}
 	plan.Saves = append(plan.Saves, StockCountSave{ProductID: line.ProductID, VariantSize: line.VariantSize, Qty: g.qty,

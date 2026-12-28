@@ -72,12 +72,13 @@ func lockLaterVoid(ctx context.Context, tx pgx.Tx, outletID, orderID string) (la
 
 // replacedSaleTime is when the goods of a replaced sale left the shelf, the time of sale of its
 // replacement: a stock count made since then, before or after the void, weighed the shelf without
-// them, whether or not the void put them back on stock.
+// them, whether or not the void put them back on stock. A sale stored without its time of sale is
+// taken from the earlier of the device's and the server's clock.
 func replacedSaleTime(ctx context.Context, tx pgx.Tx, orderID string) (*time.Time, error) {
 	var at time.Time
 	err := tx.QueryRow(ctx,
-		`SELECT LEAST(o.created_at, (SELECT min(m.sold_at) FROM stock_movements m
-		                              WHERE m.ref_type='order' AND m.ref_id=o.id AND m.kind='sale'))
+		`SELECT LEAST(o.created_at, COALESCE((SELECT min(m.sold_at) FROM stock_movements m
+		                                       WHERE m.ref_type='order' AND m.ref_id=o.id AND m.kind='sale'), o.client_created_at))
 		   FROM orders o WHERE o.id=$1`, orderID).Scan(&at)
 	if err != nil {
 		return nil, fmt.Errorf("replaced sale time: %w", err)

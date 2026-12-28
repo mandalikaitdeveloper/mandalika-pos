@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/config"
+	"github.com/mandalika/pos-backend/internal/csvimport"
+	"github.com/mandalika/pos-backend/internal/ledger"
 	mw "github.com/mandalika/pos-backend/internal/middleware"
 	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/service"
@@ -1196,5 +1198,262 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		id := save(8)
 		want("counted_seq", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1
 			AND counted_seq=(SELECT max(seq) FROM stock_movements WHERE location_type='warehouse' AND product_id=$2)`, id, p), 1)
+	})
+
+	lineState := func(id, pid string) string {
+		cur.Helper()
+		return str(`SELECT format('%s/%s', coalesce(actual_qty::text,'-'), coalesce(baseline_qty::text,'-'))
+			FROM stock_count_items WHERE stock_count_id=$1 AND product_id=$2`, id, pid)
+	}
+	wantLine := func(what, id, pid, exp string) {
+		cur.Helper()
+		if got := lineState(id, pid); got != exp {
+			cur.Errorf("%s: number/baseline = %s, want %s", what, got, exp)
+		}
+	}
+	// answer saves one line with the answer to the question about its latest movement.
+	answer := func(id, pid string, actual int, when string) {
+		cur.Helper()
+		seen := int64(count(`SELECT coalesce(max(seq),0)::int FROM stock_movements WHERE product_id=$1`, pid))
+		if err := typed(id, pid, actual, seen, when); err != nil {
+			cur.Fatal(err)
+		}
+	}
+
+	sub("typed: a corrected answer counts although the number is the same", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		answer(id, p, 8, "before_movement") // picked by mistake
+		answer(id, p, 8, "after_movement")
+		wantLine("after", id, p, "8/8")
+		complete(id)
+		want("stock", stockOf(p), 8)
+
+		q := newProduct(10)
+		id = start(q)
+		wantOK(late(q, 2))
+		answer(id, q, 10, "after_movement") // the shelf was counted before the sale
+		answer(id, q, 10, "before_movement")
+		wantLine("before", id, q, "10/-")
+		complete(id)
+		want("stock", stockOf(q), 8)
+	})
+
+	sub("typed: an answer does not move a line that was right before a later sale", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		answer(id, p, 10, "") // nothing moved yet
+		wantOK(late(p, 1))
+		for _, when := range []string{"after_movement", "before_movement"} {
+			if err := typed(id, p, 10, 0, when); err != nil {
+				t.Fatalf("%s on an unchanged line: %v", when, err)
+			}
+			wantLine(when, id, p, "10/10")
+		}
+		complete(id)
+		want("stock", stockOf(p), 9)
+	})
+
+	sub("typed: a number corrected after a later sale keeps what it was compared with", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		answer(id, p, 9, "after_movement") // a typing mistake: the shelf held 8
+		wantOK(late(p, 1))
+		q := wantMoved(typed(id, p, 8, 0, ""), p, -1) // only what came after the stored number
+		want("movements asked about", q.MovementCount, 1)
+		answer(id, p, 8, "before_movement")
+		wantLine("corrected", id, p, "8/8")
+		complete(id)
+		want("stock", stockOf(p), 7)
+		want("marks", marks(p), 0)
+	})
+
+	sub("typed: the question tells the first and the last time of sale", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		first, last := time.Now().Add(-3*time.Hour), time.Now().Add(-2*time.Hour)
+		wantOK(soldAt(first, p, 1))
+		wantOK(soldAt(last, p, 2))
+		q := wantMoved(typed(id, p, 9, 0, ""), p, -3)
+		want("movements", q.MovementCount, 2)
+		if q.FirstMovedAt.Sub(first).Abs() > time.Minute || q.LastMovedAt.Sub(last).Abs() > time.Minute {
+			t.Errorf("first %v last %v, want the times of sale %v and %v", q.FirstMovedAt, q.LastMovedAt, first, last)
+		}
+	})
+
+	sub("typed: a warehouse line that moved is asked about", func(t *testing.T) {
+		const wh = "00000000-0000-4000-8d50-000000000002"
+		exec(`INSERT INTO warehouses(id,name) VALUES($1,'LS warehouse 2')`, wh)
+		p := newProduct(0)
+		exec(`INSERT INTO warehouse_variant_stock(warehouse_id,product_id,variant_size,stock) VALUES($1,$2,'110ml',10)`, wh, p)
+		id, err := wr.CreateStockCount(ctx, "", admin, true, write.StockCountCreate{Name: "LS warehouse 2", WarehouseID: wh, Items: []write.StockCountItem{countLine(p, nil)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.UpdateStockCountBy(ctx, id, "", admin, true, write.StockCountUpdate{Status: "in_progress"}); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err := ledger.RecordDeltas(ctx, tx, ledger.Document{Key: "ls-wh-move", Kind: ledger.KindAdjust,
+			LocationType: ledger.LocWarehouse, LocationID: wh, RefType: "adjustment", OccurredAt: time.Now(),
+			Lines: []ledger.Line{{ProductID: p, VariantSize: "110ml", Qty: -2, DedupeKey: "ls-wh-move:1"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		item := countLine(p, n(8))
+		item.MovementSeen = new(int64)
+		wantMoved(wr.UpdateStockCountBy(ctx, id, "", admin, true, write.StockCountUpdate{Items: []write.StockCountItem{item}}), p, -2)
+		if err := wr.UpdateStockCountBy(ctx, id, "", admin, true, write.StockCountUpdate{Status: "cancelled"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// saleWhileSaving holds the count's lines so that save stops at its write, commits a sale in that
+	// gap and then lets the save go on.
+	saleWhileSaving := func(id, pid string, save func() error) error {
+		cur.Helper()
+		hold, err := pool.Begin(ctx)
+		if err != nil {
+			cur.Fatal(err)
+		}
+		defer hold.Rollback(ctx)
+		if _, err := hold.Exec(ctx, `SELECT 1 FROM stock_count_items WHERE stock_count_id=$1 FOR UPDATE`, id); err != nil {
+			cur.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- save() }()
+		for wait := 0; count(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%UPDATE stock_count_items%'`) == 0; wait++ {
+			if wait > 200 {
+				cur.Fatal("the save never reached its write")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		wantOK(late(pid, 1))
+		if err := hold.Rollback(ctx); err != nil {
+			cur.Fatal(err)
+		}
+		return <-done
+	}
+
+	sub("typed: a sale committed during the save refuses it", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		seen := int64(count(`SELECT max(seq)::int FROM stock_movements WHERE product_id=$1`, p))
+		err := saleWhileSaving(id, p, func() error { return typed(id, p, 8, seen, "after_movement") })
+		wantMoved(err, p, -3)
+		wantLine("nothing stored", id, p, "-/-")
+	})
+
+	sub("scanner: a sale committed during the save makes the preview stale", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		wantOK(late(p, 2))
+		req := write.ImportRequest{Kind: csvimport.KindStockCount, TargetID: id, OutletID: outlet, UserID: user,
+			CSV: "sku,counted_qty\n" + str(`SELECT sku FROM product_variants WHERE product_id=$1`, p) + ",8\n", DryRun: true}
+		prev, err := wr.RunImport(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.DryRun, req.Key, req.MovedChoice = false, "ls-scan-gap", "after_movement"
+		req.FileSHA256, req.ExpectedCount = prev.Count.FileSHA256, &prev.Count.Summary
+		var res write.ImportResult
+		if err := saleWhileSaving(id, p, func() (e error) { res, e = wr.RunImport(ctx, req); return e }); err != nil {
+			t.Fatal(err)
+		}
+		if res.Outcome != write.ImportStale {
+			t.Errorf("outcome %v, want stale", res.Outcome)
+		}
+		wantLine("nothing stored", id, p, "-/-")
+	})
+
+	sub("a sale the count was told it did not weigh can be voided without a choice", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := start(p)
+		orderID := syncedOrder(late(p, 2))
+		answer(id, p, 10, "before_movement")
+		complete(id)
+		want("stock after the count", stockOf(p), 8)
+		in := service.VoidInput{OutletID: outlet, OrderID: orderID, Reason: "salah_barang", Mode: service.VoidModeNone,
+			Source: service.VoidSourceBackoffice, UserID: admin, UserName: "LS admin", DeviceID: "bo",
+			ClientVoidUUID: "00000000-0000-4000-8d30-000000000005", CanVoidAny: true}
+		preview, err := svc.VoidPreview(ctx, outlet, orderID, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(preview.Lines) != 1 || preview.Lines[0].CountedAfter {
+			t.Errorf("preview: %+v", preview.Lines)
+		}
+		if _, err := svc.VoidOrder(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		want("stock after the void", stockOf(p), 10)
+	})
+
+	sub("a replacement of a sale stored without its time of sale uses the device's time", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := counted(p, 8) // the goods are already off the shelf
+		orderID := syncedOrder(late(p, 2))
+		// As the server of before stored it: no time of sale, and no mark.
+		exec(`UPDATE stock_movements SET sold_at=NULL WHERE ref_id=$1`, orderID)
+		exec(`UPDATE orders SET client_created_at=$2 WHERE id=$1`, orderID, time.Now().Add(-time.Hour))
+		replaceSkipped(orderID, p, 2) // stored after the count: the void restocks
+		want("stock", stockOf(p), 6)
+		want("open marks", openOn(p, id), 1)
+	})
+
+	sub("a recount leaves out closed marks and needs a completed count", func(t *testing.T) {
+		clean()
+		p, q := newProduct(10), newProduct(10)
+		id := countedBoth(p, q)
+		wantOK(early(p, 1))
+		wantOK(early(q, 1))
+		closed := str(`SELECT movement_id::text FROM stock_count_late_sales WHERE product_id=$1`, p)
+		if err := wr.CloseLateSales(ctx, id, outlet, admin, []string{closed}, "LS"); err != nil {
+			t.Fatal(err)
+		}
+		re, err := wr.RecountLateSales(ctx, id, outlet, admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want("lines", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1`, re), 1)
+		want("the open one", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1 AND product_id=$2`, re, q), 1)
+		if _, err := wr.RecountLateSales(ctx, re, outlet, admin); !errors.Is(err, write.ErrCountState) {
+			t.Errorf("a running count: %v", err)
+		}
+	})
+
+	sub("closing is tried again after a lock conflict", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := counted(p, 10)
+		wantOK(early(p, 1))
+		mark := str(`SELECT movement_id::text FROM stock_count_late_sales WHERE product_id=$1`, p)
+		exec(`CREATE SEQUENCE ls_conflict`)
+		exec(`CREATE FUNCTION ls_conflict() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			IF nextval('ls_conflict') = 1 THEN RAISE EXCEPTION 'LS conflict' USING ERRCODE = '40P01'; END IF;
+			RETURN NEW; END $$`)
+		exec(`CREATE TRIGGER ls_conflict BEFORE UPDATE ON stock_count_late_sales FOR EACH ROW EXECUTE FUNCTION ls_conflict()`)
+		defer exec(`DROP FUNCTION ls_conflict() CASCADE`)
+		if err := wr.CloseLateSales(ctx, id, outlet, admin, []string{mark}, "LS"); err != nil {
+			t.Fatal(err)
+		}
+		want("open marks", openOn(p, id), 0)
 	})
 }

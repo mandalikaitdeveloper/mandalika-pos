@@ -6336,7 +6336,7 @@ export interface components {
              */
             movementSeen?: number;
             /**
-             * @description Request only, with movementSeen. after_movement compares the number with stock now, before_movement with the stock at the start.
+             * @description Request only, with movementSeen. after_movement: the shelf was counted after the last of the moved-line movements; the number is compared with stock now. before_movement: counted before the first of them; it is compared with the stock at the start, except that a line already compared with the stock of a later moment keeps that when movements came after it. Counted in between: neither is right, count again.
              * @enum {string}
              */
             countedWhen?: "before_movement" | "after_movement";
@@ -6738,16 +6738,24 @@ export interface components {
                 lines?: components["schemas"]["StockCountMovedLine"][];
             };
         };
+        /** @description movedQty, firstMovedAt, lastMovedAt and movementCount describe the movements since the count started, or, when the line's stored number already covers some of them and more came after, only those after. */
         StockCountMovedLine: {
             productId: string;
             variantSize: string;
-            /** @description Net stock change since the count started. */
+            /** @description Net stock change of these movements. */
             movedQty: number;
             /**
              * Format: date-time
-             * @description When the last movement happened; for a sale, when it was sold.
+             * @description When the first of them happened; for a sale, when it was sold.
+             */
+            firstMovedAt: string;
+            /**
+             * Format: date-time
+             * @description When the last of them happened; for a sale, when it was sold.
              */
             lastMovedAt: string;
+            /** @description How many movements these are. */
+            movementCount: number;
             /**
              * Format: int64
              * @description Send back as movementSeen with the answer.
@@ -8756,9 +8764,16 @@ export interface components {
             movedQty?: number;
             /**
              * Format: date-time
+             * @description When the first of the movements behind movedQty happened.
+             */
+            firstMovedAt?: string;
+            /**
+             * Format: date-time
              * @description When the line's last movement happened.
              */
             lastMovedAt?: string;
+            /** @description How many movements are behind movedQty (see StockCountMovedLine). */
+            movementCount?: number;
         };
         /** @description Counters of one count import. All are exact (not capped like rows). The commit's expectedSummary is this object from the preview; the server recomputes it and answers 409 import_stale when any counter or the digest differs. The digest is a server-computed sha256 over every matched line's stored counted value, whether it carries a manual baseline, and the last stock movement since the count started, so a manual save or a new stock movement between preview and commit is stale even when the counters are equal. */
         StockCountImportSummary: {
@@ -8787,7 +8802,7 @@ export interface components {
             fileSha256?: string;
             expectedSummary?: components["schemas"]["StockCountImportSummary"];
             /**
-             * @description When the shelf of the moved lines was scanned; skip stores nothing for them. Absent: they are compared with the stock at the start, without the line being marked as counted at a known moment.
+             * @description When the shelf of the moved lines was scanned: after their last movement or before their first (see StockCountItem.countedWhen); skip stores nothing for them. Absent: they are compared with the stock at the start, without the line being marked as counted at a known moment. A commit repeated with the same Idempotency-Key and another choice is answered 409 idempotency_conflict.
              * @enum {string}
              */
             movedChoice?: "before_movement" | "after_movement" | "skip";
@@ -8806,8 +8821,15 @@ export interface components {
             rows: components["schemas"]["StockCountImportRow"][];
             /** @description Count lines absent from the file and never counted; they stay uncounted. */
             uncounted: components["schemas"]["StockCountImportLineRef"][];
-            /** @description Lines this file would change whose stock moved since the count started. */
+            /** @description Matched lines whose stock moved since the count started, those with an unchanged number included. */
             movedLines?: number;
+            /**
+             * @description The choice the file was sent with.
+             * @enum {string}
+             */
+            movedChoice?: "before_movement" | "after_movement" | "skip";
+            /** @description Moved lines that skip left out. */
+            skippedLines?: number;
             runId?: string;
             appliedAt?: string;
         };
