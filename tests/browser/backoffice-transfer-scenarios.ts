@@ -306,6 +306,8 @@ async function waitingDifferencePart(page: ScenarioPage, results: object[]) {
   // (j) another approver rejects with a note, then approves the next count; each names the count looked at
   state.user = manager('u-approver', OUTLET)
   await openPair(page)
+  await button(page, 'Buka Persetujuan Stok').waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'transfer-penyetuju', [...WIDTHS, 'bo-phone'])
   await button(page, 'Buka Persetujuan Stok').click()
   await button(page, PAIR).click()
   await panel.getByText('Satu botol pecah di jalan').waitFor()
