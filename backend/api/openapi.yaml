@@ -2436,16 +2436,18 @@ components:
       type: object
       description: >
         A sale sold before its line was counted and stored after it, so the line may have been taken off stock
-        twice. Stock is never corrected by itself.
+        twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked
+        after it, so the line may have been added twice. Stock is never corrected by itself.
       required: [movementId, productId, variantSize, qty, soldAt, arrivedAt]
       properties:
         movementId: { type: string, format: uuid }
         productId: { type: string }
         variantSize: { type: string }
         orderId: { type: string, format: uuid, nullable: true }
-        orderNumber: { type: string, nullable: true }
+        orderNumber: { type: string, nullable: true, description: 'The sale number, or the transfer number of a receipt.' }
+        transferId: { type: string, format: uuid, nullable: true, description: 'Set for a transfer receipt; orderId is then null.' }
         qty: { type: integer }
-        soldAt: { type: string, format: date-time }
+        soldAt: { type: string, format: date-time, description: 'When the sale was made, or when the receipt was counted in.' }
         arrivedAt: { type: string, format: date-time }
         resolvedAt: { type: string, format: date-time, nullable: true }
         resolution: { type: string, enum: [recounted, closed], nullable: true }
@@ -3962,6 +3964,9 @@ components:
             a refund, an error or an order attributed to another outlet carries none. Optional
             and NOT nullable.
         tandaTerimaNo: { type: string, nullable: true }   # set on transfer_receive ok
+        waitingApproval:
+          type: boolean
+          description: A transfer_receive that was taken and waits for approval; no stock moved yet. Absent otherwise.
         transfer:                                          # full completed snapshot on transfer_receive ok
           # absent (like tandaTerimaNo) while the receipt waits for approval
           $ref: '#/components/schemas/Transfer'

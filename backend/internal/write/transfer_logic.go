@@ -65,6 +65,11 @@ func errCompetingReceipt(from string) error {
 	return apperr.Wrap(apperr.CompetingReceipt, fmt.Errorf("aksi tidak diizinkan dari status '%s'", from))
 }
 
+// errReceivedTooLarge keeps a received count within the stock columns, also while it only waits.
+func errReceivedTooLarge() error {
+	return apperr.Wrap(apperr.Rejected, fmt.Errorf("jumlah terima tidak boleh lebih dari %d", MaxReceiptQty))
+}
+
 // receivedPerLine resolves the received qty of every line (same order as lines)
 // from a payload keyed by product+size, not by line id. Create now refuses two
 // lines of the same product+size, but legacy rows can still hold them: for such a
@@ -77,6 +82,9 @@ func receivedPerLine(lines []transferLine, items []TransferReceiveItem) ([]int, 
 	for _, it := range items {
 		if it.ReceivedQty < 0 {
 			return nil, apperr.Wrap(apperr.Rejected, fmt.Errorf("jumlah terima tidak boleh negatif"))
+		}
+		if it.ReceivedQty > MaxReceiptQty {
+			return nil, errReceivedTooLarge()
 		}
 		k := it.ProductID + "|" + it.VariantSize
 		supplied[k] = it.ReceivedQty // last wins (single-line keys)
@@ -108,6 +116,9 @@ func receivedPerLine(lines []transferLine, items []TransferReceiveItem) ([]int, 
 			continue
 		}
 		rem := remaining[k]
+		if rem > MaxReceiptQty {
+			return nil, errReceivedTooLarge()
+		}
 		got := rem
 		if seen[k] < count[k] && l.sent < rem {
 			got = l.sent

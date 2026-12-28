@@ -56,6 +56,7 @@ function makeBatchResult(results: BatchResult['results'], version = 1): { data: 
 function makeApi(
   statusOverride: 'ok' | 'duplicate',
   transferPayload?: Transfer,
+  waitingApproval?: boolean,
 ): { api: ApiLike; capturedKey: { value: string } } {
   const capturedKey = { value: '' }
   const api: ApiLike = {
@@ -72,6 +73,7 @@ function makeApi(
           idempotencyKey: key,
           status: statusOverride,
           orderId: 't1',
+          ...(waitingApproval ? { waitingApproval } : {}),
           ...(transferPayload ? { tandaTerimaNo: transferPayload.tandaTerimaNo ?? undefined, transfer: transferPayload } : {}),
         }
         return Promise.resolve(makeBatchResult([result]))
@@ -141,6 +143,29 @@ describe('SyncEngine — onReceiveAccepted', () => {
     await engine.flush()
     await Promise.resolve()
 
+    expect(onReceiveAccepted).not.toHaveBeenCalled()
+  })
+
+  it('says that a kept receipt waits for approval', async () => {
+    const { api } = makeApi('ok', undefined, true)
+    const onReceiveAccepted = vi.fn()
+    const onReceiveWaiting = vi.fn()
+    const engine = new SyncEngine(api, { onReceiveAccepted, onReceiveWaiting }, memKV(), { actor: null })
+
+    await engine.resync()
+
+    await engine.enqueueTransferReceive({
+      transferId: 't1',
+      items: [{ productId: 'p1', variantSize: '10ml', receivedQty: 4 }],
+      discrepancyReason: 'selisih',
+      orderUuid: 'o-1',
+      approvalGrantId: 'g1',
+    })
+
+    await engine.flush()
+    await Promise.resolve()
+
+    expect(onReceiveWaiting).toHaveBeenCalledTimes(1)
     expect(onReceiveAccepted).not.toHaveBeenCalled()
   })
 

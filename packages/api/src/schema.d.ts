@@ -6461,7 +6461,7 @@ export interface components {
             /** @description Note of the last rejection; the count is back in progress. */
             rejectedNote?: string;
         };
-        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice. Stock is never corrected by itself. */
+        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked after it, so the line may have been added twice. Stock is never corrected by itself. */
         StockCountLateSale: {
             /** Format: uuid */
             movementId: string;
@@ -6469,9 +6469,18 @@ export interface components {
             variantSize: string;
             /** Format: uuid */
             orderId?: string | null;
+            /** @description The sale number, or the transfer number of a receipt. */
             orderNumber?: string | null;
+            /**
+             * Format: uuid
+             * @description Set for a transfer receipt; orderId is then null.
+             */
+            transferId?: string | null;
             qty: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the sale was made, or when the receipt was counted in.
+             */
             soldAt: string;
             /** Format: date-time */
             arrivedAt: string;
@@ -7853,6 +7862,8 @@ export interface components {
              */
             stockSeq?: number;
             tandaTerimaNo?: string | null;
+            /** @description A transfer_receive that was taken and waits for approval; no stock moved yet. Absent otherwise. */
+            waitingApproval?: boolean;
             transfer?: components["schemas"]["Transfer"];
         };
         SyncBatchResult: {

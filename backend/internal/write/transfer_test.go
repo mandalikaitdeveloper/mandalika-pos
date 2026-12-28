@@ -125,6 +125,15 @@ func TestReceivedPerLine(t *testing.T) {
 			t.Errorf("%s: got %v want %v", tt.name, got, tt.want)
 		}
 	}
+	// A count above the receipt limit is refused, also when the entries of a split line add up to it.
+	for _, over := range [][]TransferReceiveItem{
+		{item("M", MaxReceiptQty+1)},
+		{item("M", MaxReceiptQty), item("M", MaxReceiptQty), item("M", MaxReceiptQty)},
+	} {
+		if _, err := receivedPerLine(dup, over); err == nil {
+			t.Fatalf("accepted %v", over)
+		}
+	}
 	if _, err := receivedPerLine(dup, []TransferReceiveItem{item("M", -1)}); err == nil {
 		t.Error("negative received qty must be refused")
 	}

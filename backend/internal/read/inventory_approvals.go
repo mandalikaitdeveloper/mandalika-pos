@@ -122,9 +122,9 @@ const approvalQueueSQL = `WITH q AS (
          COALESCE(t.dest_warehouse_id,t.dest_outlet_id), COALESCE(w.name,o.name),
          rr.requested_by, u.display_name, rr.requested_at,
          (SELECT count(*) FROM jsonb_array_elements(rr.items) i
-           WHERE (i->>'receivedQty')::int <> (i->>'sentQty')::int)::int,
-         (SELECT COALESCE(sum((i->>'receivedQty')::int - (i->>'sentQty')::int),0)
-            FROM jsonb_array_elements(rr.items) i)::int
+           WHERE (i->>'receivedQty')::bigint <> (i->>'sentQty')::bigint)::int,
+         (SELECT COALESCE(sum((i->>'receivedQty')::bigint - (i->>'sentQty')::bigint),0)
+            FROM jsonb_array_elements(rr.items) i)::bigint
     FROM transfer_receive_requests rr
     JOIN transfers t ON t.id=rr.transfer_id
     LEFT JOIN outlets o ON o.id=t.dest_outlet_id LEFT JOIN warehouses w ON w.id=t.dest_warehouse_id

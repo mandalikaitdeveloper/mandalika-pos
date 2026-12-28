@@ -37,6 +37,8 @@ type ItemResult struct {
 	Retryable     *bool         `json:"retryable,omitempty"`
 	TandaTerimaNo string        `json:"tandaTerimaNo,omitempty"`
 	Transfer      *api.Transfer `json:"transfer,omitempty"`
+	// WaitingApproval is set on an ok transfer_receive whose count waits for a second person.
+	WaitingApproval bool `json:"waitingApproval,omitempty"`
 	// StockSeq is the outlet stock counter value THIS sale produced (A15 Phase B). Set
 	// only for a fresh, successful order whose attributed outlet is the batch caller's
 	// outlet; a duplicate, a refund, an error or an order attributed elsewhere carries

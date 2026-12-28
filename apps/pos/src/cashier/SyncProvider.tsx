@@ -118,6 +118,8 @@ export function SyncProvider({
           },
           onReceiveRejected: (msg) => onReceiveRejectedRef.current?.(msg),
           onReceiveAccepted: (transfer) => onReceiveAcceptedRef.current?.(transfer),
+          onReceiveWaiting: () =>
+            onReceiveRejectedRef.current?.('Penerimaan dengan selisih menunggu persetujuan. Stok bertambah setelah disetujui.'),
           // Same toast sink CashierScreen registers for receive notices (a plain "show toast" ref).
           onReviewResolved: (items) => onReceiveRejectedRef.current?.(reviewResolvedMessage(items)),
         },

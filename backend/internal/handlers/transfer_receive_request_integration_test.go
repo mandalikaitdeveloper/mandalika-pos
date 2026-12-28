@@ -42,6 +42,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		approver = "00000000-0000-4000-8f00-000000000005"
 		mgrC     = "00000000-0000-4000-8f00-000000000006"
 		cashA    = "00000000-0000-4000-8f00-000000000007"
+		mgrB     = "00000000-0000-4000-8f00-000000000008"
 		pin      = "4321"
 	)
 	exec := func(t testing.TB, sql string, args ...any) {
@@ -66,6 +67,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	for _, u := range []struct{ id, role, outlet string }{
 		{adminU, "admin", ""}, {counter, "manager", outA}, {creator, "manager", outA}, {sender, "manager", outA},
 		{approver, "manager", outA}, {mgrC, "manager", outC}, {cashA, "cashier", outA},
+		{mgrB, "manager", outB},
 	} {
 		exec(t, `INSERT INTO users(id,email,password_hash,display_name,role,outlet_id) VALUES($1,$2,'x',$2,$3,NULLIF($4,'')::uuid)`,
 			u.id, u.id+"@example.invalid", u.role, u.outlet)
@@ -73,7 +75,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	exec(t, `UPDATE users SET receive_pin_hash=$2, receive_pin_set_at=now() WHERE id=$1`, adminU, hash)
 	exec(t, `UPDATE app_settings SET receive_approver_roles='{manager}' WHERE id=1`)
 	exec(t, `INSERT INTO products(id,name) VALUES($1,'TRR product')`, prod)
-	exec(t, `INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,'M',100000,0,'TRR1')`, prod)
+	exec(t, `INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,'M',100000,0,'TRR1'),($1,'L',100000,0,'TRR2')`, prod)
 
 	rd, wr, svc := read.New(pool), write.New(pool), service.NewOrderService(pool)
 	eng := syncpkg.New(pool, rd, svc, wr)
@@ -92,7 +94,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	}
 	asAdmin, asCounter, asCreator := token(adminU, "admin", ""), token(counter, "manager", outA), token(creator, "manager", outA)
 	asSender, asApprover, asC := token(sender, "manager", outA), token(approver, "manager", outA), token(mgrC, "manager", outC)
-	asCashier := token(cashA, "cashier", outA)
+	asCashier, asB := token(cashA, "cashier", outA), token(mgrB, "manager", outB)
 
 	router := chi.NewRouter()
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: secret}))
@@ -298,6 +300,24 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		decided(t, 409, asCounter, id, "reject", request, "salah")
 		decided(t, 403, asC, id, "approve", request, "")
 		decided(t, 403, asC, id, "reject", request, "salah")
+		// The source may see the transfer, but the count is decided at the destination.
+		if _, out := decide(asB, id, "approve", request, ""); !strings.Contains(out, msgTransferDestReceives) {
+			t.Fatalf("source: %s", out)
+		}
+		// The outlet and the right are not enough without an approver role.
+		decided(t, 403, asCashier, id, "approve", request, "")
+		decided(t, 403, asCashier, id, "reject", request, "salah")
+		// The queue shows it to stock managers of the destination only.
+		countsOnly, err := auth.IssueAccessCov(secret, time.Hour, approver, "manager", outA, []string{"manage_stock_count"}, 0,
+			coverage.Coverage{OutletIDs: []string{outA}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tok := range []string{asC, asB, countsOnly} {
+			if strings.Contains(want(t, 200, tok, "GET", "/inventory/approvals?limit=200", nil), id) {
+				t.Fatal("listed for someone who may not see it")
+			}
+		}
 		decided(t, 400, asApprover, id, "reject", request, " ")
 		decided(t, 404, asApprover, id, "approve", "00000000-0000-4000-8f00-0000000000ff", "")
 		decided(t, 404, asApprover, elsewhere, "approve", request, "")
@@ -352,7 +372,15 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		id, key := sent(t, 10), newKey()
 		payload := mint(t, id, key, 7)
 		before, v := state(t, id), version(t)
-		wantHeld(t, batch(t, key, payload))
+		if r := batch(t, key, payload); !r.WaitingApproval {
+			t.Fatalf("the tablet is not told: %+v", r)
+		} else {
+			wantHeld(t, r)
+		}
+		// The key is on the transfer, so a server without this wait still knows the receipt.
+		if got := str(t, `SELECT coalesce(received_idempotency_key,'') FROM transfers WHERE id=$1`, id); got != key {
+			t.Fatal(got)
+		}
 		if state(t, id) != before || version(t) == v || !queued(t, id) {
 			t.Fatalf("%s", state(t, id))
 		}
@@ -363,7 +391,9 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			FROM transfer_receive_requests WHERE transfer_id=$1`, id); got != cashA+"|"+adminU+"|pos|"+key {
 			t.Fatal(got)
 		}
-		wantHeld(t, batch(t, key, payload))
+		if r := batch(t, key, payload); !r.WaitingApproval {
+			t.Fatalf("a resend is not told: %+v", r)
+		}
 		// Another receipt of the same transfer is kept for review.
 		other := newKey()
 		r := batch(t, other, mint(t, id, other, 9))
@@ -373,13 +403,22 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 		// Reject, count again, and the first key resent late is still answered ok.
 		decided(t, 200, asApprover, id, "reject", pendingID(t, id), "hitung ulang")
-		wantHeld(t, batch(t, key, payload))
+		if r := batch(t, key, payload); r.Status != "ok" || r.WaitingApproval {
+			t.Fatalf("after rejection: %+v", r)
+		}
 		if state(t, id) != before || requests(t, id) != "rejected" {
 			t.Fatalf("after rejection: %s %s", state(t, id), requests(t, id))
 		}
 		second := newKey()
 		wantHeld(t, batch(t, second, mint(t, id, second, 8)))
 		wantHeld(t, batch(t, key, payload))
+		// Also when it was queued by another account: the first count already reached the server.
+		code, out := serve(asCashier, "", "POST", "/sync/batch", map[string]any{"items": []any{map[string]any{
+			"type": "transfer_receive", "idempotencyKey": key, "payload": payload,
+			"envelope": map[string]any{"v": 1, "outletId": outA, "userId": counter, "deviceId": "trr-dev"}}}})
+		if code != 200 || !strings.Contains(out, `"status":"ok"`) {
+			t.Fatalf("another account: %d %s", code, out)
+		}
 		if requests(t, id) != "rejected,pending_approval" {
 			t.Fatal(requests(t, id))
 		}
@@ -393,6 +432,10 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 		if state(t, id) != booked || stockA(t) != str(t, `SELECT ($1::int+8)::text`, start) {
 			t.Fatalf("booked twice: %s", state(t, id))
+		}
+		// The person whose PIN approved the tablet receipt stays its receiver.
+		if got := str(t, `SELECT received_by::text FROM transfers WHERE id=$1`, id); got != adminU {
+			t.Fatal(got)
 		}
 	})
 
@@ -441,6 +484,189 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		decided(t, 409, asApprover, id, "approve", request, "")
 		if state(t, id) != before {
 			t.Fatal(state(t, id))
+		}
+	})
+
+	t.Run("a warehouse destination is decided for the source", func(t *testing.T) {
+		exec(t, `INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'M',1000)
+			ON CONFLICT (outlet_id,product_id,variant_size) DO UPDATE SET stock=1000`, outB, prod)
+		id, err := wr.CreateTransfer(ctx, creator, write.TransferCreate{
+			Source: write.TransferLoc{Kind: "outlet", ID: outB}, Dest: write.TransferLoc{Kind: "warehouse", ID: wh},
+			Items: []write.TransferItemInput{{ProductID: prod, VariantSize: "M", Qty: 5}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.SendTransferBy(ctx, id, sender); err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.ReceiveTransfer(ctx, id, write.TransferReceive{
+			Items: []write.TransferReceiveItem{{ProductID: prod, VariantSize: "M", ReceivedQty: 4}}, DiscrepancyReason: "selisih",
+		}, write.ReceiveMeta{ReceivedBy: counter, ReceivedVia: "backoffice"}); err != nil {
+			t.Fatal(err)
+		}
+		request := pendingID(t, id)
+		reject := func(by string) error {
+			return wr.WithTx(ctx, func(tx pgx.Tx) error { return wr.RejectTransferReceiveTx(ctx, tx, id, request, by, "salah") })
+		}
+		if err := reject(mgrC); err == nil {
+			t.Fatal("a manager of another outlet decided")
+		}
+		if err := reject(mgrB); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a count above the receipt limit is refused and the queue still answers", func(t *testing.T) {
+		id, key := sent(t, 5), newKey()
+		const huge = 8991234567890 // a scanned barcode in the quantity field
+		before := state(t, id)
+		want(t, 400, asCounter, "POST", "/transfers/"+id+"/receive", count(huge))
+		if r := batch(t, key, mint(t, id, key, huge)); r.Status != "error" || r.Code != "rejected" || r.Retryable == nil || *r.Retryable {
+			t.Fatalf("tablet: %+v", r)
+		}
+		if state(t, id) != before || requests(t, id) != "" {
+			t.Fatalf("%s %s", state(t, id), requests(t, id))
+		}
+		// A stored count too large for the stock columns must not take the whole list down.
+		held(t, id, 4)
+		exec(t, `UPDATE transfer_receive_requests SET items=jsonb_set(items,'{0,receivedQty}',to_jsonb($2::bigint))
+			WHERE transfer_id=$1`, id, int64(huge))
+		if !queued(t, id) {
+			t.Fatal("not listed")
+		}
+		decided(t, 200, asApprover, id, "reject", pendingID(t, id), "salah")
+	})
+
+	// Stock counts at the destination while a receipt waits.
+	countItems := func(size string, actual *int) []write.StockCountItem {
+		return []write.StockCountItem{{ProductID: prod, ProductName: "TRR product", VariantSize: size, SKU: "TRR", ActualQty: actual}}
+	}
+	setStock := func(t *testing.T, qty int) {
+		exec(t, `INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'M',$3)
+			ON CONFLICT (outlet_id,product_id,variant_size) DO UPDATE SET stock=$3`, outA, prod, qty)
+	}
+	startCount := func(t *testing.T, size string) string {
+		t.Helper()
+		id, err := wr.CreateStockCount(ctx, outA, counter, false, write.StockCountCreate{Name: "TRR count", Items: countItems(size, nil)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.UpdateStockCount(ctx, id, outA, write.StockCountUpdate{Status: "in_progress"}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	saveLine := func(t *testing.T, countID, size string, qty int) {
+		t.Helper()
+		if err := wr.UpdateStockCountBy(ctx, countID, outA, counter, false, write.StockCountUpdate{Items: countItems(size, &qty)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish := func(t *testing.T, countID string) {
+		t.Helper()
+		approvalOn(t, false)
+		defer approvalOn(t, true)
+		if err := wr.CompleteStockCountBy(ctx, countID, outA, counter, false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marks := func(t *testing.T, id string) string {
+		return str(t, `SELECT coalesce(string_agg(stock_count_id||' '||variant_size||' '||qty||' '||coalesce(resolution,'open'), ','),'')
+			FROM stock_count_late_sales WHERE order_id=$1`, id)
+	}
+	approve := func(t *testing.T, id string) {
+		t.Helper()
+		decided(t, 200, asApprover, id, "approve", pendingID(t, id), "")
+	}
+
+	t.Run("a count made during the wait is marked for a recount", func(t *testing.T) {
+		setStock(t, 22)
+		id := sent(t, 20)
+		held(t, id, 18)
+		c := startCount(t, "M")
+		saveLine(t, c, "M", 40) // the 18 are on the shelf already
+		finish(t, c)
+		approve(t, id)
+		if got := marks(t, id); stockA(t) != "58" || got != c+" M 18 open" {
+			t.Fatalf("stock %s, marks %q", stockA(t), got)
+		}
+		sc, err := rd.StockCount(ctx, read.Scope{CrossAll: true}, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(sc)
+		if !strings.Contains(string(b), `"transferId":"`+id+`"`) || strings.Contains(string(b), `"orderId":"`) {
+			t.Fatalf("read: %s", b)
+		}
+		again, err := wr.RecountLateSales(ctx, c, outA, counter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saveLine(t, again, "M", 40)
+		finish(t, again)
+		if got := marks(t, id); stockA(t) != "40" || got != c+" M 18 recounted" {
+			t.Fatalf("stock %s, marks %q", stockA(t), got)
+		}
+	})
+
+	t.Run("a count that was not finished at the approval is marked when it completes", func(t *testing.T) {
+		setStock(t, 22)
+		id := sent(t, 20)
+		held(t, id, 18)
+		c := startCount(t, "M")
+		saveLine(t, c, "M", 40)
+		approve(t, id)
+		finish(t, c)
+		if got := marks(t, id); got != c+" M 18 open" {
+			t.Fatalf("saved before: %q", got)
+		}
+		id = sent(t, 20)
+		held(t, id, 18)
+		c = startCount(t, "M")
+		saveLine(t, c, "M", 90)
+		if err := wr.WithTx(ctx, func(tx pgx.Tx) error {
+			return wr.SubmitStockCountTx(ctx, tx, c, outA, counter, false, write.CountSubmit{ReasonCode: "other", ReasonText: "uji"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		approve(t, id)
+		if err := wr.WithTx(ctx, func(tx pgx.Tx) error { return wr.ApproveStockCountTx(ctx, tx, c, adminU, false, "") }); err != nil {
+			t.Fatal(err)
+		}
+		if got := marks(t, id); got != c+" M 18 open" {
+			t.Fatalf("submitted before: %q", got)
+		}
+	})
+
+	t.Run("a count that could not have seen the bottles is not marked", func(t *testing.T) {
+		setStock(t, 22)
+		id := sent(t, 20)
+		c := startCount(t, "M")
+		saveLine(t, c, "M", 22)
+		finish(t, c)
+		held(t, id, 18) // counted after the shelf was
+		approve(t, id)
+		if got := marks(t, id); got != "" {
+			t.Fatalf("counted before the receipt: %q", got)
+		}
+		id = sent(t, 20)
+		held(t, id, 18)
+		c = startCount(t, "L")
+		saveLine(t, c, "L", 3)
+		finish(t, c)
+		approve(t, id)
+		if got := marks(t, id); got != "" {
+			t.Fatalf("another size: %q", got)
+		}
+		id = sent(t, 20)
+		held(t, id, 18)
+		c = startCount(t, "M")
+		approve(t, id)
+		saveLine(t, c, "M", 76) // counted with the booked stock as its base
+		finish(t, c)
+		if got := marks(t, id); got != "" {
+			t.Fatalf("counted after the booking: %q", got)
 		}
 	})
 

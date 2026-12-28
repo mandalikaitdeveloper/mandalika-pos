@@ -19,19 +19,35 @@ import (
 // (MarkLateSales) and by the completion (settleLateSales), and each side holds the item's stock row
 // while it looks: the completion sees the committed sale, or the sale sees the completed count.
 // The count row is never locked for a mark (a sale locks stock first, a count locks its row first).
+//
+// A transfer receipt that waited for approval is the same case the other way round: the goods were
+// there when they were counted in (requested_at) and are booked only at the approval, so a line
+// weighed in between gets them twice. Its transfer_in movement is marked in the same way.
 
-const markLateSalesSQL = `
+// markLateSQL marks the movements of source (stock_movements rows with happened_at, the moment the
+// goods moved) that the newest completed count of their item weighed the shelf after.
+func markLateSQL(source string) string {
+	return `
 INSERT INTO stock_count_late_sales (movement_id, outlet_id, stock_count_id, product_id, variant_size, order_id, order_number, qty, sold_at, arrived_at)
-SELECT m.id, m.location_id, l.id, m.product_id, m.variant_size, m.ref_id, m.ref_number, -m.qty, m.sold_at, m.recorded_at
-  FROM stock_movements m
+SELECT m.id, m.location_id, l.id, m.product_id, m.variant_size, m.ref_id, m.ref_number, abs(m.qty), m.happened_at, m.recorded_at
+  FROM (` + source + `) m
   JOIN LATERAL (
     SELECT c.id, COALESCE(i.counted_at, c.completed_at) AS counted_at
       FROM stock_counts c JOIN stock_count_items i ON i.stock_count_id = c.id
-     WHERE c.outlet_id = m.location_id AND c.status = 'completed' AND c.completed_at > m.sold_at
+     WHERE c.outlet_id = m.location_id AND c.status = 'completed' AND c.completed_at > m.happened_at
        AND i.product_id = m.product_id AND i.variant_size = m.variant_size AND i.actual_qty IS NOT NULL
-     ORDER BY c.completed_at DESC, c.id LIMIT 1) l ON l.counted_at > m.sold_at
- WHERE m.kind = 'sale' AND m.ref_type = 'order' AND m.ref_id = $1 AND m.location_type = 'outlet' AND m.qty < 0
+     ORDER BY c.completed_at DESC, c.id LIMIT 1) l ON l.counted_at > m.happened_at
+ WHERE m.location_type = 'outlet'
 ON CONFLICT (movement_id) DO NOTHING`
+}
+
+var (
+	markLateSalesSQL = markLateSQL(`SELECT *, sold_at AS happened_at FROM stock_movements
+    WHERE kind = 'sale' AND ref_type = 'order' AND ref_id = $1 AND qty < 0`)
+	markLateReceiptSQL = markLateSQL(`SELECT sm.*, q.requested_at AS happened_at FROM stock_movements sm
+    JOIN transfer_receive_requests q ON q.transfer_id = sm.ref_id AND q.status = 'approved'
+    WHERE sm.kind = 'transfer_in' AND sm.ref_type = 'transfer' AND sm.ref_id = $1 AND sm.qty > 0`)
+)
 
 // MarkLateSales marks the sale movements of one order that a completed count already weighed the
 // shelf after: the newest completed count of each item. The caller holds the order's stock rows and
@@ -41,23 +57,27 @@ func MarkLateSales(ctx context.Context, tx pgx.Tx, orderID string) error {
 	return err
 }
 
-// A sale this count did not weigh: sold before the line was counted and stored after it (by
-// counted_seq, or by time when that is not known), or, for a line compared with the stock at the
-// start, sold before the start and stored after it. An older open mark moves to this count.
+// A sale or held receipt this count did not weigh: it happened before the line was counted and was
+// stored after it (by counted_seq, or by time when that is not known), or, for a line compared with
+// the stock at the start, happened before the start and was stored after it. An older open mark
+// moves to this count.
 const settleLateSalesSQL = `
 INSERT INTO stock_count_late_sales (movement_id, outlet_id, stock_count_id, product_id, variant_size, order_id, order_number, qty, sold_at, arrived_at)
-SELECT m.id, c.outlet_id, c.id, m.product_id, m.variant_size, m.ref_id, m.ref_number, -m.qty, m.sold_at, m.recorded_at
+SELECT m.id, c.outlet_id, c.id, m.product_id, m.variant_size, m.ref_id, m.ref_number, abs(m.qty), h.at, m.recorded_at
   FROM stock_counts c
   JOIN stock_count_items i ON i.stock_count_id = c.id AND i.actual_qty IS NOT NULL
   JOIN stock_movements m ON m.location_type = 'outlet' AND m.location_id = c.outlet_id
        AND m.product_id = i.product_id AND m.variant_size = i.variant_size
- WHERE c.id = $1 AND m.kind = 'sale' AND m.qty < 0 AND m.sold_at IS NOT NULL
+  LEFT JOIN transfer_receive_requests q ON m.kind = 'transfer_in' AND m.ref_type = 'transfer' AND m.qty > 0
+       AND q.transfer_id = m.ref_id AND q.status = 'approved'
+ CROSS JOIN LATERAL (SELECT CASE WHEN m.kind = 'sale' AND m.qty < 0 THEN m.sold_at ELSE q.requested_at END AS at) h
+ WHERE c.id = $1 AND h.at IS NOT NULL
    AND m.recorded_at > c.started_at - interval '10 minutes'
-   AND ( ( m.sold_at < COALESCE(i.counted_at, now())
+   AND ( ( h.at < COALESCE(i.counted_at, now())
            AND CASE WHEN i.counted_seq IS NOT NULL THEN m.seq > i.counted_seq
                     WHEN i.baseline_qty IS NOT NULL THEN m.recorded_at > i.counted_at
                     ELSE m.recorded_at > c.started_at END )
-      OR ( i.baseline_qty IS NULL AND m.recorded_at > c.started_at AND m.sold_at < c.started_at ) )
+      OR ( i.baseline_qty IS NULL AND m.recorded_at > c.started_at AND h.at < c.started_at ) )
 ON CONFLICT (movement_id) DO UPDATE SET stock_count_id = EXCLUDED.stock_count_id
   WHERE stock_count_late_sales.resolved_at IS NULL`
 
