@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import type { AdjustmentRequest, ApprovalQueueItem, StockCount, StockIoDocument, StoreReturn } from '@mandalika/api'
+import type { AdjustmentRequest, ApprovalQueueItem, StockCount, StockIoDocument, StoreReturn, Transfer } from '@mandalika/api'
+import { variantLabel } from '@mandalika/types'
 import { ApiError } from '@mandalika/api'
 import { EVENT_LABEL, fmtDateTime } from '../requisitions/requisitionStatus'
 import { api } from '../../api'
@@ -20,6 +21,7 @@ import { adjustmentStrip, type AdjustmentStrip } from './approvalStrip'
 import { approvalTypeLabel } from './approvalFilters'
 import { StockIoDetailBody } from '../stockio/StockIoDetail'
 import { StoreReturnDetailBody } from '../storereturns/StoreReturnDetail'
+import { differenceExclusion } from '../transfers/transferEnds'
 import { approveApprovalItem, loadApprovalDetail, rejectApprovalItem } from './approvalActions'
 
 interface ApprovalDetailProps {
@@ -115,13 +117,45 @@ function CountBody({ c }: { c: StockCount }) {
   )
 }
 
-/** Detail + actions for one queue item (adjustment request, submitted stock count, Stok Masuk/Keluar document or Retur ke Gudang). */
+function TransferBody({ t }: { t: Transfer }) {
+  const p = t.pendingReceive
+  if (!p) return null
+  return (
+    <div className="space-y-4">
+      <Row k="Rute" v={`${t.source.name} → ${t.dest.name}`} />
+      <Row k="Alasan selisih" v={p.reason} />
+      <table aria-label="Penerimaan transfer" className="w-full">
+        <thead className="bg-paper-1">
+          <tr>{['Produk', 'Ukuran', 'Dikirim', 'Diterima', 'Selisih'].map((h) => (
+            <th key={h} className="text-left" data-quantity={['Dikirim', 'Diterima', 'Selisih'].includes(h) ? '' : undefined}>{h}</th>
+          ))}</tr>
+        </thead>
+        <tbody className="divide-y divide-paper-2">
+          {p.items.map((i) => (
+            <tr key={`${i.productId}|${i.variantSize}`}>
+              <td data-col-label="Produk" className="px-3 py-1.5 text-sm font-medium text-ink-900">
+                {t.items.find((it) => it.productId === i.productId && it.variantSize === i.variantSize)?.productName ?? i.productId}
+              </td>
+              <td data-col-label="Ukuran" className="px-3 py-1.5 text-xs text-ink-700">{variantLabel(i.variantSize)}</td>
+              <td data-col-label="Dikirim" data-quantity="" className="px-3 py-1.5 text-sm">{i.sentQty}</td>
+              <td data-col-label="Diterima" data-quantity="" className="px-3 py-1.5 text-sm">{i.receivedQty}</td>
+              <td data-col-label="Selisih" data-quantity="" className="px-3 py-1.5 text-sm font-semibold">{signed(i.receivedQty - i.sentQty)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Detail + actions for one queue item (adjustment request, submitted stock count, Stok Masuk/Keluar document, Retur ke Gudang or transfer count). */
 export function ApprovalDetail({ item, onClose, onDone }: ApprovalDetailProps) {
   const { user } = useAuth()
   const isAdj = item.type === 'adjustment'
   const isIo = item.type === 'stock_io'
   const isReturn = item.type === 'store_return'
-  const dq = usePolledQuery<AdjustmentRequest | StockCount | StockIoDocument | StoreReturn>(
+  const isTransfer = item.type === 'transfer_receive'
+  const dq = usePolledQuery<AdjustmentRequest | StockCount | StockIoDocument | StoreReturn | Transfer>(
     () => loadApprovalDetail(api, item),
     [item.id, item.type],
     30000,
@@ -134,13 +168,17 @@ export function ApprovalDetail({ item, onClose, onDone }: ApprovalDetailProps) {
   const lock = useRef(false)
   const attempt = useRef<{ action: string; note: string; key: string } | null>(null)
   const d = dq.data
-  const submitter = d && ('requestedBy' in d ? d.requestedBy : 'submittedBy' in d ? d.submittedBy : undefined)
-  const isOwn = !!user && (item.requestedBy === user.id || submitter === user.id)
+  // A waiting transfer count is its own record inside a transfer that stays in transit.
+  const pending = isTransfer ? (d as Transfer | undefined)?.pendingReceive : undefined
+  const doc = isTransfer ? undefined : (d as Exclude<typeof d, Transfer>)
+  const submitter = doc && ('requestedBy' in doc ? doc.requestedBy : 'submittedBy' in doc ? doc.submittedBy : undefined)
+  const excluded = pending && user ? differenceExclusion(pending, user.id) : null
+  const isOwn = !!user && (item.requestedBy === user.id || submitter === user.id || !!excluded)
   // Only a count can be returned for recount by the submitter. The server also
   // checks the actor's role, outlet coverage and participation in the document.
-  const canReject = !isOwn || item.type === 'count'
-  const submittedAt = d && ('requestedAt' in d ? d.requestedAt : d.submittedAt)
-  const changed = !!d && (d.id !== item.id || d.status !== (isReturn ? 'submitted' : 'pending_approval')
+  const canReject = excluded ? excluded.canReject : !isOwn || item.type === 'count'
+  const submittedAt = pending?.requestedAt ?? (doc && ('requestedAt' in doc ? doc.requestedAt : doc.submittedAt))
+  const changed = !!d && (d.id !== item.id || (isTransfer ? d.status !== 'in_transit' || !pending : d.status !== (isReturn ? 'submitted' : 'pending_approval'))
     || (!!submittedAt && Date.parse(submittedAt) !== Date.parse(item.at)))
   const ready = !!d && !dq.error && !changed
   const rejecting = decision === 'reject'
@@ -161,7 +199,7 @@ export function ApprovalDetail({ item, onClose, onDone }: ApprovalDetailProps) {
     }
     try {
       const send = rejecting ? rejectApprovalItem : approveApprovalItem
-      await send(api, item, text, attempt.current.key)
+      await send(api, item, text, attempt.current.key, pending?.id)
       await onDone(rejecting ? 'rejected' : 'approved')
     } catch (e: unknown) {
       if (e instanceof ApiError && (e.status === 0 || e.status >= 500)) {
@@ -178,7 +216,9 @@ export function ApprovalDetail({ item, onClose, onDone }: ApprovalDetailProps) {
 
   const result = isAdj && d ? adjustmentStrip(d as AdjustmentRequest).resultingQty : null
   const consequence = rejecting
-    ? item.type === 'count' ? 'Opname akan dikembalikan untuk dihitung ulang.' : 'Pengajuan akan ditolak tanpa mengubah stok.'
+    ? isTransfer ? 'Transfer kembali dalam perjalanan dan dapat diterima ulang.'
+      : item.type === 'count' ? 'Opname akan dikembalikan untuk dihitung ulang.' : 'Pengajuan akan ditolak tanpa mengubah stok.'
+    : isTransfer ? 'Stok tujuan bertambah sesuai jumlah diterima.'
     : isReturn ? 'Retur dapat dikirim ke gudang. Stok outlet berkurang saat barang dikirim.'
       : result !== null ? `Stok akan menjadi ${result} unit jika stok saat ini tetap sama.`
         : 'Perubahan pada setiap baris akan diterapkan ke stok.'
@@ -234,7 +274,7 @@ export function ApprovalDetail({ item, onClose, onDone }: ApprovalDetailProps) {
         )}
         {changed && <MessageStrip tone="warning">Status atau isi pengajuan berubah. Buka kembali dari antrean terbaru.</MessageStrip>}
         {!d && !dq.error && <p role="status">Memuat rincian…</p>}
-        {isOwn && <MessageStrip tone="info">Anda mengajukan dokumen ini. Persetujuan harus dilakukan oleh pengguna lain.</MessageStrip>}
+        {isOwn && <MessageStrip tone="info">{excluded?.reason ?? 'Anda mengajukan dokumen ini. Persetujuan harus dilakukan oleh pengguna lain.'}</MessageStrip>}
         {ready && (
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-y border-paper-2 py-3">
             <span>Selisih bersih · {item.lines} baris</span>
@@ -253,7 +293,7 @@ export function ApprovalDetail({ item, onClose, onDone }: ApprovalDetailProps) {
             {error && <MessageStrip tone="error">{error}</MessageStrip>}
           </div>
         )}
-        {ready && (isReturn ? <StoreReturnDetailBody ret={d as StoreReturn} /> : isIo ? <StockIoDetailBody doc={d as StockIoDocument} /> : isAdj ? <AdjustmentBody r={d as AdjustmentRequest} /> : <CountBody c={d as StockCount} />)}
+        {ready && (isTransfer ? <TransferBody t={d as Transfer} /> : isReturn ? <StoreReturnDetailBody ret={d as StoreReturn} /> : isIo ? <StockIoDetailBody doc={d as StockIoDocument} /> : isAdj ? <AdjustmentBody r={d as AdjustmentRequest} /> : <CountBody c={d as StockCount} />)}
       </div>
     </SlideOver>
   )

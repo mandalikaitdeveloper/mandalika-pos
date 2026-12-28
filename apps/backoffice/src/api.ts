@@ -52,6 +52,7 @@ const CATALOGUE_WRITES = [
   'sendTransfer',
   'cancelTransfer',
   'receiveTransfer',
+  'approveTransferReceive',
   'createLocationGoodsReceipt',
   'approveStockCount',
   'approveAdjustmentRequest',

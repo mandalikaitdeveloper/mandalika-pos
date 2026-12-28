@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
-import type { Transfer } from '@mandalika/api'
+import { ApiError, type Transfer } from '@mandalika/api'
 import { variantLabel } from '@mandalika/types'
 import { ArrowLeft, Send, Ban, PackageCheck } from 'lucide-react'
 import { api } from '../../api'
+import { useAuth } from '../../auth'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { TableSkeleton } from '../../components/Skeleton'
 import { newIdempotencyKey } from '../../lib/inventoryApproval'
@@ -15,9 +16,18 @@ import { PageHeader } from '../../ui/PageHeader'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { storeReturnHash } from '../storereturns/storeReturnRoute'
 import { navigate } from '../../lib/router/navigate'
+import { buildHash } from '../../lib/router/hash'
 import { transferLockedByReturn, transferReturnBanner } from './transferReturn'
 import { ReceiveModal } from './ReceiveModal'
 import { SuratJalanPanel } from './SuratJalanPanel'
+import {
+  canCancelTransfer,
+  canDecideDifference,
+  canReceiveTransfer,
+  canSendTransfer,
+  differenceExclusion,
+  transferAccessOf,
+} from './transferEnds'
 import {
   TRANSFER_CHANGED_MESSAGE,
   isIdempotencyConflict,
@@ -45,6 +55,7 @@ interface TransferDetailProps {
 export function TransferDetail({ id, onBack }: TransferDetailProps) {
   const q = usePolledQuery<Transfer>(() => api.getTransfer(id), [id])
   const t = q.data
+  const { user } = useAuth()
   const [receiving, setReceiving] = useState(false)
   const [asking, setAsking] = useState<Asking | null>(null)
   const [busy, setBusy] = useState(false)
@@ -87,8 +98,8 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
       await q.refetch()
     } catch (e: unknown) {
       setDialogError(transferActionError(e))
-      // The write is already recorded: show the current state behind the dialog.
-      if (isIdempotencyConflict(e)) void q.refetch()
+      // The write is already recorded, or this page was out of date: show the current state behind the dialog.
+      if (isIdempotencyConflict(e) || (e instanceof ApiError && (e.status === 403 || e.status === 409))) void q.refetch()
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -108,6 +119,26 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
   const locked = transferLockedByReturn(t)
   // A count with a difference waits for a second person: the server refuses receive and cancel until then.
   const waiting = !!t.pendingReceive
+  // Only what the server would accept from this user is offered; everybody else reads who acts next.
+  const access = transferAccessOf(user)
+  const maySend = canSendTransfer(access, t.source, t.dest)
+  const mayReceive = canReceiveTransfer(access, t.source, t.dest)
+  const mayCancel = canCancelTransfer(access, t.status, t.source, t.dest)
+  const nextActor = locked || waiting ? null
+    : t.status === 'draft' && !maySend ? `Menunggu dikirim oleh ${t.source.name}.`
+      : t.status === 'in_transit' && !mayReceive ? `Menunggu diterima oleh ${t.dest.name}.`
+        : null
+  const excluded = t.pendingReceive && user ? differenceExclusion(t.pendingReceive, user.id) : null
+  const mayDecide = canDecideDifference(access, t.source, t.dest)
+  const decidedFor = t.dest.kind === 'outlet' ? t.dest : t.source
+  // While a count waits, the table shows its numbers: one row per product and size.
+  const rows = t.pendingReceive
+    ? t.pendingReceive.items.map((p) => ({
+      ...p,
+      productName: t.items.find((it) => it.productId === p.productId && it.variantSize === p.variantSize)?.productName,
+      difference: p.receivedQty - p.sentQty,
+    }))
+    : t.items
 
   return (
     <div className="space-y-5">
@@ -119,12 +150,12 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
             <Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onBack}>
               Kembali ke Transfer
             </Button>
-            {t.status === 'draft' && (
+            {t.status === 'draft' && maySend && (
               <Button icon={<Send className="w-4 h-4" />} onClick={() => ask('send', t)}>
                 Kirim
               </Button>
             )}
-            {!locked && !waiting && t.status === 'in_transit' && (
+            {!locked && !waiting && t.status === 'in_transit' && mayReceive && (
               <Button
                 variant={t.dest.kind === 'outlet' ? 'secondary' : 'primary'}
                 icon={<PackageCheck className="w-4 h-4" />}
@@ -133,7 +164,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
                 {t.dest.kind === 'outlet' ? 'Terima paksa' : 'Terima'}
               </Button>
             )}
-            {!locked && !waiting && (t.status === 'draft' || t.status === 'in_transit') && (
+            {!locked && !waiting && mayCancel && (t.status === 'draft' || t.status === 'in_transit') && (
               <button
                 type="button"
                 onClick={() => ask('cancel', t)}
@@ -159,9 +190,21 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
         </Card>
       )}
 
+      {nextActor && <MessageStrip tone="info">{nextActor}</MessageStrip>}
+
       {waiting && (
         <MessageStrip tone="warning">
-          Penerimaan dengan selisih menunggu persetujuan. Stok tujuan belum bertambah.
+          <p>Penerimaan dengan selisih menunggu persetujuan. Stok tujuan belum bertambah.</p>
+          {excluded && <p>{excluded.reason}</p>}
+          {!mayDecide && <p>Menunggu diputuskan oleh penyetuju {decidedFor.name}.</p>}
+          {mayDecide && excluded?.canReject !== false && (
+            <>
+              {decidedFor.kind === 'outlet' && <p>Bila tidak tampil di Persetujuan Stok, pilih outlet {decidedFor.name}.</p>}
+              <Button size="sm" variant="secondary" className="mt-2" onClick={() => void navigate(buildHash(['persetujuan-stok']))}>
+                Buka Persetujuan Stok
+              </Button>
+            </>
+          )}
         </MessageStrip>
       )}
 
@@ -186,7 +229,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
-            {t.items.map((it) => (
+            {rows.map((it) => (
               <tr key={`${it.productId}|${it.variantSize}`}>
                 <td className="px-4 py-2 text-sm font-bold text-gray-900">{it.productName}</td>
                 <td className="px-4 py-2 text-sm text-gray-500">{variantLabel(it.variantSize)}</td>

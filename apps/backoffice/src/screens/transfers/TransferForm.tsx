@@ -12,6 +12,7 @@ import { Select, Textarea, fieldClass } from '../../ui/Field'
 import { Card } from '../../ui/Card'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { PageHeader } from '../../ui/PageHeader'
+import { NO_DEST_HINT, SOURCE_LIMIT_HINT, destAllowed, sourceOutlets, type TransferAccess } from './transferEnds'
 
 type LocKind = 'outlet' | 'warehouse'
 interface LocPick {
@@ -23,6 +24,8 @@ const lineKey = (productId: string, variantSize: string) => `${productId}|${vari
 interface TransferFormProps {
   outlets: Outlet[]
   warehouses: Warehouse[]
+  /** Which outlets the user covers: decides the sources and destinations on offer. */
+  access: TransferAccess
   onCancel: () => void
   /** Called with the new transfer id after a successful create. */
   onCreated: (id: string) => void
@@ -44,7 +47,7 @@ export function SourceStockEmpty({ error }: { error: string | null }) {
 
 /** Create a draft transfer: pick source + dest (mesh), then qty per source
  *  variant (live on-hand shown so you cannot over-send). */
-export function TransferForm({ outlets, warehouses, onCancel, onCreated }: TransferFormProps) {
+export function TransferForm({ outlets, warehouses, access, onCancel, onCreated }: TransferFormProps) {
   const [source, setSource] = useState<LocPick | null>(null)
   const [dest, setDest] = useState<LocPick | null>(null)
   const [note, setNote] = useState('')
@@ -62,6 +65,17 @@ export function TransferForm({ outlets, warehouses, onCancel, onCreated }: Trans
     ],
     [warehouses, outlets],
   )
+
+  const sourceValues = new Set([
+    ...warehouses.map((w) => `warehouse:${w.id}`),
+    ...sourceOutlets(access, outlets).map((o) => `outlet:${o.id}`),
+  ])
+  const sourceOptions = options.filter((o) => sourceValues.has(o.value))
+  const destOptions = options.filter((o) => destAllowed(access, source, parse(o.value)!))
+  const pickSource = (next: LocPick | null) => {
+    setSource(next)
+    if (dest && !destAllowed(access, next, dest)) setDest(null)
+  }
 
   // Load source on-hand whenever the source changes.
   useEffect(() => {
@@ -149,10 +163,11 @@ export function TransferForm({ outlets, warehouses, onCancel, onCreated }: Trans
           <Select
             label="Sumber"
             value={source ? `${source.kind}:${source.id}` : ''}
-            onChange={(e) => setSource(parse(e.target.value))}
+            onChange={(e) => pickSource(parse(e.target.value))}
+            hint={access.wide ? undefined : SOURCE_LIMIT_HINT}
           >
             <option value="">Pilih sumber…</option>
-            {options.map((o) => (
+            {sourceOptions.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -162,9 +177,10 @@ export function TransferForm({ outlets, warehouses, onCancel, onCreated }: Trans
             label="Tujuan"
             value={dest ? `${dest.kind}:${dest.id}` : ''}
             onChange={(e) => setDest(parse(e.target.value))}
+            hint={source && destOptions.length === 0 ? NO_DEST_HINT : undefined}
           >
             <option value="">Pilih tujuan…</option>
-            {options.map((o) => (
+            {destOptions.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

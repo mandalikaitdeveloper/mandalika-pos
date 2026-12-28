@@ -42,7 +42,7 @@ function find(node: unknown, pred: (el: El) => boolean): El | undefined {
 const render = () => {
   hooks.at = 0
   hooks.effectAt = 0
-  return TransferForm({ outlets: [], warehouses: [], onCancel: () => {}, onCreated: () => {} })
+  return TransferForm({ outlets: [], warehouses: [], access: { wide: true, outletIds: [] }, onCancel: () => {}, onCreated: () => {} })
 }
 
 describe('TransferForm source stock', () => {

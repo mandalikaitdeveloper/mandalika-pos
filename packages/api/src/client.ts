@@ -118,6 +118,8 @@ export type TransferItem = S['TransferItem']
 export type TransferLocation = S['TransferLocation']
 export type TransferCreateInput = S['TransferCreateInput']
 export type TransferReceiveInput = S['TransferReceiveInput']
+export type TransferPendingReceive = S['TransferPendingReceive']
+export type TransferReceiveDecisionInput = S['TransferReceiveDecisionInput']
 export type Ingredient = S['Ingredient']
 export type IngredientInput = S['IngredientInput']
 export type IngredientCategory = S['IngredientCategory']
@@ -745,6 +747,9 @@ export interface Api {
   sendTransfer: (id: string, idempotencyKey: string) => Promise<void>
   /** waitingApproval: the count differs and waits for a second person, so no stock moved yet. */
   receiveTransfer: (id: string, input: TransferReceiveInput) => Promise<{ waitingApproval: boolean }>
+  /** Books a waiting count; requestId is the transfer's pendingReceive.id. */
+  approveTransferReceive: (id: string, input: TransferReceiveDecisionInput, idempotencyKey: string) => Promise<void>
+  rejectTransferReceive: (id: string, input: TransferReceiveDecisionInput, idempotencyKey: string) => Promise<void>
   cancelTransfer: (id: string, idempotencyKey: string) => Promise<void>
   outletTransfers: (status: 'completed' | 'cancelled') => Promise<Transfer[]>
 
@@ -1461,6 +1466,12 @@ export function createClient(opts: ClientOptions): Api {
     receiveTransfer: async (id, input) => {
       const r = await request<{ waitingApproval?: boolean }>('POST', `${API}/transfers/${id}/receive`, input)
       return { waitingApproval: r.waitingApproval === true }
+    },
+    approveTransferReceive: async (id, input, idempotencyKey) => {
+      await request('POST', `${API}/transfers/${id}/receive/approve`, input, idemRequired(idempotencyKey))
+    },
+    rejectTransferReceive: async (id, input, idempotencyKey) => {
+      await request('POST', `${API}/transfers/${id}/receive/reject`, input, idemRequired(idempotencyKey))
     },
     cancelTransfer: async (id, idempotencyKey) => {
       await request('POST', `${API}/transfers/${id}/cancel`, undefined, idemRequired(idempotencyKey))

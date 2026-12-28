@@ -2,7 +2,7 @@ import type { ApprovalListFilter, ApprovalQueueItem } from '@mandalika/api'
 
 export type ApprovalKind = NonNullable<ApprovalListFilter['kind']>
 
-const KINDS: readonly ApprovalKind[] = ['adjustment', 'count', 'stock_io', 'store_return']
+const KINDS: readonly ApprovalKind[] = ['adjustment', 'count', 'stock_io', 'store_return', 'transfer_receive']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A kind from the URL; anything else (a stale or pasted link) means "all kinds". */

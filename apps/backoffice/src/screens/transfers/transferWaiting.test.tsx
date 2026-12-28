@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { Transfer } from '@mandalika/api'
 
 let transfer: Transfer
+let user: Record<string, unknown> = { id: 'admin', role: 'admin', outletId: null }
+const manager = (id: string, outletId: string) => ({ id, role: 'manager', outletId, outletIds: [outletId], allOutlets: false })
+vi.mock('../../auth', () => ({ useAuth: () => ({ user }) }))
 vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: () => ({ data: transfer, error: null, loading: false, refetch: async () => {} }),
 }))
@@ -40,5 +43,65 @@ describe('a transfer whose count waits for approval', () => {
   it('does not call a held receipt received', () => {
     expect(receiveToast('TRF-1', true)).toBe('TRF-1 menunggu persetujuan')
     expect(receiveToast('TRF-1', false)).toBe('TRF-1 diterima')
+  })
+})
+
+const buttons = (html: string) =>
+  [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim())
+
+describe('the buttons of a transfer between two outlets', () => {
+  const draft = (): Transfer => ({ ...inTransit(), status: 'draft' })
+
+  it('offers Kirim to the source and names it to everybody else', () => {
+    user = manager('s', 'o1')
+    transfer = draft()
+    expect(buttons(render())).toEqual(['Kembali ke Transfer', 'Kirim', 'Batalkan'])
+    expect(render()).not.toContain('Menunggu dikirim')
+
+    user = manager('d', 'o2')
+    expect(buttons(render())).toEqual(['Kembali ke Transfer', 'Batalkan'])
+    expect(render()).toContain('Menunggu dikirim oleh Asal.')
+  })
+
+  it('offers Terima to the destination and Batalkan of a sent one to the source', () => {
+    user = manager('s', 'o1')
+    transfer = inTransit()
+    expect(buttons(render())).toEqual(['Kembali ke Transfer', 'Batalkan'])
+    expect(render()).toContain('Menunggu diterima oleh Tujuan.')
+
+    user = manager('d', 'o2')
+    expect(buttons(render())).toEqual(['Kembali ke Transfer', 'Terima paksa'])
+    expect(render()).not.toContain('Menunggu diterima')
+  })
+})
+
+describe('who is told what about a waiting difference', () => {
+  const held = () => inTransit({
+    id: 'r1', requestedBy: 'counter', createdBy: 'creator', sentBy: 'sender', requestedAt: '2026-12-01T00:00:00Z',
+    reason: 'kurang', items: [{ productId: 'p1', variantSize: '50ml', sentQty: 3, receivedQty: 2 }],
+  })
+
+  it('shows the counted numbers and lets an approver of the destination open the queue', () => {
+    user = manager('other', 'o2')
+    transfer = held()
+    const html = render()
+    expect(buttons(html)).toEqual(['Kembali ke Transfer', 'Buka Persetujuan Stok'])
+    expect(html).toMatch(/>3<\/td><td[^>]*>2<\/td>/)
+    expect(html).toContain('-1')
+    expect(html).toContain('pilih outlet Tujuan')
+  })
+
+  it('tells a person who took part why they cannot approve', () => {
+    user = manager('counter', 'o2')
+    transfer = held()
+    expect(render()).toContain('Anda menghitung penerimaan ini. Persetujuan harus dilakukan oleh pengguna lain.')
+    expect(buttons(render())).toEqual(['Kembali ke Transfer'])
+  })
+
+  it('names who decides to the other side', () => {
+    user = manager('s', 'o1')
+    transfer = held()
+    expect(render()).toContain('Menunggu diputuskan oleh penyetuju Tujuan.')
+    expect(buttons(render())).toEqual(['Kembali ke Transfer'])
   })
 })

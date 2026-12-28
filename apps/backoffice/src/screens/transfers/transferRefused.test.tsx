@@ -5,6 +5,7 @@ vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: () => ({ data: undefined, error: 'Transfer ini di luar outlet yang Anda kelola.', loading: false, refetch: async () => {} }),
 }))
 vi.mock('../../api', () => ({ api: {} }))
+vi.mock('../../auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'admin', outletId: null } }) }))
 vi.mock('../../lib/router/navigate', () => ({ navigate: () => {} }))
 
 import { TransferDetail } from './TransferDetail'

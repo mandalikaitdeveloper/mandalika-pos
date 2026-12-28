@@ -3,15 +3,23 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Transfer } from '@mandalika/api'
 
 // No DOM here: the form's state runs on a minimal stand-in for React's hooks.
-const h = vi.hoisted(() => ({ waiting: false, toast: vi.fn() }))
+const h = vi.hoisted(() => ({ waiting: false, toast: vi.fn(), counted: null as string | null, approvalOn: undefined as boolean | undefined }))
 vi.mock('react', async (orig) => ({
   ...(await orig<typeof import('react')>()),
-  useState: (init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, () => {}],
+  useState: (init: unknown) => {
+    // The only lazy state is the counted numbers.
+    if (typeof init !== 'function') return [init, () => {}]
+    return [h.counted === null ? (init as () => unknown)() : { 'p1|50ml': h.counted }, () => {}]
+  },
   useMemo: (make: () => unknown) => make(),
+}))
+vi.mock('../../hooks/usePolledQuery', () => ({
+  usePolledQuery: () => ({ data: h.approvalOn === undefined ? undefined : { inventoryApprovalRequired: h.approvalOn }, error: null, loading: false, refetch: async () => {} }),
 }))
 vi.mock('../../ui/Toast', () => ({ useToast: () => h.toast }))
 vi.mock('../../api', () => ({ api: { receiveTransfer: () => Promise.resolve({ waitingApproval: h.waiting }) } }))
 
+import { MessageStrip } from '../../ui/MessageStrip'
 import { ReceiveModal } from './ReceiveModal'
 
 const transfer: Transfer = {
@@ -42,5 +50,21 @@ describe('ReceiveModal', () => {
     expect(await confirm()).toBe('TRF-1 menunggu persetujuan')
     h.waiting = false
     expect(await confirm()).toBe('TRF-1 diterima')
+  })
+})
+
+describe('ReceiveModal with a difference', () => {
+  const strip = () =>
+    find(ReceiveModal({ transfer, onClose: () => {}, onDone: () => {} }), (el) => el.type === MessageStrip)?.props.children
+
+  it('says beforehand that another person approves it, only while stock approval is on', () => {
+    h.counted = '2'
+    h.approvalOn = true
+    expect(strip()).toBe('Selisih perlu disetujui orang lain. Stok masuk setelah disetujui.')
+    h.approvalOn = false
+    expect(strip()).toBeUndefined()
+    h.approvalOn = true
+    h.counted = null
+    expect(strip()).toBeUndefined()
   })
 })
