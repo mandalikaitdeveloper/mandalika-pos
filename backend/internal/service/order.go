@@ -165,8 +165,8 @@ type CreateOrderInput struct {
 	EvalTime  *time.Time
 	ClockSkew bool
 	// ServerSaleTime is the time of sale on the server's clock, stored on the sale's stock movements for
-	// comparing it with stock counts. The sync batch sets it; a later void replacement gets the time of
-	// the void. nil = the sale happens now.
+	// comparing it with stock counts. The sync batch sets it; a void replacement, sent with the void or
+	// later, gets that of the sale it replaces. nil = the sale happens now.
 	ServerSaleTime *time.Time
 	Offline        bool
 }

@@ -656,7 +656,7 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		want("sale and replacement", openOn(p, id), 2)
 	})
 
-	sub("a replacement made later counts as sold at the time of the void", func(t *testing.T) {
+	sub("a replacement made later counts as sold when the replaced sale was", func(t *testing.T) {
 		p := newProduct(10)
 		orderID := syncedOrder(late(p, 2))
 		if _, err := svc.VoidOrder(ctx, service.VoidInput{OutletID: outlet, OrderID: orderID, Reason: "salah_barang",
@@ -674,8 +674,81 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		wantOK(item)
 		want("stock", stockOf(p), 6)
 		want("open marks", openOn(p, id), 1)
-		want("sold_at is the time of the void", count(`SELECT count(*) FROM stock_movements m JOIN order_voids v ON v.order_id=$2
-			WHERE m.product_id=$1 AND m.kind='sale' AND m.sold_at=v.voided_at`, p, orderID), 1)
+		want("sold_at is that of the replaced sale", count(`SELECT count(*) FROM stock_movements m
+			JOIN stock_movements o ON o.ref_id=$2 AND o.kind='sale'
+			WHERE m.product_id=$1 AND m.kind='sale' AND m.ref_id<>o.ref_id AND m.sold_at=LEAST(o.sold_at,(SELECT created_at FROM orders WHERE id=$2))`, p, orderID), 1)
+	})
+
+	// A count completed between a sale and its void: the void leaves the counted goods off the shelf,
+	// so the replacement takes them off a second time and must be marked for a recount.
+	replaceUUID := 100
+	// replaceSkipped voids the sale with "skip_counted" for its lines and replaces it with qty of pid.
+	replaceSkipped := func(orderID, pid string, qty int) {
+		cur.Helper()
+		replaceUUID++
+		repl := late(pid, qty)
+		payload := repl["payload"].(map[string]any)
+		delete(payload, "paymentMethod")
+		delete(payload, "amountPaid")
+		payload["tenders"] = []any{map[string]any{"method": "cash", "amount": 100000 * qty}}
+		uid := fmt.Sprintf("00000000-0000-4000-8d30-%012d", replaceUUID)
+		choice := str(`SELECT dedupe_key FROM stock_movements WHERE ref_id=$1 AND kind='sale'`, orderID)
+		wantOK(map[string]any{"type": "void", "idempotencyKey": device + ":" + uid, "envelope": repl["envelope"],
+			"payload": map[string]any{"orderId": orderID, "reasonCode": "salah_barang", "mode": "replace",
+				"deviceId": device, "orderUuid": uid, "stockChoices": map[string]string{choice: "skip_counted"}, "replacement": payload}})
+	}
+
+	sub("a replacement sent with a void that skips a counted line is marked", func(t *testing.T) {
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 2))
+		id := counted(p, 8)
+		replaceSkipped(orderID, p, 2)
+		want("stock", stockOf(p), 6)
+		want("open marks", openOn(p, id), 1)
+	})
+
+	sub("a replacement made later after a void that skips a counted line is marked", func(t *testing.T) {
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 2))
+		id := counted(p, 8)
+		choice := str(`SELECT dedupe_key FROM stock_movements WHERE ref_id=$1 AND kind='sale'`, orderID)
+		if _, err := svc.VoidOrder(ctx, service.VoidInput{OutletID: outlet, OrderID: orderID, Reason: "salah_barang",
+			Mode: service.VoidModeLater, Source: service.VoidSourceBackoffice, UserID: admin, UserName: "LS admin",
+			DeviceID: "bo", ClientVoidUUID: "00000000-0000-4000-8d30-000000000004", CanVoidAny: true,
+			StockChoices: map[string]service.VoidStockChoice{choice: service.VoidStockSkipCounted}}); err != nil {
+			t.Fatal(err)
+		}
+		item := late(p, 2)
+		payload := item["payload"].(map[string]any)
+		delete(payload, "paymentMethod")
+		delete(payload, "amountPaid")
+		payload["tenders"] = []any{map[string]any{"method": "cash", "amount": 200000}}
+		payload["replacesOrderId"] = orderID
+		wantOK(item)
+		want("stock", stockOf(p), 6)
+		want("open marks", openOn(p, id), 1)
+	})
+
+	sub("a replacement with another product counted in between is marked", func(t *testing.T) {
+		p, q := newProduct(10), newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		countedP, countedQ := counted(p, 10), counted(q, 9) // q is what really left the shelf
+		replaceSkipped(orderID, q, 1)
+		want("stock of the replaced product", stockOf(p), 10)
+		want("stock of the replacement", stockOf(q), 8)
+		want("marks on the replaced product", openOn(p, countedP), 0)
+		want("open marks", openOn(q, countedQ), 1)
+	})
+
+	sub("a replacement while the count that weighed the sale still runs is marked at completion", func(t *testing.T) {
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 2))
+		id := start(p)
+		saveLine(id, p, n(8))
+		replaceSkipped(orderID, p, 2)
+		complete(id)
+		want("stock", stockOf(p), 6)
+		want("open marks", openOn(p, id), 1)
 	})
 
 	sub("a sale made directly on the server is sold when it is made", func(t *testing.T) {

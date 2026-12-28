@@ -152,12 +152,8 @@ func (e *Engine) voidAndReplace(ctx context.Context, tx pgx.Tx, c Caller, it Bat
 // without a deviceId gets the verified envelope device (when it is a uuid, the column's type), so
 // the replacement never depends on the tablet stamping it.
 func (e *Engine) replacementInput(c Caller, it BatchItem, p orderPayload, key string, env Envelope) service.CreateOrderInput {
-	arrival := e.now()
-	ev := readEvidence(env, arrival, e.ContactKey)
-	evalTime, skew := boundSaleTime(ev, p.ClientCreatedAt, arrival)
+	evalTime, skew := boundSaleTime(readEvidence(env, e.now(), e.ContactKey), p.ClientCreatedAt, e.now())
 	in := p.createInput(c, key, "", evalTime, skew)
-	soldAt := saleServerTime(ev, p.ClientCreatedAt, arrival)
-	in.ServerSaleTime = &soldAt
 	if in.DeviceID == "" && service.IsCanonicalUUID(c.EnvelopeDeviceID) {
 		in.DeviceID = strings.ToLower(c.EnvelopeDeviceID)
 	}
