@@ -413,7 +413,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			t.Fatalf("%+v", r)
 		}
 		// Reject, count again, and the first key resent late is still answered ok.
-		decided(t, 200, asApprover, id, "reject", pendingID(t, id), "hitung ulang")
+		decided(t, 200, asAdmin, id, "reject", pendingID(t, id), "hitung ulang") // the PIN approver
 		if r := batch(t, key, payload); r.Status != "ok" || r.WaitingApproval {
 			t.Fatalf("after rejection: %+v", r)
 		}
@@ -433,15 +433,13 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		if requests(t, id) != "rejected,pending_approval" {
 			t.Fatal(requests(t, id))
 		}
-		// The person who typed the PIN took part in the receipt, so the decision is someone else's.
+		// The person who typed the PIN took part in the receipt, so someone else approves it.
 		start, request := stockA(t), pendingID(t, id)
 		if out := want(t, 200, asApprover, "GET", "/transfers/"+id, nil); !strings.Contains(out, `"pinApprovedBy":"`+adminU) {
 			t.Fatalf("detail: %s", out)
 		}
-		for _, what := range []string{"approve", "reject"} {
-			if code, out := decide(asAdmin, id, what, request, "salah"); code != 409 {
-				t.Fatalf("PIN approver %s = %d %s", what, code, out)
-			}
+		if code, out := decide(asAdmin, id, "approve", request, ""); code != 409 {
+			t.Fatalf("PIN approver approve = %d %s", code, out)
 		}
 		if state(t, id) != before || requests(t, id) != "rejected,pending_approval" {
 			t.Fatalf("a refusal changed: %s %s", state(t, id), requests(t, id))

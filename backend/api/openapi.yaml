@@ -913,7 +913,7 @@ components:
         requestedAt: { type: string, format: date-time }
         createdBy: { type: string, description: Who created the transfer. They may not approve. }
         sentBy: { type: string, description: Who sent it. They may not approve. }
-        pinApprovedBy: { type: string, description: "Who typed the PIN for a tablet count. They may neither approve nor reject, like the counter." }
+        pinApprovedBy: { type: string, description: "Who typed the PIN for a tablet count. They may not approve; they may reject." }
         reason: { type: string }
         items:
           type: array
@@ -7526,6 +7526,7 @@ paths:
       operationId: rejectTransferReceive
       tags: [catalog]
       summary: Reject a waiting transfer count with a note; the transfer can be received again (manage_inventory and the approver rule)
+      description: The approver covers the destination and did not count. Who created or sent the transfer or typed the PIN may reject.
       parameters:
         - $ref: '#/components/parameters/RequiredWriteIdempotencyKey'
       requestBody:

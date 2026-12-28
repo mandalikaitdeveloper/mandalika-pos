@@ -187,7 +187,8 @@ func (r *Repo) ApproveTransferReceiveTx(ctx context.Context, tx pgx.Tx, transfer
 }
 
 // RejectTransferReceiveTx declines a waiting count: no stock moves and the transfer can be
-// received again. The decider is an approver other than the counter and the PIN approver.
+// received again. The decider is an approver other than the counter; the PIN approver, the
+// creator and the sender may reject, though none of them may approve.
 func (r *Repo) RejectTransferReceiveTx(ctx context.Context, tx pgx.Tx, transferID, requestID, userID, note string) error {
 	t, q, err := lockReceiveRequest(ctx, tx, transferID, requestID, userID)
 	if err != nil {
@@ -196,7 +197,7 @@ func (r *Repo) RejectTransferReceiveTx(ctx context.Context, tx pgx.Tx, transferI
 	if q.status != "pending_approval" {
 		return ErrApprovalNotPending
 	}
-	if q.tookPartInReceipt(userID) {
+	if strings.EqualFold(q.requestedBy, userID) {
 		return ErrApprovalSelf
 	}
 	if err := decideReceiveRequest(ctx, tx, requestID, "rejected", userID, note); err != nil {

@@ -63,6 +63,24 @@ describe('a waiting transfer count in Persetujuan Stok', () => {
     expect(html).toContain('>Tolak<')
   })
 
+  it('lets the person who typed the PIN reject but not approve', () => {
+    userId = 'pin'
+    transfer = { ...held(), pendingReceive: { ...held().pendingReceive!, pinApprovedBy: 'pin' } }
+    const html = render()
+    expect(html).toContain('Anda memasukkan PIN untuk penerimaan ini.')
+    expect(html).not.toContain('>Setujui<')
+    expect(html).toContain('>Tolak<')
+  })
+
+  it('offers no decision on a count that was replaced since it was listed', () => {
+    userId = 'other'
+    transfer = { ...held(), pendingReceive: { ...held().pendingReceive!, id: 'r2', requestedAt: '2026-12-01T00:05:00Z' } }
+    const html = render()
+    expect(html).toContain('berubah')
+    expect(html).not.toContain('>Setujui<')
+    expect(html).not.toContain('>Tolak<')
+  })
+
   it('offers no decision on a count that was decided meanwhile', () => {
     userId = 'other'
     transfer = { ...held(), pendingReceive: undefined }

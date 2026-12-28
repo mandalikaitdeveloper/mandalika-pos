@@ -195,8 +195,8 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
 - **A transfer received with a difference** while stock approval is on waits for a second person. The transfer stays
   "Dikirim", no stock moves (also not for the lines that match), and it can be neither received nor cancelled until
   decided. The decision is in "Persetujuan Stok" (kind "Penerimaan Transfer"), by an approver who covers the
-  receiving outlet (the sending one when a warehouse receives). Whoever counted it or typed the PIN can neither
-  approve nor reject; whoever created or sent it cannot approve. Rejecting (with a note) lets it be received again.
+  receiving outlet (the sending one when a warehouse receives). Whoever counted it can neither
+  approve nor reject; whoever typed the PIN, created or sent it can reject but not approve. Rejecting (with a note) lets it be received again.
   A tablet gets the receipt accepted, with no receipt slip (Tanda Terima), and the transfer leaves its list; an app
   with this update also says "Penerimaan dengan selisih menunggu persetujuan. Stok bertambah setelah disetujui."
   A Retur ke Gudang check-in does not wait (it has its own approval), and ingredient transfers never wait.

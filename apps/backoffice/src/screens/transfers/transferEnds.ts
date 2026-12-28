@@ -58,7 +58,7 @@ export function differenceExclusion(p: TransferPendingReceive, userId: string): 
   const found = (
     [
       [p.requestedBy, 'Anda menghitung penerimaan ini.', false],
-      [p.pinApprovedBy, 'Anda memasukkan PIN untuk penerimaan ini.', false],
+      [p.pinApprovedBy, 'Anda memasukkan PIN untuk penerimaan ini.', true],
       [p.createdBy, 'Anda membuat transfer ini.', true],
       [p.sentBy, 'Anda mengirim transfer ini.', true],
     ] as const

@@ -1935,7 +1935,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reject a waiting transfer count with a note; the transfer can be received again (manage_inventory and the approver rule) */
+        /**
+         * Reject a waiting transfer count with a note; the transfer can be received again (manage_inventory and the approver rule)
+         * @description The approver covers the destination and did not count. Who created or sent the transfer or typed the PIN may reject.
+         */
         post: operations["rejectTransferReceive"];
         delete?: never;
         options?: never;
@@ -4875,7 +4878,7 @@ export interface components {
             createdBy?: string;
             /** @description Who sent it. They may not approve. */
             sentBy?: string;
-            /** @description Who typed the PIN for a tablet count. They may neither approve nor reject, like the counter. */
+            /** @description Who typed the PIN for a tablet count. They may not approve; they may reject. */
             pinApprovedBy?: string;
             reason: string;
             /** @description One row per product and size. */

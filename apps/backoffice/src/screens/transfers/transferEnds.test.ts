@@ -77,11 +77,14 @@ describe('who may not approve a difference', () => {
   const pending = { id: 'r', requestedBy: 'counter', requestedAt: '', reason: '', items: [], createdBy: 'creator', sentBy: 'sender', pinApprovedBy: 'pin' }
   it.each([
     ['counter', 'Anda menghitung penerimaan ini.', false],
-    ['pin', 'Anda memasukkan PIN untuk penerimaan ini.', false],
+    ['pin', 'Anda memasukkan PIN untuk penerimaan ini.', true],
     ['creator', 'Anda membuat transfer ini.', true],
     ['sender', 'Anda mengirim transfer ini.', true],
   ])('%s reads why', (user, why, canReject) => {
     expect(differenceExclusion(pending, user)).toEqual({ reason: `${why} Persetujuan harus dilakukan oleh pengguna lain.`, canReject })
+  })
+  it('gives the counter no rejection, also after typing the PIN too', () => {
+    expect(differenceExclusion({ ...pending, pinApprovedBy: 'counter' }, 'counter')?.canReject).toBe(false)
   })
   it('lets anyone else decide, also when the server names no one', () => {
     expect(differenceExclusion(pending, 'other')).toBeNull()
