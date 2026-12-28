@@ -742,7 +742,8 @@ export interface Api {
   createTransfer: (input: TransferCreateInput) => Promise<{ id: string }>
   updateTransfer: (id: string, input: TransferCreateInput) => Promise<void>
   sendTransfer: (id: string, idempotencyKey: string) => Promise<void>
-  receiveTransfer: (id: string, input: TransferReceiveInput) => Promise<void>
+  /** waitingApproval: the count differs and waits for a second person, so no stock moved yet. */
+  receiveTransfer: (id: string, input: TransferReceiveInput) => Promise<{ waitingApproval: boolean }>
   cancelTransfer: (id: string, idempotencyKey: string) => Promise<void>
   outletTransfers: (status: 'completed' | 'cancelled') => Promise<Transfer[]>
 
@@ -1456,7 +1457,8 @@ export function createClient(opts: ClientOptions): Api {
       await request('POST', `${API}/transfers/${id}/send`, undefined, idemRequired(idempotencyKey))
     },
     receiveTransfer: async (id, input) => {
-      await request('POST', `${API}/transfers/${id}/receive`, input)
+      const r = await request<{ waitingApproval?: boolean }>('POST', `${API}/transfers/${id}/receive`, input)
+      return { waitingApproval: r.waitingApproval === true }
     },
     cancelTransfer: async (id, idempotencyKey) => {
       await request('POST', `${API}/transfers/${id}/cancel`, undefined, idemRequired(idempotencyKey))

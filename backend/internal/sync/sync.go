@@ -559,11 +559,12 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 }
 
 // fillTransfer adds the completed transfer snapshot and tanda terima number to an ok
-// transfer_receive result (r.OrderID is the transfer id). Soft-fail: when the read
+// transfer_receive result (r.OrderID is the transfer id). A receipt that waits for approval
+// is not completed and carries neither: there is nothing to print yet. Soft-fail: when the read
 // fails the POS onReceiveAccepted prompt just won't appear (the reprint button still works).
 func (e *Engine) fillTransfer(ctx context.Context, r *ItemResult) {
 	tr, terr := e.Read.Transfer(ctx, r.OrderID)
-	if terr != nil {
+	if terr != nil || tr.Status != "completed" {
 		return
 	}
 	r.Transfer = &tr

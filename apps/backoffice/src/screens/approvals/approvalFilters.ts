@@ -25,5 +25,6 @@ export function approvalFilterOf(state: { outlet: string; jenis: string }): Appr
 /** Label of a queue row's type. */
 export function approvalTypeLabel(t: ApprovalQueueItem['type']): string {
   if (t === 'store_return') return 'Retur ke Gudang'
+  if (t === 'transfer_receive') return 'Penerimaan Transfer'
   return t === 'adjustment' ? 'Penyesuaian' : t === 'stock_io' ? 'Stok Masuk/Keluar' : 'Opname'
 }

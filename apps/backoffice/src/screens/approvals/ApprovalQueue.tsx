@@ -19,6 +19,7 @@ import { MessageStrip } from '../../ui/MessageStrip'
 import { PageHeader } from '../../ui/PageHeader'
 import { Pagination } from '../../ui/Pagination'
 import { ApprovalDetail } from './ApprovalDetail'
+import { TransferReceiveNotice } from './TransferReceiveNotice'
 import { approvalFilterOf, approvalTypeLabel, kindOf, outletOf } from './approvalFilters'
 import { notifyApprovalsChanged } from './useApprovalCount'
 
@@ -153,7 +154,9 @@ export default function ApprovalQueue() {
           />
         }
       />
-      {selected && <ApprovalDetail item={selected} onClose={() => setSelected(null)} onDone={onDone} />}
+      {selected && (selected.type === 'transfer_receive'
+        ? <TransferReceiveNotice item={selected} onClose={() => setSelected(null)} />
+        : <ApprovalDetail item={selected} onClose={() => setSelected(null)} onDone={onDone} />)}
     </div>
   )
 }

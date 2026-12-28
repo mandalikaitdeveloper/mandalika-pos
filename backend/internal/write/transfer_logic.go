@@ -52,6 +52,12 @@ var ErrCancelSentSourceOnly = apperr.New(apperr.Forbidden, MsgCancelSentSourceOn
 // MsgCancelSentSourceOnly is the text the caller reads with it.
 const MsgCancelSentSourceOnly = "Hanya outlet asal yang bisa membatalkan transfer yang sudah dikirim."
 
+// The texts of a transfer whose count waits for a second person.
+const (
+	MsgReceiveWaiting     = "Penerimaan transfer ini menunggu persetujuan."
+	MsgCancelWhileWaiting = "Penerimaan transfer ini menunggu persetujuan. Setujui atau tolak dulu."
+)
+
 // errCompetingReceipt is returned when a receive finds the transfer already
 // completed by a different receive. The text matches errTransitionDenied so the
 // message every client sees today is unchanged; only the machine code differs.

@@ -212,9 +212,20 @@ func (h *Handlers) ReceiveTransfer(w http.ResponseWriter, r *http.Request) {
 		body.Items = append(body.Items, item)
 	}
 	c, _ := h.caller(r)
-	h.mutated(w, r, h.Write.ReceiveTransfer(r.Context(), chi.URLParam(r, "id"), body, write.ReceiveMeta{
-		ReceivedBy: c.userID, ReceivedVia: "backoffice",
-	}))
+	var waiting bool
+	err := h.Write.ReceiveTransfer(r.Context(), chi.URLParam(r, "id"), body, write.ReceiveMeta{
+		ReceivedBy: c.userID, ReceivedVia: "backoffice", Waiting: &waiting,
+	})
+	if errors.Is(err, write.ErrReceiveWaiting) {
+		httpx.Err(w, http.StatusConflict, write.MsgReceiveWaiting)
+		return
+	}
+	if err == nil && waiting {
+		h.invalidate(r)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "waitingApproval": true})
+		return
+	}
+	h.mutated(w, r, err)
 }
 
 func (h *Handlers) CancelTransfer(w http.ResponseWriter, r *http.Request) {
@@ -239,12 +250,17 @@ func (h *Handlers) CancelTransfer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// cancelRefused answers 403 to a cancel that only the source may make.
+// cancelRefused answers a cancel that only the source may make (403) and one of a transfer
+// whose count waits for approval (409).
 func cancelRefused(w http.ResponseWriter, err error) bool {
-	if !errors.Is(err, write.ErrCancelSentSourceOnly) {
+	switch {
+	case errors.Is(err, write.ErrCancelSentSourceOnly):
+		httpx.Err(w, http.StatusForbidden, write.MsgCancelSentSourceOnly)
+	case errors.Is(err, write.ErrCancelWhileWaiting):
+		httpx.Err(w, http.StatusConflict, write.MsgCancelWhileWaiting)
+	default:
 		return false
 	}
-	httpx.Err(w, http.StatusForbidden, write.MsgCancelSentSourceOnly)
 	return true
 }
 

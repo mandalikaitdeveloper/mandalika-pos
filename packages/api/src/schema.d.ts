@@ -1891,8 +1891,52 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Receive a transfer (Backoffice) */
+        /**
+         * Receive a transfer (Backoffice)
+         * @description While stock approval is on, a count with a difference waits for a second person.
+         */
         post: operations["receiveTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfers/{id}/receive/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a waiting transfer count and book it (manage_inventory and the approver rule)
+         * @description The approver covers the destination and did not count, create or send the transfer.
+         */
+        post: operations["approveTransferReceive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfers/{id}/receive/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a waiting transfer count with a note; the transfer can be received again (manage_inventory and the approver rule) */
+        post: operations["rejectTransferReceive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4816,6 +4860,41 @@ export interface components {
             receiverLetterhead?: components["schemas"]["Letterhead"];
             /** @description Present when a Retur ke Gudang owns this transfer; receive and cancel go through the Retur. */
             storeReturn?: components["schemas"]["StoreReturnRef"];
+            /** @description Present while a count with a difference waits for approval; the transfer stays in_transit. */
+            pendingReceive?: components["schemas"]["TransferPendingReceive"];
+        };
+        TransferPendingReceive: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            requestedBy: string;
+            requestedByName?: string;
+            /** Format: date-time */
+            requestedAt: string;
+            reason: string;
+            /** @description One row per product and size. */
+            items: components["schemas"]["TransferPendingReceiveItem"][];
+        };
+        TransferPendingReceiveItem: {
+            /** Format: uuid */
+            productId: string;
+            variantSize: string;
+            sentQty: number;
+            receivedQty: number;
+        };
+        TransferReceiveResponse: {
+            ok: boolean;
+            /** @description True when the count was kept for a second person and no stock moved. Absent otherwise. */
+            waitingApproval?: boolean;
+        };
+        TransferReceiveDecisionInput: {
+            /**
+             * Format: uuid
+             * @description pendingReceive.id of the count that was looked at.
+             */
+            requestId: string;
+            /** @description Required to reject. */
+            note?: string;
         };
         StoreReturnRef: {
             /** Format: uuid */
@@ -8524,7 +8603,7 @@ export interface components {
         };
         ApprovalQueueItem: {
             /** @enum {string} */
-            type: "count" | "adjustment" | "stock_io" | "store_return";
+            type: "count" | "adjustment" | "stock_io" | "store_return" | "transfer_receive";
             /** Format: uuid */
             id: string;
             /** @description Document number (adjustments and Stok Masuk/Keluar) or name (counts). */
@@ -13354,6 +13433,45 @@ export interface operations {
             };
         };
         responses: {
+            /** @description received, or kept for approval (waitingApproval) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferReceiveResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description a count of this transfer already waits for approval */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approveTransferReceive: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. Required because a double-submit would create or apply a second document. */
+                "Idempotency-Key": components["parameters"]["RequiredWriteIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferReceiveDecisionInput"];
+            };
+        };
+        responses: {
             /** @description ok */
             200: {
                 headers: {
@@ -13363,7 +13481,75 @@ export interface operations {
                     "application/json": components["schemas"]["OkResponse"];
                 };
             };
+            /** @description invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description no longer waiting, own document, or Idempotency-Key reused with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rejectTransferReceive: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. Required because a double-submit would create or apply a second document. */
+                "Idempotency-Key": components["parameters"]["RequiredWriteIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferReceiveDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description invalid body or missing note */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description no longer waiting, own count, or Idempotency-Key reused with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     cancelTransfer: {
@@ -18111,7 +18297,7 @@ export interface operations {
                 status?: "pending";
                 /** @description only documents of this outlet (warehouse documents have none) */
                 outletId?: string;
-                kind?: "adjustment" | "count" | "stock_io" | "store_return";
+                kind?: "adjustment" | "count" | "stock_io" | "store_return" | "transfer_receive";
                 page?: components["parameters"]["Page"];
                 limit?: components["parameters"]["Limit"];
             };

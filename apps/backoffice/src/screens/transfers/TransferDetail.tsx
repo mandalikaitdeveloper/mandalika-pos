@@ -106,6 +106,8 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
   const copy = asking?.copy ?? null
   // A transfer of a Retur ke Gudang is received and cancelled through the Retur (the server refuses both here with 409).
   const locked = transferLockedByReturn(t)
+  // A count with a difference waits for a second person: the server refuses receive and cancel until then.
+  const waiting = !!t.pendingReceive
 
   return (
     <div className="space-y-5">
@@ -122,7 +124,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
                 Kirim
               </Button>
             )}
-            {!locked && t.status === 'in_transit' && (
+            {!locked && !waiting && t.status === 'in_transit' && (
               <Button
                 variant={t.dest.kind === 'outlet' ? 'secondary' : 'primary'}
                 icon={<PackageCheck className="w-4 h-4" />}
@@ -131,7 +133,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
                 {t.dest.kind === 'outlet' ? 'Terima paksa' : 'Terima'}
               </Button>
             )}
-            {!locked && (t.status === 'draft' || t.status === 'in_transit') && (
+            {!locked && !waiting && (t.status === 'draft' || t.status === 'in_transit') && (
               <button
                 type="button"
                 onClick={() => ask('cancel', t)}
@@ -155,6 +157,12 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
             Buka Retur
           </Button>
         </Card>
+      )}
+
+      {waiting && (
+        <MessageStrip tone="warning">
+          Penerimaan dengan selisih menunggu persetujuan. Stok tujuan belum bertambah.
+        </MessageStrip>
       )}
 
       {t.suratJalanNo && <SuratJalanPanel transfer={t} />}

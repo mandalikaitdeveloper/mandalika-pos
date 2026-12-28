@@ -47,6 +47,10 @@ type ReceiveMeta struct {
 	Approval *ApprovalBinding
 	// viaReturn marks the warehouse check-in of a store return (set only by CheckInStoreReturnTx).
 	viaReturn bool
+	// approved marks the booking of a count that waited (set only by ApproveTransferReceiveTx).
+	approved bool
+	// Waiting, when set, is told whether the count was kept for approval instead of booked.
+	Waiting *bool
 }
 
 // loaded transfer row (locations are nil for the leg that is the other kind).
@@ -401,7 +405,8 @@ func (r *Repo) receiveTransfer(ctx context.Context, id string, rcv TransferRecei
 	return r.inTx(ctx, func(tx pgx.Tx) error { return receiveTransferTx(ctx, tx, id, rcv, meta) })
 }
 
-// receiveTransferTx is the receive body inside the caller's transaction. It neither
+// receiveTransferTx is the receive body inside the caller's transaction. While stock approval
+// is on, a count with a difference is only kept for approval (holdReceive). It neither
 // begins, commits nor retries; the caller's commit applies it (a same-key replay leaves
 // the transaction read-only, so that commit is a no-op).
 func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferReceive, meta ReceiveMeta) error {
@@ -413,6 +418,25 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 		if e := refuseReturnTransfer(ctx, tx, id); e != nil {
 			return e
 		}
+	}
+
+	if meta.Waiting != nil {
+		*meta.Waiting = false
+	}
+	var waiting bool
+	if !meta.approved {
+		mine, mineWaiting, anyWaiting, e := receiveRequests(ctx, tx, id, meta.IdempotencyKey)
+		if e != nil {
+			return e
+		}
+		// A count handed in under this key was taken, whatever was decided since.
+		if mine {
+			if meta.Waiting != nil {
+				*meta.Waiting = mineWaiting
+			}
+			return nil
+		}
+		waiting = anyWaiting
 	}
 
 	// A transfer that is already completed was received by someone. By THIS exact
@@ -433,6 +457,10 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 
 	if _, e := transferTransition(t.status, "receive"); e != nil {
 		return e
+	}
+	// Before the grant: a resend must not find its grant spent.
+	if waiting {
+		return ErrReceiveWaiting
 	}
 	// A08: spend the approval grant (lock order: transfer row, then grant row). Any
 	// later error rolls the whole transaction back, so the grant is not burnt.
@@ -462,6 +490,19 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 	}
 	if anyDiff && rcv.DiscrepancyReason == "" {
 		return apperr.Wrap(apperr.Rejected, fmt.Errorf("alasan selisih wajib diisi"))
+	}
+	// The check-in of a store return has its own second person.
+	if anyDiff && !meta.viaReturn && !meta.approved {
+		on, e := approvalRequiredOn(ctx, tx)
+		if e != nil {
+			return e
+		}
+		if on {
+			if meta.Waiting != nil {
+				*meta.Waiting = true
+			}
+			return holdReceive(ctx, tx, id, t, lines, received, rcv.DiscrepancyReason, meta)
+		}
 	}
 
 	for i, l := range lines {
@@ -592,6 +633,11 @@ func (r *Repo) cancelTransfer(ctx context.Context, tx pgx.Tx, id, actor string, 
 		return ErrCancelSentSourceOnly
 	}
 	if t.status == "in_transit" {
+		if _, _, waiting, e := receiveRequests(ctx, tx, id, ""); e != nil {
+			return e
+		} else if waiting {
+			return ErrCancelWhileWaiting
+		}
 		lines, e := transferLines(ctx, tx, id)
 		if e != nil {
 			return e

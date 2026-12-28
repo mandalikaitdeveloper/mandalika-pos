@@ -44,6 +44,11 @@ const transferObj = `json_build_object(
   'receivedAt', t.received_at, 'cancelledAt', t.cancelled_at,
   'storeReturn', (SELECT json_build_object('id', sr.id, 'number', sr.number, 'status', sr.status)
                   FROM store_returns sr WHERE sr.transfer_id = t.id),
+  'pendingReceive', (SELECT json_build_object('id', rr.id, 'requestedBy', rr.requested_by,
+     'requestedByName', ru.display_name, 'requestedAt', rr.requested_at,
+     'reason', rr.discrepancy_reason, 'items', rr.items)
+     FROM transfer_receive_requests rr LEFT JOIN users ru ON ru.id = rr.requested_by
+     WHERE rr.transfer_id = t.id AND rr.status = 'pending_approval' AND t.status = 'in_transit'),
   'items', COALESCE((SELECT json_agg(json_build_object(
      'productId', ti.product_id, 'productName', p.name,
      'variantSize', ti.variant_size, 'sku', v.sku,
@@ -129,12 +134,16 @@ func (r *Repo) Transfer(ctx context.Context, id string) (api.Transfer, error) {
 		`SELECT `+transferObj+` `+transferFrom+` WHERE t.id=$1`, id)
 }
 
-// TransfersForOutlet returns transfers of a given status destined to this outlet.
+// TransfersForOutlet returns transfers of a given status destined to this outlet, without those
+// whose count waits for approval (the tablet must not count them again).
 // Used by the POS pull bundle (status="in_transit") so the destination outlet can
 // receive on-device.
 func (r *Repo) TransfersForOutlet(ctx context.Context, outletID, status string) ([]api.Transfer, error) {
 	sql := `SELECT ` + transferObj + `, count(*) OVER() AS total ` + transferFrom +
-		` WHERE t.dest_outlet_id=$1 AND t.status=$2 ORDER BY t.created_at DESC`
+		` WHERE t.dest_outlet_id=$1 AND t.status=$2
+		  AND NOT EXISTS (SELECT 1 FROM transfer_receive_requests rr
+		                   WHERE rr.transfer_id=t.id AND rr.status='pending_approval')
+		ORDER BY t.created_at DESC`
 	rows, _, err := listJSON[api.Transfer](ctx, r.Pool, sql, outletID, status)
 	return rows, err
 }

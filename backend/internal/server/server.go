@@ -403,6 +403,9 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				r.Put("/transfers/{id}", h.UpdateTransfer)
 				r.Post("/transfers/{id}/send", h.SendTransfer)
 				r.Post("/transfers/{id}/receive", h.ReceiveTransfer)
+				r.With(mw.RateLimit(c, "invapprove", 20, time.Minute)).
+					Post("/transfers/{id}/receive/approve", h.ApproveTransferReceive)
+				r.Post("/transfers/{id}/receive/reject", h.RejectTransferReceive)
 				r.Post("/transfers/{id}/cancel", h.CancelTransfer)
 				// ingredients (recipe module; flag-gated)
 				r.Group(func(r chi.Router) {

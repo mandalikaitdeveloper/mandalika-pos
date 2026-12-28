@@ -7,6 +7,7 @@ import { Textarea, fieldClass } from '../../ui/Field'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { SlideOver } from '../../ui/SlideOver'
 import { useToast } from '../../ui/Toast'
+import { receiveToast } from './transferAction'
 
 const lineKey = (productId: string, variantSize: string) => `${productId}|${variantSize}`
 
@@ -68,9 +69,9 @@ export function ReceiveModal({ transfer, onClose, onDone }: ReceiveModalProps) {
         items,
         discrepancyReason: reason.trim() || null,
       }
-      await api.receiveTransfer(transfer.id, body)
+      const { waitingApproval } = await api.receiveTransfer(transfer.id, body)
       setConfirming(false)
-      toast({ message: `${transfer.transferNo} diterima`, tone: 'ok' })
+      toast({ message: receiveToast(transfer.transferNo, waitingApproval), tone: 'ok' })
       onClose()
       await onDone()
     } catch (e: unknown) {

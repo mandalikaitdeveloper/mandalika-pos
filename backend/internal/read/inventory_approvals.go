@@ -70,8 +70,8 @@ func (r *Repo) AdjustmentRequest(ctx context.Context, s Scope, id string) (api.A
 	return AdjustmentRequestOn(ctx, r.Pool, s, id)
 }
 
-// approvalQueueSQL unions the pending adjustment requests, the submitted counts and the pending
-// Stok Masuk/Keluar documents. $1/$2 are the scope, $3 says whether the caller may see adjustments
+// approvalQueueSQL unions the pending adjustment requests, the submitted counts, the pending
+// Stok Masuk/Keluar documents, store returns and transfer counts. $1/$2 are the scope, $3 says whether the caller may see adjustments
 // and stock in/out (manage_inventory), $4 whether it may see counts, $5 whether it may see central-warehouse counts (manage_inventory).
 const approvalQueueSQL = `WITH q AS (
   SELECT 'adjustment'::text AS type, r.id, r.number AS number,
@@ -115,10 +115,26 @@ const approvalQueueSQL = `WITH q AS (
          -COALESCE((SELECT sum(l.qty) FROM store_return_lines l WHERE l.return_id=sr.id),0)::int
     FROM store_returns sr LEFT JOIN outlets o ON o.id=sr.outlet_id LEFT JOIN users u ON u.id=sr.submitted_by
    WHERE sr.status='submitted' AND $3::boolean AND ($1::boolean OR sr.outlet_id = NULLIF($2,'')::uuid)
+  UNION ALL
+  -- A transfer count with a difference; the id is the transfer's, the location its destination.
+  SELECT 'transfer_receive'::text, t.id, t.transfer_no,
+         CASE WHEN t.dest_warehouse_id IS NOT NULL THEN 'warehouse' ELSE 'outlet' END,
+         COALESCE(t.dest_warehouse_id,t.dest_outlet_id), COALESCE(w.name,o.name),
+         rr.requested_by, u.display_name, rr.requested_at,
+         (SELECT count(*) FROM jsonb_array_elements(rr.items) i
+           WHERE (i->>'receivedQty')::int <> (i->>'sentQty')::int)::int,
+         (SELECT COALESCE(sum((i->>'receivedQty')::int - (i->>'sentQty')::int),0)
+            FROM jsonb_array_elements(rr.items) i)::int
+    FROM transfer_receive_requests rr
+    JOIN transfers t ON t.id=rr.transfer_id
+    LEFT JOIN outlets o ON o.id=t.dest_outlet_id LEFT JOIN warehouses w ON w.id=t.dest_warehouse_id
+    LEFT JOIN users u ON u.id=rr.requested_by
+   WHERE rr.status='pending_approval' AND t.status='in_transit' AND $3::boolean
+     AND ($1::boolean OR COALESCE(t.dest_outlet_id,t.source_outlet_id) = NULLIF($2,'')::uuid)
 )`
 
 // ApprovalFilter narrows the Persetujuan Stok list; empty fields match everything. OutletID keeps
-// the documents of that outlet (warehouse documents carry no outlet), Kind is "adjustment", "count", "stock_io" or "store_return".
+// the documents of that outlet (warehouse documents carry no outlet), Kind is "adjustment", "count", "stock_io", "store_return" or "transfer_receive".
 type ApprovalFilter struct {
 	OutletID string
 	Kind     string
