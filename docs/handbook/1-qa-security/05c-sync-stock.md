@@ -178,7 +178,12 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
   covers the outlet. Nobody who took part in the document may approve it, admins included
   (`backend/internal/write/inventory_approval.go`).
 - **Stock count ("Opname")**: freeze, count, submit with a reason, approve. A completed count applies deltas
-  against the frozen or baseline quantity, so later sales are not overwritten (A14).
+  against the frozen or baseline quantity, so later sales are not overwritten (A14). Saving a line whose stock moved
+  since the count started asks when the shelf was counted (before or after the movement, or count again); a scanner
+  file asks once for all moved lines and can skip them. A sale sold before its line was counted and stored after it
+  is marked "perlu dihitung ulang": the count shows it, and a person who counts stock either starts a recount of the
+  marked lines or closes the mark with a reason. Stock is never corrected by itself. Before starting or finishing an
+  outlet count the Backoffice lists tablets without recent contact and sales waiting in "Tinjauan Sinkron".
 - **Transfers** (product): create, send, receive, cancel. A concurrency fix (A13) stops two receivers from
   applying the same transfer twice. The POS can receive a transfer (queued item type `transfer_receive`).
 - **Permintaan Barang** (requisition) and **Retur ke Gudang** (store return) are requested by an outlet and
@@ -242,15 +247,29 @@ Expected: stock changes only on approval and only once. A burst of approvals is 
 1. Create a count for outlet A. Count some items with a variance. Make a sale of one counted item after the
    freeze. Submit with a count reason. Have a second person approve.
 
-Expected: deltas are computed against the frozen quantity. The sale made after the freeze is not undone. The
-approved count shows in the stock card as a count movement. A completed count cannot be edited again. Reject
-and cancel paths leave stock unchanged.
+Expected: saving the line of the sold item asks when the shelf was counted, and the delta follows the answer
+(before the sale: against the frozen quantity; after it: against the stock at save time). The sale made after the
+freeze is not undone. The approved count shows in the stock card as a count movement. A completed count cannot be
+edited again. Reject and cancel paths leave stock unchanged.
+
+2. With a tablet offline, sell one item of outlet A. Count and complete that item (the count includes the sale's
+   effect on the shelf). Bring the tablet online.
+
+Expected: the sale is accepted and takes its stock; the count shows "perlu dihitung ulang" for the line, on the
+Inventori menu as well. "Hitung ulang baris ini" starts a count of only that line; completing it clears the mark.
+"Tutup tanda" needs a reason and changes no stock. A sale made after the line was counted is not marked.
 
 **QA-STK-07: stock count import**
 
 1. Import a CSV count file with a bad row, then a good file. Re-upload the same good file.
 
 Expected: the preview lists errors per row. Apply is all or nothing. A retry does not duplicate.
+
+2. Start a count, sell one of its items, then upload a file that counts it.
+
+Expected: the preview says how many lines moved and "Terapkan" stays off until one of the three answers is chosen.
+"Lewati" stores the other lines only; "Setelah" compares the moved line with the stock now, "Sebelum" with the
+stock at the start.
 
 **QA-STK-08: transfer**
 

@@ -159,7 +159,8 @@ and loyalty are evaluated at a bounded time and the skew is logged.
 - **Reference data:** server wins. The POS never edits products, prices or promotions.
 - **Stock:** the server applies the sale even if stock goes negative, and records an exception for audit. It does not
   fail the sale. Stock counts apply the counted difference against a server-held baseline, so sales during a count
-  survive.
+  survive. A sale that arrives after a count it was sold before is accepted as always and marks the line for a
+  recount.
 - **Totals:** the server prices the sale and applies promotions and points itself. For refunds, a difference between the
   tablet's claimed amount and the computed amount is flagged (`amount_warning`) and the amount of record is capped. The
   quote-versus-server rules for sales are audit finding A10 (status: private supplement, ask the SA).

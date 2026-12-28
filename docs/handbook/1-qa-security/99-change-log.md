@@ -6,6 +6,7 @@
 |---|---|---|---|
 | 00 | 2026-12-21 | First issue. Written against `main` `517044e9`. | System Analyst, IT Dev |
 | 01 | 2026-12-25 | Dependency check also runs weekly. | IT Dev |
+| 02 | 2026-12-28 | Stock counts: moved lines, late sales and recount (5.3 and cases QA-STK-06, QA-STK-07). | IT Dev |
 
 ## Related documents
 
