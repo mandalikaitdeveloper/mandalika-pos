@@ -45,6 +45,13 @@ func errTransitionDenied(from string) error {
 	return apperr.Wrap(apperr.Conflict, fmt.Errorf("aksi tidak diizinkan dari status '%s'", from))
 }
 
+// ErrCancelSentSourceOnly refuses the cancel of a sent transfer by someone who may only drop
+// its draft: the goods go back to the source, so its outlet decides.
+var ErrCancelSentSourceOnly = apperr.New(apperr.Forbidden, MsgCancelSentSourceOnly)
+
+// MsgCancelSentSourceOnly is the text the caller reads with it.
+const MsgCancelSentSourceOnly = "Hanya outlet asal yang bisa membatalkan transfer yang sudah dikirim."
+
 // errCompetingReceipt is returned when a receive finds the transfer already
 // completed by a different receive. The text matches errTransitionDenied so the
 // message every client sees today is unchanged; only the machine code differs.

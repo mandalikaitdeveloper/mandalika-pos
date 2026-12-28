@@ -299,7 +299,9 @@ func (r *Repo) ReceiveIngredientTransfer(ctx context.Context, caller, id string,
 	return tx.Commit(ctx)
 }
 
-func (r *Repo) CancelIngredientTransfer(ctx context.Context, caller, id, reason string) error {
+// CancelIngredientTransfer voids a draft or takes a sent transfer back to its source.
+// draftOnly refuses the second, for a caller who may not decide over the source's stock.
+func (r *Repo) CancelIngredientTransfer(ctx context.Context, caller, id, reason string, draftOnly bool) error {
 	if reason == "" {
 		return fmt.Errorf("alasan wajib")
 	}
@@ -312,6 +314,9 @@ func (r *Repo) CancelIngredientTransfer(ctx context.Context, caller, id, reason 
 	t, e := loadIngTransfer(ctx, tx, id)
 	if e != nil {
 		return e
+	}
+	if draftOnly && t.status == "in_transit" {
+		return ErrCancelSentSourceOnly
 	}
 	switch t.status {
 	case "draft":

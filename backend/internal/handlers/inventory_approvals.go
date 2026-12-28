@@ -35,6 +35,8 @@ const (
 
 	msgTransferOutOfScope    = "Transfer ini di luar outlet yang Anda kelola."
 	msgWarehouseTransferWide = "Transfer antar gudang hanya untuk admin atau Manajer Semua Outlet."
+	msgTransferSourceSends   = "Hanya outlet asal yang bisa mengirim transfer ini."
+	msgTransferDestReceives  = "Hanya outlet tujuan yang bisa menerima transfer ini."
 	msgReceivedQtyRequired   = "Jumlah diterima wajib diisi untuk setiap baris."
 	msgCountedRequired       = "Jumlah dihitung wajib diisi untuk setiap baris."
 	msgApprovedQtyRequired   = "Qty disetujui wajib diisi untuk setiap baris."

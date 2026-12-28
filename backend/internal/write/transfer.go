@@ -522,14 +522,30 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 // transfer (restore each line's sent qty to the source, bump source outlet leg).
 func (r *Repo) CancelTransfer(ctx context.Context, id string) error {
 	return retryBusy(ctx, func() error {
-		return r.inTx(ctx, func(tx pgx.Tx) error { return r.cancelTransfer(ctx, tx, id, "", false) })
+		return r.inTx(ctx, func(tx pgx.Tx) error { return r.cancelTransfer(ctx, tx, id, "", cancelOpts{}) })
 	})
 }
+
+// CancelDraftTransfer is CancelTransfer for a caller who may not take sent goods back: a
+// transfer already in transit answers ErrCancelSentSourceOnly.
+func (r *Repo) CancelDraftTransfer(ctx context.Context, id string) error {
+	return retryBusy(ctx, func() error {
+		return r.inTx(ctx, func(tx pgx.Tx) error { return r.cancelTransfer(ctx, tx, id, "", cancelOpts{draftOnly: true}) })
+	})
+}
+
+// CancelDraftTransferTx is CancelDraftTransfer inside the caller's transaction.
+func (r *Repo) CancelDraftTransferTx(ctx context.Context, tx pgx.Tx, id, actor string) error {
+	return r.cancelTransfer(ctx, tx, id, actor, cancelOpts{draftOnly: true})
+}
+
+// cancelOpts: viaReturn is the Retur's own cancel; draftOnly refuses a sent transfer.
+type cancelOpts struct{ viaReturn, draftOnly bool }
 
 // CancelTransferTx is CancelTransfer inside the caller's transaction (an idempotency
 // receipt claim). It neither begins, commits nor retries. actor as in SendTransferTx.
 func (r *Repo) CancelTransferTx(ctx context.Context, tx pgx.Tx, id, actor string) error {
-	return r.cancelTransfer(ctx, tx, id, actor, false)
+	return r.cancelTransfer(ctx, tx, id, actor, cancelOpts{})
 }
 
 // refuseReturnTransfer refuses a generic receive or cancel on a transfer a Retur owns. A plain read, never a lock:
@@ -559,18 +575,21 @@ func IsReturnTransferRefusal(err error) bool {
 	return errors.As(err, &e)
 }
 
-func (r *Repo) cancelTransfer(ctx context.Context, tx pgx.Tx, id, actor string, viaReturn bool) error {
+func (r *Repo) cancelTransfer(ctx context.Context, tx pgx.Tx, id, actor string, opts cancelOpts) error {
 	t, e := loadTransfer(ctx, tx, id)
 	if e != nil {
 		return e
 	}
-	if !viaReturn {
+	if !opts.viaReturn {
 		if e := refuseReturnTransfer(ctx, tx, id); e != nil {
 			return e
 		}
 	}
 	if _, e := transferTransition(t.status, "cancel"); e != nil {
 		return e
+	}
+	if opts.draftOnly && t.status != "draft" {
+		return ErrCancelSentSourceOnly
 	}
 	if t.status == "in_transit" {
 		lines, e := transferLines(ctx, tx, id)

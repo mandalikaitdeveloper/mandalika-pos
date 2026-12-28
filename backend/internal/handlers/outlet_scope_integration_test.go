@@ -267,20 +267,23 @@ func TestOutletScopePostgres(t *testing.T) {
 		src, dst    end
 		fromRequest bool
 	}{
-		{"A to B", a, b, false}, {"B to C", b, c, false}, {"gudang to A", w1, a, false},
+		{"A to B", a, b, false}, {"B to A", b, a, false}, {"B to C", b, c, false}, {"gudang to A", w1, a, false},
 		{"gudang to C", w1, c, false}, {"gudang to gudang", w1, w2, false}, {"B to gudang", b, w1, false},
 		{"request gudang to C", w1, c, true},
 	}
-	// reach lists, per caller, which of kinds has a side the caller covers.
+	// reach lists, per caller, which of kinds has a side the caller covers. covers is the
+	// outlets of the caller and wide is every transfer.
 	callers := []struct {
 		name, tok string
-		reach     [7]bool
+		reach     [8]bool
+		covers    string
+		wide      bool
 	}{
-		{"admin", asAdmin, [7]bool{true, true, true, true, true, true, true}},
-		{"all outlets", asAll, [7]bool{true, true, true, true, true, true, true}},
-		{"manager A", asA, [7]bool{true, false, true, false, false, false, false}},
-		{"manager A+B", asAB, [7]bool{true, true, true, false, false, true, false}},
-		{"warehouse user", asNone, [7]bool{}},
+		{"admin", asAdmin, [8]bool{true, true, true, true, true, true, true, true}, "", true},
+		{"all outlets", asAll, [8]bool{true, true, true, true, true, true, true, true}, "", true},
+		{"manager A", asA, [8]bool{true, true, false, true, false, false, false, false}, outA, false},
+		{"manager A+B", asAB, [8]bool{true, true, true, true, false, false, true, false}, outA + "," + outB, false},
+		{"warehouse user", asNone, [8]bool{}, "", false},
 	}
 	transferState := func(id string) string {
 		cur.Helper()
@@ -321,39 +324,70 @@ func TestOutletScopePostgres(t *testing.T) {
 		}
 	})
 
-	sub("transfer actions need a covered side", func(t *testing.T) {
+	// Between two outlets an action needs the outlet whose stock it changes: need names that
+	// side and msg is what a caller who covers only the other one reads.
+	sub("transfer actions need the right side", func(t *testing.T) {
 		actions := []struct {
 			name, method, suffix string
 			sent                 bool
 			body                 any
+			need, msg            string
 		}{
-			{"view", "GET", "", false, nil},
-			{"edit", "PUT", "", false, map[string]any{"note": "edited", "items": items}},
-			{"send", "POST", "/send", false, nil},
-			{"receive", "POST", "/receive", true, map[string]any{}},
-			{"cancel", "POST", "/cancel", true, nil},
+			{"view", "GET", "", false, nil, "", ""},
+			{"edit", "PUT", "", false, map[string]any{"note": "edited", "items": items}, "", ""},
+			{"send", "POST", "/send", false, nil, "source", msgTransferSourceSends},
+			{"receive", "POST", "/receive", true, map[string]any{}, "dest", msgTransferDestReceives},
+			{"cancel draft", "POST", "/cancel", false, nil, "", ""},
+			{"cancel sent", "POST", "/cancel", true, nil, "source", write.MsgCancelSentSourceOnly},
 		}
 		for _, who := range callers {
 			for i, k := range kinds {
 				for _, act := range actions {
 					id := newTransfer(k.src, k.dst, act.sent, k.fromRequest)
 					allowed := who.reach[i] || (k.fromRequest && act.name != "receive")
+					msg := msgTransferOutOfScope
+					if k.src.kind == "warehouse" && k.dst.kind == "warehouse" {
+						msg = msgWarehouseTransferWide
+					}
+					if allowed && !who.wide && act.need != "" && k.src.kind == "outlet" && k.dst.kind == "outlet" {
+						side := k.src.id
+						if act.need == "dest" {
+							side = k.dst.id
+						}
+						if !strings.Contains(who.covers, side) {
+							allowed, msg = false, act.msg
+						}
+					}
 					before := transferState(id)
 					code, out := call(who.tok, "", act.method, "/transfers/"+id+act.suffix, act.body)
 					if allowed && code != 200 {
 						t.Errorf("%s, %s, %s: %d %s", who.name, k.name, act.name, code, out)
 					}
-					if !allowed && (code != 403 || transferState(id) != before) {
-						t.Errorf("%s, %s, %s: %d %s, want 403 and nothing changed", who.name, k.name, act.name, code, out)
+					if !allowed && (code != 403 || !strings.Contains(out, msg) || transferState(id) != before) {
+						t.Errorf("%s, %s, %s: %d %s, want 403 %q and nothing changed", who.name, k.name, act.name, code, out, msg)
 					}
 				}
 			}
 		}
 	})
 
+	sub("a cancel without a key and a replayed draft cancel", func(t *testing.T) {
+		sent := newTransfer(b, a, true, false)
+		before := transferState(sent)
+		if code, out := callKey("", asA, "", "POST", "/transfers/"+sent+"/cancel", nil); code != 403 || transferState(sent) != before {
+			t.Fatalf("cancel without a key: %d %s", code, out)
+		}
+		draft, key := newTransfer(b, a, false, false), newKey()
+		for range 2 {
+			if code, out := callKey(key, asA, "", "POST", "/transfers/"+draft+"/cancel", nil); code != 200 {
+				t.Fatalf("draft cancel: %d %s", code, out)
+			}
+		}
+	})
+
 	sub("a new transfer needs a covered side", func(t *testing.T) {
 		for _, who := range callers {
-			for i, k := range kinds[:6] {
+			for i, k := range kinds[:7] {
 				before := str(`SELECT count(*)::text FROM transfers`)
 				code, out := call(who.tok, "", "POST", "/transfers",
 					map[string]any{"source": loc(k.src), "dest": loc(k.dst), "items": items})
@@ -526,7 +560,7 @@ func TestOutletScopePostgres(t *testing.T) {
 		return map[string]any{"items": []any{item}, "discrepancyReason": "osc"}
 	}
 
-	sub("ingredient transfers need a covered side", func(t *testing.T) {
+	sub("ingredient transfers need the right side", func(t *testing.T) {
 		exec(`UPDATE ingredient_outlet_stock SET qty=1000`)
 		exec(`UPDATE ingredient_warehouse_stock SET qty=1000`)
 		mine, other := ingTransfer(a, b, true), ingTransfer(b, c, true)
@@ -549,8 +583,18 @@ func TestOutletScopePostgres(t *testing.T) {
 		want(200, asA, "", "POST", "/ingredient-transfers/"+draft+"/send", nil)
 		want(200, asA, "", "POST", "/ingredient-transfers/"+draft+"/cancel", map[string]any{"reason": "osc"})
 		want(201, asA, "", "POST", "/ingredient-transfers", map[string]any{"source": loc(a), "dest": loc(c), "items": ingItems})
-		ingRefused(400, msgReceivedQtyRequired, asA, "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, nil))
-		want(200, asA, "", "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, 0))
+		// Between two outlets the source sends and takes back, the destination receives.
+		ingRefused(403, msgTransferDestReceives, asA, "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, 1))
+		fromB, fromBDraft := ingTransfer(b, a, true), ingTransfer(b, a, false)
+		ingRefused(403, msgTransferSourceSends, asA, "POST", "/ingredient-transfers/"+fromBDraft+"/send", nil)
+		ingRefused(403, write.MsgCancelSentSourceOnly, asA, "POST", "/ingredient-transfers/"+fromB+"/cancel",
+			map[string]any{"reason": "osc"})
+		want(200, asA, "", "GET", "/ingredient-transfers/"+fromB, nil)
+		want(200, asA, "", "POST", "/ingredient-transfers/"+fromBDraft+"/cancel", map[string]any{"reason": "osc"})
+		want(200, asAB, "", "POST", "/ingredient-transfers/"+fromB+"/cancel", map[string]any{"reason": "osc"})
+
+		ingRefused(400, msgReceivedQtyRequired, asAB, "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, nil))
+		want(200, asAB, "", "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, 0))
 
 		// The number sent is the number booked.
 		five, err := wr.CreateIngredientTransfer(ctx, admin, write.IngredientTransferCreate{Source: loc(w1), Dest: loc(a),

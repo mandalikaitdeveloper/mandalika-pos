@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -10,6 +11,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -57,23 +59,58 @@ func writeTransferRefused(w http.ResponseWriter, warehousesOnly bool) {
 	httpx.Err(w, http.StatusForbidden, msgTransferOutOfScope)
 }
 
-// transferAllowed loads the sides of an existing transfer and answers 404 or 403 itself.
-// A transfer made from a request is open for everything but the receive.
-func (h *Handlers) transferAllowed(w http.ResponseWriter, r *http.Request, id string, receive bool) bool {
-	ends, err := h.Repo.TransferEnds(r.Context(), id)
-	if err != nil {
-		writeErr(w, r, 0, err)
-		return false
-	}
-	if transferReachable(r, ends.SourceOutletID, ends.DestOutletID) || (ends.FromRequest && !receive) {
+// transferSide is the side of a transfer whose stock an action changes.
+type transferSide int
+
+const (
+	eitherSide transferSide = iota // seeing, drafting, editing and dropping a draft
+	sourceSide                     // send, and taking back what was sent
+	destSide                       // receive
+)
+
+// holdsSide reports whether the caller may act on the stock of that side. Only between two
+// outlets does the side count: with a warehouse on one side, reaching the transfer is enough.
+func holdsSide(r *http.Request, srcOutlet, dstOutlet string, side transferSide) bool {
+	if srcOutlet == "" || dstOutlet == "" || side == eitherSide || auth.CatalogueWide(r.Context()) {
 		return true
 	}
-	writeTransferRefused(w, ends.SourceOutletID == "" && ends.DestOutletID == "")
+	outlet := srcOutlet
+	if side == destSide {
+		outlet = dstOutlet
+	}
+	return auth.CoverageFrom(r.Context()).Covers(outlet)
+}
+
+// sideAllowed answers 403 itself when the caller does not hold the side.
+func sideAllowed(w http.ResponseWriter, r *http.Request, ends read.TransferEnds, side transferSide) bool {
+	if holdsSide(r, ends.SourceOutletID, ends.DestOutletID, side) {
+		return true
+	}
+	msg := msgTransferSourceSends
+	if side == destSide {
+		msg = msgTransferDestReceives
+	}
+	httpx.Err(w, http.StatusForbidden, msg)
 	return false
 }
 
+// transferAllowed loads the sides of an existing transfer and answers 404 or 403 itself.
+// A transfer made from a request is open for everything but the receive.
+func (h *Handlers) transferAllowed(w http.ResponseWriter, r *http.Request, id string, side transferSide) (read.TransferEnds, bool) {
+	ends, err := h.Repo.TransferEnds(r.Context(), id)
+	if err != nil {
+		writeErr(w, r, 0, err)
+		return ends, false
+	}
+	if !transferReachable(r, ends.SourceOutletID, ends.DestOutletID) && (!ends.FromRequest || side == destSide) {
+		writeTransferRefused(w, ends.SourceOutletID == "" && ends.DestOutletID == "")
+		return ends, false
+	}
+	return ends, sideAllowed(w, r, ends, side)
+}
+
 func (h *Handlers) Transfer(w http.ResponseWriter, r *http.Request) {
-	if !h.transferAllowed(w, r, chi.URLParam(r, "id"), false) {
+	if _, ok := h.transferAllowed(w, r, chi.URLParam(r, "id"), eitherSide); !ok {
 		return
 	}
 	v, err := h.Repo.Transfer(r.Context(), chi.URLParam(r, "id"))
@@ -122,7 +159,7 @@ func (h *Handlers) CreateTransfer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) UpdateTransfer(w http.ResponseWriter, r *http.Request) {
-	if !h.transferAllowed(w, r, chi.URLParam(r, "id"), false) {
+	if _, ok := h.transferAllowed(w, r, chi.URLParam(r, "id"), eitherSide); !ok {
 		return
 	}
 	body, ok := decodeWrite[write.TransferCreate](w, r)
@@ -134,7 +171,7 @@ func (h *Handlers) UpdateTransfer(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) SendTransfer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if !h.transferAllowed(w, r, id, false) {
+	if _, ok := h.transferAllowed(w, r, id, sourceSide); !ok {
 		return
 	}
 	h.keyedMutated(w, r, keyedWrite{
@@ -157,7 +194,7 @@ type transferReceiveBody struct {
 }
 
 func (h *Handlers) ReceiveTransfer(w http.ResponseWriter, r *http.Request) {
-	if !h.transferAllowed(w, r, chi.URLParam(r, "id"), true) {
+	if _, ok := h.transferAllowed(w, r, chi.URLParam(r, "id"), destSide); !ok {
 		return
 	}
 	in, ok := decodeWrite[transferReceiveBody](w, r)
@@ -182,16 +219,33 @@ func (h *Handlers) ReceiveTransfer(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) CancelTransfer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if !h.transferAllowed(w, r, id, false) {
+	ends, ok := h.transferAllowed(w, r, id, eitherSide)
+	if !ok {
 		return
+	}
+	// Whether the transfer was sent is only known under the write's row lock, so a caller who
+	// may not take the goods back gets the write that cancels a draft only.
+	cancel, cancelTx := h.Write.CancelTransfer, h.Write.CancelTransferTx
+	if !holdsSide(r, ends.SourceOutletID, ends.DestOutletID, sourceSide) {
+		cancel, cancelTx = h.Write.CancelDraftTransfer, h.Write.CancelDraftTransferTx
 	}
 	h.keyedMutated(w, r, keyedWrite{
 		OpType: "bo.transfer.cancel", Payload: map[string]string{"transferId": id},
-		Unkeyed: func() error { return h.Write.CancelTransfer(r.Context(), id) },
+		Unkeyed: func() error { return cancel(r.Context(), id) },
 		Effect: func(ctx context.Context, tx pgx.Tx) error {
-			return h.Write.CancelTransferTx(ctx, tx, id, callerUserID(r))
+			return cancelTx(ctx, tx, id, callerUserID(r))
 		},
+		OnErr: cancelRefused,
 	})
+}
+
+// cancelRefused answers 403 to a cancel that only the source may make.
+func cancelRefused(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, write.ErrCancelSentSourceOnly) {
+		return false
+	}
+	httpx.Err(w, http.StatusForbidden, write.MsgCancelSentSourceOnly)
+	return true
 }
 
 func (h *Handlers) GetInboundTransfers(w http.ResponseWriter, r *http.Request) {

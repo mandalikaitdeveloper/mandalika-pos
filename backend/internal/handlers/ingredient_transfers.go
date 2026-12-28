@@ -7,6 +7,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -32,21 +33,21 @@ func (h *Handlers) IngredientTransfers(w http.ResponseWriter, r *http.Request) {
 
 // ingredientTransferAllowed is transferAllowed for the ingredient transfers. There is no
 // request exception: a Permintaan Barang carries products only.
-func (h *Handlers) ingredientTransferAllowed(w http.ResponseWriter, r *http.Request) bool {
+func (h *Handlers) ingredientTransferAllowed(w http.ResponseWriter, r *http.Request, side transferSide) (read.TransferEnds, bool) {
 	ends, err := h.Repo.IngredientTransferEnds(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, r, 0, err)
-		return false
+		return ends, false
 	}
-	if transferReachable(r, ends.SourceOutletID, ends.DestOutletID) {
-		return true
+	if !transferReachable(r, ends.SourceOutletID, ends.DestOutletID) {
+		writeTransferRefused(w, ends.SourceOutletID == "" && ends.DestOutletID == "")
+		return ends, false
 	}
-	writeTransferRefused(w, ends.SourceOutletID == "" && ends.DestOutletID == "")
-	return false
+	return ends, sideAllowed(w, r, ends, side)
 }
 
 func (h *Handlers) IngredientTransfer(w http.ResponseWriter, r *http.Request) {
-	if !h.ingredientTransferAllowed(w, r) {
+	if _, ok := h.ingredientTransferAllowed(w, r, eitherSide); !ok {
 		return
 	}
 	t, err := h.Repo.IngredientTransfer(r.Context(), chi.URLParam(r, "id"))
@@ -74,7 +75,7 @@ func (h *Handlers) CreateIngredientTransfer(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handlers) SendIngredientTransfer(w http.ResponseWriter, r *http.Request) {
-	if !h.ingredientTransferAllowed(w, r) {
+	if _, ok := h.ingredientTransferAllowed(w, r, sourceSide); !ok {
 		return
 	}
 	c, _ := h.caller(r)
@@ -92,7 +93,7 @@ type ingredientTransferReceiveBody struct {
 }
 
 func (h *Handlers) ReceiveIngredientTransfer(w http.ResponseWriter, r *http.Request) {
-	if !h.ingredientTransferAllowed(w, r) {
+	if _, ok := h.ingredientTransferAllowed(w, r, destSide); !ok {
 		return
 	}
 	body, ok := decodeWrite[ingredientTransferReceiveBody](w, r)
@@ -118,7 +119,8 @@ type ingredientTransferCancelBody struct {
 }
 
 func (h *Handlers) CancelIngredientTransfer(w http.ResponseWriter, r *http.Request) {
-	if !h.ingredientTransferAllowed(w, r) {
+	ends, ok := h.ingredientTransferAllowed(w, r, eitherSide)
+	if !ok {
 		return
 	}
 	in, ok := decodeWrite[ingredientTransferCancelBody](w, r)
@@ -126,5 +128,10 @@ func (h *Handlers) CancelIngredientTransfer(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	c, _ := h.caller(r)
-	h.mutated(w, r, h.Write.CancelIngredientTransfer(r.Context(), c.userID, chi.URLParam(r, "id"), in.Reason))
+	draftOnly := !holdsSide(r, ends.SourceOutletID, ends.DestOutletID, sourceSide)
+	err := h.Write.CancelIngredientTransfer(r.Context(), c.userID, chi.URLParam(r, "id"), in.Reason, draftOnly)
+	if err != nil && cancelRefused(w, err) {
+		return
+	}
+	h.mutated(w, r, err)
 }
