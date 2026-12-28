@@ -17,6 +17,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/ledger"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/service"
 	"github.com/mandalika/pos-backend/internal/write"
 )
@@ -78,11 +79,11 @@ func slTransfers(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	assertLedgerInvariant(t, ctx, pool)
 
 	repo := write.New(pool)
-	h := &Handlers{Write: repo}
+	h := &Handlers{Repo: read.New(pool), Write: repo}
 	router := chi.NewRouter()
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auth.CtxUserID, "u-sl")))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(context.WithValue(r.Context(), auth.CtxUserID, "u-sl"), auth.CtxRole, "admin")))
 		})
 	})
 	router.Post("/transfers/{id}/send", h.SendTransfer)

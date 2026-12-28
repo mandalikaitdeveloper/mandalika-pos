@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,13 +102,20 @@ func TestOutletScopePostgres(t *testing.T) {
 		r.Post("/inventory/adjust", h.AdjustLocationStock)
 		r.Post("/inventory/adjustment-requests", h.CreateAdjustmentRequest)
 		r.Get("/transfers/location-stock", h.TransferLocationStock)
+		r.Get("/transfers", h.Transfers)
+		r.Get("/transfers/{id}", h.Transfer)
+		r.Post("/transfers", h.CreateTransfer)
+		r.Put("/transfers/{id}", h.UpdateTransfer)
+		r.Post("/transfers/{id}/send", h.SendTransfer)
+		r.Post("/transfers/{id}/receive", h.ReceiveTransfer)
+		r.Post("/transfers/{id}/cancel", h.CancelTransfer)
 		r.Get("/inventory/movement-summary", h.MovementSummary)
 		r.Get("/inventory/overview", h.InventoryOverview)
 		r.Get("/inventory/ingredient-overview", h.IngredientOverview)
 	})
 
-	// call sends one request; outlet "" sends no X-Outlet-Id header.
-	call := func(tok, outlet, method, path string, body any) (int, string) {
+	// callKey sends one request; outlet "" sends no X-Outlet-Id header.
+	callKey := func(key, tok, outlet, method, path string, body any) (int, string) {
 		cur.Helper()
 		var raw []byte
 		if s, ok := body.(string); ok {
@@ -120,13 +128,18 @@ func TestOutletScopePostgres(t *testing.T) {
 		}
 		r := httptest.NewRequest(method, path, bytes.NewReader(raw))
 		r.Header.Set("Authorization", "Bearer "+tok)
-		r.Header.Set("Idempotency-Key", "osc-"+str(`SELECT gen_random_uuid()::text`))
+		r.Header.Set("Idempotency-Key", key)
 		if outlet != "" {
 			r.Header.Set("X-Outlet-Id", outlet)
 		}
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
+	}
+	newKey := func() string { cur.Helper(); return "osc-" + str(`SELECT gen_random_uuid()::text`) }
+	call := func(tok, outlet, method, path string, body any) (int, string) {
+		cur.Helper()
+		return callKey(newKey(), tok, outlet, method, path, body)
 	}
 	want := func(code int, tok, outlet, method, path string, body any) string {
 		cur.Helper()
@@ -205,6 +218,170 @@ func TestOutletScopePostgres(t *testing.T) {
 		want(200, asA, "", "GET", at("/inventory/movement-summary", "warehouse", wh)+q, nil)
 		want(403, asA, "", "GET", at("/inventory/movement-summary", "outlet", outB)+q, nil)
 		want(200, asAB, outA, "GET", at("/inventory/movement-summary", "outlet", outB)+q, nil)
+	})
+
+	type end struct{ kind, id string }
+	a, b, c, w1, w2 := end{"outlet", outA}, end{"outlet", outB}, end{"outlet", outC}, end{"warehouse", wh}, end{"warehouse", wh2}
+	loc := func(e end) write.TransferLoc { return write.TransferLoc{Kind: e.kind, ID: e.id} }
+	items := []write.TransferItemInput{{ProductID: prod, VariantSize: "110ml", Qty: 1}}
+	requests := 0
+	// newTransfer makes a fresh transfer; fromRequest links it to a Permintaan Barang as a fulfil does.
+	newTransfer := func(src, dst end, sent, fromRequest bool) string {
+		cur.Helper()
+		id, err := wr.CreateTransfer(ctx, admin, write.TransferCreate{Source: loc(src), Dest: loc(dst), Items: items})
+		if err != nil {
+			cur.Fatal(err)
+		}
+		if fromRequest {
+			requests++
+			exec(`INSERT INTO stock_requisitions(number,status,outlet_id,warehouse_id,requested_by,submitted_at,transfer_id)
+				VALUES($1,'fulfilled',$2,$3,$4,now(),$5)`, fmt.Sprintf("PB-OSC-%d", requests), dst.id, src.id, admin, id)
+		}
+		if sent {
+			if err := wr.SendTransfer(ctx, id); err != nil {
+				cur.Fatal(err)
+			}
+		}
+		return id
+	}
+	kinds := []struct {
+		name        string
+		src, dst    end
+		fromRequest bool
+	}{
+		{"A to B", a, b, false}, {"B to C", b, c, false}, {"gudang to A", w1, a, false},
+		{"gudang to C", w1, c, false}, {"gudang to gudang", w1, w2, false}, {"request gudang to C", w1, c, true},
+	}
+	// reach lists, per caller, which of kinds has a side the caller covers.
+	callers := []struct {
+		name, tok string
+		reach     [6]bool
+	}{
+		{"admin", asAdmin, [6]bool{true, true, true, true, true, true}},
+		{"all outlets", asAll, [6]bool{true, true, true, true, true, true}},
+		{"manager A", asA, [6]bool{true, false, true, false, false, false}},
+		{"manager A+B", asAB, [6]bool{true, true, true, false, false, false}},
+		{"warehouse user", asNone, [6]bool{}},
+	}
+	transferState := func(id string) string {
+		cur.Helper()
+		return stockState() + str(`SELECT concat_ws('|', status, coalesce(note,''),
+		  (SELECT string_agg(sent_qty::text, ',') FROM transfer_items WHERE transfer_id=t.id)) FROM transfers t WHERE id=$1`, id)
+	}
+
+	sub("transfer list shows covered transfers and requests", func(t *testing.T) {
+		exec(`UPDATE outlet_variant_stock SET stock=1000`)
+		exec(`UPDATE warehouse_variant_stock SET stock=1000`)
+		var ids []string
+		for _, k := range kinds {
+			ids = append(ids, newTransfer(k.src, k.dst, false, k.fromRequest))
+		}
+		for _, who := range callers {
+			out := want(200, who.tok, "", "GET", "/transfers?limit=200", nil)
+			var v api.TransferListResponse
+			if err := json.Unmarshal([]byte(out), &v); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]bool{}
+			for _, tr := range v.Data {
+				got[tr.Id.String()] = true
+			}
+			visible := 0
+			for i, k := range kinds {
+				see := who.reach[i] || k.fromRequest
+				if see {
+					visible++
+				}
+				if got[ids[i]] != see {
+					t.Errorf("%s, %s: listed %v, want %v", who.name, k.name, got[ids[i]], see)
+				}
+			}
+			if v.Meta.Total != visible || len(v.Data) != visible {
+				t.Errorf("%s: total %d rows %d, want %d", who.name, v.Meta.Total, len(v.Data), visible)
+			}
+		}
+	})
+
+	sub("transfer actions need a covered side", func(t *testing.T) {
+		actions := []struct {
+			name, method, suffix string
+			sent                 bool
+			body                 any
+		}{
+			{"view", "GET", "", false, nil},
+			{"edit", "PUT", "", false, map[string]any{"note": "edited", "items": items}},
+			{"send", "POST", "/send", false, nil},
+			{"receive", "POST", "/receive", true, map[string]any{}},
+			{"cancel", "POST", "/cancel", true, nil},
+		}
+		for _, who := range callers {
+			for i, k := range kinds {
+				for _, act := range actions {
+					id := newTransfer(k.src, k.dst, act.sent, k.fromRequest)
+					allowed := who.reach[i] || (k.fromRequest && act.name != "receive")
+					before := transferState(id)
+					code, out := call(who.tok, "", act.method, "/transfers/"+id+act.suffix, act.body)
+					if allowed && code != 200 {
+						t.Errorf("%s, %s, %s: %d %s", who.name, k.name, act.name, code, out)
+					}
+					if !allowed && (code != 403 || transferState(id) != before) {
+						t.Errorf("%s, %s, %s: %d %s, want 403 and nothing changed", who.name, k.name, act.name, code, out)
+					}
+				}
+			}
+		}
+	})
+
+	sub("a new transfer needs a covered side", func(t *testing.T) {
+		for _, who := range callers {
+			for i, k := range kinds[:5] {
+				before := str(`SELECT count(*)::text FROM transfers`)
+				code, out := call(who.tok, "", "POST", "/transfers",
+					map[string]any{"source": loc(k.src), "dest": loc(k.dst), "items": items})
+				if who.reach[i] && code != 201 {
+					t.Errorf("%s, %s: %d %s", who.name, k.name, code, out)
+				}
+				msg := msgTransferOutOfScope
+				if k.src.kind == "warehouse" && k.dst.kind == "warehouse" {
+					msg = msgWarehouseTransferWide
+				}
+				if !who.reach[i] && (code != 403 || !strings.Contains(out, msg) || str(`SELECT count(*)::text FROM transfers`) != before) {
+					t.Errorf("%s, %s: %d %s, want 403 %q", who.name, k.name, code, out, msg)
+				}
+			}
+		}
+	})
+
+	sub("a cancelled request transfer replays and stays readable", func(t *testing.T) {
+		id, key := newTransfer(w1, c, true, true), newKey()
+		for range 2 {
+			if code, out := callKey(key, asNone, "", "POST", "/transfers/"+id+"/cancel", nil); code != 200 {
+				t.Fatalf("cancel: %d %s", code, out)
+			}
+		}
+		want(200, asNone, "", "GET", "/transfers/"+id, nil)
+	})
+
+	sub("a received line needs its number", func(t *testing.T) {
+		id := newTransfer(w1, a, true, false)
+		line := map[string]any{"productId": prod, "variantSize": "110ml"}
+		before := transferState(id)
+		out := want(400, asA, "", "POST", "/transfers/"+id+"/receive", map[string]any{"items": []any{line}, "discrepancyReason": "x"})
+		if !strings.Contains(out, msgReceivedQtyRequired) || transferState(id) != before {
+			t.Fatalf("%s", out)
+		}
+		line["receivedQty"] = 0
+		want(200, asA, "", "POST", "/transfers/"+id+"/receive", map[string]any{"items": []any{line}, "discrepancyReason": "x"})
+	})
+
+	sub("a send without a key records its sender", func(t *testing.T) {
+		id := newTransfer(a, b, false, false)
+		if code, out := callKey("", asA, "", "POST", "/transfers/"+id+"/send", nil); code != 200 {
+			t.Fatalf("send: %d %s", code, out)
+		}
+		if got := str(`SELECT DISTINCT coalesce(actor,'') FROM stock_movements WHERE ref_id=$1`, id); got != mgrA {
+			t.Fatalf("actor = %q", got)
+		}
 	})
 
 	sub("overviews list only covered outlets", func(t *testing.T) {

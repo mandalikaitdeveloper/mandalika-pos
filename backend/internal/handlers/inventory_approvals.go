@@ -32,6 +32,10 @@ const (
 	maxSubmitLines        = 5000
 	msgLocationOutOfScope = "lokasi di luar jangkauan"
 	msgNewQtyRequired     = "Jumlah stok baru wajib diisi."
+
+	msgTransferOutOfScope    = "Transfer ini di luar outlet yang Anda kelola."
+	msgWarehouseTransferWide = "Transfer antar gudang hanya untuk admin atau Manajer Semua Outlet."
+	msgReceivedQtyRequired   = "Jumlah diterima wajib diisi untuk setiap baris."
 )
 
 var errKeyRequired = errors.New(msgIdempotencyKeyRequired)

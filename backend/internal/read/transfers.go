@@ -2,7 +2,10 @@ package read
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/api"
 )
@@ -61,11 +64,38 @@ const transferFrom = `FROM transfers t
   LEFT JOIN warehouses dw  ON dw.id  = t.dest_warehouse_id
   LEFT JOIN app_settings s ON true`
 
+// transferFromRequest marks a transfer (alias t) made from a Permintaan Barang. Warehouse
+// staff fulfil requests of every outlet, so such a transfer stays open to them.
+const transferFromRequest = `EXISTS (SELECT 1 FROM stock_requisitions q WHERE q.transfer_id=t.id)`
+
+// TransferEnds is who a transfer belongs to: the outlet of each side ("" for a warehouse).
+type TransferEnds struct {
+	SourceOutletID, DestOutletID string
+	FromRequest                  bool
+}
+
+// TransferEnds reads the sides of one transfer. Source and dest never change after create,
+// so a caller may check them before writing.
+func (r *Repo) TransferEnds(ctx context.Context, id string) (TransferEnds, error) {
+	var e TransferEnds
+	err := r.Pool.QueryRow(ctx, `SELECT COALESCE(t.source_outlet_id::text,''), COALESCE(t.dest_outlet_id::text,''), `+
+		transferFromRequest+` FROM transfers t WHERE t.id=$1`, id).Scan(&e.SourceOutletID, &e.DestOutletID, &e.FromRequest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, ErrNotFound
+	}
+	return e, err
+}
+
 // Transfers lists transfers newest-first with optional filters: status, date range,
-// and location (any side — source OR dest).
-func (r *Repo) Transfers(ctx context.Context, status, from, to, locKind, locID string, page, limit int) ([]api.Transfer, int, error) {
+// and location (any side — source OR dest). lim keeps those with a side in one of its
+// outlets, and those made from a request.
+func (r *Repo) Transfers(ctx context.Context, lim OutletLimit, status, from, to, locKind, locID string, page, limit int) ([]api.Transfer, int, error) {
 	where := "WHERE 1=1"
 	args := []any{}
+	if lim.On {
+		args = append(args, lim.IDs)
+		where += " AND (t.source_outlet_id = ANY($1::uuid[]) OR t.dest_outlet_id = ANY($1::uuid[]) OR " + transferFromRequest + ")"
+	}
 	if status != "" {
 		args = append(args, status)
 		where += fmt.Sprintf(" AND t.status=$%d", len(args))

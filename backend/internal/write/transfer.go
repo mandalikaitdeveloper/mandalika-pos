@@ -284,7 +284,14 @@ func (r *Repo) UpdateTransferDraft(ctx context.Context, id string, t TransferCre
 // SendTransfer deducts each line from the source (guarding against oversend),
 // marks the transfer in_transit, and bumps the source outlet leg if any.
 func (r *Repo) SendTransfer(ctx context.Context, id string) error {
-	return retryBusy(ctx, func() error { return r.inTx(ctx, func(tx pgx.Tx) error { return r.sendTransfer(ctx, tx, id, "") }) })
+	return r.SendTransferBy(ctx, id, "")
+}
+
+// SendTransferBy is SendTransfer recording actor ("" allowed) on the ledger rows.
+func (r *Repo) SendTransferBy(ctx context.Context, id, actor string) error {
+	return retryBusy(ctx, func() error {
+		return r.inTx(ctx, func(tx pgx.Tx) error { return r.sendTransfer(ctx, tx, id, actor) })
+	})
 }
 
 // SendTransferTx is SendTransfer inside the caller's transaction (an idempotency
