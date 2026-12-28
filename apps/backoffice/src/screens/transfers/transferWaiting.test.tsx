@@ -88,7 +88,13 @@ describe('who is told what about a waiting difference', () => {
     expect(buttons(html)).toEqual(['Kembali ke Transfer', 'Buka Persetujuan Stok'])
     expect(html).toMatch(/>3<\/td><td[^>]*>2<\/td>/)
     expect(html).toContain('-1')
-    expect(html).toContain('pilih outlet Tujuan')
+    expect(html).toContain('pilih outlet Tujuan di bagian atas halaman')
+  })
+
+  it('names the sending outlet in the switcher hint when a warehouse receives', () => {
+    user = manager('other', 'o1')
+    transfer = { ...held(), dest: { kind: 'warehouse', id: 'w1', name: 'Gudang' } }
+    expect(render()).toContain('pilih outlet Asal di bagian atas halaman')
   })
 
   it('tells a person who took part why they cannot approve', () => {

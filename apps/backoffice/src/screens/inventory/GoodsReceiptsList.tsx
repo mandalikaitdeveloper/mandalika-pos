@@ -57,7 +57,7 @@ export function locationFilter(key: string): { locationType?: 'outlet' | 'wareho
 
 /** Barang Masuk: every goods receipt in the caller's scope, newest first. Read-only; adding one stays on the stock card. */
 export function GoodsReceiptsList() {
-  const { outletId } = useOutlet()
+  const { outletId, activeOutletId } = useOutlet()
   const [state, setState] = useListState(LIST_SCHEMA)
   const outletsQ = usePolledQuery<Outlet[]>(() => api.listOutlets(), [], LOCATION_POLL_MS)
   const warehousesQ = usePolledQuery<Warehouse[]>(() => api.listWarehouses(), [], LOCATION_POLL_MS)
@@ -92,7 +92,10 @@ export function GoodsReceiptsList() {
 
   const locationOptions = [
     { value: '', label: 'Semua lokasi' },
-    ...(outletsQ.data ?? []).map((o) => ({ value: `outlet:${o.id}`, label: `Outlet · ${o.name}` })),
+    // With an active outlet the server returns no other outlet's receipts. One still filtering stays visible.
+    ...(outletsQ.data ?? [])
+      .filter((o) => !activeOutletId || o.id === activeOutletId || state.lokasi === `outlet:${o.id}`)
+      .map((o) => ({ value: `outlet:${o.id}`, label: `Outlet · ${o.name}` })),
     ...(warehousesQ.data ?? []).map((w) => ({ value: `warehouse:${w.id}`, label: `Gudang · ${w.name}` })),
   ]
 

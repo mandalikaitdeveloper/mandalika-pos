@@ -199,7 +199,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
           {!mayDecide && <p>Menunggu diputuskan oleh penyetuju {decidedFor.name}.</p>}
           {mayDecide && excluded?.canReject !== false && (
             <>
-              {decidedFor.kind === 'outlet' && <p>Bila tidak tampil di Persetujuan Stok, pilih outlet {decidedFor.name}.</p>}
+              {decidedFor.kind === 'outlet' && <p>Bila tidak tampil di Persetujuan Stok, pilih outlet {decidedFor.name} di bagian atas halaman.</p>}
               <Button size="sm" variant="secondary" className="mt-2" onClick={() => void navigate(buildHash(['persetujuan-stok']))}>
                 Buka Persetujuan Stok
               </Button>
