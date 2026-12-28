@@ -258,7 +258,7 @@ function PreviewBody({ phase, report, message, choice, onChoice }: PreviewBodyPr
         </p>
       )}
       {report && phase !== 'applied' && movedLineCount(report) > 0 && <MovedChoiceFields report={report} choice={choice} onChoice={onChoice} />}
-      {report && phase !== 'applied' && movedLineCount(report) > 0 && (
+      {report && movedLineCount(report) > 0 && (
         <p className="text-xs text-ink-700">
           Kolom Sistem dan Selisih dihitung dari stok saat opname dimulai. Selisih yang diterapkan mengikuti jawaban kapan rak discan.
         </p>

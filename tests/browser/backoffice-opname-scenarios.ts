@@ -60,7 +60,7 @@ async function mockApi(page: ScenarioPage) {
   const uploads: { dryRun: boolean; movedChoice?: string; key?: string }[] = []
   // What the other calls about a count were sent with, and how the next readiness and counter answers go wrong.
   const sent = { readiness: [] as (string | undefined)[], close: [] as (string | undefined)[], recount: [] as (string | undefined)[] }
-  const fault = { readiness: null as null | 'missing' | 'hanging', openCount: null as string | null, applyConflicts: 0 }
+  const fault = { readiness: null as null | 'missing' | 'hanging', release: () => {}, openCount: null as string | null, applyConflicts: 0 }
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
     const request = route.request()
@@ -127,8 +127,8 @@ async function mockApi(page: ScenarioPage) {
     if (path.endsWith('/inventory/count-readiness')) {
       sent.readiness.push(request.headers()['x-outlet-id'])
       if (fault.readiness === 'missing') return route.fulfill({ status: 404, json: { error: 'not found' } })
-      // Longer than the screen waits.
-      if (fault.readiness === 'hanging') await new Promise((resolve) => setTimeout(resolve, 9000))
+      // Unanswered until the scenario releases it, after the screen has given up.
+      if (fault.readiness === 'hanging') await new Promise<void>((resolve) => { fault.release = resolve })
       return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2 } } })
     }
     if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
@@ -425,6 +425,8 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await after.check()
   await apply.click()
   await preview.getByText('1 baris tersimpan.').waitFor()
+  // The table stays after Terapkan, so what its columns compare with stays said.
+  await preview.getByText('Kolom Sistem dan Selisih dihitung dari stok saat opname dimulai.').waitFor()
   const applies = uploads.filter((u) => !u.dryRun)
   check(applies.length === 2 && applies.every((u) => u.movedChoice === 'after_movement') && uploads[0].movedChoice === undefined, `the choice goes with the apply, got ${JSON.stringify(uploads)}`)
   check(!!applies[0].key && !!applies[1].key && applies[0].key !== applies[1].key, `a refused key is not reused, got ${JSON.stringify(applies.map((u) => u.key))}`)
@@ -495,6 +497,7 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
     fault.readiness = readiness
     check((await startOf('Opname Lambat')).includes('Status tablet gagal dimuat'), `Mulai opens when the check is ${readiness}`)
   }
+  fault.release()
   fault.readiness = null
   check(sent.readiness.every((outlet) => outlet === OUTLET), `the check names the count's outlet, got ${JSON.stringify(sent.readiness)}`)
   settings.inventoryApprovalRequired = true

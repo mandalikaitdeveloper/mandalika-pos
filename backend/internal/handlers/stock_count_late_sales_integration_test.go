@@ -866,6 +866,26 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		complete(id)
 	})
 
+	sub("typed: the same number typed after a clear is asked about again", func(t *testing.T) {
+		p := newProduct(10)
+		id := start(p)
+		if err := typed(id, p, 10, 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		wantOK(late(p, 1))
+		clear := countLine(p, nil)
+		zero := int64(0)
+		clear.MovementSeen = &zero
+		if err := wr.UpdateStockCountBy(ctx, id, outlet, user, false, write.StockCountUpdate{Items: []write.StockCountItem{clear}}); err != nil {
+			t.Fatalf("a cleared line: %v", err)
+		}
+		var moved *write.CountLineMovedError
+		if err := typed(id, p, 10, 0, ""); !errors.As(err, &moved) || actualOf(id, p) == "10" {
+			t.Fatalf("the number typed again must be asked about: %v", err)
+		}
+		complete(id)
+	})
+
 	sub("typed: the answer of a moved line is a 409 with its movement", func(t *testing.T) {
 		p := newProduct(10)
 		id := start(p)
