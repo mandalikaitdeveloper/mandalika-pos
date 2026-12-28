@@ -82,7 +82,9 @@ Stock work and coverage:
 - **Warehouse staff need "Semua Outlet".** A manager with no outlet is blocked, and a manager of chosen outlets
   cannot work on a transfer between two warehouses, nor receive goods between a warehouse and an uncovered outlet.
   They can view, send and cancel a transfer made from an outlet's "Permintaan Barang".
-- A transfer between two outlets: either side may see and draft it; only the **sending** outlet presses "Kirim" (or
+- A transfer between two outlets: both sides see it. The server accepts a draft from either side, but the Backoffice
+  form offers only a covered outlet (or a warehouse) as the source, so a receiving outlet asks the sending one to
+  draft it. Only the **sending** outlet presses "Kirim" (or
   "Batalkan" after sending) and only the **receiving** outlet presses "Terima". Goods that an outlet sends to a
   warehouse are received by whoever covers the sending outlet. Admins and "Semua Outlet" managers may do all of it.
 - Warehouse stock needs `manage_inventory` and the discount code list needs `manage_promotions`, so a cashier reads
