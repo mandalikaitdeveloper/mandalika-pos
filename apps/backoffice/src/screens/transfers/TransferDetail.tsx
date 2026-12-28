@@ -10,6 +10,7 @@ import { TRANSFER_STATUS } from '../../lib/labels/transfer'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { PageHeader } from '../../ui/PageHeader'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { storeReturnHash } from '../storereturns/storeReturnRoute'
@@ -98,7 +99,7 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
     return (
       <div className="space-y-5">
         <PageHeader title="Transfer" actions={<Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onBack}>Kembali ke Transfer</Button>} />
-        <Card className="p-8"><TableSkeleton /></Card>
+        {q.error ? <MessageStrip tone="error">{q.error}</MessageStrip> : <Card className="p-8"><TableSkeleton /></Card>}
       </div>
     )
   }
