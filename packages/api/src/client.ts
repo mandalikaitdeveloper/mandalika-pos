@@ -634,7 +634,8 @@ export interface Api {
   /** Close late-sale marks of one count with a reason; stock is not changed. */
   closeLateSales: (id: string, input: LateSalesCloseInput) => Promise<void>
   /** Tablets in use and sales waiting for review at the active outlet, to check before a count. */
-  getCountReadiness: (reqOpts?: RequestOptions) => Promise<CountReadiness>
+  /** Without warehouseId: the active outlet. */
+  getCountReadiness: (reqOpts?: RequestOptions, warehouseId?: string) => Promise<CountReadiness>
   getStockCount: (id: string) => Promise<StockCount>
   createStockCount: (input: {
     name: string
@@ -1304,7 +1305,8 @@ export function createClient(opts: ClientOptions): Api {
     closeLateSales: async (id, input) => {
       await request('POST', `${API}/stock-counts/${id}/late-sales/close`, input)
     },
-    getCountReadiness: (reqOpts) => data<CountReadiness>('GET', `${API}/inventory/count-readiness`, undefined, reqOpts),
+    getCountReadiness: (reqOpts, warehouseId) =>
+      data<CountReadiness>('GET', `${API}/inventory/count-readiness${warehouseId ? `?warehouseId=${encodeURIComponent(warehouseId)}` : ''}`, undefined, reqOpts),
     getStockCount: (id) => data<StockCount>('GET', `${API}/stock-counts/${id}`),
     createStockCount: (input) => data<StockCount>('POST', `${API}/stock-counts`, input),
     updateStockCount: (id, input) =>

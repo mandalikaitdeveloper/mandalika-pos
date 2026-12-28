@@ -2171,7 +2171,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What to check before counting the active outlet (manage_stock_count) */
+        /** What to check before counting the active outlet or a warehouse (manage_stock_count) */
         get: operations["getCountReadiness"];
         put?: never;
         post?: never;
@@ -6513,6 +6513,8 @@ export interface components {
             tablets: components["schemas"]["CountReadinessTablet"][];
             /** @description Sales of the outlet still open in the sync review. */
             waitingReviewSales: number;
+            /** @description Transfer counts that wait for approval at the place that is counted: their bottles may be on the shelf but are not in the stock yet. */
+            waitingReceipts?: number;
         };
         CountReadinessResponse: {
             data: components["schemas"]["CountReadiness"];
@@ -14098,7 +14100,10 @@ export interface operations {
     };
     getCountReadiness: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Ask for this warehouse instead of the active outlet (also needs manage_inventory). The answer then has no tablets and no sync review sales. */
+                warehouseId?: string;
+            };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */
                 "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
@@ -14117,7 +14122,7 @@ export interface operations {
                     "application/json": components["schemas"]["CountReadinessResponse"];
                 };
             };
-            /** @description no active outlet */
+            /** @description no active outlet, or warehouseId is not an id */
             400: {
                 headers: {
                     [name: string]: unknown;

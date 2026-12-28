@@ -55,14 +55,37 @@ func (h *Handlers) CloseLateSales(w http.ResponseWriter, r *http.Request) {
 	h.mutated(w, r, h.Write.CloseLateSales(r.Context(), countID, c.outletID, c.userID, body.MovementIDs, body.Note))
 }
 
-// CountReadiness lists what to check before counting the active outlet. Advisory only.
+// CountReadiness lists what to check before counting the active outlet, or the warehouse named by
+// warehouseId. Advisory only.
 func (h *Handlers) CountReadiness(w http.ResponseWriter, r *http.Request) {
+	if warehouseID := r.URL.Query().Get("warehouseId"); warehouseID != "" {
+		h.warehouseCountReadiness(w, r, warehouseID)
+		return
+	}
 	outletID := ctxOutlet(r)
 	if outletID == "" {
 		httpx.Err(w, http.StatusBadRequest, "tidak ada outlet aktif")
 		return
 	}
 	v, err := h.Repo.CountReadiness(r.Context(), outletID, time.Now())
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.CountReadinessResponse{Data: v})
+}
+
+// warehouseCountReadiness needs the access of the warehouse count itself.
+func (h *Handlers) warehouseCountReadiness(w http.ResponseWriter, r *http.Request, warehouseID string) {
+	if !warehouseCountAccess(r) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
+		return
+	}
+	if _, err := uuid.Parse(warehouseID); err != nil {
+		httpx.Err(w, http.StatusBadRequest, "warehouseId tidak valid")
+		return
+	}
+	v, err := h.Repo.WarehouseCountReadiness(r.Context(), warehouseID)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return

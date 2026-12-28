@@ -103,6 +103,7 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	router.Post("/sync/transfer-receive-approvals", h.CreateTransferReceiveApproval)
 	router.Get("/sync/inbound-transfers", h.GetInboundTransfers)
 	router.Get("/inventory/approvals", h.ListInventoryApprovals)
+	router.Get("/inventory/count-readiness", h.CountReadiness)
 	router.Get("/transfers/{id}", h.Transfer)
 	router.Post("/transfers/{id}/receive", h.ReceiveTransfer)
 	router.Post("/transfers/{id}/receive/approve", h.ApproveTransferReceive)
@@ -751,6 +752,74 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			FROM store_returns r JOIN transfers t ON t.id=r.transfer_id JOIN transfer_items i ON i.transfer_id=t.id
 			WHERE r.id=$1`, id); got != "completed|2|0" {
 			t.Fatal(got)
+		}
+	})
+
+	t.Run("a count is warned of the receipts that wait at the place it counts", func(t *testing.T) {
+		approvalOn(t, true)
+		waiting := func(t *testing.T, tok, query string) int {
+			t.Helper()
+			var v struct {
+				Data struct {
+					WaitingReceipts *int `json:"waitingReceipts"`
+				} `json:"data"`
+			}
+			out := want(t, 200, tok, "GET", "/inventory/count-readiness"+query, nil)
+			if err := json.Unmarshal([]byte(out), &v); err != nil || v.Data.WaitingReceipts == nil {
+				t.Fatalf("readiness: %s %v", out, err)
+			}
+			return *v.Data.WaitingReceipts
+		}
+		atWarehouse := "?warehouseId=" + wh
+		outlet, warehouse, elsewhere := waiting(t, asApprover, ""), waiting(t, asAdmin, atWarehouse), waiting(t, asC, "")
+
+		id := sent(t, 5)
+		held(t, id, 4)
+		if got := waiting(t, asApprover, ""); got != outlet+1 {
+			t.Fatalf("outlet: %d, want %d", got, outlet+1)
+		}
+		// The source outlet does not have the bottles, and neither has another place.
+		if waiting(t, asB, "") != 0 || waiting(t, asC, "") != elsewhere || waiting(t, asAdmin, atWarehouse) != warehouse {
+			t.Fatal("counted at another place")
+		}
+		// A transfer that is no longer in transit has nothing left to book.
+		exec(t, `UPDATE transfers SET status='completed' WHERE id=$1`, id)
+		if got := waiting(t, asApprover, ""); got != outlet {
+			t.Fatalf("completed elsewhere: %d, want %d", got, outlet)
+		}
+
+		toWarehouse, err := wr.CreateTransfer(ctx, creator, write.TransferCreate{
+			Source: write.TransferLoc{Kind: "outlet", ID: outB}, Dest: write.TransferLoc{Kind: "warehouse", ID: wh},
+			Items: []write.TransferItemInput{{ProductID: prod, VariantSize: "M", Qty: 5}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.SendTransferBy(ctx, toWarehouse, sender); err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.ReceiveTransfer(ctx, toWarehouse, write.TransferReceive{
+			Items: []write.TransferReceiveItem{{ProductID: prod, VariantSize: "M", ReceivedQty: 4}}, DiscrepancyReason: "selisih",
+		}, write.ReceiveMeta{ReceivedBy: counter, ReceivedVia: "backoffice"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := waiting(t, asAdmin, atWarehouse); got != warehouse+1 || waiting(t, asApprover, "") != outlet {
+			t.Fatalf("warehouse: %d, want %d", got, warehouse+1)
+		}
+		decided(t, 200, asAdmin, toWarehouse, "reject", pendingID(t, toWarehouse), "salah")
+		if got := waiting(t, asAdmin, atWarehouse); got != warehouse {
+			t.Fatalf("after the decision: %d, want %d", got, warehouse)
+		}
+
+		countsOnly, err := auth.IssueAccessCov(secret, time.Hour, approver, "manager", outA, []string{"manage_stock_count"}, 0,
+			coverage.Coverage{OutletIDs: []string{outA}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, 403, countsOnly, "GET", "/inventory/count-readiness"+atWarehouse, nil)
+		want(t, 400, asAdmin, "GET", "/inventory/count-readiness?warehouseId=gudang", nil)
+		if waiting(t, countsOnly, "") != outlet {
+			t.Fatal("a stock-count manager is warned for the own outlet too")
 		}
 	})
 }
