@@ -148,7 +148,8 @@ type StockCountLine struct {
 	MovedQty, MovementCount                  int
 	FirstMovedAt, LastMovedAt                time.Time
 	// HasBaseline: the line carries a per-line baseline from a manual save. A CSV save that changes
-	// the value clears it (the CSV measures against the count-start snapshot), so the preview flags it.
+	// the value clears it (the CSV measures against the count-start snapshot; movedChoice before_movement
+	// can keep it), so the preview flags it.
 	HasBaseline bool
 }
 
@@ -170,7 +171,8 @@ type StockCountSave struct {
 }
 
 // StockCountPlan is the outcome of planning a scanner file. Saves is every matched line (an
-// unchanged value is harmless: the save keeps its baseline and timestamp).
+// unchanged value keeps its baseline and timestamp, unless the line moved and movedChoice names
+// another moment than the stored one).
 type StockCountPlan struct {
 	Report StockCountReport
 	Saves  []StockCountSave

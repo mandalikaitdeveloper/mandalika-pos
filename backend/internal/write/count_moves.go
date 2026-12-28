@@ -221,7 +221,7 @@ func saveTypedLines(ctx context.Context, t pgx.Tx, id string, loc countLoc, item
 	var refused []CountLineMoved
 	for n, i := range answered {
 		m, moved := moves[moveKey(i)]
-		if !moved || !isAskedLine(asked, i) {
+		if !moved || i.ActualQty == nil || !isAskedLine(asked, i) {
 			continue
 		}
 		if i.CountedWhen == "" || *i.MovementSeen != m.seq {
