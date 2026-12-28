@@ -1416,6 +1416,16 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		replaceSkipped(orderID, p, 2) // stored after the count: the void restocks
 		want("stock", stockOf(p), 6)
 		want("open marks", openOn(p, id), 1)
+
+		// Without the device's time either, the server's is all there is.
+		q := newProduct(10)
+		id = counted(q, 8)
+		orderID = syncedOrder(late(q, 2))
+		exec(`UPDATE stock_movements SET sold_at=NULL WHERE ref_id=$1`, orderID)
+		exec(`UPDATE orders SET client_created_at=NULL WHERE id=$1`, orderID)
+		replaceSkipped(orderID, q, 2)
+		want("stock without any time", stockOf(q), 6)
+		want("marks without any time", openOn(q, id), 0)
 	})
 
 	sub("a recount leaves out closed marks and needs a completed count", func(t *testing.T) {
