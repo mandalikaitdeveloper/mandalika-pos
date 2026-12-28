@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { InventoryReasonCode, StockCountSubmitInput } from '@mandalika/api'
 import {
   REASON_OPTIONS,
@@ -21,10 +21,12 @@ interface SubmitCountModalProps {
   /** Sends the submission; resolves when done. The key is stable across retries of the same form. */
   onSubmit: (input: StockCountSubmitInput, idemKey: string) => Promise<void>
   onClose: () => void
+  /** Shown above the reason, e.g. what to check on the tablets. */
+  notice?: ReactNode
 }
 
 /** "Ajukan Persetujuan": a count-level reason plus an optional reason per variance line. */
-export function SubmitCountModal({ countName, lines, onSubmit, onClose }: SubmitCountModalProps) {
+export function SubmitCountModal({ countName, lines, onSubmit, onClose, notice }: SubmitCountModalProps) {
   const [code, setCode] = useState<InventoryReasonCode | ''>('')
   const [text, setText] = useState('')
   const [reasons, setReasons] = useState<Record<string, LineReason>>({})
@@ -79,6 +81,7 @@ export function SubmitCountModal({ countName, lines, onSubmit, onClose }: Submit
             ? 'Tidak ada selisih, stock count akan langsung diselesaikan.'
             : `${lines.length} baris berselisih akan diterapkan setelah disetujui.`}
         </p>
+        {notice}
         <Select label="Alasan opname *" value={code} onChange={(e) => { touch(); setCode(e.target.value as InventoryReasonCode | '') }}>
           <option value="">Pilih alasan...</option>
           {REASON_OPTIONS.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}

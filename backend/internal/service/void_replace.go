@@ -64,6 +64,9 @@ func (s *OrderService) VoidAndReplaceTx(ctx context.Context, tx pgx.Tx, in VoidI
 	// VoidAny now (own-sale rule), but the replacement is as editable there as it always was.
 	forced := !(inCallerOpenShift(ap.Facts, in) && in.Source == VoidSourcePOS && shiftOpen)
 	repl = pinReplacement(repl, ap)
+	if repl.ServerSaleTime, err = replacedSaleTime(ctx, tx, in.OrderID); err != nil {
+		return VoidResult{}, err
+	}
 	switch {
 	case forced:
 		if err := checkLockedAmounts(repl, ap.Total); err != nil {

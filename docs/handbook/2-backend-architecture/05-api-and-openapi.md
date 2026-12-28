@@ -41,7 +41,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 
 | Group (path prefix) | Routes | Guard |
 |---|---|---|
-| `/inventory/*` (stock, ledger, approvals, store returns, stock I/O, min/max) | 46 | Mostly `manage_inventory`; outlet-side reads and requests use `request_stock` |
+| `/inventory/*` (stock, ledger, approvals, store returns, stock I/O, min/max) | 47 | Mostly `manage_inventory`; outlet-side reads and requests use `request_stock`; `count-readiness` needs `manage_stock_count` |
 | `/customers/*`, `/tags`, `/segments` | 28 | Customer reader (admin, or `manage_customers` for non-cashiers); cashiers use only `/sync/customers/lookup`. `DELETE /customers/{id}` is admin-only |
 | `/products/*`, `/categories`, `/bundles`, `/price-groups` | about 25 | `manage_products` plus `RequireCatalogueWide` for shared catalogue; bundle prices admin only |
 | `/sync/*`, `/pos/*`, `/sync-review-items` | about 15 | Any authenticated role (tablet), review items need `resolve_sync_review` |
@@ -64,6 +64,10 @@ Counts come from grouping `server.go` registrations by first path segment; the "
 - **Nullable fields.** `openapi-typescript` drops `nullable: true` on a schema that uses `$ref`, so TypeScript sees
   `T | undefined`, not `T | null | undefined`. When clearing such a field from TypeScript, send `undefined` or omit it.
   Go uses pointers with `omitempty`, so a missing field and a null read the same on the wire.
+- **Questions back.** A line save of a running stock count that sends `movementSeen` can be answered 409
+  `count_line_moved` with the moved lines; nothing is saved until it is repeated with `countedWhen`. Late sales are
+  read with the count (`lateSales`), recounted with `/stock-counts/{id}/recount` and closed with
+  `/stock-counts/{id}/late-sales/close`.
 - **Money** is a number of rupiah; the contract test `TestOrderAndShiftMoneyKeepsRupiahAbove2Pow24` and a float32
   guard keep generated types safe.
 - **Idempotency.** Writes that can be retried take an `Idempotency-Key` header (allowed by CORS) or, in sync items,

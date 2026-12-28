@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -24,16 +25,34 @@ const stockCountObj = `json_build_object('id',sc.id,'name',sc.name,
      'actualQty',i.actual_qty,'difference',i.difference,
      'baselineQty',i.baseline_qty,'countedAt',i.counted_at,
      'stockBefore',i.stock_before,'stockAfter',i.stock_after))
-     FROM stock_count_items i WHERE i.stock_count_id=sc.id),'[]'::json))`
+     FROM stock_count_items i WHERE i.stock_count_id=sc.id),'[]'::json),
+  'lateSales',(SELECT json_agg(json_build_object(
+     'movementId',l.movement_id,'productId',l.product_id,'variantSize',l.variant_size,
+     'orderId',l.order_id,'orderNumber',l.order_number,'qty',l.qty,'soldAt',l.sold_at,'arrivedAt',l.arrived_at,
+     'resolvedAt',l.resolved_at,'resolution',l.resolution,
+     'resolvedByName',(SELECT u.display_name FROM users u WHERE u.id=l.resolved_by),'note',l.note)
+     ORDER BY l.arrived_at, l.movement_id)
+     FROM stock_count_late_sales l WHERE l.stock_count_id=sc.id))`
 
-func (r *Repo) StockCounts(ctx context.Context, s Scope, page, limit int) ([]api.StockCount, int, error) {
-	where := ""
+// openLateSaleCond keeps the counts (alias sc) that still have a late sale to look at.
+const openLateSaleCond = `EXISTS (SELECT 1 FROM stock_count_late_sales o WHERE o.stock_count_id=sc.id AND o.resolved_at IS NULL)`
+
+// StockCounts lists the counts, newest first; openLateSales keeps only those with an open late sale.
+func (r *Repo) StockCounts(ctx context.Context, s Scope, openLateSales bool, page, limit int) ([]api.StockCount, int, error) {
+	var conds []string
 	args := []any{}
 	if !s.CrossAll {
 		args = append(args, s.OutletID)
-		where = "WHERE sc.outlet_id=$1"
+		conds = append(conds, "sc.outlet_id=$1")
 	} else if s.NoWarehouseCounts {
-		where = "WHERE sc.warehouse_id IS NULL"
+		conds = append(conds, "sc.warehouse_id IS NULL")
+	}
+	if openLateSales {
+		conds = append(conds, openLateSaleCond)
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
 	}
 	args = append(args, limit, off(page, limit))
 	sql := fmt.Sprintf(`SELECT %s, count(*) OVER() AS total FROM stock_counts sc %s
@@ -69,6 +88,20 @@ func countVisibleCond(s Scope, args []any) (string, []any) {
 		return fmt.Sprintf(" AND sc.outlet_id=$%d", len(args)), args
 	}
 	return fmt.Sprintf(" AND (sc.outlet_id=$%d OR sc.warehouse_id IS NOT NULL)", len(args)), args
+}
+
+// OpenLateSaleCount is the number of count lines (count, product, size) with an open late sale in
+// the scope. Marks exist only for outlet counts.
+func (r *Repo) OpenLateSaleCount(ctx context.Context, s Scope) (int, error) {
+	where, args := "", []any{}
+	if !s.CrossAll {
+		args = append(args, s.OutletID)
+		where = " AND outlet_id=$1"
+	}
+	var n int
+	err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT DISTINCT stock_count_id, product_id, variant_size
+		FROM stock_count_late_sales WHERE resolved_at IS NULL`+where+`) l`, args...).Scan(&n)
+	return n, err
 }
 
 // CountSheetRow is one line of a count's scanner sheet.

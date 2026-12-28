@@ -40,7 +40,27 @@ describe('completeCountConfirm', () => {
   })
 })
 
+describe('sales and the count', () => {
+  const summary = { counted: 2, uncounted: 0, net: 1 }
+  it('an outlet count asks for sent tablets and says late sales are marked', () => {
+    expect(startCountConfirm('X', true).consequence).toContain(
+      'Pastikan semua tablet sudah mengirim penjualannya. Bila memakai file scanner, jangan berjualan sampai file diunggah.',
+    )
+    expect(completeCountConfirm('X', summary, true).consequence).toContain('Penjualan yang masuk terlambat akan ditandai untuk dihitung ulang.')
+    expect(completeCountConfirm('X', summary, true).consequence).not.toContain('tetap dihitung')
+  })
+  it('a warehouse count says nothing about tablets or sales', () => {
+    expect(startCountConfirm('X', false).consequence).not.toContain('tablet')
+    expect(completeCountConfirm('X', summary, false).consequence).not.toContain('Penjualan')
+  })
+})
+
 describe('start and cancel copy', () => {
+  it('says to count the shelf only after the start, outlet and warehouse alike', () => {
+    for (const outlet of [true, false]) {
+      expect(startCountConfirm('X', outlet).consequence).toContain('Hitung rak setelah opname dimulai, bukan sebelumnya.')
+    }
+  })
   it('start changes no stock, cancel is a danger action with its own back word', () => {
     expect(startCountConfirm('X').consequence).toContain('Stok tidak berubah')
     const running = cancelCountConfirm('X', 'in_progress')

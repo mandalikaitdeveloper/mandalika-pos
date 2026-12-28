@@ -92,7 +92,7 @@ func (s *OrderService) VoidPreview(ctx context.Context, outletID, orderID string
 	}
 	for _, l := range lines {
 		pl := api.VoidPreviewLine{Key: l.key, ProductId: openapi_types.UUID(uuid.MustParse(l.pid)), ProductName: l.name, VariantSize: l.size, Quantity: l.qty}
-		counted, err := voidCountedAfter(ctx, s.Pool, outletID, l.pid, l.size, o.createdAt)
+		counted, err := voidCountedAfter(ctx, s.Pool, outletID, l.pid, l.size, l.key, o.createdAt)
 		if err != nil {
 			return out, err
 		}

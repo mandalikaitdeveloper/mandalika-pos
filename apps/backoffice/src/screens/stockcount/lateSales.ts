@@ -1,0 +1,58 @@
+import type { StockCount, StockCountLateSale } from '@mandalika/api'
+import type { NavUser } from '../../lib/navAccess'
+
+/** Fired after marks may have appeared or been resolved, so the counter is read again. */
+export const LATE_SALES_CHANGED = 'mandalika:late-sales-changed'
+export const notifyLateSalesChanged = () => window.dispatchEvent(new Event(LATE_SALES_CHANGED))
+
+/** The most marks one close request takes. */
+export const MAX_CLOSE = 200
+
+/** Who may count stock, and so sees and settles the late sales of a count. */
+export function canCountStock(user: NavUser | null): boolean {
+  if (!user) return false
+  return user.role === 'admin' || (user.permissions ?? []).includes('manage_stock_count')
+}
+
+export const saleLineKey = (s: { productId: string; variantSize: string }) => `${s.productId}|${s.variantSize}`
+
+const isOpen = (s: StockCountLateSale) => !s.resolution
+
+/** The count lines with a late sale still to look at. A server without the marks sends none. */
+export function openLateSaleLines(sc: Pick<StockCount, 'lateSales'>): Set<string> {
+  return new Set((sc.lateSales ?? []).filter(isOpen).map(saleLineKey))
+}
+
+export interface LateSaleRow {
+  sale: StockCountLateSale
+  productName: string
+  /** On the first open row of a line: the open marks of that line, closed together. */
+  closes: string[] | null
+}
+
+/** One row per sale, the sales of a line together, in the order of the count's lines. */
+export function lateSaleRows(sc: Pick<StockCount, 'lateSales' | 'items'>): LateSaleRow[] {
+  const sales = sc.lateSales ?? []
+  const order = new Map(sc.items.map((it, n) => [saleLineKey(it), n]))
+  const names = new Map(sc.items.map((it) => [saleLineKey(it), it.productName]))
+  const rank = (s: StockCountLateSale) => order.get(saleLineKey(s)) ?? sc.items.length
+  const offered = new Set<string>()
+  return [...sales]
+    .sort((a, b) => rank(a) - rank(b) || saleLineKey(a).localeCompare(saleLineKey(b)))
+    .map((sale) => {
+      const key = saleLineKey(sale)
+      const first = isOpen(sale) && !offered.has(key)
+      if (first) offered.add(key)
+      return {
+        sale,
+        productName: names.get(key) ?? '—',
+        closes: first ? sales.filter((s) => isOpen(s) && saleLineKey(s) === key).map((s) => s.movementId) : null,
+      }
+    })
+}
+
+export function lateSaleStatus(s: StockCountLateSale): string {
+  if (s.resolution === 'recounted') return 'Sudah dihitung ulang'
+  if (s.resolution === 'closed') return `Ditutup: ${s.note ?? ''} (${s.resolvedByName ?? '-'})`
+  return 'Perlu hitung ulang'
+}

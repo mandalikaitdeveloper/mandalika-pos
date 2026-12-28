@@ -61,6 +61,7 @@
 .inventory-page .surface-card:has(th:nth-child(10)) td { overflow-wrap: normal }
 .inventory-count-row { border-color: var(--border) }
 .inventory-count-row thead { background: var(--muted) }
+.inventory-count-row th { overflow-wrap: normal }
 .inventory-count-row .text-gray-400 { color: var(--muted-foreground) }
 .inventory-count-actions button { min-height: 2.25rem }
 .inventory-count-row input[type=number] { border-color: var(--primary) }

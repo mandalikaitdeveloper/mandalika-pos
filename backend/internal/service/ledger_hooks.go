@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/ledger"
+	"github.com/mandalika/pos-backend/internal/write"
 )
 
 // recordRefundMovements writes the stock ledger rows of one refund, in the refund's
@@ -135,17 +136,38 @@ func recordSaleMovements(ctx context.Context, tx pgx.Tx, orderID, orderNumber st
 	if at.IsZero() {
 		at = time.Now() // a sale that succeeds today must not fail the ledger's occurred_at check
 	}
+	soldAt := time.Now()
+	if in.ServerSaleTime != nil {
+		soldAt = *in.ServerSaleTime
+	}
 	_, err = ledger.Record(ctx, tx, ledger.Document{
 		Key: "sale:" + orderID, Kind: ledger.KindSale,
 		LocationType: ledger.LocOutlet, LocationID: in.OutletID,
 		RefType: "order", RefID: orderID, RefNumber: orderNumber,
 		Actor: in.CashierID, DeviceID: in.DeviceID,
-		OccurredAt: at, Lines: lines,
+		OccurredAt: at, SoldAt: soldAt, Lines: lines,
 	})
 	if err != nil {
 		return fmt.Errorf("record sale movements: %w", err)
 	}
+	markLateSales(ctx, tx, orderID)
 	return nil
+}
+
+// markLateSales marks the sale for a recount where a completed stock count came after it. A sale
+// is never failed by the mark: it runs in a savepoint and an error is only logged.
+func markLateSales(ctx context.Context, tx pgx.Tx, orderID string) {
+	sp, err := tx.Begin(ctx)
+	if err == nil {
+		if err = write.MarkLateSales(ctx, sp, orderID); err == nil {
+			err = sp.Commit(ctx)
+		} else if rerr := sp.Rollback(ctx); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+	}
+	if err != nil {
+		slog.Error("late sale not marked for a stock recount", "order", orderID, "err", err)
+	}
 }
 
 // giveawayLine decrements the outlet's per-sale giveaway item by one (the row is already

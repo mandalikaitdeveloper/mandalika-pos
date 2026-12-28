@@ -20,6 +20,12 @@ describe('goLiveWarning', () => {
 })
 
 describe('GO_LIVE_CHECKLIST', () => {
+  it('starts the count before the shelf is counted', () => {
+    const step = GO_LIVE_CHECKLIST[2]
+    expect(step.indexOf('tekan Mulai')).toBeGreaterThan(-1)
+    expect(step.indexOf('tekan Mulai')).toBeLessThan(step.indexOf('hitung rak'))
+  })
+
   it('has the five steps of the spec', () => {
     expect(GO_LIVE_CHECKLIST.length).toBe(5)
   })

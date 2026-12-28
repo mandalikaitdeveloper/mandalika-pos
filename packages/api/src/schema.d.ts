@@ -2065,6 +2065,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stock-counts/late-sales/open-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count lines with a late sale still to look at (outlet-scoped, manage_stock_count) */
+        get: operations["getOpenLateSaleCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-counts/{id}/recount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a regular count of just the lines of a completed outlet count that have an open late sale (manage_stock_count). It is in progress at once; approval applies as to any count. */
+        post: operations["recountLateSales"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-counts/{id}/late-sales/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close late-sale marks of a count with a reason, without counting again (manage_stock_count). Only open marks of this count that are listed are closed; repeating it does nothing. Stock is not changed. */
+        post: operations["closeLateSales"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/count-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What to check before counting the active outlet (manage_stock_count) */
+        get: operations["getCountReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-counts/{id}": {
         parameters: {
             query?: never;
@@ -6258,6 +6330,16 @@ export interface components {
             reasonCode?: components["schemas"]["InventoryReasonCode"];
             /** @description Per-line reason set at submit; server-recorded. */
             reasonText?: string;
+            /**
+             * Format: int64
+             * @description Request only, PUT of a running count. Send it (0 when none is known) to be asked about a line whose stock moved since the count started: the save is then refused with 409 count_line_moved unless countedWhen answers for exactly that movement.
+             */
+            movementSeen?: number;
+            /**
+             * @description Request only, with movementSeen. after_movement: the shelf was counted after the last of the moved-line movements; the number is compared with stock now. before_movement: counted before the first of them; it is compared with the stock at the start, except that a line already compared with the stock of a later moment keeps that when movements came after it. Counted in between: neither is right, count again.
+             * @enum {string}
+             */
+            countedWhen?: "before_movement" | "after_movement";
         };
         StockCount: {
             /** Format: uuid */
@@ -6276,6 +6358,8 @@ export interface components {
             /** Format: date-time */
             completedAt?: string | null;
             items: components["schemas"]["StockCountItem"][];
+            /** @description Sales that arrived too late for this count; absent when there are none. */
+            lateSales?: components["schemas"]["StockCountLateSale"][];
             notes?: string | null;
             createdBy: string;
             /** Format: date-time */
@@ -6297,6 +6381,53 @@ export interface components {
             reasonText?: string;
             /** @description Note of the last rejection; the count is back in progress. */
             rejectedNote?: string;
+        };
+        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice. Stock is never corrected by itself. */
+        StockCountLateSale: {
+            /** Format: uuid */
+            movementId: string;
+            productId: string;
+            variantSize: string;
+            /** Format: uuid */
+            orderId?: string | null;
+            orderNumber?: string | null;
+            qty: number;
+            /** Format: date-time */
+            soldAt: string;
+            /** Format: date-time */
+            arrivedAt: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            /** @enum {string|null} */
+            resolution?: "recounted" | "closed" | null;
+            resolvedByName?: string | null;
+            /** @description The reason of a closed mark. */
+            note?: string | null;
+        };
+        LateSalesCloseInput: {
+            movementIds: string[];
+            note: string;
+        };
+        OpenLateSaleCountResponse: {
+            data: {
+                openCount: number;
+            };
+        };
+        CountReadinessTablet: {
+            code: string;
+            /** Format: date-time */
+            lastSeenAt: string;
+            /** @description No contact for more than 15 minutes. */
+            quiet: boolean;
+        };
+        CountReadiness: {
+            /** @description Tablets with a contact in the last 30 days. A recent contact does not show that a tablet has sent everything. */
+            tablets: components["schemas"]["CountReadinessTablet"][];
+            /** @description Sales of the outlet still open in the sync review. */
+            waitingReviewSales: number;
+        };
+        CountReadinessResponse: {
+            data: components["schemas"]["CountReadiness"];
         };
         StockCountListResponse: {
             data: components["schemas"]["StockCount"][];
@@ -6598,6 +6729,38 @@ export interface components {
             status?: "in_progress" | "cancelled" | null;
             notes?: string | null;
             items?: components["schemas"]["StockCountItem"][] | null;
+        };
+        StockCountConflictResponse: {
+            error: string;
+            data?: {
+                /** @enum {string} */
+                code: "count_line_moved";
+                lines?: components["schemas"]["StockCountMovedLine"][];
+            };
+        };
+        /** @description movedQty, firstMovedAt, lastMovedAt and movementCount describe the movements since the count started, or, when the line's stored number already covers some of them and more came after, only those after. */
+        StockCountMovedLine: {
+            productId: string;
+            variantSize: string;
+            /** @description Net stock change of these movements. */
+            movedQty: number;
+            /**
+             * Format: date-time
+             * @description When the first of them happened; for a sale, when it was sold.
+             */
+            firstMovedAt: string;
+            /**
+             * Format: date-time
+             * @description When the last of them happened; for a sale, when it was sold.
+             */
+            lastMovedAt: string;
+            /** @description How many movements these are. */
+            movementCount: number;
+            /**
+             * Format: int64
+             * @description Send back as movementSeen with the answer.
+             */
+            movementSeq: number;
         };
         StockCountCompleteInput: {
             items?: components["schemas"]["StockCountItem"][] | null;
@@ -8597,8 +8760,22 @@ export interface components {
             /** @description Counted minus expected. */
             difference?: number;
             warnings: components["schemas"]["StockCountImportWarning"][];
+            /** @description Net stock change of the line since the count started; absent when it did not move. */
+            movedQty?: number;
+            /**
+             * Format: date-time
+             * @description When the first of the movements behind movedQty happened.
+             */
+            firstMovedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the line's last movement happened.
+             */
+            lastMovedAt?: string;
+            /** @description How many movements are behind movedQty (see StockCountMovedLine). */
+            movementCount?: number;
         };
-        /** @description Counters of one count import. All are exact (not capped like rows). The commit's expectedSummary is this object from the preview; the server recomputes it and answers 409 import_stale when any counter or the digest differs. The digest is a server-computed sha256 over every matched line's stored counted value, whether it carries a manual baseline, and whether stock moved since the count started, so a manual save or a new stock movement between preview and commit is stale even when the counters are equal. */
+        /** @description Counters of one count import. All are exact (not capped like rows). The commit's expectedSummary is this object from the preview; the server recomputes it and answers 409 import_stale when any counter or the digest differs. The digest is a server-computed sha256 over every matched line's stored counted value, whether it carries a manual baseline, and the last stock movement since the count started, so a manual save or a new stock movement between preview and commit is stale even when the counters are equal. */
         StockCountImportSummary: {
             /** @description Distinct scanned codes matched to exactly one line of the count. */
             matched: number;
@@ -8624,6 +8801,11 @@ export interface components {
             /** @description the preview hash; required when dryRun=false */
             fileSha256?: string;
             expectedSummary?: components["schemas"]["StockCountImportSummary"];
+            /**
+             * @description When the shelf of the moved lines was scanned: after their last movement or before their first (see StockCountItem.countedWhen); skip stores nothing for them. Absent: they are compared with the stock at the start, without the line being marked as counted at a known moment. A commit repeated with the same Idempotency-Key and another choice is answered 409 idempotency_conflict.
+             * @enum {string}
+             */
+            movedChoice?: "before_movement" | "after_movement" | "skip";
         };
         StockCountImportReport: {
             /** @enum {string} */
@@ -8639,6 +8821,15 @@ export interface components {
             rows: components["schemas"]["StockCountImportRow"][];
             /** @description Count lines absent from the file and never counted; they stay uncounted. */
             uncounted: components["schemas"]["StockCountImportLineRef"][];
+            /** @description Matched lines whose stock moved since the count started, those with an unchanged number included. */
+            movedLines?: number;
+            /**
+             * @description The choice the file was sent with.
+             * @enum {string}
+             */
+            movedChoice?: "before_movement" | "after_movement" | "skip";
+            /** @description Moved lines that skip left out. */
+            skippedLines?: number;
             runId?: string;
             appliedAt?: string;
         };
@@ -13558,6 +13749,8 @@ export interface operations {
             query?: {
                 page?: components["parameters"]["Page"];
                 limit?: components["parameters"]["Limit"];
+                /** @description open: only counts with a late sale still to look at. */
+                lateSales?: "open";
             };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */
@@ -13603,6 +13796,133 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IdResponse"];
                 };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getOpenLateSaleCount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description distinct (count, product, size) with an open mark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLateSaleCountResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    recountLateSales: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description the count is not completed, no line needs a recount, or another count of the outlet is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    closeLateSales: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateSalesCloseInput"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description empty or too long reason, or no 1 to 200 movement ids */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCountReadiness: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tablets in use and sales waiting in the sync review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CountReadinessResponse"];
+                };
+            };
+            /** @description no active outlet */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             403: components["responses"]["Forbidden"];
         };
@@ -13661,12 +13981,14 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
-            /** @description action not allowed in this status, another count at the location is in progress, or lock conflict (retryable) */
+            /** @description action not allowed in this status, another count at the location is in progress, or lock conflict (retryable). With data.code count_line_moved nothing was saved: a line that sent movementSeen needs countedWhen. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StockCountConflictResponse"];
+                };
             };
         };
     };

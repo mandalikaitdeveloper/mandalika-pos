@@ -33,6 +33,9 @@ type offlineEvidence struct {
 	L    time.Time     // the verified contact time (valid when LOK)
 	HasE bool          // E is known
 	E    time.Duration // offline time claimed by the device (the larger of its two measures)
+	// HasSince: both device clock readings were sent; Since is capture minus contact.
+	HasSince bool
+	Since    time.Duration
 }
 
 // readEvidence extracts the evidence from an envelope. arrival is the server time the
@@ -48,6 +51,7 @@ func readEvidence(env Envelope, arrival time.Time, key []byte) offlineEvidence {
 	}
 	if env.ContactDeviceAt != nil && !env.CapturedAt.IsZero() {
 		d := env.CapturedAt.Sub(time.UnixMilli(*env.ContactDeviceAt))
+		ev.Since, ev.HasSince = d, true
 		if !ev.HasE || d > ev.E {
 			ev.E, ev.HasE = d, true
 		}
@@ -89,6 +93,37 @@ func capVerdict(typ string, env Envelope, arrival time.Time, key []byte) (refuse
 		return true, ""
 	}
 	return false, inconsistent
+}
+
+// saleServerTime is when the sale happened on the server's clock, for comparing it with a stock
+// count. With a verified contact and an offline duration it does not depend on what the tablet's
+// clock says, only on how far that clock ran since the contact: from the contact to the capture, or
+// the offline duration when that is not known or negative. The capture comes first because the
+// offline duration never goes down between contacts, not even after a clock that ran ahead is
+// corrected. A clock changed in between still shifts the result, within contact and arrival.
+// Otherwise it is the bounded or the tablet's time, never after arrival.
+func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Time {
+	if ev.LOK && ev.HasE {
+		ran := ev.E
+		if ev.HasSince && ev.Since >= 0 {
+			ran = ev.Since
+		}
+		t := ev.L.Add(ran)
+		if t.Before(ev.L) {
+			t = ev.L
+		}
+		if t.After(arrival) {
+			t = arrival
+		}
+		return t
+	}
+	if t, _ := boundSaleTime(ev, c, arrival); t != nil {
+		return *t
+	}
+	if c != nil && !c.After(arrival) {
+		return *c
+	}
+	return arrival
 }
 
 // boundSaleTime bounds the time promo and loyalty rules evaluate at (A05). It never
