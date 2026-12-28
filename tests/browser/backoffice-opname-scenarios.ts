@@ -49,6 +49,8 @@ async function mockApi(page: ScenarioPage) {
   }
   // "Opname Gerak" is added by the last step: its one line moved twice since the start.
   const movedAnswers: { movementSeen?: number; countedWhen?: string; actualQty?: number | null }[] = []
+  // slow: the next line saves are accepted without a question, after a moment.
+  const gerak = { slow: false }
   // "Opname Lewat" is added by the last step: a completed count with two sales that arrived after it.
   const late = { marks: [] as Record<string, unknown>[], closes: [] as unknown[], recounts: 0, listFilters: [] as (string | null)[] }
   const openMarks = () => late.marks.filter((m) => !m.resolution)
@@ -115,6 +117,11 @@ async function mockApi(page: ScenarioPage) {
     if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
       const [line] = (request.postDataJSON() as { items: typeof movedAnswers }).items
       movedAnswers.push(line)
+      if (gerak.slow) {
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        ;(counts as Record<string, ReturnType<typeof count>>)[MOVED_ID].items[0].actualQty = line.actualQty ?? null
+        return route.fulfill({ json: { data: null } })
+      }
       // Like the server: a cleared line drops its number and comparison, an answered one is compared again.
       if (line.actualQty === null || (line.countedWhen && line.movementSeen === 7)) {
         const stored = (counts as Record<string, ReturnType<typeof count>>)[MOVED_ID].items[0] as ReturnType<typeof item> & { baselineQty?: number | null }
@@ -162,12 +169,12 @@ async function mockApi(page: ScenarioPage) {
     added.status = 'completed'
     ;(counts as Record<string, typeof added>)[LATE_ID] = Object.assign(added, { lateSales: late.marks })
   }
-  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads }
+  return { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads, gerak }
 }
 
 export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads } = await mockApi(page)
+  const { calls, ingredientSaves, ingredientCount, movedAnswers, addMovedCount, addLateCount, late, uploads, gerak } = await mockApi(page)
   await openBackoffice(page)
   await deepLink(page, '#/inventori/opname')
   await page.getByRole('heading', { name: 'Opname Produk' }).waitFor()
@@ -339,6 +346,39 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await question.waitFor({ state: 'detached' })
   await page.getByText('1/1 dihitung').waitFor()
   results.push({ step: 'recount-clears-the-saved-number' })
+
+  // (g3) a typed number that is not stored (an open question, a refused entry) asks before the screen is left; a save
+  // that is only still on its way does not.
+  const toBahan = () => page.locator('[data-tab-key="opname.bahan"]').click()
+  const backToGerak = async () => {
+    await page.locator('[data-tab-key="opname.produk"]').click()
+    await page.getByRole('button', { name: 'Buka rincian Opname Gerak', exact: true }).click()
+  }
+  for (const typed of ['9', '1.5']) {
+    await moved.fill(typed)
+    await moved.blur()
+    if (typed === '9') await question.waitFor()
+    await toBahan()
+    await leaveDialog.waitFor()
+    check(((await leaveDialog.textContent()) ?? '').includes('1 baris'), 'the question counts the unsaved line')
+    await leaveDialog.getByRole('button', { name: 'Lanjut edit', exact: true }).click()
+    await leaveDialog.waitFor({ state: 'detached' })
+    check((await moved.inputValue()) === typed, `keeps ${typed}`)
+    await toBahan()
+    await leaveDialog.getByRole('button', { name: 'Tinggalkan dan buang', exact: true }).click()
+    await page.getByText('Opname Bahan Uji').waitFor()
+    await backToGerak()
+    check((await moved.inputValue()) === '8' && (await question.count()) === 0, `${typed} is dropped, the saved number stays`)
+  }
+  gerak.slow = true
+  await moved.fill('7')
+  await toBahan()
+  await page.getByText('Opname Bahan Uji').waitFor()
+  check((await leaveDialog.count()) === 0, 'a number that was being saved asks nothing')
+  gerak.slow = false
+  await backToGerak()
+  check((await moved.inputValue()) === '7', 'and it was saved')
+  results.push({ step: 'unsaved-product-count-asks-before-leaving' })
 
   // (h) a scanner file with a moved line applies only after the person says when the shelf was scanned, and the
   // finish dialog carries the tablet warning.

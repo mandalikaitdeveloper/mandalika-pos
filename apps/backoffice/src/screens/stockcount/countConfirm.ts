@@ -55,6 +55,17 @@ export function cancelCountConfirm(name: string, status: string): ConfirmOptions
   }
 }
 
+/** Leaving the screen with typed numbers that are not stored yet. */
+export function leaveProductCountConfirm(lines: number): ConfirmOptions {
+  return {
+    title: 'Tinggalkan hitungan?',
+    consequence: `${lines} baris punya hitungan yang belum tersimpan. Kalau pindah sekarang, angka itu hilang.`,
+    confirmLabel: 'Tinggalkan dan buang',
+    cancelLabel: 'Lanjut edit',
+    tone: 'danger',
+  }
+}
+
 /** Completing applies the difference of every counted line to the stock as it is now. */
 export function completeCountConfirm(name: string, s: CountSummary, outlet = true): ConfirmOptions {
   const effect =

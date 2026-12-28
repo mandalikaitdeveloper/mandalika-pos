@@ -34,7 +34,7 @@ import { CountCsvPanel } from './stockcount/CountCsvPanel'
 import { countCreateTarget, countErrorMessage, freezeSummary, newestFirst, withCountScope } from './stockcount/countScope'
 import { GO_LIVE_CHECKLIST, goLiveWarningFor, typeForLocation, type LoadedGoLive } from './stockcount/goLive'
 import { outletOpts } from './stockio/outletOpts'
-import { cancelCountConfirm, completeCountConfirm, lineDifference, startCountConfirm, summarizeCount } from './stockcount/countConfirm'
+import { cancelCountConfirm, completeCountConfirm, leaveProductCountConfirm, lineDifference, startCountConfirm, summarizeCount } from './stockcount/countConfirm'
 import { afterRefusal, isOpenQuestion, movedFields, movedLinesFrom, type CountedWhen, type MovedEntries } from './stockcount/movedLines'
 import { useMovedLines } from './stockcount/useMovedLines'
 import { MovedLineChoice } from './stockcount/MovedLineChoice'
@@ -43,6 +43,7 @@ import { TabletNotice } from './stockcount/TabletNotice'
 import { LateSalesPanel } from './stockcount/LateSalesPanel'
 import { canCountStock, notifyLateSalesChanged, openLateSaleLines } from './stockcount/lateSales'
 import { useLateSalesCount } from './stockcount/useLateSalesCount'
+import { useUnsavedChanges } from '../lib/useUnsavedChanges'
 
 
 const tone = countStatusTone
@@ -64,6 +65,17 @@ const tabletLines = (sc: StockCount): Promise<string[]> =>
   sc.warehouseId || !sc.outletId
     ? Promise.resolve([])
     : api.getCountReadiness(outletOpts(sc.outletId)).then(readinessLines, () => [READINESS_FAILED])
+
+/** How long leaving the screen waits for saves that are still on their way before it asks. */
+const LEAVE_WAIT_MS = 5000
+
+/** Lines holding a typed number that is not stored, of counts not known to be over. */
+const unsavedLineCount = (edits: PendingEdits, refused: Record<string, string>, counts: StockCount[]) => {
+  const keys = new Set(Object.keys(refused))
+  for (const [scId, lines] of Object.entries(edits)) for (const key of Object.keys(lines)) keys.add(`${scId}|${key}`)
+  const over = new Set(counts.filter((c) => c.status !== 'in_progress').map((c) => c.id))
+  return [...keys].filter((k) => !over.has(k.split('|')[0])).length
+}
 
 export default function StockCount() {
   const { outletId, activeOutletId, activeOutletName, outlets: ctxOutlets, allowCombined } = useOutlet()
@@ -196,6 +208,25 @@ export default function StockCount() {
   // Lines with an unsaved edit (read from the ref: never stale inside async work).
   const pendingLines = (sc: StockCount) =>
     sc.items.filter((it) => editsRef.current[sc.id]?.[lineKey(it)] !== undefined)
+  // Leaving the screen loses what is not stored (an open question, a refused entry, a failed save), so it asks
+  // first. Leaving a field starts its save, so the saves on their way get to end before the question.
+  const saving = useRef(new Set<Promise<boolean>>())
+  const [leaving, setLeaving] = useState(false)
+  const hasUnsaved = unsavedLineCount(edits, badInput, stockCounts) > 0
+  useUnsavedChanges(hasUnsaved || leaving, async () => {
+    // Stays on while asking: a save that ends meanwhile must not remove the guard under its own question.
+    setLeaving(true)
+    try {
+      await Promise.race([Promise.all(saving.current), new Promise((done) => setTimeout(done, LEAVE_WAIT_MS))])
+      const lines = unsavedLineCount(editsRef.current, badInput, countsRef.current)
+      if (lines === 0) return true
+      if (!(await ask(leaveProductCountConfirm(lines))).confirmed) return false
+      new Set([...Object.keys(editsRef.current), ...Object.keys(badInput).map((k) => k.split('|')[0])]).forEach(dropEdits)
+      return true
+    } finally {
+      setLeaving(false)
+    }
+  })
   const fail = (e: unknown, fallback: string) => setPageErr(countErrorMessage(e, fallback))
   // A line that waits for an answer is shown by its own question, not as a failed save.
   const hasQuestion = (sc: StockCount) => hasOpenQuestion(sc, moved.ref.current, editsRef.current)
@@ -308,7 +339,13 @@ export default function StockCount() {
   }
   // Save one line on blur/Enter so the server captures the stock at count time. One
   // request per line at a time (see createLineSaver); resolves true if saved.
-  const saveLine = async (sc: StockCount, it: StockCountItem): Promise<boolean> => {
+  const saveLine = (sc: StockCount, it: StockCountItem): Promise<boolean> => {
+    const saved = storeLine(sc, it)
+    saving.current.add(saved)
+    void saved.finally(() => saving.current.delete(saved))
+    return saved
+  }
+  const storeLine = async (sc: StockCount, it: StockCountItem): Promise<boolean> => {
     if (badInput[badKey(sc.id, it)] !== undefined) return false
     try {
       await lineSaver.save(sc.id, lineKey(it))
