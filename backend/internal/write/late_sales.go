@@ -2,8 +2,15 @@ package write
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mandalika/pos-backend/internal/apperr"
 )
 
 // Late sales: a sale sold before a counted line was weighed but stored after it is taken off stock
@@ -72,4 +79,107 @@ func settleLateSales(ctx context.Context, t pgx.Tx, countID, outletID, actor str
 	}
 	_, e := t.Exec(ctx, resolveRecountedSQL, countID, outletID, nullUUID(actor))
 	return e
+}
+
+const (
+	maxCloseLateSales = 200
+	maxLateSaleNote   = 500
+	recountPrefix     = "Hitung ulang: "
+)
+
+// ErrNothingToRecount: the count has no open late sale on a variant that still exists.
+var ErrNothingToRecount = apperr.New(apperr.Conflict, "Tidak ada baris yang perlu dihitung ulang.")
+
+// RecountLateSales starts a regular count of just the lines of a completed outlet count that have
+// an open late sale. It starts at once and then follows the normal path, approval included.
+func (r *Repo) RecountLateSales(ctx context.Context, countID, outletID, actor string) (string, error) {
+	var id string
+	err := r.inTx(ctx, func(t pgx.Tx) error {
+		c, e := readCountRow(ctx, t, countID, outletID, false, "")
+		if e != nil {
+			return e
+		}
+		if c.status != "completed" {
+			return fmt.Errorf("%w (status: %s)", ErrCountState, c.status)
+		}
+		items, e := openLateSaleLines(ctx, t, countID)
+		if e != nil {
+			return e
+		}
+		if len(items) == 0 {
+			return ErrNothingToRecount
+		}
+		zone, e := outletStockIOZone(ctx, t, outletID)
+		if e != nil {
+			return e
+		}
+		var name string
+		if e := t.QueryRow(ctx, `SELECT name FROM stock_counts WHERE id=$1`, countID).Scan(&name); e != nil {
+			return e
+		}
+		if e := t.QueryRow(ctx, `
+			INSERT INTO stock_counts (name, status, outlet_id, planned_date, created_by, type, started_at)
+			VALUES ($1,'in_progress',$2,$3,$4,$5,now()) RETURNING id`,
+			recountPrefix+strings.TrimPrefix(name, recountPrefix), outletID, stockIOToday(zone, time.Now()),
+			nullUUID(actor), countTypeRegular).Scan(&id); e != nil {
+			return runningCountConflict(e)
+		}
+		return insertStockItems(ctx, t, id, c.loc, items)
+	})
+	return id, err
+}
+
+func openLateSaleLines(ctx context.Context, t pgx.Tx, countID string) ([]StockCountItem, error) {
+	rows, err := t.Query(ctx, `
+		SELECT DISTINCT p.id::text, p.name, v.size, v.sku
+		  FROM stock_count_late_sales l
+		  JOIN products p ON p.id = l.product_id
+		  JOIN product_variants v ON v.product_id = l.product_id AND v.size = l.variant_size
+		 WHERE l.stock_count_id = $1 AND l.resolved_at IS NULL
+		 ORDER BY 1, 3`, countID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StockCountItem
+	for rows.Next() {
+		var i StockCountItem
+		if err := rows.Scan(&i.ProductID, &i.ProductName, &i.VariantSize, &i.SKU); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}
+
+// CloseLateSales closes the listed open marks of one count with a reason, without counting again.
+// A mark that is not listed, already resolved or of another count is left as it is.
+func (r *Repo) CloseLateSales(ctx context.Context, countID, outletID, actor string, movementIDs []string, note string) error {
+	note = strings.TrimSpace(note)
+	switch {
+	case note == "":
+		return fmt.Errorf("Alasan wajib diisi.")
+	case utf8.RuneCountInString(note) > maxLateSaleNote:
+		return fmt.Errorf("Alasan maksimal %d karakter.", maxLateSaleNote)
+	case len(movementIDs) == 0 || len(movementIDs) > maxCloseLateSales:
+		return fmt.Errorf("Pilih 1 sampai %d baris.", maxCloseLateSales)
+	}
+	for _, id := range movementIDs {
+		if _, err := uuid.Parse(id); err != nil {
+			return fmt.Errorf("movementIds tidak valid")
+		}
+	}
+	// A completion may be moving or resolving the same marks.
+	return retryBusy(ctx, func() error {
+		return r.inTx(ctx, func(t pgx.Tx) error {
+			if _, e := readCountRow(ctx, t, countID, outletID, false, ""); e != nil {
+				return e
+			}
+			_, e := t.Exec(ctx, `UPDATE stock_count_late_sales
+				SET resolved_at=now(), resolution='closed', resolved_by=$3, note=$4
+				WHERE stock_count_id=$1 AND movement_id = ANY($2::uuid[]) AND resolved_at IS NULL`,
+				countID, movementIDs, nullUUID(actor), note)
+			return e
+		})
+	})
 }

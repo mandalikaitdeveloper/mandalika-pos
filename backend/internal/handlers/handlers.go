@@ -500,9 +500,14 @@ func (h *Handlers) Shift(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) StockCounts(w http.ResponseWriter, r *http.Request) {
+	lateSales := r.URL.Query().Get("lateSales")
+	if lateSales != "" && lateSales != "open" {
+		httpx.Err(w, http.StatusBadRequest, "lateSales hanya bisa bernilai open")
+		return
+	}
 	h.cached(w, r, countCacheKey(r), func() (any, int, error) {
 		p, l := pageLimit(r)
-		rows, total, err := h.Repo.StockCounts(r.Context(), countScope(r), p, l)
+		rows, total, err := h.Repo.StockCounts(r.Context(), countScope(r), lateSales == "open", p, l)
 		if err != nil {
 			return nil, 500, err
 		}

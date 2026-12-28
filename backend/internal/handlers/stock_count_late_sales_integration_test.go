@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -893,6 +894,271 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		}
 		if err := wr.UpdateStockCountBy(ctx, id, outlet, user, false, write.StockCountUpdate{Status: "cancelled"}); err != nil {
 			t.Fatal(err)
+		}
+	})
+
+	// The reads and actions on marks, through the real server router so the permission group and the
+	// outlet scope are the ones in use.
+	const (
+		otherOutlet  = "00000000-0000-4000-8d00-000000000005"
+		otherManager = "00000000-0000-4000-8d00-000000000006"
+		creator      = "00000000-0000-4000-8d00-000000000007"
+	)
+	exec(`INSERT INTO outlets(id,name) VALUES($1,'LS read other')`, otherOutlet)
+	exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id) VALUES($1,'lsm@example.invalid','x','LS manager','manager',$2)`, otherManager, otherOutlet)
+	exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id) VALUES($1,'lsc@example.invalid','x','LS creator','manager',$2)`, creator, outlet)
+	srv := FullRouter(&config.Config{AccessSecret: secret, RefreshSecret: []byte("LS-SYNTHETIC-REFRESH-KEY"),
+		AccessTTL: time.Hour, RefreshTTL: time.Hour, RateLimitRPS: 1000, TrustedProxyHops: 1}, pool)
+	token := func(uid, role, outletID string, perms ...string) string {
+		cur.Helper()
+		tk, err := auth.IssueAccess(secret, time.Hour, uid, role, outletID, perms)
+		if err != nil {
+			cur.Fatal(err)
+		}
+		return tk
+	}
+	counter := token(creator, "manager", outlet, "manage_stock_count")
+	elsewhere := token(otherManager, "manager", otherOutlet, "manage_stock_count")
+	keys := 0
+	api := func(tk, method, path string, body any) (int, map[string]any) {
+		cur.Helper()
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		r := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+tk)
+		r.Header.Set("Content-Type", "application/json")
+		keys++
+		r.Header.Set("Idempotency-Key", fmt.Sprintf("ls-api-%d", keys))
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		out := map[string]any{}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	ok := func(tk, method, path string, body any, status int) map[string]any {
+		cur.Helper()
+		code, out := api(tk, method, path, body)
+		if code != status {
+			cur.Fatalf("%s %s: %d %v, want %d", method, path, code, out, status)
+		}
+		return out
+	}
+	// clean closes off what earlier subtests left: running counts and marks.
+	clean := func() {
+		cur.Helper()
+		exec(`UPDATE stock_counts SET status='cancelled' WHERE status IN ('planned','in_progress','pending_approval')`)
+		exec(`DELETE FROM stock_count_late_sales`)
+	}
+	openCount := func(tk string) int {
+		cur.Helper()
+		return int(ok(tk, "GET", "/stock-counts/late-sales/open-count", nil, 200)["data"].(map[string]any)["openCount"].(float64))
+	}
+	listed := func(tk string) []string {
+		cur.Helper()
+		var ids []string
+		out := ok(tk, "GET", "/stock-counts?lateSales=open", nil, 200)
+		for _, c := range out["data"].([]any) {
+			ids = append(ids, c.(map[string]any)["id"].(string))
+		}
+		return ids
+	}
+	lateOf := func(id string) []map[string]any {
+		cur.Helper()
+		data := ok(counter, "GET", "/stock-counts/"+id, nil, 200)["data"].(map[string]any)
+		var out []map[string]any
+		list, _ := data["lateSales"].([]any)
+		for _, l := range list {
+			out = append(out, l.(map[string]any))
+		}
+		return out
+	}
+	// countedBoth completes one count of two products.
+	countedBoth := func(p, q string) string {
+		cur.Helper()
+		id := start(p, q)
+		saveLine(id, p, n(10))
+		saveLine(id, q, n(10))
+		complete(id)
+		return id
+	}
+
+	sub("the count lists its late sales, and the filter and counter follow the open ones", func(t *testing.T) {
+		clean()
+		p, q := newProduct(10), newProduct(10)
+		id := countedBoth(p, q)
+		if got := ok(counter, "GET", "/stock-counts/"+id, nil, 200)["data"].(map[string]any); got["lateSales"] != nil {
+			t.Fatalf("no marks, no field: %v", got["lateSales"])
+		}
+		want("counter", openCount(counter), 0)
+		first := early(p, 2)
+		wantOK(first)
+		wantOK(early(p, 1))
+		wantOK(early(q, 1))
+		got := lateOf(id)
+		if len(got) != 3 || got[0]["productId"] != p || got[0]["variantSize"] != "110ml" || got[0]["qty"] != float64(2) ||
+			got[0]["orderNumber"] != first["payload"].(map[string]any)["orderNumber"] || got[0]["orderId"] == nil ||
+			got[0]["movementId"] == nil || got[0]["soldAt"] == nil || got[0]["arrivedAt"] == nil || got[0]["resolvedAt"] != nil {
+			t.Fatalf("late sales: %v", got)
+		}
+		want("lines to recount", openCount(counter), 2)
+		if ids := listed(counter); len(ids) != 1 || ids[0] != id {
+			t.Fatalf("filtered: %v", ids)
+		}
+		want("other outlet's counter", openCount(elsewhere), 0)
+		want("other outlet's list", len(listed(elsewhere)), 0)
+		want("unknown filter", func() int { code, _ := api(counter, "GET", "/stock-counts?lateSales=all", nil); return code }(), 400)
+		exec(`UPDATE stock_count_late_sales SET resolved_at=now(), resolution='closed', note='LS'`)
+		want("no open mark, not listed", len(listed(counter)), 0)
+		want("no open mark, not counted", openCount(counter), 0)
+	})
+
+	sub("a recount holds only the marked lines", func(t *testing.T) {
+		clean()
+		p, q := newProduct(10), newProduct(10)
+		id := countedBoth(p, q)
+		ok(counter, "POST", "/stock-counts/"+id+"/recount", nil, 409) // nothing marked
+		wantOK(early(p, 2))
+		wantOK(early(p, 1))
+		ok(elsewhere, "POST", "/stock-counts/"+id+"/recount", nil, 404)
+		re := ok(counter, "POST", "/stock-counts/"+id+"/recount", nil, 201)["data"].(map[string]any)["id"].(string)
+		want("the recount", count(`SELECT count(*) FROM stock_counts WHERE id=$1 AND status='in_progress' AND type='regular'
+			AND name='Hitung ulang: LS count' AND outlet_id=$2 AND created_by=$3 AND started_at IS NOT NULL AND planned_date IS NOT NULL`, re, outlet, creator), 1)
+		want("its lines", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1`, re), 1)
+		want("the marked line, from stock now", count(`SELECT count(*) FROM stock_count_items WHERE stock_count_id=$1 AND product_id=$2
+			AND variant_size='110ml' AND frozen_qty=7 AND actual_qty IS NULL`, re, p), 1)
+		ok(counter, "POST", "/stock-counts/"+id+"/recount", nil, 409) // one running count per outlet
+		ok(counter, "POST", "/stock-counts/"+re+"/recount", nil, 409) // not completed
+		saveLine(re, p, n(10))
+		complete(re)
+		want("stock", stockOf(p), 10)
+		want("lines to recount", openCount(counter), 0)
+		// A recount of a recount keeps one prefix.
+		sold := early(p, 1)
+		wantOK(sold)
+		again := ok(counter, "POST", "/stock-counts/"+re+"/recount", nil, 201)["data"].(map[string]any)["id"].(string)
+		want("name", count(`SELECT count(*) FROM stock_counts WHERE id=$1 AND name='Hitung ulang: LS count'`, again), 1)
+	})
+
+	sub("with approval on the person who starts a recount cannot approve it", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		id := counted(p, 10)
+		wantOK(early(p, 2))
+		exec(`INSERT INTO app_settings(id,inventory_approval_required) VALUES(1,true)
+			ON CONFLICT (id) DO UPDATE SET inventory_approval_required=true`)
+		exec(`UPDATE app_settings SET receive_approver_roles='{manager}' WHERE id=1`)
+		defer exec(`UPDATE app_settings SET inventory_approval_required=false WHERE id=1`)
+		re := ok(counter, "POST", "/stock-counts/"+id+"/recount", nil, 201)["data"].(map[string]any)["id"].(string)
+		saveLine(re, p, n(10))
+		ok(counter, "POST", "/stock-counts/"+re+"/submit", map[string]any{"reasonCode": "count_variance"}, 200)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := wr.ApproveStockCountTx(ctx, tx, re, creator, false, ""); !errors.Is(err, write.ErrApprovalSelf) {
+			t.Fatalf("own recount: %v", err)
+		}
+	})
+
+	sub("closing a mark needs a reason and closes only what is named", func(t *testing.T) {
+		clean()
+		p, q := newProduct(10), newProduct(10)
+		id := countedBoth(p, q)
+		wantOK(early(p, 1))
+		wantOK(early(q, 1))
+		marks := lateOf(id)
+		first, second := marks[0]["movementId"].(string), marks[1]["movementId"].(string)
+		closePath := "/stock-counts/" + id + "/late-sales/close"
+		closeBody := func(note string, ids ...string) map[string]any {
+			return map[string]any{"movementIds": ids, "note": note}
+		}
+		for _, note := range []string{"", "   "} {
+			if out := ok(counter, "POST", closePath, closeBody(note, first), 400); out["error"] != "Alasan wajib diisi." {
+				t.Fatalf("empty reason: %v", out)
+			}
+		}
+		ok(counter, "POST", closePath, closeBody(strings.Repeat("é", 501), first), 400)
+		ok(counter, "POST", closePath, closeBody("LS"), 400)
+		ok(counter, "POST", closePath, closeBody("LS", "not-a-uuid"), 400)
+		tooMany := make([]string, 201)
+		for i := range tooMany {
+			tooMany[i] = first
+		}
+		ok(counter, "POST", closePath, closeBody("LS", tooMany...), 400)
+		ok(elsewhere, "POST", closePath, closeBody("LS", first), 404)
+		want("nothing closed yet", openCount(counter), 2)
+		otherCount := counted(newProduct(10), 10)
+		ok(counter, "POST", "/stock-counts/"+otherCount+"/late-sales/close", closeBody("LS", first), 200)
+		want("another count's mark stays", openCount(counter), 2)
+		ok(counter, "POST", closePath, closeBody("  "+strings.Repeat("é", 500)+"  ", first), 200)
+		wantOK(early(p, 1)) // arrives after the close
+		ok(counter, "POST", closePath, closeBody("again", first), 200)
+		want("closed, with person and reason", count(`SELECT count(*) FROM stock_count_late_sales WHERE movement_id=$1
+			AND resolution='closed' AND resolved_by=$2 AND note=$3 AND resolved_count_id IS NULL`, first, creator, strings.Repeat("é", 500)), 1)
+		want("the unnamed and the later mark stay open", count(`SELECT count(*) FROM stock_count_late_sales WHERE resolved_at IS NULL`), 2)
+		want("second still open", count(`SELECT count(*) FROM stock_count_late_sales WHERE movement_id=$1 AND resolved_at IS NULL`, second), 1)
+		for _, l := range lateOf(id) {
+			if l["movementId"] == first && (l["resolution"] != "closed" || l["resolvedByName"] != "LS creator" || l["note"] == nil || l["resolvedAt"] == nil) {
+				t.Fatalf("closed mark: %v", l)
+			}
+		}
+	})
+
+	sub("the new routes need manage_stock_count", func(t *testing.T) {
+		clean()
+		cashier := token(user, "cashier", outlet, "create_order")
+		id := counted(newProduct(10), 10)
+		for _, c := range []struct {
+			method, path string
+			body         any
+		}{
+			{"GET", "/stock-counts/late-sales/open-count", nil},
+			{"POST", "/stock-counts/" + id + "/recount", nil},
+			{"POST", "/stock-counts/" + id + "/late-sales/close", map[string]any{"movementIds": []string{id}, "note": "LS"}},
+			{"GET", "/inventory/count-readiness", nil},
+		} {
+			ok(cashier, c.method, c.path, c.body, 403)
+		}
+	})
+
+	sub("count readiness names quiet tablets and sales waiting for review", func(t *testing.T) {
+		tablet := func(dev, outletID, code string, ago time.Duration) {
+			exec(`INSERT INTO pos_devices(device_id,outlet_id,code,registered_at,last_seen_at) VALUES($1,$2,$3,now()-interval '90 days',$4)`,
+				"00000000-0000-4000-8d60-"+dev, outletID, code, time.Now().Add(-ago))
+		}
+		tablet("000000000001", outlet, "LSA", 4*time.Minute)
+		tablet("000000000002", outlet, "LSB", 20*time.Minute)
+		tablet("000000000003", outlet, "LSC", 31*24*time.Hour)
+		tablet("000000000004", outlet, "LSD", 2*time.Hour)
+		tablet("000000000004", otherOutlet, "LSE", time.Minute) // the same tablet lives elsewhere now
+		review := func(key, at, captured, op string, resolved bool) {
+			exec(`INSERT INTO sync_review_items(idempotency_key,outlet_id,captured_outlet_id,op_type,payload,client_created_at,reported_by,
+				resolved_at,resolved_by,resolution_note)
+				VALUES($1,$2,NULLIF($3,'')::uuid,$4,'{}',now(),$5,CASE WHEN $6 THEN now() END,CASE WHEN $6 THEN $5::uuid END,CASE WHEN $6 THEN 'LS' END)`,
+				key, at, captured, op, user, resolved)
+		}
+		review("lsr1", outlet, "", "order", false)
+		review("lsr2", otherOutlet, outlet, "order", false) // sold here, reported elsewhere
+		review("lsr3", outlet, otherOutlet, "order", false)
+		review("lsr4", outlet, "", "void", false)
+		review("lsr5", outlet, "", "order", true)
+		data := ok(counter, "GET", "/inventory/count-readiness", nil, 200)["data"].(map[string]any)
+		got := map[string]any{}
+		for _, v := range data["tablets"].([]any) {
+			tb := v.(map[string]any)
+			if tb["lastSeenAt"] == nil {
+				t.Fatalf("tablet without a time: %v", tb)
+			}
+			got[tb["code"].(string)] = tb["quiet"]
+		}
+		if len(got) != 2 || got["LSA"] != false || got["LSB"] != true {
+			t.Fatalf("tablets: %v", got)
+		}
+		if data["waitingReviewSales"] != float64(2) {
+			t.Fatalf("waiting: %v", data["waitingReviewSales"])
 		}
 	})
 

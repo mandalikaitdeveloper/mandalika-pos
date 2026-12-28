@@ -51,6 +51,10 @@ export type CartItem = S['CartItem']
 export type Shift = S['Shift']
 export type StockCount = S['StockCount']
 export type StockCountType = S['StockCountType']
+export type StockCountLateSale = S['StockCountLateSale']
+export type StockCountMovedLine = S['StockCountMovedLine']
+export type LateSalesCloseInput = S['LateSalesCloseInput']
+export type CountReadiness = S['CountReadiness']
 export type StockIoDocument = S['StockIoDocument']
 export type StockIoSummary = S['StockIoSummary']
 export type StockIoInput = S['StockIoInput']
@@ -621,7 +625,16 @@ export interface Api {
   resolveSyncReviewItem: (key: string, note: string) => Promise<SyncReviewResolution>
 
   // stock counts
-  listStockCounts: (page?: number, limit?: number) => Promise<ListResult<StockCount>>
+  /** lateSales 'open' keeps only the counts with a late sale still to look at. */
+  listStockCounts: (page?: number, limit?: number, lateSales?: 'open') => Promise<ListResult<StockCount>>
+  /** Count lines with a late sale still to look at, in the caller's scope. */
+  getOpenLateSaleCount: (reqOpts?: RequestOptions) => Promise<number>
+  /** Start a count of just the lines with an open late sale; returns the new count's id. */
+  recountLateSales: (id: string) => Promise<{ id: string }>
+  /** Close late-sale marks of one count with a reason; stock is not changed. */
+  closeLateSales: (id: string, input: LateSalesCloseInput) => Promise<void>
+  /** Tablets in use and sales waiting for review at the active outlet, to check before a count. */
+  getCountReadiness: (reqOpts?: RequestOptions) => Promise<CountReadiness>
   getStockCount: (id: string) => Promise<StockCount>
   createStockCount: (input: {
     name: string
@@ -1282,8 +1295,15 @@ export function createClient(opts: ClientOptions): Api {
     resolveSyncReviewItem: (key, note) =>
       data<SyncReviewResolution>('POST', `${API}/sync-review-items/${encodeURIComponent(key)}/resolve`, { note }),
 
-    listStockCounts: (page = 1, limit = 100) =>
-      list<StockCount>(`${API}/stock-counts`, { page, limit }),
+    listStockCounts: (page = 1, limit = 100, lateSales) =>
+      list<StockCount>(`${API}/stock-counts`, lateSales ? { page, limit, lateSales } : { page, limit }),
+    getOpenLateSaleCount: async (reqOpts) =>
+      (await data<{ openCount: number }>('GET', `${API}/stock-counts/late-sales/open-count`, undefined, reqOpts)).openCount,
+    recountLateSales: (id) => data<{ id: string }>('POST', `${API}/stock-counts/${id}/recount`),
+    closeLateSales: async (id, input) => {
+      await request('POST', `${API}/stock-counts/${id}/late-sales/close`, input)
+    },
+    getCountReadiness: (reqOpts) => data<CountReadiness>('GET', `${API}/inventory/count-readiness`, undefined, reqOpts),
     getStockCount: (id) => data<StockCount>('GET', `${API}/stock-counts/${id}`),
     createStockCount: (input) => data<StockCount>('POST', `${API}/stock-counts`, input),
     updateStockCount: (id, input) =>

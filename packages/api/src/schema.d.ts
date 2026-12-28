@@ -2065,6 +2065,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stock-counts/late-sales/open-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count lines with a late sale still to look at (outlet-scoped, manage_stock_count) */
+        get: operations["getOpenLateSaleCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-counts/{id}/recount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a regular count of just the lines of a completed outlet count that have an open late sale (manage_stock_count). It is in progress at once; approval applies as to any count. */
+        post: operations["recountLateSales"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock-counts/{id}/late-sales/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close late-sale marks of a count with a reason, without counting again (manage_stock_count). Only open marks of this count that are listed are closed; repeating it does nothing. Stock is not changed. */
+        post: operations["closeLateSales"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/count-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What to check before counting the active outlet (manage_stock_count) */
+        get: operations["getCountReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stock-counts/{id}": {
         parameters: {
             query?: never;
@@ -6286,6 +6358,8 @@ export interface components {
             /** Format: date-time */
             completedAt?: string | null;
             items: components["schemas"]["StockCountItem"][];
+            /** @description Sales that arrived too late for this count; absent when there are none. */
+            lateSales?: components["schemas"]["StockCountLateSale"][];
             notes?: string | null;
             createdBy: string;
             /** Format: date-time */
@@ -6307,6 +6381,53 @@ export interface components {
             reasonText?: string;
             /** @description Note of the last rejection; the count is back in progress. */
             rejectedNote?: string;
+        };
+        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice. Stock is never corrected by itself. */
+        StockCountLateSale: {
+            /** Format: uuid */
+            movementId: string;
+            productId: string;
+            variantSize: string;
+            /** Format: uuid */
+            orderId?: string | null;
+            orderNumber?: string | null;
+            qty: number;
+            /** Format: date-time */
+            soldAt: string;
+            /** Format: date-time */
+            arrivedAt: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            /** @enum {string|null} */
+            resolution?: "recounted" | "closed" | null;
+            resolvedByName?: string | null;
+            /** @description The reason of a closed mark. */
+            note?: string | null;
+        };
+        LateSalesCloseInput: {
+            movementIds: string[];
+            note: string;
+        };
+        OpenLateSaleCountResponse: {
+            data: {
+                openCount: number;
+            };
+        };
+        CountReadinessTablet: {
+            code: string;
+            /** Format: date-time */
+            lastSeenAt: string;
+            /** @description No contact for more than 15 minutes. */
+            quiet: boolean;
+        };
+        CountReadiness: {
+            /** @description Tablets with a contact in the last 30 days. A recent contact does not show that a tablet has sent everything. */
+            tablets: components["schemas"]["CountReadinessTablet"][];
+            /** @description Sales of the outlet still open in the sync review. */
+            waitingReviewSales: number;
+        };
+        CountReadinessResponse: {
+            data: components["schemas"]["CountReadiness"];
         };
         StockCountListResponse: {
             data: components["schemas"]["StockCount"][];
@@ -13606,6 +13727,8 @@ export interface operations {
             query?: {
                 page?: components["parameters"]["Page"];
                 limit?: components["parameters"]["Limit"];
+                /** @description open: only counts with a late sale still to look at. */
+                lateSales?: "open";
             };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */
@@ -13651,6 +13774,133 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IdResponse"];
                 };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getOpenLateSaleCount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description distinct (count, product, size) with an open mark */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLateSaleCountResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    recountLateSales: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description the count is not completed, no line needs a recount, or another count of the outlet is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    closeLateSales: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateSalesCloseInput"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description empty or too long reason, or no 1 to 200 movement ids */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCountReadiness: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tablets in use and sales waiting in the sync review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CountReadinessResponse"];
+                };
+            };
+            /** @description no active outlet */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             403: components["responses"]["Forbidden"];
         };

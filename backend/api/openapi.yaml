@@ -2383,6 +2383,7 @@ components:
         startedAt: { type: string, format: date-time, nullable: true }
         completedAt: { type: string, format: date-time, nullable: true }
         items: { type: array, items: { $ref: '#/components/schemas/StockCountItem' } }
+        lateSales: { type: array, description: "Sales that arrived too late for this count; absent when there are none.", items: { $ref: '#/components/schemas/StockCountLateSale' } }
         notes: { type: string, nullable: true }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
@@ -2395,6 +2396,61 @@ components:
         reasonCode: { $ref: '#/components/schemas/InventoryReasonCode' }
         reasonText: { type: string }
         rejectedNote: { type: string, description: "Note of the last rejection; the count is back in progress." }
+    StockCountLateSale:
+      type: object
+      description: >
+        A sale sold before its line was counted and stored after it, so the line may have been taken off stock
+        twice. Stock is never corrected by itself.
+      required: [movementId, productId, variantSize, qty, soldAt, arrivedAt]
+      properties:
+        movementId: { type: string, format: uuid }
+        productId: { type: string }
+        variantSize: { type: string }
+        orderId: { type: string, format: uuid, nullable: true }
+        orderNumber: { type: string, nullable: true }
+        qty: { type: integer }
+        soldAt: { type: string, format: date-time }
+        arrivedAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolution: { type: string, enum: [recounted, closed], nullable: true }
+        resolvedByName: { type: string, nullable: true }
+        note: { type: string, nullable: true, description: The reason of a closed mark. }
+    LateSalesCloseInput:
+      type: object
+      required: [movementIds, note]
+      properties:
+        movementIds: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+        note: { type: string, minLength: 1, maxLength: 500 }
+    OpenLateSaleCountResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [openCount]
+          properties:
+            openCount: { type: integer }
+    CountReadinessTablet:
+      type: object
+      required: [code, lastSeenAt, quiet]
+      properties:
+        code: { type: string }
+        lastSeenAt: { type: string, format: date-time }
+        quiet: { type: boolean, description: No contact for more than 15 minutes. }
+    CountReadiness:
+      type: object
+      required: [tablets, waitingReviewSales]
+      properties:
+        tablets:
+          type: array
+          description: "Tablets with a contact in the last 30 days. A recent contact does not show that a tablet has sent everything."
+          items: { $ref: '#/components/schemas/CountReadinessTablet' }
+        waitingReviewSales: { type: integer, description: Sales of the outlet still open in the sync review. }
+    CountReadinessResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/CountReadiness' }
     StockCountListResponse:
       type: object
       required: [data]
@@ -7624,6 +7680,11 @@ paths:
         - $ref: '#/components/parameters/OutletHeader'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
+        - name: lateSales
+          in: query
+          required: false
+          description: "open: only counts with a late sale still to look at."
+          schema: { type: string, enum: [open] }
       responses:
         '200':
           description: stock counts
@@ -7647,6 +7708,86 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/stock-counts/late-sales/open-count:
+    get:
+      operationId: getOpenLateSaleCount
+      tags: [sales]
+      summary: Count lines with a late sale still to look at (outlet-scoped, manage_stock_count)
+      parameters:
+        - $ref: '#/components/parameters/OutletHeader'
+      responses:
+        '200':
+          description: distinct (count, product, size) with an open mark
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenLateSaleCountResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/stock-counts/{id}/recount:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: recountLateSales
+      tags: [sales]
+      summary: >
+        Start a regular count of just the lines of a completed outlet count that have an open late sale
+        (manage_stock_count). It is in progress at once; approval applies as to any count.
+      parameters:
+        - $ref: '#/components/parameters/OutletHeader'
+      responses:
+        '201':
+          description: created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: "the count is not completed, no line needs a recount, or another count of the outlet is running" }
+  /api/v1/stock-counts/{id}/late-sales/close:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: closeLateSales
+      tags: [sales]
+      summary: >
+        Close late-sale marks of a count with a reason, without counting again (manage_stock_count). Only open
+        marks of this count that are listed are closed; repeating it does nothing. Stock is not changed.
+      parameters:
+        - $ref: '#/components/parameters/OutletHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LateSalesCloseInput' }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '400': { description: "empty or too long reason, or no 1 to 200 movement ids" }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/inventory/count-readiness:
+    get:
+      operationId: getCountReadiness
+      tags: [sales]
+      summary: What to check before counting the active outlet (manage_stock_count)
+      parameters:
+        - $ref: '#/components/parameters/OutletHeader'
+      responses:
+        '200':
+          description: tablets in use and sales waiting in the sync review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CountReadinessResponse' }
+        '400': { description: no active outlet }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/stock-counts/{id}:
     parameters:

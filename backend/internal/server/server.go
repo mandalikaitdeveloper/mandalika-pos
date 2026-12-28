@@ -507,6 +507,11 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				r.Use(mw.RequirePermission("manage_stock_count"))
 				r.Post("/stock-counts", h.CreateStockCount)
 				r.Get("/inventory/go-live-check", h.GoLiveCheck)
+				// Before a count, and the late sales of completed counts.
+				r.Get("/inventory/count-readiness", h.CountReadiness)
+				r.Get("/stock-counts/late-sales/open-count", h.OpenLateSaleCount)
+				r.Post("/stock-counts/{id}/recount", h.RecountLateSales)
+				r.Post("/stock-counts/{id}/late-sales/close", h.CloseLateSales)
 				r.Put("/stock-counts/{id}", h.UpdateStockCount)
 				r.Post("/stock-counts/{id}/complete", h.CompleteStockCount)
 				// S3 count approval flow
