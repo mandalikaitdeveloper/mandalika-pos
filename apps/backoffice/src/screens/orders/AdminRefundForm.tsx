@@ -6,6 +6,7 @@ import { variantLabel } from '@mandalika/types'
 import { api } from '../../api'
 import { BRAND } from '../../lib/brand'
 import { isSplitOrder, payoutChoices } from '../../lib/splitPayment'
+import { receiptWhenAndTotal } from '../orderTimes'
 import { Button } from '../../ui/Button'
 import { Select, Textarea } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
@@ -229,9 +230,9 @@ export function AdminRefundForm({ order, methods, guard, onDone, onBack }: Props
       >
         <div className="space-y-2 text-sm">
           {!legacy && <p className="font-semibold">Struk {order.orderNumber}</p>}
-          {legacy ? (
-            <p>Seluruh transaksi {order.orderNumber} akan di-refund.</p>
-          ) : (
+          {legacy && <p>Seluruh transaksi {order.orderNumber} akan di-refund.</p>}
+          <p className="text-xs text-ink-700">{receiptWhenAndTotal(order, money)}</p>
+          {!legacy && (
             <ul className="space-y-0.5">
               {picked.map((p) => {
                 const it = order.items.find((i) => i.lineNo === p.lineNo)
