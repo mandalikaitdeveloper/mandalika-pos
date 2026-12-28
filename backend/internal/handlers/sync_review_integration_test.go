@@ -93,6 +93,7 @@ func TestSyncReviewPostgres(t *testing.T) {
 	router := chi.NewRouter()
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: secret}))
 	router.Post("/sync/review-items", h.ReportSyncReviewItems)
+	router.Post("/sync/batch", h.SyncBatch)
 	router.Group(func(r chi.Router) {
 		r.Use(mw.RequirePermission("resolve_sync_review"))
 		r.Get("/sync-review-items", h.ListSyncReviewItems)
@@ -269,6 +270,105 @@ func TestSyncReviewPostgres(t *testing.T) {
 	t.Run("bad batch sizes are 400", func(t *testing.T) {
 		if code, _ := do("POST", "/sync/review-items", tokA, `{"items":[]}`); code != 400 {
 			t.Fatalf("empty = %d", code)
+		}
+	})
+
+	// From here on: an entry whose item is on the server closes itself.
+	const appliedNote = "Sudah masuk ke server lewat kirim ulang."
+	send := func(token, itemType, key, payload string) (status, errCode string) {
+		t.Helper()
+		code, body := do("POST", "/sync/batch", token, fmt.Sprintf(`{"items":[{"type":%q,"idempotencyKey":%q,"payload":%s}]}`, itemType, key, payload))
+		var out struct {
+			Data syncpkg.BatchResult `json:"data"`
+		}
+		if code != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Data.Results) != 1 {
+			t.Fatalf("batch: %d %s", code, body)
+		}
+		return out.Data.Results[0].Status, out.Data.Results[0].Code
+	}
+	type closing struct {
+		at       *time.Time
+		by, note string
+	}
+	closed := func(key string) closing {
+		t.Helper()
+		var c closing
+		if err := pool.QueryRow(ctx, `SELECT resolved_at, COALESCE(resolved_by::text,''), COALESCE(resolution_note,'')
+			FROM sync_review_items WHERE idempotency_key=$1`, key).Scan(&c.at, &c.by, &c.note); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	const openShift = `{"startingCash":0,"outletName":"RV outlet A"}`
+
+	t.Run("an item sent again and stored closes its own entry, once", func(t *testing.T) {
+		const key = "devA:shift-late"
+		// No review code: an item parked by attempt counting.
+		report(tokA, `{"idempotencyKey":"devA:shift-late","type":"shift_open","clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`)
+		if status, code := send(tokA, "shift_open", key, openShift); status != "ok" {
+			t.Fatalf("send = %s %s", status, code)
+		}
+		first := closed(key)
+		if first.at == nil || first.by != cashierA || first.note != appliedNote {
+			t.Fatalf("entry = %+v", first)
+		}
+		if status, code := send(tokA, "shift_open", key, openShift); status == "error" {
+			t.Fatalf("send again = %s %s", status, code)
+		}
+		if again := closed(key); again.at == nil || !again.at.Equal(*first.at) {
+			t.Fatalf("closed again: %v then %v", first.at, again.at)
+		}
+	})
+
+	t.Run("a refused item stays open", func(t *testing.T) {
+		const key = "devA:refund-denied"
+		report(tokA, item(key, "forbidden", `{}`))
+		if status, code := send(tokA, "refund", key, `{"orderId":"00000000-0000-4000-8b00-0000000000ff","reason":"x"}`); status != "error" || code != "forbidden" {
+			t.Fatalf("send = %s %s", status, code)
+		}
+		if got := closed(key); got.at != nil {
+			t.Fatalf("closed: %+v", got)
+		}
+	})
+
+	t.Run("a report that arrives after the item is stored is closed and answered", func(t *testing.T) {
+		const key = "devA:reported-late"
+		exec(`INSERT INTO processed_keys(idempotency_key) VALUES($1)`, key)
+		got := report(tokA, item(key, "rejected", `{}`))
+		if len(got) != 1 || got[0].Key != key || got[0].Note != appliedNote || got[0].ResolvedByName != "RV cashier A" {
+			t.Fatalf("resolved = %+v", got)
+		}
+	})
+
+	t.Run("another outlet neither closes nor learns a stored item", func(t *testing.T) {
+		const key = "devA:other-outlet"
+		report(tokA, item(key, "rejected", `{}`))
+		exec(`INSERT INTO processed_keys(idempotency_key) VALUES($1)`, key)
+		if got := report(tokB, item(key, "rejected", `{}`)); len(got) != 0 {
+			t.Fatalf("resolved = %+v", got)
+		}
+		if got := closed(key); got.at != nil {
+			t.Fatalf("closed: %+v", got)
+		}
+	})
+
+	// The key is known, but the parked content differs from what was stored: a person has to look.
+	t.Run("a key conflict is never closed by itself", func(t *testing.T) {
+		const refund = "devA:refund-conflict"
+		exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,'refund',$2,'f','{}')`, refund, outletA)
+		if got := report(tokA, item(refund, "key_conflict", `{}`)); len(got) != 0 {
+			t.Fatalf("resolved = %+v", got)
+		}
+		if got := closed(refund); got.at != nil {
+			t.Fatalf("closed by the report: %+v", got)
+		}
+		const shift = "devA:shift-conflict"
+		report(tokB, item(shift, "key_conflict", `{}`))
+		if status, code := send(tokB, "shift_open", shift, `{"startingCash":0,"outletName":"RV outlet B"}`); status != "ok" {
+			t.Fatalf("send = %s %s", status, code)
+		}
+		if got := closed(shift); got.at != nil {
+			t.Fatalf("closed by the batch: %+v", got)
 		}
 	})
 }

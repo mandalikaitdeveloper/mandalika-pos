@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -98,7 +99,33 @@ func (e *Engine) ProcessBatch(ctx context.Context, c Caller, items []BatchItem) 
 	if e.testVersion != nil {
 		version = e.testVersion
 	}
-	return processBatchBudget(ctx, c, items, process, version, e.workBudget(), time.Now)
+	out, err := processBatchBudget(ctx, c, items, process, version, e.workBudget(), time.Now)
+	if err == nil {
+		e.closeAppliedReviews(ctx, c.UserID, out.Results)
+	}
+	return out, err
+}
+
+// reviewCloseTimeout bounds closeAppliedReviews. It runs on the request context, inside its deadline.
+const reviewCloseTimeout = time.Second
+
+// closeAppliedReviews closes the head-office review entries of the items this batch stored (an item that was put aside
+// and then sent again). Best effort, after the results are known: it never changes the batch answer.
+func (e *Engine) closeAppliedReviews(ctx context.Context, userID string, results []ItemResult) {
+	if e.Write == nil {
+		return
+	}
+	keys := make([]string, 0, len(results))
+	for _, r := range results {
+		if r.Status != "error" {
+			keys = append(keys, r.IdempotencyKey)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, reviewCloseTimeout)
+	defer cancel()
+	if err := e.Write.CloseAppliedSyncReviews(ctx, keys, userID); err != nil {
+		slog.Warn("sync review close failed", "error", err)
+	}
 }
 
 // DefaultWorkBudget bounds the item-processing phase of one batch. The budget is only

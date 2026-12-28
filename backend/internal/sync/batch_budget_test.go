@@ -262,3 +262,17 @@ func TestEngineProcessBatchAppliesWorkBudget(t *testing.T) {
 	}
 	assertDeferred(t, res.Results[1], "b")
 }
+
+// An engine without a write repo has no review entries to close: the batch answers as usual.
+func TestProcessBatchWithoutWriteRepo(t *testing.T) {
+	e := &Engine{
+		testProcess: func(_ context.Context, _ Caller, it BatchItem) ItemResult {
+			return ItemResult{IdempotencyKey: it.IdempotencyKey, Status: "ok"}
+		},
+		testVersion: func(context.Context, string) (VersionInfo, error) { return VersionInfo{Version: 7}, nil },
+	}
+	res, err := e.ProcessBatch(context.Background(), Caller{OutletID: "o", UserID: "u"}, budgetItems("order"))
+	if err != nil || res.Processed != 1 || res.Version != 7 || res.Results[0].Status != "ok" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
