@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { unitCostError } from '../../lib/inputRules'
 import type { Ingredient, Outlet, Warehouse } from '@mandalika/api'
 import { api } from '../../api'
+import { useAuth } from '../../auth'
+import { coveredOutlets, outletCoverageOf } from '../../lib/outletCoverage'
 import { loadAllIngredients } from '../../lib/loadAll'
 import { Button } from '../../ui/Button'
 import { Input, Field, fieldClass } from '../../ui/Field'
@@ -33,6 +35,7 @@ interface IngredientGoodsInModalProps {
 
 /** Stok Masuk Bahan: records a goods receipt for one or more ingredients. */
 export function IngredientGoodsInModal({ onClose, onDone, location: propLocation }: IngredientGoodsInModalProps) {
+  const { user } = useAuth()
   const [outlets, setOutlets] = useState<Outlet[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [ingredients, setIngredients] = useState<Ingredient[]>([])
@@ -64,7 +67,8 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
   // All location options encoded as "kind:id"
   const locationOptions = [
     ...warehouses.map((w) => ({ value: `warehouse:${w.id}`, label: `Gudang · ${w.name}` })),
-    ...outlets.map((o) => ({ value: `outlet:${o.id}`, label: `Outlet · ${o.name}` })),
+    // The server refuses another outlet's stock, so only covered outlets are offered.
+    ...coveredOutlets(outlets, outletCoverageOf(user), user?.role === 'admin').map((o) => ({ value: `outlet:${o.id}`, label: `Outlet · ${o.name}` })),
   ]
 
   const parseLocation = (key: string): LocationTarget | null => {

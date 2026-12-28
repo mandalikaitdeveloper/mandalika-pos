@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { fetchAllPages, type IngredientTransfer, type Outlet, type Warehouse } from '@mandalika/api'
 import { Plus, Send, Ban, PackageCheck } from 'lucide-react'
 import { api } from '../../api'
+import { useAuth } from '../../auth'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { canCancelTransfer, canReceiveTransfer, canSendTransfer, transferAccessOf } from '../transfers/transferEnds'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { TableSkeleton } from '../../components/Skeleton'
 import { exportToCSV, exportToXLSX, buildExportName } from '../../lib/csvUtils'
@@ -279,7 +282,7 @@ interface TransferDetailProps {
   onRefresh: () => void | Promise<void>
 }
 
-function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailProps) {
+export function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailProps) {
   const [receiving, setReceiving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -308,6 +311,15 @@ function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailPro
 
   const sourceName = transfer.source.name ?? transfer.source.id
   const destName = transfer.dest.name ?? transfer.dest.id
+  // Only what the server would accept from this user is offered; everybody else reads who acts next.
+  const { user } = useAuth()
+  const access = transferAccessOf(user)
+  const maySend = canSendTransfer(access, transfer.source, transfer.dest)
+  const mayReceive = canReceiveTransfer(access, transfer.source, transfer.dest)
+  const mayCancel = canCancelTransfer(access, transfer.status, transfer.source, transfer.dest)
+  const nextActor = transfer.status === 'draft' && !maySend ? `Menunggu dikirim oleh ${sourceName}.`
+    : transfer.status === 'in_transit' && !mayReceive ? `Menunggu diterima oleh ${destName}.`
+      : null
 
   return (
     <Card className="p-5 space-y-4">
@@ -321,7 +333,7 @@ function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailPro
         </div>
         <div className="flex flex-wrap gap-2 items-center">
           <StatusBadge map={TRANSFER_STATUS} value={transfer.status} />
-          {transfer.status === 'draft' && (
+          {transfer.status === 'draft' && maySend && (
             <Button
               size="sm"
               icon={<Send className="w-3.5 h-3.5" />}
@@ -334,7 +346,7 @@ function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailPro
               Kirim
             </Button>
           )}
-          {transfer.status === 'in_transit' && (
+          {transfer.status === 'in_transit' && mayReceive && (
             <Button
               size="sm"
               icon={<PackageCheck className="w-3.5 h-3.5" />}
@@ -343,7 +355,7 @@ function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailPro
               Terima
             </Button>
           )}
-          {(transfer.status === 'draft' || transfer.status === 'in_transit') && (
+          {mayCancel && (transfer.status === 'draft' || transfer.status === 'in_transit') && (
             <Button
               size="sm"
               variant="danger"
@@ -367,6 +379,8 @@ function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDetailPro
           </button>
         </div>
       </div>
+
+      {nextActor && <MessageStrip tone="info">{nextActor}</MessageStrip>}
 
       {transfer.note && (
         <p className="text-sm text-gray-500">{transfer.note}</p>
