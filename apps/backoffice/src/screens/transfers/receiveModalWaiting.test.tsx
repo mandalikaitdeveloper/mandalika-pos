@@ -19,6 +19,7 @@ vi.mock('../../hooks/usePolledQuery', () => ({
 vi.mock('../../ui/Toast', () => ({ useToast: () => h.toast }))
 vi.mock('../../api', () => ({ api: { receiveTransfer: () => Promise.resolve({ waitingApproval: h.waiting }) } }))
 
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { ReceiveModal } from './ReceiveModal'
 
@@ -66,5 +67,23 @@ describe('ReceiveModal with a difference', () => {
     h.approvalOn = true
     h.counted = null
     expect(strip()).toBeUndefined()
+  })
+})
+
+describe('the question of a forced receipt with a difference', () => {
+  const outlet: Transfer = { ...transfer, dest: { kind: 'outlet', id: 'o2', name: 'Tujuan' } }
+  const question = (approvalOn: boolean | undefined) => {
+    h.counted = '2'
+    h.approvalOn = approvalOn
+    const form = ReceiveModal({ transfer: outlet, onClose: () => {}, onDone: () => {} })
+    return (find(form, (el) => el.type === ConfirmDialog)!.props as { consequence: string }).consequence
+  }
+
+  it('says the stock comes in now only while stock approval is off', () => {
+    expect(question(true)).toContain('Selisih perlu disetujui orang lain.')
+    expect(question(true)).not.toContain('sekarang')
+    expect(question(undefined)).toContain('Bila persetujuan stok aktif')
+    expect(question(undefined)).not.toContain('sekarang')
+    expect(question(false)).toContain('masuk ke Tujuan sekarang')
   })
 })

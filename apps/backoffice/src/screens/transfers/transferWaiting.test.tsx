@@ -75,6 +75,14 @@ describe('the buttons of a transfer between two outlets', () => {
   })
 })
 
+describe('a transfer of a Retur ke Gudang', () => {
+  it('names nobody to receive it here', () => {
+    user = manager('s', 'o1')
+    transfer = { ...inTransit(), storeReturn: { id: 'sr1', number: 'RTR-1' } as Transfer['storeReturn'] }
+    expect(render()).not.toContain('Menunggu diterima')
+  })
+})
+
 describe('who is told what about a waiting difference', () => {
   const held = () => inTransit({
     id: 'r1', requestedBy: 'counter', createdBy: 'creator', sentBy: 'sender', requestedAt: '2026-12-01T00:00:00Z',

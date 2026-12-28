@@ -7,6 +7,7 @@ const base = (over: Partial<Record<keyof Api, unknown>> = {}) =>
     createProduct: vi.fn(async () => ({ id: 'p1' })),
     updateProduct: vi.fn(async () => ({ id: 'p1' })),
     importCsv: vi.fn(async () => ({})),
+    approveTransferReceive: vi.fn(async () => {}),
     listProducts: vi.fn(async () => ({ data: [], meta: { total: 0, page: 1, limit: 200 } })),
     ...over,
   }) as unknown as Api
@@ -21,6 +22,14 @@ describe('withCatalogueSignal', () => {
     catalogueSignal.onChanged = signal
     const api = withCatalogueSignal(base())
     expect(await api.createProduct({} as never)).toEqual({ id: 'p1' })
+    expect(signal).toHaveBeenCalledTimes(1)
+  })
+
+  it('signals after the approval of a waiting transfer count, which books stock', async () => {
+    const signal = vi.fn()
+    catalogueSignal.onChanged = signal
+    const api = withCatalogueSignal(base())
+    await api.approveTransferReceive('t1', { requestId: 'r1' }, 'k1')
     expect(signal).toHaveBeenCalledTimes(1)
   })
 
