@@ -417,6 +417,25 @@ func TestOutletScopePostgres(t *testing.T) {
 		}
 		line["receivedQty"] = 0
 		want(200, asA, "", "POST", "/transfers/"+id+"/receive", map[string]any{"items": []any{line}, "discrepancyReason": "x"})
+
+		// The number sent is the number booked.
+		five, err := wr.CreateTransfer(ctx, admin, write.TransferCreate{Source: loc(w1), Dest: loc(a),
+			Items: []write.TransferItemInput{{ProductID: prod, VariantSize: "110ml", Qty: 5}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.SendTransfer(ctx, five); err != nil {
+			t.Fatal(err)
+		}
+		stockA := func() string {
+			return str(`SELECT stock::text FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2`, outA, prod)
+		}
+		exec(`UPDATE outlet_variant_stock SET stock=10 WHERE outlet_id=$1`, outA)
+		line["receivedQty"] = 3
+		want(200, asA, "", "POST", "/transfers/"+five+"/receive", map[string]any{"items": []any{line}, "discrepancyReason": "x"})
+		if got := str(`SELECT received_qty::text FROM transfer_items WHERE transfer_id=$1`, five); got != "3" || stockA() != "13" {
+			t.Fatalf("received %s, stock %s", got, stockA())
+		}
 	})
 
 	sub("a send without a key records its sender", func(t *testing.T) {
@@ -471,6 +490,10 @@ func TestOutletScopePostgres(t *testing.T) {
 		want(200, asA, "", "GET", at(view, "warehouse", wh), nil)
 		want(201, asA, "", "POST", at(receive, "outlet", outA), gin)
 		want(200, asA, "", "POST", at(change, "outlet", outA), to(0))
+		want(200, asA, "", "POST", at(change, "outlet", outA), to(42.5))
+		if got := str(`SELECT (qty=42.5)::text FROM ingredient_outlet_stock WHERE outlet_id=$1`, outA); got != "true" {
+			t.Fatal("outlet A ingredient stock is not 42.5")
+		}
 		want(201, asAB, outA, "POST", at(receive, "outlet", outB), gin)
 		ingRefused(403, msgLocationOutOfScope, asA, "GET", at(view, "outlet", outB), nil)
 		ingRefused(403, msgLocationOutOfScope, asA, "POST", at(receive, "outlet", outB), gin)
@@ -527,6 +550,22 @@ func TestOutletScopePostgres(t *testing.T) {
 		want(201, asA, "", "POST", "/ingredient-transfers", map[string]any{"source": loc(a), "dest": loc(c), "items": ingItems})
 		ingRefused(400, msgReceivedQtyRequired, asA, "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, nil))
 		want(200, asA, "", "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, 0))
+
+		// The number sent is the number booked.
+		five, err := wr.CreateIngredientTransfer(ctx, admin, write.IngredientTransferCreate{Source: loc(w1), Dest: loc(a),
+			Items: []write.IngredientTransferItemInput{{IngredientID: ingr, Qty: 5}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.SendIngredientTransfer(ctx, admin, five); err != nil {
+			t.Fatal(err)
+		}
+		exec(`UPDATE ingredient_outlet_stock SET qty=10 WHERE outlet_id=$1`, outA)
+		want(200, asA, "", "POST", "/ingredient-transfers/"+five+"/receive", line(five, 3.5))
+		if got := str(`SELECT (i.received_qty=3.5 AND s.qty=13.5)::text FROM ingredient_transfer_items i, ingredient_outlet_stock s
+			WHERE i.transfer_id=$1 AND s.outlet_id=$2`, five, outA); got != "true" {
+			t.Fatal("ingredient receive did not book 3.5")
+		}
 	})
 
 	sub("ingredient counts follow coverage", func(t *testing.T) {
@@ -567,13 +606,19 @@ func TestOutletScopePostgres(t *testing.T) {
 		want(200, asA, "", "POST", "/ingredient-stock-counts/"+mine+"/start", nil)
 		ingRefused(400, msgCountedRequired, asA, "PUT", "/ingredient-stock-counts/"+mine+"/save", save(mine, nil))
 		want(200, asA, "", "PUT", "/ingredient-stock-counts/"+mine+"/save", save(mine, 0))
+		want(200, asA, "", "PUT", "/ingredient-stock-counts/"+mine+"/save", save(mine, 7.5))
 		want(200, asA, "", "POST", "/ingredient-stock-counts/"+mine+"/complete", nil)
+		if got := str(`SELECT (i.counted=7.5 AND s.qty=7.5)::text FROM ingredient_stock_count_items i, ingredient_outlet_stock s
+			WHERE i.stock_count_id=$1 AND s.outlet_id=$2`, mine, outA); got != "true" {
+			t.Fatal("ingredient count did not book 7.5")
+		}
 		want(200, asA, "", "POST", "/ingredient-stock-counts/"+shared+"/cancel", nil)
 	})
 
 	sub("overviews list only covered outlets", func(t *testing.T) {
 		exec(`UPDATE outlet_variant_stock SET stock=CASE outlet_id WHEN $1 THEN 1 WHEN $2 THEN 20 ELSE 300 END`, outA, outB)
 		exec(`UPDATE warehouse_variant_stock SET stock=CASE warehouse_id WHEN $1 THEN 4000 ELSE 50000 END`, wh)
+		exec(`UPDATE ingredient_outlet_stock SET qty=1`) // whole numbers: the ingredient names are read as the product type
 		view := func(tok, path string) (names string, total float64) {
 			t.Helper()
 			out := want(200, tok, "", "GET", path, nil)
