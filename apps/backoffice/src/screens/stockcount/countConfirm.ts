@@ -37,7 +37,7 @@ export function startCountConfirm(name: string, outlet = true): ConfirmOptions {
     : ''
   return {
     title: `Mulai opname ${name}?`,
-    consequence: `Stok sistem saat ini dibekukan sebagai acuan. Stok tidak berubah sampai opname diselesaikan.${tablets}`,
+    consequence: `Stok sistem saat ini dibekukan sebagai acuan. Stok tidak berubah sampai opname diselesaikan. Hitung rak setelah opname dimulai, bukan sebelumnya.${tablets}`,
     confirmLabel: 'Mulai opname',
   }
 }

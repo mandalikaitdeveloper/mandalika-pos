@@ -4,7 +4,7 @@ import type { GoLiveCheck } from '@mandalika/api'
 export const GO_LIVE_CHECKLIST: readonly string[] = [
   'POS: outlet tidak punya penjualan uji atau pergerakan stok yang tidak boleh sampai ke ERP. Bila ada, bersihkan sebelum langkah 3.',
   'Admin ERP: nol-kan stok barang jadi outlet (impor QTY 0) dan hubungkan outlet ke klien POS ("Outlet stok").',
-  'Staf outlet: pastikan semua tablet sudah mengirim penjualannya, hitung rak, buat Stok Opname jenis Go-live, ajukan; supervisor menyetujui.',
+  'Staf outlet: pastikan semua tablet sudah mengirim penjualannya, buat Stok Opname jenis Go-live, tekan Mulai, baru hitung rak, ajukan; supervisor menyetujui.',
   'Cek outbox ERP outlet (semua terkirim), lalu bandingkan stok ERP per produk dengan stok POS.',
   'Mulai berjualan.',
 ]

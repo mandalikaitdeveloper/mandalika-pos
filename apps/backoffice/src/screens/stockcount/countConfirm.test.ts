@@ -56,6 +56,11 @@ describe('sales and the count', () => {
 })
 
 describe('start and cancel copy', () => {
+  it('says to count the shelf only after the start, outlet and warehouse alike', () => {
+    for (const outlet of [true, false]) {
+      expect(startCountConfirm('X', outlet).consequence).toContain('Hitung rak setelah opname dimulai, bukan sebelumnya.')
+    }
+  })
   it('start changes no stock, cancel is a danger action with its own back word', () => {
     expect(startCountConfirm('X').consequence).toContain('Stok tidak berubah')
     const running = cancelCountConfirm('X', 'in_progress')

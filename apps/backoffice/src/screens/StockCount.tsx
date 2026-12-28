@@ -458,7 +458,7 @@ export default function StockCount() {
       <ListTitle
         className="px-0 py-0"
         title="Opname Produk"
-        description="Kirim dulu semua penjualan dari tablet, baru hitung. Selisih diterapkan ke stok saat opname selesai."
+        description="Kirim dulu semua penjualan dari tablet, tekan Mulai, baru hitung rak. Selisih diterapkan ke stok saat opname selesai."
         actions={
           <>
             <ImportExportMenu

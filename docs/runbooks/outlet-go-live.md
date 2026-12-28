@@ -12,8 +12,9 @@ completes, the POS sends it to the company ERP as `opening`, once per outlet.
    go-live count's warning shows what is there.
 2. ERP admin: zero the outlet's FG stock (QTY 0 import) and assign the outlet to the POS client
    ("Outlet stok").
-3. Outlet staff: make sure every tablet has sent its sales -> shelf count -> Stok Opname type Go-live -> submit ->
-   supervisor approves. The server cannot see what a tablet still holds, so check each tablet. When typing or
+3. Outlet staff: make sure every tablet has sent its sales -> create a Stok Opname type Go-live -> press Mulai ->
+   count the shelf -> submit -> supervisor approves. Count only after Mulai: stock that moves between a shelf count and
+   Mulai is not asked about. The server cannot see what a tablet still holds, so check each tablet. When typing or
    uploading a count, answer the question about lines whose stock moved; afterwards look for lines marked for a
    recount (sales that arrived too late for the count).
 4. Check the ERP outbox for that outlet (all delivered; a dead row needs a manual Retry in the ERP outbox
