@@ -61,6 +61,10 @@ func (h *Handlers) CreateIngredientLocationGoodsReceipt(w http.ResponseWriter, r
 		httpx.Err(w, http.StatusBadRequest, "kind ('outlet'/'warehouse') dan id wajib")
 		return
 	}
+	if !locationInScope(r, kind, locID) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
+		return
+	}
 	type body struct {
 		Supplier string                             `json:"supplier"`
 		Note     string                             `json:"note"`
@@ -88,13 +92,21 @@ func (h *Handlers) AdjustIngredientLocationStock(w http.ResponseWriter, r *http.
 		httpx.Err(w, http.StatusBadRequest, "kind ('outlet'/'warehouse') dan id wajib")
 		return
 	}
+	if !locationInScope(r, kind, locID) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
+		return
+	}
 	type body struct {
-		IngredientID string  `json:"ingredientId"`
-		NewQty       float64 `json:"newQty"`
-		Reason       string  `json:"reason"`
+		IngredientID string   `json:"ingredientId"`
+		NewQty       *float64 `json:"newQty"` // must be present; 0 is a number
+		Reason       string   `json:"reason"`
 	}
 	b, ok := decodeWrite[body](w, r)
 	if !ok {
+		return
+	}
+	if b.NewQty == nil {
+		httpx.Err(w, http.StatusBadRequest, msgNewQtyRequired)
 		return
 	}
 	c, _ := h.caller(r)
@@ -102,7 +114,7 @@ func (h *Handlers) AdjustIngredientLocationStock(w http.ResponseWriter, r *http.
 		LocKind:      kind,
 		LocID:        locID,
 		IngredientID: b.IngredientID,
-		NewQty:       b.NewQty,
+		NewQty:       *b.NewQty,
 		Reason:       b.Reason,
 	}
 	h.mutated(w, r, h.Write.AdjustIngredientStock(r.Context(), c.userID, in))
@@ -112,6 +124,10 @@ func (h *Handlers) IngredientLocationStock(w http.ResponseWriter, r *http.Reques
 	kind, locID, ok := locTarget(r)
 	if !ok {
 		httpx.Err(w, http.StatusBadRequest, "kind ('outlet'/'warehouse') dan id wajib")
+		return
+	}
+	if !locationInScope(r, kind, locID) {
+		httpx.Err(w, http.StatusForbidden, msgLocationOutOfScope)
 		return
 	}
 	rows, err := h.Repo.IngredientLocationStock(r.Context(), kind, locID)

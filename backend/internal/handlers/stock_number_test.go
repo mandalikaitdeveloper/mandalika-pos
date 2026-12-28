@@ -20,6 +20,7 @@ func TestStockWriteNeedsNumber(t *testing.T) {
 		message string
 	}{
 		{"adjust", h.AdjustLocationStock, "?kind=warehouse&id=" + covA, msgNewQtyRequired},
+		{"ingredient adjust", h.AdjustIngredientLocationStock, "?kind=warehouse&id=" + covA, msgNewQtyRequired},
 		{"adjustment request", h.CreateAdjustmentRequest, "", msgNewQtyRequired},
 	} {
 		for _, body := range []string{`{"locationType":"warehouse","locationId":"` + covA + `"}`, `{"locationType":"warehouse","newQty":null}`} {

@@ -36,6 +36,7 @@ const (
 	msgTransferOutOfScope    = "Transfer ini di luar outlet yang Anda kelola."
 	msgWarehouseTransferWide = "Transfer antar gudang hanya untuk admin atau Manajer Semua Outlet."
 	msgReceivedQtyRequired   = "Jumlah diterima wajib diisi untuk setiap baris."
+	msgCountedRequired       = "Jumlah dihitung wajib diisi untuk setiap baris."
 )
 
 var errKeyRequired = errors.New(msgIdempotencyKeyRequired)

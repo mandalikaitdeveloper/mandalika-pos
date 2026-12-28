@@ -12,7 +12,7 @@ func TestMoreListStatementsHaveNoWindowCount(t *testing.T) {
 	elSQL, elArgs := errorLogsPageSQL("o1", "sync", "2026-01-01", "2026-02-01", 2, 25)
 	dcSQL, dcArgs := dupCandidatesPageSQL("pending", 1, 1)
 	grSQL, grArgs := goodsReceiptsPageSQL("(gr.created_at >= $1)", []any{"2026-01-01"}, 3, 10)
-	itSQL, itArgs := ingredientTransfersPageSQL(1, 50, "sent", "2026-01-01", "2026-02-01", "outlet", "x")
+	itSQL, itArgs := ingredientTransfersPageSQL(OutletLimit{}, 1, 50, "sent", "2026-01-01", "2026-02-01", "outlet", "x")
 	cases := []struct {
 		name, sql, idKey string
 		args             int

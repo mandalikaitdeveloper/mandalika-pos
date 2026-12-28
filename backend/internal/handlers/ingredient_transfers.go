@@ -22,7 +22,7 @@ func (h *Handlers) IngredientTransfers(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "locKind harus outlet atau warehouse")
 		return
 	}
-	rows, total, err := h.Repo.IngredientTransfers(r.Context(), p, l, status, from, to, locKind, locID)
+	rows, total, err := h.Repo.IngredientTransfers(r.Context(), outletLimit(r), p, l, status, from, to, locKind, locID)
 	if err != nil {
 		writeErr(w, r, 500, err)
 		return
@@ -30,7 +30,25 @@ func (h *Handlers) IngredientTransfers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.IngredientTransferListResponse{Data: rows, Meta: *meta(total, p, l)})
 }
 
+// ingredientTransferAllowed is transferAllowed for the ingredient transfers. There is no
+// request exception: a Permintaan Barang carries products only.
+func (h *Handlers) ingredientTransferAllowed(w http.ResponseWriter, r *http.Request) bool {
+	ends, err := h.Repo.IngredientTransferEnds(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, r, 0, err)
+		return false
+	}
+	if transferReachable(r, ends.SourceOutletID, ends.DestOutletID) {
+		return true
+	}
+	writeTransferRefused(w, ends.SourceOutletID == "" && ends.DestOutletID == "")
+	return false
+}
+
 func (h *Handlers) IngredientTransfer(w http.ResponseWriter, r *http.Request) {
+	if !h.ingredientTransferAllowed(w, r) {
+		return
+	}
 	t, err := h.Repo.IngredientTransfer(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, r, http.StatusBadRequest, err)
@@ -46,20 +64,50 @@ func (h *Handlers) CreateIngredientTransfer(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
+	if src, dst := outletOfLoc(in.Source), outletOfLoc(in.Dest); !transferReachable(r, src, dst) {
+		writeTransferRefused(w, in.Source.Kind == "warehouse" && in.Dest.Kind == "warehouse")
+		return
+	}
 	c, _ := h.caller(r)
 	id, err := h.Write.CreateIngredientTransfer(r.Context(), c.userID, in)
 	h.created(w, r, id, err)
 }
 
 func (h *Handlers) SendIngredientTransfer(w http.ResponseWriter, r *http.Request) {
+	if !h.ingredientTransferAllowed(w, r) {
+		return
+	}
 	c, _ := h.caller(r)
 	h.mutated(w, r, h.Write.SendIngredientTransfer(r.Context(), c.userID, chi.URLParam(r, "id")))
 }
 
+// ingredientTransferReceiveBody is write.IngredientTransferReceive with a receivedQty that
+// must be present on every listed line.
+type ingredientTransferReceiveBody struct {
+	Items []struct {
+		write.IngredientTransferReceiveItem
+		ReceivedQty *float64 `json:"receivedQty"`
+	} `json:"items"`
+	DiscrepancyReason string `json:"discrepancyReason"`
+}
+
 func (h *Handlers) ReceiveIngredientTransfer(w http.ResponseWriter, r *http.Request) {
-	in, ok := decodeWrite[write.IngredientTransferReceive](w, r)
+	if !h.ingredientTransferAllowed(w, r) {
+		return
+	}
+	body, ok := decodeWrite[ingredientTransferReceiveBody](w, r)
 	if !ok {
 		return
+	}
+	in := write.IngredientTransferReceive{DiscrepancyReason: body.DiscrepancyReason}
+	for _, line := range body.Items {
+		if line.ReceivedQty == nil {
+			httpx.Err(w, http.StatusBadRequest, msgReceivedQtyRequired)
+			return
+		}
+		item := line.IngredientTransferReceiveItem
+		item.ReceivedQty = *line.ReceivedQty
+		in.Items = append(in.Items, item)
 	}
 	c, _ := h.caller(r)
 	h.mutated(w, r, h.Write.ReceiveIngredientTransfer(r.Context(), c.userID, chi.URLParam(r, "id"), in))
@@ -70,6 +118,9 @@ type ingredientTransferCancelBody struct {
 }
 
 func (h *Handlers) CancelIngredientTransfer(w http.ResponseWriter, r *http.Request) {
+	if !h.ingredientTransferAllowed(w, r) {
+		return
+	}
 	in, ok := decodeWrite[ingredientTransferCancelBody](w, r)
 	if !ok {
 		return

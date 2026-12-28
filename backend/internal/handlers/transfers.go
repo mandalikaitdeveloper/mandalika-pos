@@ -41,6 +41,14 @@ func transferReachable(r *http.Request, srcOutlet, dstOutlet string) bool {
 	return auth.CatalogueWide(r.Context()) || cov.Covers(srcOutlet) || cov.Covers(dstOutlet)
 }
 
+// outletOfLoc is the outlet id of one side of a new transfer, "" for any other kind.
+func outletOfLoc(l write.TransferLoc) string {
+	if l.Kind == "outlet" {
+		return l.ID
+	}
+	return ""
+}
+
 func writeTransferRefused(w http.ResponseWriter, warehousesOnly bool) {
 	if warehousesOnly {
 		httpx.Err(w, http.StatusForbidden, msgWarehouseTransferWide)
@@ -104,13 +112,7 @@ func (h *Handlers) CreateTransfer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	outletOf := func(l write.TransferLoc) string {
-		if l.Kind == "outlet" {
-			return l.ID
-		}
-		return ""
-	}
-	if !transferReachable(r, outletOf(body.Source), outletOf(body.Dest)) {
+	if !transferReachable(r, outletOfLoc(body.Source), outletOfLoc(body.Dest)) {
 		writeTransferRefused(w, body.Source.Kind == "warehouse" && body.Dest.Kind == "warehouse")
 		return
 	}

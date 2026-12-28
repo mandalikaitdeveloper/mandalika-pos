@@ -109,6 +109,22 @@ func TestOutletScopePostgres(t *testing.T) {
 		r.Post("/transfers/{id}/send", h.SendTransfer)
 		r.Post("/transfers/{id}/receive", h.ReceiveTransfer)
 		r.Post("/transfers/{id}/cancel", h.CancelTransfer)
+		r.Get("/inventory/ingredient-location-stock", h.IngredientLocationStock)
+		r.Post("/inventory/ingredient-goods-receipt", h.CreateIngredientLocationGoodsReceipt)
+		r.Post("/inventory/ingredient-adjust", h.AdjustIngredientLocationStock)
+		r.Get("/ingredient-transfers", h.IngredientTransfers)
+		r.Get("/ingredient-transfers/{id}", h.IngredientTransfer)
+		r.Post("/ingredient-transfers", h.CreateIngredientTransfer)
+		r.Post("/ingredient-transfers/{id}/send", h.SendIngredientTransfer)
+		r.Post("/ingredient-transfers/{id}/receive", h.ReceiveIngredientTransfer)
+		r.Post("/ingredient-transfers/{id}/cancel", h.CancelIngredientTransfer)
+		r.Get("/ingredient-stock-counts", h.IngredientStockCounts)
+		r.Get("/ingredient-stock-counts/{id}", h.IngredientStockCount)
+		r.Post("/ingredient-stock-counts", h.CreateIngredientStockCount)
+		r.Post("/ingredient-stock-counts/{id}/start", h.StartIngredientStockCount)
+		r.Put("/ingredient-stock-counts/{id}/save", h.SaveIngredientStockCount)
+		r.Post("/ingredient-stock-counts/{id}/complete", h.CompleteIngredientStockCount)
+		r.Post("/ingredient-stock-counts/{id}/cancel", h.CancelIngredientStockCount)
 		r.Get("/inventory/movement-summary", h.MovementSummary)
 		r.Get("/inventory/overview", h.InventoryOverview)
 		r.Get("/inventory/ingredient-overview", h.IngredientOverview)
@@ -382,6 +398,148 @@ func TestOutletScopePostgres(t *testing.T) {
 		if got := str(`SELECT DISTINCT coalesce(actor,'') FROM stock_movements WHERE ref_id=$1`, id); got != mgrA {
 			t.Fatalf("actor = %q", got)
 		}
+	})
+
+	const ingr = "00000000-0000-4000-8e00-0000000000e1"
+	exec(`INSERT INTO ingredients(id,name,unit) VALUES($1,'OSC bahan','ml')`, ingr)
+	for _, o := range []string{outA, outB, outC} {
+		exec(`INSERT INTO ingredient_outlet_stock(ingredient_id,outlet_id,qty) VALUES($1,$2,100)`, ingr, o)
+	}
+	exec(`INSERT INTO ingredient_warehouse_stock(ingredient_id,warehouse_id,qty) VALUES($1,$2,100)`, ingr, wh)
+	// ingState is every ingredient number and document status: a refusal must leave it.
+	ingState := func() string {
+		cur.Helper()
+		return str(`SELECT concat_ws('|',
+		  (SELECT string_agg(outlet_id::text||'='||qty, ',' ORDER BY outlet_id) FROM ingredient_outlet_stock),
+		  (SELECT string_agg(warehouse_id::text||'='||qty, ',' ORDER BY warehouse_id) FROM ingredient_warehouse_stock),
+		  (SELECT count(*) FROM ingredient_goods_receipts),
+		  (SELECT string_agg(status, ',' ORDER BY id) FROM ingredient_transfers),
+		  (SELECT string_agg(status, ',' ORDER BY id) FROM ingredient_stock_counts),
+		  (SELECT string_agg(coalesce(counted::text,'-'), ',' ORDER BY id) FROM ingredient_stock_count_items))`)
+	}
+	ingRefused := func(status int, message, tok, method, path string, body any) {
+		cur.Helper()
+		before := ingState()
+		if out := want(status, tok, "", method, path, body); !strings.Contains(out, message) {
+			cur.Fatalf("%s %s: %s", method, path, out)
+		}
+		if after := ingState(); after != before {
+			cur.Fatalf("%s %s changed: %s -> %s", method, path, before, after)
+		}
+	}
+
+	sub("ingredient stock follows coverage", func(t *testing.T) {
+		const (
+			view    = "/inventory/ingredient-location-stock"
+			receive = "/inventory/ingredient-goods-receipt"
+			change  = "/inventory/ingredient-adjust"
+		)
+		gin := map[string]any{"items": []any{map[string]any{"ingredientId": ingr, "qty": 1}}}
+		to := func(qty any) map[string]any {
+			return map[string]any{"ingredientId": ingr, "newQty": qty, "reason": "osc"}
+		}
+		want(200, asA, "", "GET", at(view, "outlet", outA), nil)
+		want(200, asA, "", "GET", at(view, "warehouse", wh), nil)
+		want(201, asA, "", "POST", at(receive, "outlet", outA), gin)
+		want(200, asA, "", "POST", at(change, "outlet", outA), to(0))
+		want(201, asAB, outA, "POST", at(receive, "outlet", outB), gin)
+		ingRefused(403, msgLocationOutOfScope, asA, "GET", at(view, "outlet", outB), nil)
+		ingRefused(403, msgLocationOutOfScope, asA, "POST", at(receive, "outlet", outB), gin)
+		ingRefused(403, msgLocationOutOfScope, asA, "POST", at(change, "outlet", outB), to(1))
+		ingRefused(400, msgNewQtyRequired, asA, "POST", at(change, "outlet", outA), map[string]any{"ingredientId": ingr, "reason": "osc"})
+		ingRefused(400, msgNewQtyRequired, asA, "POST", at(change, "outlet", outA), to(nil))
+	})
+
+	ingItems := []write.IngredientTransferItemInput{{IngredientID: ingr, Qty: 1}}
+	ingTransfer := func(src, dst end, sent bool) string {
+		cur.Helper()
+		id, err := wr.CreateIngredientTransfer(ctx, admin, write.IngredientTransferCreate{Source: loc(src), Dest: loc(dst), Items: ingItems})
+		if err != nil {
+			cur.Fatal(err)
+		}
+		if sent {
+			if err := wr.SendIngredientTransfer(ctx, admin, id); err != nil {
+				cur.Fatal(err)
+			}
+		}
+		return id
+	}
+	line := func(id string, qty any) map[string]any {
+		cur.Helper()
+		item := map[string]any{"itemId": str(`SELECT id::text FROM ingredient_transfer_items WHERE transfer_id=$1`, id)}
+		if qty != nil {
+			item["receivedQty"] = qty
+		}
+		return map[string]any{"items": []any{item}, "discrepancyReason": "osc"}
+	}
+
+	sub("ingredient transfers need a covered side", func(t *testing.T) {
+		exec(`UPDATE ingredient_outlet_stock SET qty=1000`)
+		exec(`UPDATE ingredient_warehouse_stock SET qty=1000`)
+		mine, other := ingTransfer(a, b, true), ingTransfer(b, c, true)
+		draft, otherDraft := ingTransfer(w1, a, false), ingTransfer(w1, c, false)
+		out := want(200, asA, "", "GET", "/ingredient-transfers?limit=200", nil)
+		var v api.IngredientTransferListResponse
+		if err := json.Unmarshal([]byte(out), &v); err != nil || v.Meta.Total != 2 || len(v.Data) != 2 ||
+			strings.Contains(out, other) || strings.Contains(out, otherDraft) {
+			t.Fatalf("list: %v %s", err, out)
+		}
+		ingRefused(403, msgTransferOutOfScope, asA, "GET", "/ingredient-transfers/"+other, nil)
+		ingRefused(403, msgTransferOutOfScope, asA, "POST", "/ingredient-transfers/"+otherDraft+"/send", nil)
+		ingRefused(403, msgTransferOutOfScope, asA, "POST", "/ingredient-transfers/"+other+"/receive", line(other, 1))
+		ingRefused(403, msgTransferOutOfScope, asA, "POST", "/ingredient-transfers/"+other+"/cancel", map[string]any{"reason": "osc"})
+		ingRefused(403, msgTransferOutOfScope, asA, "POST", "/ingredient-transfers",
+			map[string]any{"source": loc(b), "dest": loc(c), "items": ingItems})
+		ingRefused(403, msgWarehouseTransferWide, asA, "POST", "/ingredient-transfers",
+			map[string]any{"source": loc(w1), "dest": loc(w2), "items": ingItems})
+		want(200, asA, "", "GET", "/ingredient-transfers/"+mine, nil)
+		want(200, asA, "", "POST", "/ingredient-transfers/"+draft+"/send", nil)
+		want(200, asA, "", "POST", "/ingredient-transfers/"+draft+"/cancel", map[string]any{"reason": "osc"})
+		want(201, asA, "", "POST", "/ingredient-transfers", map[string]any{"source": loc(a), "dest": loc(c), "items": ingItems})
+		ingRefused(400, msgReceivedQtyRequired, asA, "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, nil))
+		want(200, asA, "", "POST", "/ingredient-transfers/"+mine+"/receive", line(mine, 0))
+	})
+
+	sub("ingredient counts follow coverage", func(t *testing.T) {
+		newCount := func(e end) string {
+			cur.Helper()
+			id, err := wr.CreateIngredientStockCount(ctx, admin, write.IngredientStockCount{Name: "osc", LocKind: e.kind, LocID: e.id})
+			if err != nil {
+				cur.Fatal(err)
+			}
+			return id
+		}
+		create := func(e end) map[string]any { return map[string]any{"name": "osc", "location": loc(e)} }
+		mine, other, shared := newCount(a), newCount(b), newCount(w1)
+		out := want(200, asA, "", "GET", "/ingredient-stock-counts?limit=200", nil)
+		var v api.IngredientStockCountListResponse
+		if err := json.Unmarshal([]byte(out), &v); err != nil || v.Meta.Total != 2 || len(v.Data) != 2 || strings.Contains(out, other) {
+			t.Fatalf("list: %v %s", err, out)
+		}
+		if err := wr.StartIngredientStockCount(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+		save := func(id string, counted any) map[string]any {
+			cur.Helper()
+			item := map[string]any{"itemId": str(`SELECT id::text FROM ingredient_stock_count_items WHERE stock_count_id=$1`, id)}
+			if counted != nil {
+				item["counted"] = counted
+			}
+			return map[string]any{"items": []any{item}}
+		}
+		ingRefused(403, msgLocationOutOfScope, asA, "POST", "/ingredient-stock-counts", create(b))
+		ingRefused(403, msgLocationOutOfScope, asA, "GET", "/ingredient-stock-counts/"+other, nil)
+		ingRefused(403, msgLocationOutOfScope, asA, "POST", "/ingredient-stock-counts/"+other+"/start", nil)
+		ingRefused(403, msgLocationOutOfScope, asA, "PUT", "/ingredient-stock-counts/"+other+"/save", save(other, 5))
+		ingRefused(403, msgLocationOutOfScope, asA, "POST", "/ingredient-stock-counts/"+other+"/complete", nil)
+		ingRefused(403, msgLocationOutOfScope, asA, "POST", "/ingredient-stock-counts/"+other+"/cancel", nil)
+		want(201, asA, "", "POST", "/ingredient-stock-counts", create(a))
+		want(200, asA, "", "GET", "/ingredient-stock-counts/"+shared, nil)
+		want(200, asA, "", "POST", "/ingredient-stock-counts/"+mine+"/start", nil)
+		ingRefused(400, msgCountedRequired, asA, "PUT", "/ingredient-stock-counts/"+mine+"/save", save(mine, nil))
+		want(200, asA, "", "PUT", "/ingredient-stock-counts/"+mine+"/save", save(mine, 0))
+		want(200, asA, "", "POST", "/ingredient-stock-counts/"+mine+"/complete", nil)
+		want(200, asA, "", "POST", "/ingredient-stock-counts/"+shared+"/cancel", nil)
 	})
 
 	sub("overviews list only covered outlets", func(t *testing.T) {

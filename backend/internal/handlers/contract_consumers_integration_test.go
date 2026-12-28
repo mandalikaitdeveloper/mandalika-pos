@@ -74,7 +74,7 @@ func qualifyContractConsumers(t *testing.T, ctx context.Context, pool *pgxpool.P
 		if _, err := v.ReceiverLetterhead.Get(); err != nil {
 			t.Fatal(err)
 		}
-		rows, total, err := repo.IngredientTransfers(ctx, 1, 50, "completed", "", "", "warehouse", source)
+		rows, total, err := repo.IngredientTransfers(ctx, read.OutletLimit{}, 1, 50, "completed", "", "", "warehouse", source)
 		if err != nil || total != 1 || len(rows) != 1 {
 			t.Fatal("list", err, total)
 		}

@@ -9,6 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mandalika/pos-backend/internal/auth"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -33,8 +35,13 @@ func slIngredientCountCancel(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	      ON CONFLICT (warehouse_id,ingredient_id) DO UPDATE SET qty=10`, wh, ingID)
 
 	repo := write.New(pool)
-	h := &Handlers{Write: repo}
+	h := &Handlers{Repo: read.New(pool), Write: repo}
 	router := chi.NewRouter()
+	router.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auth.CtxRole, "admin")))
+		})
+	})
 	router.Post("/ingredient-stock-counts/{id}/cancel", h.CancelIngredientStockCount)
 	cancelHTTP := func(id string) int {
 		w := httptest.NewRecorder()

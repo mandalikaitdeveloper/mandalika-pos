@@ -2,7 +2,10 @@ package read
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/api"
 )
@@ -49,18 +52,23 @@ const ingTransferFrom = `FROM ingredient_transfers t
   LEFT JOIN warehouses dw  ON dw.id  = t.dest_warehouse_id`
 
 // IngredientTransfers lists ingredient transfers newest-first with optional filters:
-// status, date range, and location (any side — source OR dest).
-func (r *Repo) IngredientTransfers(ctx context.Context, page, limit int, status, from, to, locKind, locID string) ([]api.IngredientTransfer, int, error) {
-	sql, args := ingredientTransfersPageSQL(page, limit, status, from, to, locKind, locID)
+// status, date range, and location (any side — source OR dest). lim keeps those with a side
+// in one of its outlets.
+func (r *Repo) IngredientTransfers(ctx context.Context, lim OutletLimit, page, limit int, status, from, to, locKind, locID string) ([]api.IngredientTransfer, int, error) {
+	sql, args := ingredientTransfersPageSQL(lim, page, limit, status, from, to, locKind, locID)
 	return pagedCountJSON[api.IngredientTransfer](ctx, r.Pool, sql, args...)
 }
 
 // ingredientTransfersPageSQL builds the id-first statement (see orderPageSQL): the items JSON is
 // built only for the page's rows, and the total comes from the same statement. The count and
 // the page ids read ingredient_transfers alone (the location joins are 1:1 lookups).
-func ingredientTransfersPageSQL(page, limit int, status, from, to, locKind, locID string) (string, []any) {
+func ingredientTransfersPageSQL(lim OutletLimit, page, limit int, status, from, to, locKind, locID string) (string, []any) {
 	where := "WHERE 1=1"
 	args := []any{}
+	if lim.On {
+		args = append(args, lim.IDs)
+		where += " AND (t.source_outlet_id = ANY($1::uuid[]) OR t.dest_outlet_id = ANY($1::uuid[]))"
+	}
 	if status != "" {
 		args = append(args, status)
 		where += fmt.Sprintf(" AND t.status=$%d", len(args))
@@ -148,4 +156,15 @@ func (r *Repo) IngredientTransfer(ctx context.Context, id string) (api.Ingredien
       LEFT JOIN warehouses dw  ON dw.id  = t.dest_warehouse_id
       LEFT JOIN s ON true`
 	return oneJSON[api.IngredientTransfer](ctx, r.Pool, sql, id)
+}
+
+// IngredientTransferEnds is TransferEnds for one ingredient transfer.
+func (r *Repo) IngredientTransferEnds(ctx context.Context, id string) (TransferEnds, error) {
+	var e TransferEnds
+	err := r.Pool.QueryRow(ctx, `SELECT COALESCE(source_outlet_id::text,''), COALESCE(dest_outlet_id::text,'')
+		FROM ingredient_transfers WHERE id=$1`, id).Scan(&e.SourceOutletID, &e.DestOutletID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, ErrNotFound
+	}
+	return e, err
 }
