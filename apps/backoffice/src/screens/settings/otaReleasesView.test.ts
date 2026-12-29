@@ -7,20 +7,21 @@ import {
 const rel = (over: Partial<OtaRelease> = {}): OtaRelease => ({
   id: 'r1', version: '2.34.0', nativeVersionCode: 14, status: 'pilot', releaseType: 'test', size: 1, checksum: 'a'.repeat(64),
   commitSha: 'b'.repeat(40), createdAt: '2026-12-29T01:00:00Z', createdByName: 'Admin', openedAt: null, openedByName: null,
-  withdrawnAt: null, withdrawnByName: null, ...over,
+  withdrawnAt: null, withdrawnByName: null, nextOpenVersion: null, nextPilotVersion: null, ...over,
 })
 
 describe('otaReleasesView', () => {
   it('names every status with its own tone', () => {
     expect(Object.values(STATUS).map((s) => `${s.label}:${s.tone}`)).toEqual([
-      'Uji di outlet pilot:warning', 'Semua tablet:success', 'Tergantikan:neutral', 'Ditarik:danger',
+      'Uji di outlet pilot:warning', 'Semua tablet:success', 'Tergantikan:neutral', 'Ditarik:danger', 'Tidak ditawarkan:neutral',
     ])
   })
 
-  it('offers open and withdraw on a pilot release, withdraw only on an open one, nothing else', () => {
+  it('offers open and withdraw on a pilot release, withdraw on every other one that is not withdrawn', () => {
     expect(releaseActions('pilot')).toEqual(['open', 'withdraw'])
     expect(releaseActions('open')).toEqual(['withdraw'])
-    expect(releaseActions('replaced')).toEqual([])
+    expect(releaseActions('replaced')).toEqual(['withdraw'])
+    expect(releaseActions('unavailable')).toEqual(['withdraw'])
     expect(releaseActions('withdrawn')).toEqual([])
   })
 
@@ -39,11 +40,28 @@ describe('otaReleasesView', () => {
   })
 
   it('says what withdrawing does not do', () => {
-    expect(withdrawQuestion(rel())).toEqual({
+    expect(withdrawQuestion(rel({ nextPilotVersion: '2.33.0' }), 'BSD')).toEqual({
       title: 'Tarik versi 2.34.0?',
-      consequence: 'Versi ini tidak ditawarkan lagi. Tablet yang sudah mengunduhnya tetap memakainya sampai rilis berikutnya. Nomor versi ini tidak bisa dipakai lagi.',
+      consequence: 'Versi ini tidak ditawarkan lagi. Sebagai gantinya, tablet di BSD ditawari versi 2.33.0. Tablet yang sudah mengunduhnya tetap memakainya sampai rilis berikutnya. Nomor versi ini tidak bisa dipakai lagi.',
       confirmLabel: 'Tarik rilis',
     })
+  })
+
+  it('names what tablets are offered in place of the withdrawn release', () => {
+    const said = (over: Partial<OtaRelease>, pilot: string | null = 'BSD') => withdrawQuestion(rel(over), pilot).consequence
+    const open = { status: 'open' as const, nextOpenVersion: '2.32.0', nextPilotVersion: '2.32.0' }
+    expect(said(open)).toContain('Sebagai gantinya, semua tablet dengan APK 14 ditawari versi 2.32.0.')
+    expect(said(open)).not.toContain('di BSD')
+    expect(said({ ...open, nextPilotVersion: '2.33.0' })).toContain('versi 2.32.0. Tablet di BSD ditawari versi 2.33.0.')
+    expect(said({ ...open, nextPilotVersion: '2.33.0' }, null)).not.toContain('2.33.0')
+    expect(said({ status: 'open' })).toContain('Tidak ada rilis pengganti untuk semua tablet dengan APK 14.')
+    expect(said({})).toContain('Tidak ada rilis pengganti untuk tablet di BSD.')
+    expect(said({ nextPilotVersion: '2.33.0' }, null)).toContain('Outlet pilot belum dipilih, jadi tawaran ke tablet tidak berubah.')
+    for (const status of ['replaced', 'unavailable'] as const) {
+      const text = said({ status, nextOpenVersion: '2.35.0', nextPilotVersion: '2.35.0' })
+      expect(text).toContain('Versi ini sedang tidak ditawarkan')
+      expect(text).not.toContain('2.35.0')
+    }
   })
 
   it('asks before a running pilot reaches another outlet, naming every pilot version', () => {

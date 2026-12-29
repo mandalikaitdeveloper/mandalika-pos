@@ -57,7 +57,7 @@ describe('TabletPosSection', () => {
       dev({ deviceId: 'd2', code: 'T2', appVersion: '99.0.0', latestVersion: null }),
     ])
     const html = renderToStaticMarkup(<TabletPosSection />)
-    expect(html).toContain('Rilis uji 2.34.0: baru sampai setelah aplikasinya mengirim outlet')
+    expect(html).toContain('Rilis uji 2.34.0, khusus outlet pilot. Aplikasi lama yang belum mengirim outlet menunggu sampai rilis dibuka untuk semua.')
     expect(html).toContain('Versi ini sudah ditarik. Belum ada pengganti.')
   })
 

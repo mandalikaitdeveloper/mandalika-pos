@@ -31,13 +31,18 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   const pilotOutlet = { ...outlet, id: '00000000-0000-4000-8f6a-0000000000a2', name: 'MV Pilot Dua', code: 'P2' }
   let twoOutlets = false
   let withdrawnTablet = false
-  const release = (id: string, version: string, status: string) => ({ id, version, nativeVersionCode: 14, status, releaseType: 'test',
+  const release = (id: string, version: string, status: string, next: string | null = null) => ({ nextOpenVersion: next, nextPilotVersion: next, id, version, nativeVersionCode: 14, status, releaseType: 'test',
     size: 1000, checksum: 'e33990cbfdf31e2826600a32b982739980c305c8ae009aada61eb653b0480c13', commitSha: '1d1896e9f581b92c5c38265dc097cf5d9ef27163',
     createdAt: '2026-12-15T18:00:00Z', createdByName: 'MV Admin', openedAt: null, openedByName: null, withdrawnAt: null, withdrawnByName: null })
-  const releases = [release('r-pilot', '2.30.0', 'pilot'), release('r-open', '2.29.0', 'open'),
+  const releases = [release('r-pilot', '2.30.0', 'pilot', '2.29.0'), release('r-open', '2.29.0', 'open', '2.28.0'),
     release('r-replaced', '2.28.0', 'replaced'), release('r-withdrawn', '2.27.0', 'withdrawn')]
   const releaseWrites: string[] = []
-  const releaseList = () => ({ data: { bucket: 'mv-bucket', pilotOutletId: OUTLET, pilotOutletName: 'MV Outlet', releases } })
+  let pilotChoice: string | null = OUTLET
+  let refusePilot = false
+  let releaseReads = 0
+  const pilotWrites: unknown[] = []
+  const releaseList = () => ({ data: { bucket: 'mv-bucket', pilotOutletId: pilotChoice,
+    pilotOutletName: pilotChoice && (pilotChoice === OUTLET ? outlet.name : pilotOutlet.name), releases } })
   // Another admin saves a new tax rate between this tab's load and its save: the next cache-bypassing GET sees it.
   let otherAdminTaxRate: number | null = null
 
@@ -48,7 +53,13 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
     if (url.pathname.includes('/auth/')) return route.fulfill({ json: { data: { access: 'SYNTHETIC-NON-TOKEN', refresh: 'SYNTHETIC-NON-TOKEN', user } } })
     if (url.pathname.endsWith('/outlets')) return route.fulfill({ json: { data: twoOutlets ? [outlet, pilotOutlet] : [outlet] } })
     if (url.pathname.includes('/ota/')) {
-      if (req.method() === 'GET') return route.fulfill({ json: releaseList() })
+      if (req.method() === 'GET') { releaseReads++; return route.fulfill({ json: releaseList() }) }
+      if (url.pathname.endsWith('/pilot-outlet')) {
+        if (refusePilot) return route.fulfill({ status: 409, json: { error: 'Outlet ini tidak aktif.' } })
+        pilotWrites.push(req.postDataJSON())
+        pilotChoice = (req.postDataJSON() as { outletId: string }).outletId
+        return route.fulfill({ json: releaseList() })
+      }
       releaseWrites.push(`${req.method()} ${url.pathname.slice(url.pathname.indexOf('/ota/'))}`)
       if (url.pathname.endsWith('/withdraw')) return route.fulfill({ status: 409, json: { error: 'Rilis ini sudah ditarik.' } })
       if (url.pathname.endsWith('/r-pilot/open')) { releases[0].status = 'open'; releases[1].status = 'replaced' }
@@ -141,7 +152,7 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   await clickTab(page, 'tabletPos')
   const releaseTable = page.getByRole('table', { name: 'Rilis aplikasi' })
   await releaseTable.getByText('Uji di outlet pilot').waitFor()
-  await page.getByText('Rilis uji 2.30.0: baru sampai setelah aplikasinya mengirim outlet').waitFor()
+  await page.getByText('Rilis uji 2.30.0, khusus outlet pilot. Aplikasi lama yang belum mengirim outlet menunggu sampai rilis dibuka untuk semua.').waitFor()
   await page.getByText('Versi ini sudah ditarik. Belum ada pengganti.').waitFor()
   const shots = ['bo-1024', 'bo-desktop'] as const
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'tablet-pos-atas', shots)
@@ -160,16 +171,46 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   await alert.getByRole('button', { name: 'Batal' }).click()
   check(releaseWrites.length === 0 && await page.getByLabel('Outlet pilot', { exact: true }).inputValue() === OUTLET, 'cancel keeps the pilot outlet')
   await releaseTable.getByRole('button', { name: 'Tarik versi 2.29.0, APK 14' }).click()
-  await alert.getByRole('button', { name: 'Tarik rilis' }).click()
+  await alert.getByText('Sebagai gantinya, semua tablet dengan APK 14 ditawari versi 2.28.0.').waitFor()
+  const confirmWithdraw = alert.getByRole('button', { name: 'Tarik rilis' })
+  check(/bg-danger-solid/.test(await confirmWithdraw.getAttribute('class') ?? ''), 'withdrawing is shown as a danger action')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'rilis-tarik', ['bo-1024'])
+  await confirmWithdraw.click()
   await alert.getByText('Rilis ini sudah ditarik.').waitFor()
   await alert.getByRole('button', { name: 'Batal' }).click()
   await releaseTable.getByRole('button', { name: 'Buka untuk semua: versi 2.30.0, APK 14' }).click()
   await alert.getByRole('heading', { name: 'Buka versi 2.30.0 untuk semua tablet?' }).waitFor()
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'rilis-buka', ['bo-1024'])
+  const readsBeforeOpen = releaseReads
   await alert.getByRole('button', { name: 'Buka untuk semua', exact: true }).click()
   await page.getByText('Versi 2.30.0 dibuka untuk semua tablet.').waitFor()
+  check(releaseReads > readsBeforeOpen, 'the list is read again before the change is confirmed')
   await releaseTable.getByRole('button', { name: 'Buka untuk semua: versi 2.30.0, APK 14' }).waitFor({ state: 'detached' })
   check(releaseWrites.join() === 'POST /ota/releases/r-open/withdraw,POST /ota/releases/r-pilot/open', `release writes: ${releaseWrites.join()}`)
+  // With nothing in the pilot the outlet is saved without a question; a refusal is still shown.
+  const pilotSelect = page.getByLabel('Outlet pilot', { exact: true })
+  refusePilot = true
+  await pilotSelect.selectOption(pilotOutlet.id)
+  await page.getByText('Outlet ini tidak aktif.').waitFor()
+  check(await alert.count() === 0 && pilotWrites.length === 0, 'no question while nothing is in the pilot')
+  refusePilot = false
+  // A move while a release is in the pilot, then a first choice: each sends the outlet that was picked.
+  releases[0].status = 'pilot'
+  for (const [before, title, confirm] of [
+    [OUTLET, 'Pindahkan outlet pilot ke MV Pilot Dua?', 'Pindahkan'],
+    [null, 'Jadikan MV Pilot Dua outlet pilot?', 'Jadikan pilot'],
+  ] as const) {
+    pilotChoice = before
+    await clickTab(page, 'locations')
+    await clickTab(page, 'tabletPos')
+    await releaseTable.getByText('Uji di outlet pilot').waitFor()
+    await pilotSelect.selectOption(pilotOutlet.id)
+    await alert.getByRole('heading', { name: title }).waitFor()
+    await alert.getByRole('button', { name: confirm, exact: true }).click()
+    await alert.waitFor({ state: 'detached' })
+    check(await pilotSelect.inputValue() === pilotOutlet.id, 'the screen shows the saved pilot outlet')
+  }
+  check(JSON.stringify(pilotWrites) === JSON.stringify([{ outletId: pilotOutlet.id }, { outletId: pilotOutlet.id }]), `pilot writes: ${JSON.stringify(pilotWrites)}`)
   check(await page.locator(SAVE_BAR).count() === 0 && puts.length === 0, 'releases save by themselves, never through the settings')
   results.push({ step: 'tablet-releases' })
   await clickTab(page, 'transaksi')

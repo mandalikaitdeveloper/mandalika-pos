@@ -68,7 +68,9 @@ export function statusNote(d: PosDevice): string | null {
   if (!d.active || d.status !== 'behind') return null
   // Behind with nothing to offer: the version it runs was withdrawn.
   if (!d.latestVersion) return 'Versi ini sudah ditarik. Belum ada pengganti.'
-  return d.latestIsPilot ? `Rilis uji ${d.latestVersion}: baru sampai setelah aplikasinya mengirim outlet` : null
+  return d.latestIsPilot
+    ? `Rilis uji ${d.latestVersion}, khusus outlet pilot. Aplikasi lama yang belum mengirim outlet menunggu sampai rilis dibuka untuk semua.`
+    : null
 }
 
 export function deviceExplanation(d: PosDevice): string {
@@ -76,8 +78,13 @@ export function deviceExplanation(d: PosDevice): string {
   switch (d.status) {
     case 'needs_apk':
       return 'Rilis aplikasi yang lebih baru memerlukan APK baru. Periksa pemasangan APK pada tablet ini.'
-    case 'behind':
-      return statusNote(d) ?? 'Pembaruan aplikasi tersedia untuk APK yang terpasang. Periksa pembaruan di tablet ini.'
+    case 'behind': {
+      const check = 'Periksa pembaruan di tablet ini.'
+      const note = statusNote(d)
+      if (!note) return `Pembaruan aplikasi tersedia untuk APK yang terpasang. ${check}`
+      // With nothing to offer there is nothing to check for.
+      return d.latestVersion ? `${note} ${check}` : note
+    }
     case 'unreported':
       return d.appVersion != null || d.nativeVersionCode != null
         ? 'Versi yang tersimpan berasal dari laporan sebelumnya. Versi saat ini belum dapat dipastikan.'

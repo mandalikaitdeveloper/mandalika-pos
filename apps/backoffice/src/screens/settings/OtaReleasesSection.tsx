@@ -98,7 +98,7 @@ export function OtaReleasesSection() {
   }
   const question = asking && (asking.kind === 'pilot'
     ? pilotQuestion(releases.filter((r) => r.status === 'pilot'), asking.outletName, !!pilotId)
-    : asking.kind === 'open' ? openQuestion(asking.release, pilotName) : withdrawQuestion(asking.release))
+    : asking.kind === 'open' ? openQuestion(asking.release, pilotName) : withdrawQuestion(asking.release, pilotName))
 
   return (
     <section aria-labelledby="ota-releases-title" className="ota-releases space-y-4 text-sm">
@@ -128,6 +128,10 @@ export function OtaReleasesSection() {
           Tablet yang belum terhubung ke outlet, atau yang versinya belum mengirim outlet, hanya menerima rilis yang sudah dibuka untuk semua.
         </MessageStrip>
       </>}
+
+      {releases.some((r) => r.status === 'unavailable') && <MessageStrip tone="info">
+        Rilis berstatus Tidak ditawarkan menyimpan berkasnya di luar penyimpanan server ini, jadi tidak sampai ke tablet mana pun.
+      </MessageStrip>}
 
       <DataTable caption="Rilis aplikasi" title="Daftar rilis" titleCount={q.data && releases.length}
         columns={columns(ask)} rows={releases} rowKey={(r) => r.id} loading={q.loading && !q.data}

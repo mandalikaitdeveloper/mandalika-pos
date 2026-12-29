@@ -31,8 +31,8 @@ describe('statusNote', () => {
     expect(deviceExplanation(withdrawn)).toBe('Versi ini sudah ditarik. Belum ada pengganti.')
   })
   it('names a release that is still in the pilot', () => {
-    expect(statusNote(pilot)).toBe('Rilis uji 2.34.0: baru sampai setelah aplikasinya mengirim outlet')
-    expect(deviceExplanation(pilot)).toBe(statusNote(pilot))
+    expect(statusNote(pilot)).toBe('Rilis uji 2.34.0, khusus outlet pilot. Aplikasi lama yang belum mengirim outlet menunggu sampai rilis dibuka untuk semua.')
+    expect(deviceExplanation(pilot)).toBe(`${statusNote(pilot)} Periksa pembaruan di tablet ini.`)
   })
   it('adds nothing for an open release, another status or an inactive tablet', () => {
     expect(statusNote(device({ status: 'behind', latestVersion: '2.34.0' }))).toBeNull()

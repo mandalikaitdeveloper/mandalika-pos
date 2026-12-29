@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { OtaRelease, OtaReleaseList, Outlet } from '@mandalika/api'
 
-const m = vi.hoisted(() => ({ list: undefined as unknown, outlets: [] as unknown[] | undefined, error: null as string | null }))
+const m = vi.hoisted(() => ({ list: undefined as unknown, outlets: [] as unknown[] | undefined, error: null as string | null, outletsError: null as string | null }))
 
 vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: (fetcher: () => unknown) => {
     const data = fetcher()
     const isList = data === m.list
-    return { data, error: isList ? m.error : null, loading: false, refetch: async () => {} }
+    return { data, error: isList ? m.error : m.outletsError, loading: false, refetch: async () => {} }
   },
 }))
 vi.mock('../../api', () => ({ api: { listOtaReleases: () => m.list, listOutlets: () => m.outlets } }))
@@ -18,7 +18,7 @@ import { OtaReleasesSection } from './OtaReleasesSection'
 const rel = (over: Partial<OtaRelease>): OtaRelease => ({
   id: 'r1', version: '2.34.0', nativeVersionCode: 14, status: 'pilot', releaseType: 'test', size: 1, checksum: 'abcdef012345'.padEnd(64, '9'),
   commitSha: '1d1896e9f581b92c5c38265dc097cf5d9ef27163', createdAt: '2026-12-29T01:00:00Z', createdByName: 'Rey', openedAt: null,
-  openedByName: null, withdrawnAt: null, withdrawnByName: null, ...over,
+  openedByName: null, withdrawnAt: null, withdrawnByName: null, nextOpenVersion: null, nextPilotVersion: null, ...over,
 })
 const list = (over: Partial<OtaReleaseList> = {}): OtaReleaseList => ({
   bucket: 'b', pilotOutletId: 'o1', pilotOutletName: 'BSD', releases: [rel({})], ...over,
@@ -28,6 +28,7 @@ const render = () => renderToStaticMarkup(<OtaReleasesSection />)
 beforeEach(() => {
   m.list = list()
   m.error = null
+  m.outletsError = null
   m.outlets = [{ id: 'o1', name: 'BSD', isActive: true }, { id: 'o2', name: 'Tutup', isActive: false }] as Outlet[]
 })
 
@@ -46,7 +47,7 @@ describe('OtaReleasesSection', () => {
     expect(html).toContain(`title="${'abcdef012345'.padEnd(64, '9')}"`)
   })
 
-  it('has actions on pilot and open releases only', () => {
+  it('opens pilot releases and withdraws every release that is not withdrawn', () => {
     m.list = list({ releases: [
       rel({}), rel({ id: 'r2', version: '2.33.0', status: 'open' }),
       rel({ id: 'r3', version: '2.32.0', status: 'replaced' }), rel({ id: 'r4', version: '2.31.0', status: 'withdrawn' }),
@@ -54,7 +55,23 @@ describe('OtaReleasesSection', () => {
     const labels = [...render().matchAll(/aria-label="((?:Buka|Tarik)[^"]*)"/g)].map((x) => x[1])
     expect(labels).toEqual([
       'Buka untuk semua: versi 2.34.0, APK 14', 'Tarik versi 2.34.0, APK 14', 'Tarik versi 2.33.0, APK 14',
+      'Tarik versi 2.32.0, APK 14',
     ])
+  })
+
+  it('says why a release is not offered, only when there is one', () => {
+    expect(render()).not.toContain('Tidak ditawarkan')
+    m.list = list({ releases: [rel({ status: 'unavailable' })] })
+    const html = render()
+    expect(html).toContain('>Tidak ditawarkan<')
+    expect(html).toContain('menyimpan berkasnya di luar penyimpanan server ini')
+    expect(html).not.toContain('Buka untuk semua: versi')
+  })
+
+  it('says when the outlet list cannot be loaded', () => {
+    m.outlets = undefined
+    m.outletsError = 'boom'
+    expect(render()).toContain('Gagal memuat daftar outlet. boom')
   })
 
   it('offers active outlets and cannot unset a chosen pilot', () => {
