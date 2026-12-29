@@ -247,11 +247,32 @@ func scanUser(ctx context.Context, q querier, row pgx.Row, extra ...any) (*User,
 	return u, nil
 }
 
+const (
+	// emailMatch finds a user by a normalized email ($1) in any stored letter case.
+	emailMatch = `(u.email = $1 OR lower(u.email) = $1)`
+	// emailFirst prefers the row stored exactly like that.
+	emailFirst = ` ORDER BY (u.email = $1) DESC, u.created_at, u.id LIMIT 1`
+)
+
+// ErrEmailTaken refuses a new user whose email another user has, in any letter case (400).
+var ErrEmailTaken = apperr.New(apperr.Rejected, "Email ini sudah dipakai pengguna lain.")
+
+// UserIDByEmail returns the id of the user with this email, in any letter case. ErrNotFound when none.
+func (s *Store) UserIDByEmail(ctx context.Context, email string) (string, error) {
+	var id string
+	err := s.Pool.QueryRow(ctx, `SELECT u.id::text FROM users u WHERE `+emailMatch+emailFirst,
+		normalizeEmail(email)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return id, err
+}
+
 func (s *Store) byEmailRow(ctx context.Context, email string) (*User, error) {
 	var hash string
 	u, err := scanUser(ctx, s.Pool, s.Pool.QueryRow(ctx,
 		`SELECT u.id, u.email, u.display_name, u.role, u.outlet_id, u.photo_url, u.perm_version, `+coverage.SelectCols+`, u.password_hash
-		   FROM users u WHERE u.email = $1`, email), &hash)
+		   FROM users u WHERE `+emailMatch+emailFirst, normalizeEmail(email)), &hash)
 	if err != nil {
 		return nil, err
 	}
@@ -614,7 +635,9 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 
 // CreateUser inserts a user with hashed password, permission rows and outlet coverage
 // (outletIDs is the full list, home first; allOutlets the all-outlets flag).
+// The email is stored in lower case.
 func (s *Store) CreateUser(ctx context.Context, email, password, name, role, outletID string, perms []string, outletIDs []string, allOutlets bool) (string, error) {
+	email = normalizeEmail(email)
 	outletIDs = distinctFold(outletIDs)
 	if err := coverage.Validate(role, outletID, outletIDs, allOutlets); err != nil {
 		return "", err
@@ -635,6 +658,14 @@ func (s *Store) CreateUser(ctx context.Context, email, password, name, role, out
 	}
 	if err := outletsExist(ctx, tx, named); err != nil {
 		return "", err
+	}
+	// The unique rule is case-sensitive, so a row stored with capitals is looked for here.
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(email) = $1)`, email).Scan(&taken); err != nil {
+		return "", err
+	}
+	if taken {
+		return "", ErrEmailTaken
 	}
 	var id string
 	var outlet any

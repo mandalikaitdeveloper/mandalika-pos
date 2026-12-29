@@ -10,8 +10,8 @@ import (
 	"github.com/mandalika/pos-backend/internal/rules"
 )
 
-// ResetPasswordByEmail sets a new password for the account with exactly this email and signs it out
-// everywhere (same transaction as the admin reset endpoint). It is used by cmd/seed
+// ResetPasswordByEmail sets a new password for the account with this email, in any letter case, and
+// signs it out everywhere (same transaction as the admin reset endpoint). It is used by cmd/seed
 // -reset-admin-password, which the staging copy script runs after restoring a copy of production
 // data, because seeding skips an admin that already exists and the copy carries production's password.
 // ErrNotFound when no admin has that email. Postgres is the authority for sessions; the Redis
@@ -22,7 +22,8 @@ func (s *Store) ResetPasswordByEmail(ctx context.Context, email, password string
 		return ResetResult{}, fmt.Errorf("password: %w", err)
 	}
 	var id string
-	err := s.Pool.QueryRow(ctx, `SELECT id::text FROM users WHERE email = $1 AND role = 'admin'`, email).Scan(&id)
+	err := s.Pool.QueryRow(ctx, `SELECT u.id::text FROM users u WHERE u.role = 'admin' AND `+emailMatch+emailFirst,
+		normalizeEmail(email)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ResetResult{}, ErrNotFound
 	}

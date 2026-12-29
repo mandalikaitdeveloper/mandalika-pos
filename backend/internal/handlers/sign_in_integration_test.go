@@ -1,7 +1,10 @@
 package handlers_test
 
 import (
+	"encoding/json"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/mandalika/pos-backend/internal/handlers"
@@ -14,6 +17,10 @@ func TestSignInPostgres(t *testing.T) {
 	pool, ctx := handlers.GatePool(t, "SI", 26507)
 	g := newAUGate(t, pool, ctx)
 
+	t.Run("created with capitals signs in in any case", g.emailCreate)
+	t.Run("same email in another case is refused", g.emailTaken)
+	t.Run("row left with capitals signs in", g.emailLeftover)
+	t.Run("admin reset takes the email in any case", g.emailAdminReset)
 	t.Run("migration lowercases emails without a twin", g.emailMigration)
 }
 
@@ -58,5 +65,89 @@ func (g *auGate) emailMigration(t *testing.T) {
 		if got := g.siEmail(t, r.id); got != r.want {
 			t.Errorf("email of %q = %q, want %q", r.email, got, r.want)
 		}
+	}
+}
+
+// siCreate creates a cashier through the admin API.
+func (g *auGate) siCreate(t *testing.T, srv http.Handler, admin, email string) (int, string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"email": email, "password": auPW, "displayName": "SI user",
+		"role": "cashier", "outletId": auOutlet})
+	w := g.call(srv, "POST", "/api/v1/users", string(body), admin, g.nextIP())
+	return w.Code, w.Body.String()
+}
+
+// siAdmin is a router with its own cache and the access token of a new admin.
+func (g *auGate) siAdmin(t *testing.T) (http.Handler, string) {
+	t.Helper()
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	_, email := g.newUser("admin")
+	return srv, g.mustLogin(srv, email).Access
+}
+
+func (g *auGate) emailCreate(t *testing.T) {
+	srv, admin := g.siAdmin(t)
+	if code, body := g.siCreate(t, srv, admin, "Si.One@Example.INVALID"); code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	if n := g.count(`SELECT count(*) FROM users WHERE email='si.one@example.invalid'`); n != 1 {
+		t.Errorf("rows stored in lower case = %d, want 1", n)
+	}
+	for _, typed := range []string{"si.one@example.invalid", "Si.One@Example.INVALID", " SI.ONE@EXAMPLE.INVALID "} {
+		if _, code := g.login(srv, typed, auPW); code != 200 {
+			t.Errorf("sign-in as %q: %d, want 200", typed, code)
+		}
+	}
+}
+
+func (g *auGate) emailTaken(t *testing.T) {
+	srv, admin := g.siAdmin(t)
+	g.siInsert(t, "00000000-0000-4000-8f25-000000000011", "si.taken@example.invalid", "cashier")
+	g.siInsert(t, "00000000-0000-4000-8f25-000000000012", "Si.Kept@Example.invalid", "cashier")
+	for _, typed := range []string{"SI.Taken@example.invalid", "si.kept@example.invalid"} {
+		code, body := g.siCreate(t, srv, admin, typed)
+		if code != http.StatusBadRequest || !strings.Contains(body, "Email ini sudah dipakai pengguna lain.") {
+			t.Errorf("create %q: %d %s", typed, code, body)
+		}
+		if n := g.count(`SELECT count(*) FROM users WHERE lower(email)=lower($1)`, typed); n != 1 {
+			t.Errorf("rows for %q = %d, want 1", typed, n)
+		}
+	}
+}
+
+func (g *auGate) emailLeftover(t *testing.T) {
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	g.siInsert(t, "00000000-0000-4000-8f25-000000000021", "Si.Left@Example.invalid", "cashier")
+	signsInAs := func(typed, wantID string) {
+		t.Helper()
+		u, _, err := g.store.Authenticate(g.ctx, typed, auPW)
+		if err != nil || u.ID != wantID {
+			t.Errorf("sign-in as %q: user %v err %v, want %s", typed, u, err, wantID)
+		}
+	}
+	if _, code := g.login(srv, "si.left@example.invalid", auPW); code != 200 {
+		t.Errorf("sign-in of a row with capitals: %d, want 200", code)
+	}
+	signsInAs("si.left@example.invalid", "00000000-0000-4000-8f25-000000000021")
+	// With a row stored exactly in lower case beside it, that one signs in. The capital row is the older one.
+	g.siInsert(t, "00000000-0000-4000-8f25-000000000022", "si.left@example.invalid", "cashier")
+	signsInAs("Si.Left@Example.invalid", "00000000-0000-4000-8f25-000000000022")
+}
+
+func (g *auGate) emailAdminReset(t *testing.T) {
+	const id = "00000000-0000-4000-8f25-000000000031"
+	g.siInsert(t, id, "Si.Boss@Example.invalid", "admin")
+	// The seed asks this to know whether the admin is there.
+	if got, err := g.store.UserIDByEmail(g.ctx, "SI.Boss@Example.INVALID"); err != nil || got != id {
+		t.Errorf("UserIDByEmail = %q, %v, want %s", got, err, id)
+	}
+	if _, err := g.store.ResetPasswordByEmail(g.ctx, " SI.BOSS@example.invalid ", "S3cret-si-pass-1"); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	u, _, err := g.store.Authenticate(g.ctx, "si.boss@example.invalid", "S3cret-si-pass-1")
+	if err != nil || u.ID != id {
+		t.Errorf("sign-in after reset: user %v err %v", u, err)
 	}
 }

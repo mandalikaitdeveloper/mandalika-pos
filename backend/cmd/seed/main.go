@@ -7,8 +7,6 @@ import (
 	"flag"
 	"log"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/db"
@@ -47,18 +45,16 @@ func main() {
 		return
 	}
 
-	var existing string
-	err = database.Pool.QueryRow(ctx,
-		`SELECT id FROM users WHERE email = $1`, cfg.SeedAdminEmail).Scan(&existing)
+	store := auth.NewStore(database.Pool)
+	existing, err := store.UserIDByEmail(ctx, cfg.SeedAdminEmail)
 	if err == nil {
 		log.Printf("admin already exists: %s (%s)", cfg.SeedAdminEmail, existing)
 		return
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if !errors.Is(err, auth.ErrNotFound) {
 		log.Fatalf("check admin: %v", err)
 	}
 
-	store := auth.NewStore(database.Pool)
 	id, err := store.CreateUser(ctx,
 		cfg.SeedAdminEmail, cfg.SeedAdminPass, cfg.SeedAdminName, "admin", "", nil, nil, false)
 	if err != nil {
