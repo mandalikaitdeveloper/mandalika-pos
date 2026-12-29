@@ -171,9 +171,9 @@ compare only the change caused by your own documents.
 
 1. Sign in on the Backoffice, then on the POS. Sign out.
 
-Expected: success; a wrong password shows a generic message (no hint whether the email exists); the sign-in
-appears in "Riwayat Login" with outlet and app; after sign out the refresh token no longer works. The email is
-accepted in any letter case.
+Expected: success; a wrong password shows a generic message (no hint whether the email exists), about half a
+second after the request, the same for an unknown email; the sign-in appears in "Riwayat Login" with outlet and
+app; after sign out the refresh token no longer works. The email is accepted in any letter case.
 
 **QA-AUTH-02: refresh rotation**
 

@@ -49,10 +49,12 @@ type Handler struct {
 	now func() time.Time
 	// events overrides Store for the login history (tests); see ev().
 	events loginEventSink
+	// refusedFloor is loginRefusedFloor (NewHandler); 0 answers at once (unit tests).
+	refusedFloor time.Duration
 }
 
 func NewHandler(cfg *config.Config, store *Store, c *cache.Cache) *Handler {
-	return &Handler{Cfg: cfg, Store: store, Cache: c}
+	return &Handler{Cfg: cfg, Store: store, Cache: c, refusedFloor: loginRefusedFloor}
 }
 
 func (h *Handler) be() authBackend {
@@ -154,7 +156,7 @@ const loginRateLimit = 10
 // true over the limit; refusals is how many attempts over it this one is (1 for
 // the first refused attempt), 0 when not limited.
 func (h *Handler) loginRateCount(ctx context.Context, key string) (limited bool, refusals int64) {
-	n := h.Cache.Incr(ctx, "rl:login:"+key, loginRateWindow)
+	n := h.Cache.Incr(context.WithoutCancel(ctx), "rl:login:"+key, loginRateWindow)
 	if n > loginRateLimit {
 		return true, n - loginRateLimit
 	}
@@ -173,6 +175,18 @@ func loginEmailKey(email string) string {
 	return "rl:login:email:" + emailDigest(email)
 }
 
+// countWrongPassword counts a failure against the account. The request's context may have ended: a
+// client that closes only its sending side ends it and still reads the answer, so it counts all the same.
+func (h *Handler) countWrongPassword(ctx context.Context, emailKey string) {
+	h.Cache.Incr(context.WithoutCancel(ctx), emailKey, loginEmailFailWindow)
+}
+
+// accountLocked reports whether the account has had its share of failures. Like countWrongPassword it
+// does not depend on the request's context, or Redis would not be asked once that has ended.
+func (h *Handler) accountLocked(ctx context.Context, emailKey string) bool {
+	return emailCapReached(h.Cache.Count(context.WithoutCancel(ctx), emailKey))
+}
+
 // emailCapReached reports whether a failure count has hit the per-account cap.
 func emailCapReached(n int64) bool { return n >= loginEmailFailLimit }
 
@@ -184,6 +198,23 @@ const (
 	maxLoginBody   = 8 << 10
 	maxRefreshBody = 16 << 10
 )
+
+// loginRefusedFloor is the least time between a complete sign-in request and its refusal. A known and
+// an unknown email do the same work as far as possible; what is left (past its caps the history row
+// is not written) does not show in a refusal that goes out at a fixed time. It leaves room for
+// several password checks at once: one alone takes about 0.2 s, its database and Redis calls included.
+const loginRefusedFloor = 500 * time.Millisecond
+
+// holdRefusal waits for the next full step of refusedFloor since the request arrived: one step, or
+// more when the work took longer. The end of the request's context does not shorten the wait, because
+// a client that closes only its sending side ends the context and still reads the answer.
+func (h *Handler) holdRefusal(arrived time.Time) {
+	if h.refusedFloor <= 0 {
+		return
+	}
+	worked := time.Since(arrived)
+	time.Sleep((worked/h.refusedFloor+1)*h.refusedFloor - worked)
+}
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
@@ -197,6 +228,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "invalid body")
 		return
 	}
+	// From here, not from the first byte: a body sent slowly must not use the time up.
+	arrived := time.Now()
 	ctx := r.Context()
 	if limited, refusals := h.loginRateCount(ctx, loginRateKey(clientip.ClientIPBucket(r), req.Email)); limited {
 		h.recordLogin(r, req, loginOutcome{reason: ReasonRateLimited, refusals: refusals})
@@ -205,7 +238,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emailKey := loginEmailKey(req.Email)
-	if emailCapReached(h.Cache.Count(ctx, emailKey)) {
+	if h.accountLocked(ctx, emailKey) {
 		h.recordLogin(r, req, loginOutcome{reason: ReasonAccountLocked})
 		w.Header().Set("Retry-After", strconv.Itoa(int(loginEmailFailWindow.Seconds())))
 		httpx.Err(w, http.StatusTooManyRequests, "too many attempts, try later")
@@ -213,12 +246,13 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	u, hash, err := h.be().Authenticate(ctx, normalizeEmail(req.Email), req.Password)
 	if errors.Is(err, ErrNotFound) {
-		h.Cache.Incr(ctx, emailKey, loginEmailFailWindow)
+		h.countWrongPassword(ctx, emailKey)
 		o := loginOutcome{reason: ReasonUnknownEmail}
 		if errors.Is(err, ErrWrongPassword) && u != nil {
 			o = loginOutcome{reason: ReasonWrongPassword, user: u}
 		}
 		h.recordLogin(r, req, o)
+		h.holdRefusal(arrived)
 		httpx.Err(w, http.StatusUnauthorized, "invalid email or password")
 		return
 	}

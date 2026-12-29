@@ -33,6 +33,7 @@ func TestSignInPostgres(t *testing.T) {
 	t.Run("admin reset takes the email in any case", g.emailAdminReset)
 	t.Run("unknown email takes as long as a wrong password", g.sameWork)
 	t.Run("unknown email reads permissions too", g.samePermissionsQuery)
+	t.Run("a failed permissions query is no refusal", g.brokenPermissionsQuery)
 	t.Run("own password change ends the other sessions", g.ownPasswordSessions)
 	t.Run("own password change with the just rotated token", g.ownPasswordRotated)
 	t.Run("own password change ends a session known only to Redis", g.ownPasswordRedisOnly)
@@ -304,6 +305,38 @@ func (g *auGate) samePermissionsQuery(t *testing.T) {
 		}
 		if !slices.ContainsFunc(log.sql, func(q string) bool { return strings.Contains(q, "FROM user_permissions") }) {
 			t.Errorf("%s: no permissions query in %q", name, log.sql)
+		}
+	}
+}
+
+// permissionsBreaker makes the permissions query of a pool fail.
+type permissionsBreaker struct{}
+
+func (permissionsBreaker) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if !strings.Contains(d.SQL, "FROM user_permissions") {
+		return ctx
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	return ended
+}
+
+func (permissionsBreaker) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// When the database fails between the two queries, a known and an unknown email get the same answer.
+func (g *auGate) brokenPermissionsQuery(t *testing.T) {
+	cfg := g.pool.Config()
+	cfg.ConnConfig.Tracer = permissionsBreaker{}
+	pool, err := pgxpool.NewWithConfig(g.ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	store := auth.NewStore(pool)
+	_, known := g.newUser("cashier")
+	for name, email := range map[string]string{"known email": known, "unknown email": "si.nobody@example.invalid"} {
+		if _, _, err := store.Authenticate(g.ctx, email, "not-the-password"); err == nil || errors.Is(err, auth.ErrNotFound) {
+			t.Errorf("%s: err = %v, want the database error and no refusal", name, err)
 		}
 	}
 }
