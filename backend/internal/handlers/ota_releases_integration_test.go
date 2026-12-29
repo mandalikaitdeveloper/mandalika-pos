@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/apperr"
@@ -227,18 +228,29 @@ func TestOtaReleasesPostgres(t *testing.T) {
 
 	t.Run("concurrent_publish_same_version", func(t *testing.T) {
 		reset()
+		// Inserts wait until every publisher has started, so without the release lock all of them
+		// would read the empty table first.
+		hold, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer hold.Rollback(ctx)
+		if _, err := hold.Exec(ctx, `LOCK TABLE ota_releases IN SHARE MODE`); err != nil {
+			t.Fatal(err)
+		}
 		errs := make([]error, 8)
-		start := make(chan struct{})
 		var wg sync.WaitGroup
 		for i := range errs {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				<-start
 				_, errs[i] = wr.PublishOtaRelease(context.Background(), release("2.40.0", 14), admin)
 			}()
 		}
-		close(start)
+		time.Sleep(500 * time.Millisecond)
+		if err := hold.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
 		wg.Wait()
 		ok := 0
 		for _, err := range errs {
