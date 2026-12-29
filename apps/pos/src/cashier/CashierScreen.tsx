@@ -75,7 +75,7 @@ import { useOtaUpdate } from '../hooks/useOtaUpdate'
 import { OTA_BLOCK_COPY, otaBlockReason, otaGate, type OtaGateInput } from '../lib/otaApplyGate'
 import { parkedSaleMessage } from '../lib/parkedSale'
 import { SettingsScreen, type SettingsSection } from '../screens/SettingsScreen'
-import { reserveOrderNo } from './orderRef'
+import { createSaleNumber, reserveOrderNo } from './orderRef'
 import { isRedundantPromoCode } from './promotionSelection'
 import { buildPromotionMetadata } from './promotionMetadata'
 import { quoteTotalRows } from './receiptRows'
@@ -221,6 +221,7 @@ export default function CashierScreen() {
   // Single-flight gates for actions that mean "durably queued on this device".
   // A ref flips synchronously, unlike the isProcessing/disabled render state.
   const saleGate = useRef(createSubmitGate())
+  const refusedNumber = useRef(createSaleNumber())
   const refundGate = useRef(createSubmitGate())
   const customerGate = useRef(createSubmitGate())
   const receiveGate = useRef(createSubmitGate())
@@ -883,7 +884,7 @@ export default function CashierScreen() {
     setIsSavingCustomer(false)
     if (outcome.status === 'failed') {
       // Nothing was queued: keep the form so the cashier can retry.
-      setCustomerError(notSavedMessage('Pelanggan'))
+      setCustomerError(notSavedMessage('Pelanggan', outcome.error))
       return
     }
     const created: components['schemas']['Customer'] = {
@@ -1040,8 +1041,14 @@ export default function CashierScreen() {
       // The sale only counts once it is durably queued: await the outbox write
       // BEFORE any success state, cart reset or receipt print.
       const outcome = await saleGate.current.run(async () => {
-        const reserved = await reserveOrderNo(engine.getSnapshot().outletCode, engine.deviceId, authStore.outletId, undefined, engine.usedOrderNumbers())
+        // C6 D-62: a split sale reuses the uuid minted when split mode started, so a saved draft and the queued
+        // sale share one idempotency key (a draft can never become a second sale).
+        const saleUuid = openCart.saleUuidFor(state)
+        // A sale the tablet refused to store keeps its number for the next try.
+        const again = refusedNumber.current.again(saleUuid, engine.usedOrderNumbers())
+        const reserved = again ? { orderNo: again, error: undefined } : await reserveOrderNo(engine.getSnapshot().outletCode, engine.deviceId, authStore.outletId, undefined, engine.usedOrderNumbers())
         orderNo = reserved.orderNo
+        refusedNumber.current.keep(saleUuid, orderNo)
         if (reserved.error !== undefined) {
           void reportErrors([{ source: 'runtime', kind: 'order_seq_write', action: `Simpan nomor struk ${orderNo}`, message: reserved.error instanceof Error ? reserved.error.message : 'penyimpanan nomor struk gagal', outletName: snapshot.outletName }])
         }
@@ -1059,9 +1066,6 @@ export default function CashierScreen() {
           discountType: state.appliedDiscountType, discountRunning: state.discountRunning, total: derived.total, knownPromotions: promotions,
           onError: (e) => { void reportErrors([{ source: 'runtime', kind: 'sale_line_data', action: `Hitung data refund per baris ${orderNo}`, message: e instanceof Error ? e.message : 'gagal', outletName: snapshot.outletName }]) },
         }) ?? state.cart
-        // C6 D-62: a split sale reuses the uuid minted when split mode started, so a saved draft and the queued
-        // sale share one idempotency key (a draft can never become a second sale).
-        const saleUuid = openCart.saleUuidFor(state)
         await openCart.commitBeforeSale(saleUuid)
         // The ONE order payload builder: a plain sale queues it as an 'order', a void replacement nests it in a 'void'.
         const orderPayload = buildSaleOrderPayload({
@@ -1077,6 +1081,7 @@ export default function CashierScreen() {
           : { status: 'queued' as const, ...(await engine.enqueue('order', orderPayload, saleUuid)) }
         // A refused void queued nothing: the draft (and its cart) stays or goes below, the stored cart draft is untouched.
         if (queued.status === 'refused') return queued
+        refusedNumber.current.clear()
         // The draft goes right after the enqueue resolved, inside the gate; a kill in between leaves a draft whose
         // uuid is already queued, which the next start drops without a prompt.
         await splitDraft.clearForSale(saleUuid)
@@ -1088,7 +1093,7 @@ export default function CashierScreen() {
         // Nothing was queued or sent. Keep the cart/checkout open, show a
         // persistent error and do NOT print.
         dispatch({ type: 'SET_PROCESSING', processing: false })
-        setSaleError(notSavedMessage('Transaksi'))
+        setSaleError(notSavedMessage('Transaksi', outcome.error))
         void reportErrors([{ source: 'runtime', kind: 'outbox_write', action: `Simpan transaksi ${orderNo}`, message: outcome.error instanceof Error ? outcome.error.message : 'penyimpanan lokal gagal', outletName: snapshot.outletName }])
         return
       }
@@ -1330,7 +1335,7 @@ export default function CashierScreen() {
     if (outcome.status === 'busy') return
     setIsRefunding(false)
     if (outcome.status === 'failed') {
-      setRefundError(notSavedMessage('Refund'))
+      setRefundError(notSavedMessage('Refund', outcome.error))
       return
     }
     const refundedNumber = refundOrder?.orderNumber

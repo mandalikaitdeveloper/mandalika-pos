@@ -148,7 +148,7 @@ export function useShift(): ShiftState {
       const outcome = await gate.current.run(() => engine.enqueue('shift_open', { startingCash, outletName }))
       if (outcome.status !== 'saved') {
         setIsOpeningShift(false)
-        if (outcome.status === 'failed') setShiftError(notSavedMessage('Buka shift'))
+        if (outcome.status === 'failed') setShiftError(notSavedMessage('Buka shift', outcome.error))
         return false
       }
       applyOps(engine.pendingShiftOps()) // show it at once, before the next poll
@@ -220,7 +220,7 @@ export function useShift(): ShiftState {
       }))
       if (outcome.status !== 'saved') {
         setIsClosingShift(false)
-        if (outcome.status === 'failed') setShiftError(notSavedMessage('Tutup shift'))
+        if (outcome.status === 'failed') setShiftError(notSavedMessage('Tutup shift', outcome.error))
         return false
       }
       applyOps(engine.pendingShiftOps())

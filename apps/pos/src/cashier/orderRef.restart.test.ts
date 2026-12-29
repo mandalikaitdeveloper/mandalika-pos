@@ -3,7 +3,7 @@ import { JournalOutboxStore, RECEIPT_ARCHIVE_KEY, SyncEngine, type ApiLike, type
 import { CapacitorPreferencesKV } from '../../../../packages/sync/src/storage'
 import { createFakeJournal, type FakeJournal } from '../../../../packages/sync/src/testFixtures/fakeJournal'
 import { DEVICE_CODE_KEY } from './deviceCode'
-import { raiseOrderSeqs, reserveOrderNo } from './orderRef'
+import { createSaleNumber, raiseOrderSeqs, reserveOrderNo } from './orderRef'
 
 // The receipt number counter against a storage that loses its last write: Android Preferences answers once the
 // write is handed to the OS, so a tablet that stops right after the tap keeps the sale (journal) but not the counter.
@@ -183,5 +183,58 @@ describe('raiseOrderSeqs', () => {
     await expect(raiseOrderSeqs(d.kv, ['BSD-AA0012', 'BSD-AB0009'])).rejects.toBe(boom)
     expect(d.kv.get(COUNTER)).toBe('12')
     expect(d.kv.get('mandalika.pos.orderSeq.AB')).toBe('9')
+  })
+})
+
+// A write the journal refused (the storage is full). The same sale tried again keeps its number: it has the same
+// uuid, so the same idempotency key, and can only ever be one sale.
+describe('a sale the tablet refused to store', () => {
+  const SALE = '22222222-2222-4333-8444-555555555555'
+  const OTHER = '33333333-2222-4333-8444-555555555555'
+
+  /** The sale gate's two steps, as CashierScreen runs them. */
+  async function attempt(d: Device, held: ReturnType<typeof createSaleNumber>, saleUuid: string) {
+    const orderNumber = held.again(saleUuid, d.engine.usedOrderNumbers()) ?? (await take(d))
+    held.keep(saleUuid, orderNumber)
+    await d.engine.enqueue('order', { orderNumber, paymentMethod: 'cash', quotedTotal: 1000 }, saleUuid)
+    held.clear()
+    return orderNumber
+  }
+  const stored = (d: Device) => d.engine.outbox.all().map((i) => i.payload.orderNumber)
+
+  async function refused(readAllFails: boolean) {
+    await setUp('AA', '7')
+    const d = await boot()
+    const held = createSaleNumber()
+    journal.ctl.mode = 'reject'
+    journal.ctl.readAllFails = readAllFails
+    await expect(attempt(d, held, SALE)).rejects.toThrow()
+    journal.ctl.mode = 'ok'
+    journal.ctl.readAllFails = false
+    return { d, held }
+  }
+
+  it.each([false, true])('keeps the number for the next try (journal unreadable after the failure: %s)', async (readAllFails) => {
+    const { d, held } = await refused(readAllFails)
+    expect(await attempt(d, held, SALE)).toBe('BSD-AA0008')
+    expect(stored(d)).toEqual(['BSD-AA0008'])
+    expect(await take(d)).toBe('BSD-AA0009')
+  })
+
+  it('leaves a gap when another cart is sold instead', async () => {
+    const { d, held } = await refused(false)
+    expect(await attempt(d, held, OTHER)).toBe('BSD-AA0009')
+  })
+
+  it('leaves a gap after a restart', async () => {
+    await refused(false)
+    prefs.land()
+    expect(await attempt(await boot(), createSaleNumber(), SALE)).toBe('BSD-AA0009')
+  })
+
+  it('takes a new number when the refused write turns out to be stored', async () => {
+    const held = createSaleNumber()
+    held.keep(SALE, 'BSD-AA0008')
+    expect(held.again(SALE, ['BSD-AA0008'])).toBeNull()
   })
 })

@@ -101,7 +101,7 @@ export function ReceiveApprovalModal({
     if (outcome.status === 'busy') return
     if (outcome.status === 'failed') {
       // Granted but not stored on the device: stay open; the retry re-queues with the same grant.
-      setErr(notSavedMessage('Penerimaan'))
+      setErr(notSavedMessage('Penerimaan', outcome.error))
       return
     }
     const r = outcome.value
