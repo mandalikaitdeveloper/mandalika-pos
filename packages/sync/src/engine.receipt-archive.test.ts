@@ -277,3 +277,38 @@ describe('the fold prunes with the live outbox as context', () => {
     expect(archive(seed.store).map((e) => e.orderUuid)).toContain('old3')
   })
 })
+
+describe('usedOrderNumbers (for the receipt counter)', () => {
+  const row = (n: number, extra: Partial<OutboxItem>): OutboxItem => ({
+    idempotencyKey: `k-${n}`, type: 'order', payload: { orderUuid: `u-${n}`, orderNumber: `BSD-AA${n}` },
+    clientCreatedAt: new Date(NOW).toISOString(), seq: n, status: 'pending', ...extra,
+  })
+  const entry = (n: number, outletId: string): ReceiptEntry => ({
+    orderUuid: `a-${n}`, idempotencyKey: `ka-${n}`, orderNumber: `BSD-AB${n}`, capturedAt: new Date(NOW).toISOString(),
+    outletId, shiftId: null, paymentMethod: 'cash', quotedTotal: 1000, receiptSnapshot: null, archivedAt: NOW,
+  })
+
+  it('lists queued, parked, sent, archived and replacement numbers of every outlet', () => {
+    const { kv, store } = controllableKV()
+    store.set(OUTBOX_KEY, JSON.stringify([
+      row(1, {}),
+      row(2, { status: 'failed', attempts: 99, reviewCode: 'conflict' }),
+      row(3, { status: 'acked' }),
+      row(4, { type: 'void', payload: { orderNumber: 'BSD-AA0', replacement: { orderUuid: 'r-4', orderNumber: 'BSD-AA4' } } }),
+      row(5, { type: 'refund', payload: { orderId: 'x' } }),
+    ]))
+    store.set(RECEIPT_ARCHIVE_KEY, JSON.stringify([entry(7, 'outlet-1'), entry(8, 'outlet-2')]))
+    const numbers = newEngine(kv).usedOrderNumbers()
+    expect([...new Set(numbers)].sort()).toEqual(['BSD-AA1', 'BSD-AA2', 'BSD-AA3', 'BSD-AA4', 'BSD-AB7', 'BSD-AB8'])
+  })
+
+  it('does not parse an unchanged archive again', () => {
+    const { kv, store } = controllableKV()
+    store.set(RECEIPT_ARCHIVE_KEY, JSON.stringify(Array.from({ length: 500 }, (_, i) => entry(i + 1, 'outlet-1'))))
+    const engine = newEngine(kv)
+    expect(engine.usedOrderNumbers()).toHaveLength(500)
+    const parse = vi.spyOn(JSON, 'parse')
+    expect(engine.usedOrderNumbers()).toHaveLength(500)
+    expect(parse).not.toHaveBeenCalled()
+  })
+})

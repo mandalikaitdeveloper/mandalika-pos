@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Outbox, SyncEngine, type KV } from '@mandalika/sync'
 import { SyncStatus } from '../components/SyncStatus'
-import { diagnosticExportMessages, shareFailedSyncDiagnostics } from './failedSyncDiagnostics'
+import { diagnosticExportLabel, diagnosticExportMessages, shareFailedSyncDiagnostics } from './failedSyncDiagnostics'
 
 async function fixture() {
   const store = new Map<string, string>()
@@ -88,5 +88,14 @@ describe('failed-sync diagnostic delivery and visible unresolved state', () => {
     expect(share).not.toHaveBeenCalled()
     expect(engine.outbox.all()).toEqual(before)
     expect(store.get('mandalika.pos.outbox')).toBe(storedBefore)
+  })
+})
+
+describe('log button', () => {
+  it('says what will happen: share where the tablet can, else copy', () => {
+    expect(diagnosticExportLabel({ share: async () => {} })).toBe('Bagikan log')
+    expect(diagnosticExportLabel({})).toBe('Salin log')
+    expect(diagnosticExportMessages.copied).toBe('Log disalin. Tempel di chat untuk admin. Transaksi gagal tetap tersimpan di tablet.')
+    expect(diagnosticExportMessages.failed).toBe('Log belum berhasil disalin atau dibagikan. Transaksi gagal tetap tersimpan.')
   })
 })

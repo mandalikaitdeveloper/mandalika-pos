@@ -3547,8 +3547,38 @@ func TestVoidPostgres(t *testing.T) {
 			id, _, number := saleIn(shift)
 			reviewKey := keyOf()
 			parked(t, cashierTok, reviewKey, map[string]any{"orderId": id, "orderNumber": number, "originalShiftId": shift})
-			exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,'void','x','f','{}'::jsonb)`, reviewKey)
+			exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,'void',$2,'f','{}'::jsonb)`, reviewKey, outlet)
 			wantClosed(t, sendItem(cashierTok, closeItem(shift)), shift)
+		})
+		// Another item stored under the same key proves nothing: the cash of this void is still out of the drawer.
+		t.Run("another_item_under_the_key_still_blocks", func(t *testing.T) {
+			for _, other := range []struct{ opType, scope string }{{"refund", outlet}, {"void", outletZ}} {
+				shift := openShift()
+				id, _, number := saleIn(shift)
+				reviewKey := keyOf()
+				parked(t, cashierTok, reviewKey, map[string]any{"orderId": id, "orderNumber": number, "originalShiftId": shift})
+				exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,$2,$3,'f','{}'::jsonb)`, reviewKey, other.opType, other.scope)
+				wantBlocked(t, sendItem(cashierTok, closeItem(shift)), shift)
+			}
+		})
+		// A void captured at another outlet than the one that reports it is stored under the outlet of capture.
+		t.Run("captured_at_another_outlet", func(t *testing.T) {
+			for _, c := range []struct {
+				scope  string
+				blocks bool
+			}{{outlet, true}, {outletZ, false}} {
+				shift := openShift()
+				id, _, number := saleIn(shift)
+				reviewKey := keyOf()
+				parked(t, cashierTok, reviewKey, map[string]any{"orderId": id, "orderNumber": number, "originalShiftId": shift})
+				exec(`UPDATE sync_review_items SET captured_outlet_id=$2 WHERE idempotency_key=$1`, reviewKey, outletZ)
+				exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,'void',$2,'f','{}'::jsonb)`, reviewKey, c.scope)
+				if c.blocks {
+					wantBlocked(t, sendItem(cashierTok, closeItem(shift)), shift)
+				} else {
+					wantClosed(t, sendItem(cashierTok, closeItem(shift)), shift)
+				}
+			}
 		})
 		t.Run("unattributed_matched_through_the_sale", func(t *testing.T) {
 			for _, byUUID := range []bool{false, true} {

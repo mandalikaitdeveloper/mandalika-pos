@@ -53,8 +53,8 @@ const crossOutletFrom = ` FROM orders o JOIN outlets ou ON ou.id = o.outlet_id
  WHERE o.outlet_id <> $1::uuid AND o.status IN ('completed','partially_refunded','refunded')`
 
 // CrossOutletByNumber returns the sale with this exact order number when it was made at an outlet
-// other than activeOutletID. The stored number is matched as typed or upper-cased (the index on the
-// unique order_number serves both arms).
+// other than activeOutletID. The stored number is matched as typed or upper-cased. A number can belong to
+// more than one sale: every match is returned, newest first, and the caller tells them apart by time and amount.
 func (r *Repo) CrossOutletByNumber(ctx context.Context, activeOutletID, orderNumber string) ([]api.CrossOutletOrder, error) {
 	orderNumber = strings.TrimSpace(orderNumber)
 	if orderNumber == "" {

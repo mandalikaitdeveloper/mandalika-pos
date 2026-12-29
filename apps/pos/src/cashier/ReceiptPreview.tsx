@@ -7,7 +7,7 @@ import { receiptRefLabel } from './orderRef'
 import { collapseBundleLines, fromOrderItem } from './bundleReceipt'
 import { brand } from '../brand'
 import { variantLabel, resolveReceiptFlags } from '@mandalika/types'
-import { PAYMENT_LABELS } from '../lib/paymentLabels'
+import { tenderLabel } from '../lib/paymentLabels'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
 import { StatusBadge } from '../components/ui/StatusBadge'
@@ -31,6 +31,8 @@ interface ReceiptPreviewProps {
   /** The totals rows the printed receipt shows (receiptRows.quoteTotalRows). */
   totalRows: TotalRow[]
   paymentMethod: string
+  /** The configured payment methods, to name the method. Optional. */
+  methods?: readonly { id: string; label: string }[]
   amountPaid: number
   /** C6: payment lines of a split sale (label already resolved); when present they replace the single payment row. */
   tenders?: { label: string; amount: number; reference?: string }[]
@@ -68,6 +70,7 @@ export const ReceiptPreview = memo(function ReceiptPreview({
   replacesOrderRef,
   totalRows,
   paymentMethod,
+  methods,
   amountPaid,
   tenders,
   change,
@@ -217,7 +220,7 @@ export const ReceiptPreview = memo(function ReceiptPreview({
           {/* Totals */}
           <div className="border-t border-dashed border-paper-2 pt-3 space-y-1 text-xs">
             <ReceiptTotals rows={totalRows} />
-            {receiptTenderRows({ tenders, paymentLabel: PAYMENT_LABELS[paymentMethod] ?? paymentMethod, amountPaid }).map((t) => (
+            {receiptTenderRows({ tenders, paymentLabel: tenderLabel(paymentMethod, methods), amountPaid }).map((t) => (
               <div key={t.key} className="text-ink-700" data-testid="receipt-tender">
                 <div className="flex justify-between">
                   <span>{t.label}</span>

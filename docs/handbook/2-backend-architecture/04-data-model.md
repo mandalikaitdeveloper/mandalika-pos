@@ -41,8 +41,9 @@ procedure for adding a migration. It is not an ERD; read the migration files for
 
 ## 4.3 Sales, payments and refunds: invariants
 
-- **One order, one idempotency key.** `orders` has unique `order_number`, unique client `order_uuid`, and a unique
-  `idempotency_key` (`<device id>:<order uuid>`). `processed_keys` is the durable idempotency ledger ("Redis is the
+- **One order, one idempotency key.** `orders` has a unique client `order_uuid` and a unique
+  `idempotency_key` (`<device id>:<order uuid>`). `order_number` (the receipt number) is a label and can repeat: a
+  lookup returns every match, told apart by time and amount. `processed_keys` is the durable idempotency ledger ("Redis is the
   fast path, this table is the source of truth").
 - **Order numbers** are built on the tablet as `{OUTLET}-{DEVICE}{SEQ}`; the device code comes from `pos_devices`
   (registered once per install and outlet) and `order_counters`.

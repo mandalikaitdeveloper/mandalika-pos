@@ -113,11 +113,11 @@ decision.
   `Authorization` value. If a request must be shown, replace the token with `<token>`.
 - **No exports.** Do not attach a customer list or an export with personal data. Attach the first rows of a
   made-up export, or describe the format.
-- **Use order and document numbers**, not names. The receipt number is enough to find a sale.
+- **Use order and document numbers**, not names. Give the time and the amount next to the receipt number: a number can belong to more than one sale.
 - **Give times with the time zone.** Backoffice shows outlet time; the server logs use UTC. Say which one.
 - **Short recordings.** Under a minute, with the steps visible. A screenshot of an error should include the
   whole message.
-- **App logs.** On the tablet, "Bagikan log" shares the app log (it is redacted on the tablet), and the
+- **App logs.** On the tablet, "Bagikan log" (or "Salin log", which copies) exports the app log (it is redacted on the tablet), and the
   Backoffice "Log Kesalahan" (admin only) shows errors reported by tablets and the server (redacted, kept 60
   days). Give the SA the time and the outlet and the SA can find the row. Do not paste raw rows into a
   public issue.

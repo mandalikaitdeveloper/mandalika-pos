@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/mandalika/pos-backend/internal/syncreview"
 )
 
 // SyncReviewFilter selects head-office review items. Status is "open" or "resolved";
@@ -45,13 +47,7 @@ func (r *Repo) SyncReviewItems(ctx context.Context, f SyncReviewFilter) ([]SyncR
 		  s.last_error, s.owner_user_id::text, ou.display_name, s.payload,
 		  s.client_created_at, s.first_reported_at, s.last_reported_at,
 		  COALESCE(rb.display_name, ''), s.resolved_at, rv.display_name, s.resolution_note,
-		  -- Same probe as sync/attribute.go Applied: orders dedupe via processed_keys,
-		  -- transfer receives via transfers.received_idempotency_key, the A11 keyed
-		  -- types via operation_receipts. Missing one would hide "Sudah masuk ke server"
-		  -- and invite a manual re-entry (double sale / double stock move).
-		  (EXISTS (SELECT 1 FROM operation_receipts rc WHERE rc.idempotency_key = s.idempotency_key)
-		   OR EXISTS (SELECT 1 FROM processed_keys pk WHERE pk.idempotency_key = s.idempotency_key)
-		   OR EXISTS (SELECT 1 FROM transfers tr WHERE tr.received_idempotency_key = s.idempotency_key)),
+		  `+syncreview.AppliedSQL+`,
 		  count(*) OVER()
 		FROM sync_review_items s
 		LEFT JOIN outlets o ON o.id = s.outlet_id

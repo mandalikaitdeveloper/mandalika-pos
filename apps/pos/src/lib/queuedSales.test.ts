@@ -38,3 +38,15 @@ describe('methodDisplayLabel', () => {
     expect(methodDisplayLabel('go_pay')).toBe('Go Pay')
   })
 })
+
+describe('configured payment names', () => {
+  const methods = [{ id: 'bca', label: 'BCA' }]
+
+  it('names a method by its configured label, in the queue list too', () => {
+    expect(methodDisplayLabel('bca', methods)).toBe('BCA')
+    expect(methodDisplayLabel('go_pay', methods)).toBe('Go Pay')
+    expect(methodDisplayLabel('cash', methods)).toBe('Tunai')
+    const queued = { state: 'queued', idempotencyKey: 'k', orderNumber: 'BSD-G0007', paymentMethod: 'bca', quotedTotal: 1, capturedAt: '2026-10-20T03:00:00.000Z' } as never
+    expect(queuedSalesFrom([queued], methods)[0].methodLabel).toBe('BCA')
+  })
+})

@@ -154,7 +154,7 @@ export const SettingsScreen = memo(function SettingsScreen({
     setIsSavingCashFlow(false)
     if (outcome.status === 'failed') {
       // Not stored: keep the typed amount/description so the cashier can retry.
-      setCashFlowMsg(notSavedMessage('Kas masuk/keluar'))
+      setCashFlowMsg(notSavedMessage('Kas masuk/keluar', outcome.error))
       return
     }
     setCashFlowAmount('')

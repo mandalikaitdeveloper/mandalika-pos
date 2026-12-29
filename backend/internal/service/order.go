@@ -1095,9 +1095,9 @@ func (s *OrderService) replayAfterConflict(ctx context.Context, tx pgx.Tx, key s
 	return "", false, false, apperr.Wrap(apperr.Busy, write.ErrBusy)
 }
 
-// nextOrderNumber assigns a short, globally-unique MND-NNNNNN from a single
-// sequence. nextval is atomic, so offline/multi-device sales never collide
-// (plan §5); order_number is also UNIQUE as a backstop.
+// nextOrderNumber assigns a short MND-NNNNNN from a single sequence; nextval is
+// atomic, so the server never draws one twice (plan §5). order_number is only a
+// label and is not unique: order_uuid and idempotency_key are the unique keys.
 func nextOrderNumber(ctx context.Context, tx pgx.Tx, _ string) (string, error) {
 	var seq int64
 	if err := tx.QueryRow(ctx, `SELECT nextval('order_no_seq')`).Scan(&seq); err != nil {

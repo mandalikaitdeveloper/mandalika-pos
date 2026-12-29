@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { LocalReceipt } from '@mandalika/sync'
 import { LocalReceiptsPanel } from './LocalReceiptsPanel'
+import { emptyReceiptsText } from './localReceipts'
 
 const snapshot = { v: 1, refVersion: 1, subtotal: 100000, discountAmount: 0, surchargeAmount: 0, taxAmount: 0, redeemAmount: 0, total: 100000, amountPaid: 100000, change: 0, lines: [] }
 const row = (over: Partial<LocalReceipt> = {}): LocalReceipt => ({
@@ -42,5 +43,20 @@ describe('LocalReceiptsPanel', () => {
   it('shows an empty state and never any customer data', () => {
     expect(render([])).toContain('Belum ada struk di tablet ini')
     expect(render([row()])).not.toMatch(/pelanggan|customer|telepon|phone/i)
+  })
+})
+
+describe('LocalReceiptsPanel names and search', () => {
+  const methods = [{ id: 'bca', label: 'BCA' }]
+
+  it('names a configured payment method as the Backoffice does', () => {
+    const html = render([row({ paymentMethod: 'bca' })], { paymentMethods: methods })
+    expect(html).toContain('BCA')
+    expect(html).not.toContain('bca')
+  })
+
+  it('says which number a search did not find', () => {
+    expect(emptyReceiptsText(3, ' STE0099 ')).toBe('Tidak ada struk dengan nomor "STE0099" di tablet ini')
+    expect(emptyReceiptsText(0, 'STE0099')).toBe('Belum ada struk di tablet ini')
   })
 })

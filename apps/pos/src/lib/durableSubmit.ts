@@ -36,8 +36,17 @@ export function createSubmitGate(): SubmitGate {
   }
 }
 
-/** Persistent, plain-language copy for a write that did not reach storage. */
-export function notSavedMessage(what: string): string {
+/** How the Android journal (SQLite), the web store (quota) and the file system say that there is no room left. */
+const STORAGE_FULL_RE = /SQLiteFullException|SQLITE_FULL|database or disk is full|QuotaExceededError|ENOSPC|No space left/i
+
+function isStorageFull(error: unknown): boolean {
+  const e = error as { name?: unknown; message?: unknown } | null | undefined
+  return STORAGE_FULL_RE.test(`${String(e?.name ?? '')} ${String(e?.message ?? '')}`)
+}
+
+/** Persistent, plain-language copy for a write that did not reach storage; a full storage is named, with what helps. */
+export function notSavedMessage(what: string, error: unknown): string {
+  if (isStorageFull(error)) return `Penyimpanan tablet penuh. Hapus foto atau video, lalu coba lagi. ${what} ini belum tersimpan.`
   return `${what} BELUM tersimpan di perangkat. Coba lagi.`
 }
 

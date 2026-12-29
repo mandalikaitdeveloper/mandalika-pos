@@ -41,6 +41,12 @@ export function orderTimeLabels(o: Pick<Order, 'createdAt' | 'clientCreatedAt'>)
   return { main, received: `Diterima server ${when}` }
 }
 
+/** "25 Des 2026 22:42 · Total struk Rp 150.000": shown beside a receipt number where a refund or a void is
+ *  confirmed, because two sales can carry the same number. */
+export function receiptWhenAndTotal(o: Pick<Order, 'createdAt' | 'clientCreatedAt' | 'total'>, money: (n: number) => string): string {
+  return `${orderTimeLabels(o).main} · Total struk ${money(o.total)}`
+}
+
 const csvStamp = (d: Date) => (valid(d) ? format(d, 'yyyy-MM-dd HH:mm') : '')
 
 /** The one date-time format of every report export cell: yyyy-MM-dd HH:mm (sortable, and Excel cannot misread 09/11 as 11 September). '' when absent or unparsable. */

@@ -50,7 +50,7 @@ export function useKoneksiData(open: boolean, pendingCount: number): KoneksiData
     const live = open && engine
     return {
       held: live ? engine.heldItems().map((h) => ({ key: h.idempotencyKey, type: h.type, reason: h.heldReason })) : [],
-      queued: live ? queuedSalesFrom(engine.localReceipts()) : [],
+      queued: live ? queuedSalesFrom(engine.localReceipts(), engine.getSnapshot().appSettings?.paymentMethods) : [],
       dataUpdatedAt: live ? (engine.lastPulledAt() ?? storedPullTime()) : null,
       now,
     }

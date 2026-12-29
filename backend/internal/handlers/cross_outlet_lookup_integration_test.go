@@ -173,6 +173,35 @@ func TestCrossOutletLookupGuardPostgres(t *testing.T) {
 		t.Fatal("a 400 request was logged")
 	}
 
+	// 5b. A receipt number can belong to two sales: both come back, newest first, told apart by time and total.
+	for _, s := range []struct{ suffix, at, total string }{
+		{"f1", "2026-12-25T15:42:00Z", "150000"},
+		{"f2", "2026-12-26T03:10:00Z", "90000"},
+	} {
+		exec(`INSERT INTO orders(id,order_uuid,order_number,idempotency_key,outlet_id,cashier_id,cashier_name,subtotal,total,payment_method,status,created_at,client_created_at)
+		      VALUES($1,$2,'XL-TWICE-1',$3,$4,$5,'xl-cashier',$6,$6,'cash','completed',$7,$7)`,
+			"00000000-0000-4000-8f87-0000000001"+s.suffix, "00000000-0000-4000-8f87-0000000002"+s.suffix, "xl-dev:"+s.suffix,
+			outX, userX, s.total, s.at)
+	}
+	var twice struct {
+		Data []struct {
+			Order struct {
+				ID              string  `json:"id"`
+				OrderNumber     string  `json:"orderNumber"`
+				ClientCreatedAt string  `json:"clientCreatedAt"`
+				Total           float64 `json:"total"`
+			} `json:"order"`
+		} `json:"data"`
+	}
+	if code, raw, _ := get("/cross-outlet-returns/lookup?orderNumber=XL-TWICE-1", kasirZ); code != 200 || json.Unmarshal(raw, &twice) != nil || len(twice.Data) != 2 {
+		t.Fatalf("one number, two sales: %d %s", code, raw)
+	}
+	newer, older := twice.Data[0].Order, twice.Data[1].Order
+	if newer.ID == older.ID || newer.OrderNumber != older.OrderNumber || newer.Total != 90000 || older.Total != 150000 ||
+		newer.ClientCreatedAt <= older.ClientCreatedAt {
+		t.Fatalf("not told apart, or not newest first: %+v then %+v", newer, older)
+	}
+
 	// 6. The window resets: the same user with a window already over gets through again. A 1 s window
 	// is used so the test waits for a real bucket change instead of faking the clock.
 	h.SetCrossOutletLookupLimit(1, time.Second)

@@ -7,9 +7,10 @@ import { useState } from 'react'
 import type { LocalReceipt } from '@mandalika/sync'
 import { formatRupiah } from './pricing'
 import { RefundAction } from './RefundAction'
-import { PAYMENT_LABELS, partialGateFor, tenderLineText, visibleTenders, type PayoutMethodCfg, type RefundAvailabilityInput } from './refundView'
+import { partialGateFor, tenderLineText, visibleTenders, type PayoutMethodCfg, type RefundAvailabilityInput } from './refundView'
 import type { RefundCache } from './refundSelection'
-import { REFUND_VIA_HISTORY_OFFLINE, filterLocalReceipts, localBadge, localReceiptOrder, localSaleRef, refundViaHistory, reprintReceiptData } from './localReceipts'
+import { REFUND_VIA_HISTORY_OFFLINE, emptyReceiptsText, filterLocalReceipts, localBadge, localReceiptOrder, localSaleRef, refundViaHistory, reprintReceiptData } from './localReceipts'
+import { tenderLabel } from '../lib/paymentLabels'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
 import { StatusBadge } from '../components/ui/StatusBadge'
@@ -60,7 +61,7 @@ export function LocalReceiptsPanel({ isOpen, onClose, receipts, canReprint, onRe
             className="w-full min-h-11 surface-card rounded-control px-3 text-sm text-ink-900 focus:outline-none focus:ring-2 focus:ring-brand-strong" />
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
-          {rows.length === 0 && <p className="text-center text-sm text-ink-500 py-8">Belum ada struk di tablet ini</p>}
+          {rows.length === 0 && <p className="text-center text-sm text-ink-500 py-8">{emptyReceiptsText(receipts.length, search)}</p>}
           {rows.map((r) => {
             const order = localReceiptOrder(r, paymentMethods)
             const cache = refundCache?.([r.orderUuid, ...(r.serverOrderId ? [r.serverOrderId] : [])])
@@ -72,7 +73,7 @@ export function LocalReceiptsPanel({ isOpen, onClose, receipts, canReprint, onRe
                     <p className="font-semibold text-sm text-ink-900">{r.orderNumber}</p>
                     <p className="text-xs text-ink-500">
                       Dicatat di tablet {formatHistoryStamp(r.capturedAt)}
-                      {' · '}{PAYMENT_LABELS[r.paymentMethod] ?? r.paymentMethod}
+                      {' · '}{tenderLabel(r.paymentMethod, paymentMethods)}
                     </p>
                     {visibleTenders(order).map((t) => (
                       <p key={t.seq} className="text-xs text-ink-500" data-testid="local-receipt-tender">{tenderLineText(t, paymentMethods)}</p>

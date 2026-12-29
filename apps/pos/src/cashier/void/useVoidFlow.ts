@@ -165,7 +165,7 @@ export function useVoidFlow(o: Options) {
     const outcome = await gate.current.run(() => o.engine.enqueue('void', payload, t.uuid))
     if (outcome.status === 'busy') return
     setIsProcessing(false)
-    if (outcome.status === 'failed') { setError(notSavedMessage('Pembatalan')); return }
+    if (outcome.status === 'failed') { setError(notSavedMessage('Pembatalan', outcome.error)); return }
     setTarget(null)
     // Saved on this tablet, not yet acknowledged by the server: say so rather than claiming it went through.
     o.showToast(o.isOnline ? `Pembatalan #${t.sale.orderNumber} dicatat; dikirim ke server` : `Pembatalan #${t.sale.orderNumber} dicatat di tablet; terkirim saat online`, 'info')

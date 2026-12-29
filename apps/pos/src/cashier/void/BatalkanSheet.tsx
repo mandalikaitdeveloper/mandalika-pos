@@ -3,6 +3,7 @@ import type { components } from '@mandalika/api'
 import { VOID_NOTE_MAX, VOID_REASONS, voidReasonProblem } from './voidRules'
 import { batalkanInput, countedLines, initialBatalkan, setStockChoice, type BatalkanInput, type BatalkanState } from './batalkanState'
 import { formatRupiah } from '../pricing'
+import { formatHistoryStamp } from '../historyStamp'
 import { Sheet } from '../../components/ui/Sheet'
 import { Banner } from '../../components/ui/Banner'
 import { Button } from '../../components/ui/Button'
@@ -52,7 +53,7 @@ export function BatalkanBody({ order, preview, previewLoading = false, previewFa
   return (
     <Sheet open variant="center" ariaLabel={`Batalkan transaksi #${order.orderNumber}`} maxWidth="max-w-lg" panelClassName="p-5 max-h-[92vh] overflow-y-auto">
       <h3 className="font-bold text-ink-900 mb-1">Batalkan transaksi #{order.orderNumber}</h3>
-      <p className="text-xs text-ink-500 mb-3">Total {formatRupiah(order.total)}</p>
+      <p className="text-xs text-ink-500 mb-3">{formatHistoryStamp(order.clientCreatedAt ?? order.createdAt)} · Total {formatRupiah(order.total)}</p>
 
       {previewFailed && <Banner tone="warn" message="Gagal memeriksa stock opname" action={onRetryPreview ? { label: 'Coba lagi', onClick: onRetryPreview } : undefined} className="rounded-control mb-3" />}
       {previewLoading && <p className="text-xs text-ink-500 mb-3" role="status">Memeriksa stock opname…</p>}

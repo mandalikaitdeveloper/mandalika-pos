@@ -15,7 +15,8 @@ package voidreview
 //     or saleOrderUuid, whatever that sale's status (a void parked as "already voided elsewhere" may mean the cash
 //     was handed back twice, so a cancelled sale still blocks until head office resolves it).
 //
-// An item whose key is in operation_receipts was acked later by a retry and no longer blocks. The payload is
+// An item was acked later by a retry, and no longer blocks, when operation_receipts holds a void under its key for
+// the outlet the item belongs to (captured, else reported from). The payload is
 // tablet-written, but it only ever blocks the close of the reporting tablet's own outlet (r.outlet_id = the shift's).
 const PendingSQL = pendingHead + `
    AND r.resolved_at IS NULL` + pendingTail
@@ -34,7 +35,9 @@ SELECT COALESCE(r.payload->>'orderNumber', '')
  WHERE r.op_type = 'void'`
 
 const pendingTail = `
-   AND NOT EXISTS (SELECT 1 FROM operation_receipts rc WHERE rc.idempotency_key = r.idempotency_key)
+   AND NOT EXISTS (SELECT 1 FROM operation_receipts rc
+         WHERE rc.idempotency_key = r.idempotency_key AND rc.op_type = 'void'
+           AND rc.scope = COALESCE(r.captured_outlet_id, r.outlet_id)::text)
    AND CASE
          WHEN COALESCE(r.payload->>'originalShiftId', '') <> '' THEN r.payload->>'originalShiftId' = sh.id::text
          ELSE EXISTS (SELECT 1 FROM orders o

@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { csvDateTime, orderTimeCsv, orderTimeLabels, pointsRedemptionCell, RECEIVED_LATE_MS } from './orderTimes'
+import { csvDateTime, orderTimeCsv, orderTimeLabels, pointsRedemptionCell, receiptWhenAndTotal, RECEIVED_LATE_MS } from './orderTimes'
 
 // Built from local parts so the assertions hold in any browser/runner time zone.
 const at = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString()
@@ -79,5 +80,22 @@ describe('pointsRedemptionCell + Total reconciliation', () => {
     expect(pointsRedemptionCell({ pointsRedeemed: 0, pointsRedemptionAmount: null })).toBe(0)
     expect(pointsRedemptionCell({})).toBe(0)
     expect(recon({ subtotal: 50000, discountAmount: 5000, taxAmount: 4950 })).toBe(49950)
+  })
+})
+
+describe('receiptWhenAndTotal', () => {
+  const money = (n: number) => `Rp ${n}`
+
+  it('tells two sales with one number apart by time and total', () => {
+    const first = receiptWhenAndTotal({ createdAt: at(9, 9, 0), total: 150000 }, money)
+    const second = receiptWhenAndTotal({ createdAt: at(10, 8, 46), clientCreatedAt: at(10, 8, 45), total: 90000 }, money)
+    expect(first).toBe('09 Nov 2026 09:00 · Total struk Rp 150000')
+    expect(second).toBe('10 Nov 2026 08:45 · Total struk Rp 90000')
+  })
+
+  it('is shown where a receipt is confirmed for a refund or a void', () => {
+    const source = (file: string) => readFileSync(new URL(`./orders/${file}`, import.meta.url), 'utf8')
+    expect(source('AdminRefundForm.tsx')).toContain('{receiptWhenAndTotal(order, money)}')
+    expect(source('VoidOrderForm.tsx')).toContain('Transaksi {order.orderNumber} ({receiptWhenAndTotal(order, money)}) akan dibatalkan.')
   })
 })

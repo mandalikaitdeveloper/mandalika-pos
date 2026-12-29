@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { components } from '@mandalika/api'
 import { BatalkanSheet } from './BatalkanSheet'
 import { batalkanInput, initialBatalkan, setStockChoice } from './batalkanState'
+import { formatHistoryStamp } from '../historyStamp'
 
 type Order = components['schemas']['Order']
 type VoidPreview = components['schemas']['VoidPreview']
 
-const order = { id: 'o1', orderNumber: 'BSD-00398', status: 'completed', total: 350000, items: [] } as unknown as Order
+const order = { id: 'o1', orderNumber: 'BSD-00398', status: 'completed', total: 350000, createdAt: '2026-12-25T15:42:00Z', items: [] } as unknown as Order
 
 const line = (key: string, countedAfter: boolean, name = 'Rehearsal Alpha') =>
   ({ key, productId: `p-${key}`, productName: name, variantSize: '50 ml', quantity: 1, countedAfter, ...(countedAfter ? { stockCountName: 'Opname 3 Nov' } : {}) })
@@ -19,6 +20,17 @@ const html = (p: VoidPreview | null, extra: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(BatalkanSheet, { order, preview: p, onConfirm: vi.fn(), onClose: vi.fn(), ...extra })).replace(/\s+/g, ' ')
 
 describe('BatalkanSheet', () => {
+  it('tells two sales with one number apart by the time of the sale', () => {
+    const line = (o: Partial<Order>) => /<p[^>]*>([^<]*Total[^<]*)<\/p>/.exec(html(null, { order: { ...order, ...o } }))?.[1]
+    const first = line({ id: 'o1', clientCreatedAt: '2026-12-25T15:42:00Z' })
+    const second = line({ id: 'o2', clientCreatedAt: '2026-12-26T03:10:00Z' })
+    expect(first).toContain(`${formatHistoryStamp('2026-12-25T15:42:00Z')} · Total `)
+    expect(second).toContain(`${formatHistoryStamp('2026-12-26T03:10:00Z')} · Total `)
+    expect(first).not.toBe(second)
+    // A row without a tablet time shows the server time.
+    expect(line({ createdAt: '2026-12-24T01:00:00Z' })).toContain(formatHistoryStamp('2026-12-24T01:00:00Z'))
+  })
+
   it('sheet requires a reason', () => {
     const s = initialBatalkan(null)
     expect(batalkanInput(s, null)).toBeNull()

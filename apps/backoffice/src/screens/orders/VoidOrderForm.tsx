@@ -8,6 +8,7 @@ import { BRAND } from '../../lib/brand'
 import { VOID_REASONS, type VoidReasonCode } from '../../lib/labels/void'
 import { useMoneyField } from '../../lib/moneyInput'
 import { methodLabel } from '../../lib/splitPayment'
+import { receiptWhenAndTotal } from '../orderTimes'
 import { Button } from '../../ui/Button'
 import { Select, Textarea, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
@@ -282,7 +283,7 @@ export function VoidOrderForm({ order, methods, guard, onDone, onBack }: Props) 
           </div>
         }>
         <div className="space-y-2 text-sm">
-          <p>Transaksi {order.orderNumber} ({money(order.total)}) akan dibatalkan. Stok, poin, dan kode diskon dikembalikan.</p>
+          <p>Transaksi {order.orderNumber} ({receiptWhenAndTotal(order, money)}) akan dibatalkan. Stok, poin, dan kode diskon dikembalikan.</p>
           <p className="font-bold">{VOID_CHOICES.find((c) => c.value === choice)?.label}</p>
         </div>
       </Modal>

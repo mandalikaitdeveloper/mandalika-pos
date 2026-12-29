@@ -87,7 +87,7 @@ describe('Koneksi & antrean sheet', () => {
     const html = open({ review: [{ ...item('a'), lastError: 'boom 500' }] })
     expect(html).toContain('Perlu ditinjau<')
     expect(html).toContain('Transaksi aman di tablet ini.')
-    expect(html).toContain('Bagikan log')
+    expect(html).toContain('Salin log')
     expect(html).toContain('Detail teknis')
     expect(html).not.toContain('boom 500')
   })
@@ -99,7 +99,7 @@ describe('Koneksi & antrean sheet', () => {
     expect(html).toContain('2 transaksi tersimpan di tablet, 2 perlu ditinjau')
     expect(html).toContain('data-key="a"')
   })
-  it('C2: an acknowledged row is hidden but still counted; the chip, Coba lagi and Bagikan log stay', () => {
+  it('C2: an acknowledged row is hidden but still counted; the chip, Coba lagi and the log button stay', () => {
     const html = open({ review: [item('a'), item('b')], acknowledged: new Set(['a']), onRetryOne: vi.fn(), onAcknowledge: vi.fn() })
     expect(html).not.toContain('data-key="a"')
     expect(html).toContain('data-key="b"')
@@ -107,7 +107,7 @@ describe('Koneksi & antrean sheet', () => {
     expect(html).toContain('1 transaksi sudah ditandai ditangani; tetap tersimpan di tablet.')
     const all = open({ review: [item('a')], acknowledged: new Set(['a']) })
     expect(all).toContain('1 perlu ditinjau')
-    expect(all).toContain('Bagikan log')
+    expect(all).toContain('Salin log')
     expect(all).toContain('>Coba lagi<')
   })
   it('keeps a retry-all button when handled rows are hidden, so parked sales can still be re-sent', () => {
@@ -215,7 +215,7 @@ describe('Koneksi queued sales (W5-03)', () => {
     paymentMethod: 'cash', quotedTotal: 1_251_000, receiptSnapshot: null, state: 'queued', refundQueued: false, refunded: false, ...over,
   })
   const withEngine = (receipts: object[]) => {
-    const engine = { localReceipts: () => receipts, heldItems: () => [], lastPulledAt: () => Date.parse('2026-11-07T06:58:00Z') }
+    const engine = { getSnapshot: () => ({}), localReceipts: () => receipts, heldItems: () => [], lastPulledAt: () => Date.parse('2026-11-07T06:58:00Z') }
     return renderToStaticMarkup(createElement(SyncContext.Provider, { value: engine as never }, createElement(SyncStatus, {
       isOnline: false, pendingCount: 2, review: [], stuck: [], open: true,
       wall: { raised: false, localVersion: 1, serverVersion: 1 }, isResyncing: false,
@@ -245,7 +245,7 @@ describe('Koneksi queued sales (W5-03)', () => {
 
   it('does not count a held shift twice in other waiting items', () => {
     const held = [{ idempotencyKey: 'k9', type: 'shift_close', heldReason: 'Ditunda: menunggu transaksi sebelumnya terkirim' }]
-    const engine = { localReceipts: () => [receipt('L-1', '2026-11-07T07:05:00Z')], heldItems: () => held, lastPulledAt: () => null }
+    const engine = { getSnapshot: () => ({}), localReceipts: () => [receipt('L-1', '2026-11-07T07:05:00Z')], heldItems: () => held, lastPulledAt: () => null }
     const html = renderToStaticMarkup(createElement(SyncContext.Provider, { value: engine as never }, createElement(SyncStatus, {
       isOnline: true, pendingCount: 2, review: [], stuck: [], open: true,
       wall: { raised: false, localVersion: 1, serverVersion: 1 }, isResyncing: false,
@@ -256,7 +256,7 @@ describe('Koneksi queued sales (W5-03)', () => {
 
   it('shows why a held shift is waiting (A29)', () => {
     const held = [{ idempotencyKey: 'k9', type: 'shift_close', heldReason: 'Ditunda: menunggu transaksi sebelumnya terkirim' }]
-    const engine = { localReceipts: () => [], heldItems: () => held, lastPulledAt: () => null }
+    const engine = { getSnapshot: () => ({}), localReceipts: () => [], heldItems: () => held, lastPulledAt: () => null }
     const html = renderToStaticMarkup(createElement(SyncContext.Provider, { value: engine as never }, createElement(SyncStatus, {
       isOnline: true, pendingCount: 2, review: [], stuck: [], open: true,
       wall: { raised: false, localVersion: 1, serverVersion: 1 }, isResyncing: false,
@@ -350,5 +350,22 @@ describe('SyncStatus connection cause (A29)', () => {
     const src = readFileSync(new URL('./SyncStatus.tsx', import.meta.url), 'utf8')
     expect(src).toContain("connection === 'server_problem' ? 'Server bermasalah' : 'Offline'")
     expect(src).toContain('${sinceLabel} sejak ${offlineSince} · penjualan tetap bisa')
+  })
+})
+
+describe('the sheet never calls a sale sent while one waits for review', () => {
+  const open = (over: Partial<Parameters<typeof SyncStatus>[0]>) => render({ open: true, review: [item('a')], ...over })
+  const raised = { raised: true, localVersion: 1, serverVersion: 2 }
+
+  it.each([
+    ['a parked sale', {}],
+    ['a row marked as handled', { acknowledged: new Set(['a']) }],
+    ['stock still to be pulled', { stockPending: true }],
+    ['new data waiting', { wall: raised, autoUpdate: false }],
+  ])('%s', (_, over) => {
+    const html = open(over)
+    expect(html).toContain('Transaksi lain sudah terkirim. Yang perlu ditinjau masih tersimpan di tablet ini.')
+    expect(html).not.toContain('Semua transaksi sudah terkirim')
+    expect(html).not.toContain('Transaksi terkirim. Stok')
   })
 })

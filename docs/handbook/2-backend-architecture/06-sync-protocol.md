@@ -116,8 +116,8 @@ A client that sees a missing or unknown `code` must behave as before the contrac
 
 Several layers make a retried item produce one effect:
 
-1. **Orders.** Unique `idempotency_key`, `order_uuid` and `order_number` on `orders`, plus `processed_keys` as the
-   durable key ledger. A replay returns `duplicate`.
+1. **Orders.** Unique `idempotency_key` and `order_uuid` on `orders`, plus `processed_keys` as the
+   durable key ledger. A replay returns `duplicate`. The receipt number is a label and can repeat.
 2. **Keyed writes** (refund, shift open and close, cash flow, customer create). `operation_receipts` stores the claim
    as the first statement of the transaction that applies the effect, with the outcome. A retry of a lost response
    replays the stored outcome. A failed operation rolls back its claim and is never recorded.

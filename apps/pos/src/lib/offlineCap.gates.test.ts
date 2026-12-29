@@ -32,3 +32,12 @@ describe('offline cap gates', () => {
     expect(useShift).not.toContain('offlineLock')
   })
 })
+
+describe('the warning before the lock', () => {
+  const cashier = read('../cashier/CashierScreen.tsx')
+  it('is a banner on the main screen while offline, and gates nothing', () => {
+    expect(cashier).toContain('const lockSoon = offlineData.isOnline ? null : offlineLockSoonMessage(offlineCap)')
+    expect(cashier).toContain('{lockSoon && <Banner tone="warn" message={lockSoon}')
+    expect(cashier.match(/lockSoon/g)).toHaveLength(3)
+  })
+})

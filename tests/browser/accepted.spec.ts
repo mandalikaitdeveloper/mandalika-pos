@@ -490,7 +490,7 @@ test('S0A-DIAGNOSTICS repeated share cancellation and failures keep unresolved o
   const outcomes: object[] = []
   for (const scenario of ['share success', 'share success', 'cancel', 'share failure', 'clipboard failure']) {
     await page.getByLabel('Diagnostic outcome').selectOption(scenario)
-    await page.getByRole('button', { name: 'Bagikan log', exact: true }).click()
+    await page.getByRole('button', { name: /^(Bagikan|Salin) log$/ }).click()
     await expect.poll(async () => JSON.parse(await page.locator('pre').innerText()).exports).toBe(outcomes.length + 1)
     const current = JSON.parse(await page.locator('pre').innerText())
     expect(current).toMatchObject({ retained: 2, unchanged: true, reconstructed: true, failed: 2 })
@@ -508,7 +508,7 @@ test('S0B-REFUND-RETENTION denied original refund survives export reconstruction
   await expect.poll(async () => (await current()).failed).toBe(1)
   const parked = await current()
   await page.getByRole('button', { name: '1 perlu ditinjau', exact: true }).click()
-  await page.getByRole('button', { name: 'Bagikan log', exact: true }).click()
+  await page.getByRole('button', { name: /^(Bagikan|Salin) log$/ }).click()
   await expect.poll(async () => (await current()).exports).toBe(1)
   expect((await current()).retained).toEqual(parked.retained)
   await page.getByRole('button', { name: 'Reconstruct from same storage' }).click()

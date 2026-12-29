@@ -66,3 +66,10 @@ describe('MenuDrawer Kaca layout (W7)', () => {
     }
   })
 })
+
+describe('MenuDrawer version', () => {
+  it('shows the app version in the footer line', () => {
+    const out = render({ appVersion: 'Versi 2.32.0 · APK 14', lastSyncedLabel: '29 Des 2026 10.00' }).replace(/<!-- -->/g, '')
+    expect(out).toContain('</span> · Versi 2.32.0 · APK 14 · Data terakhir diperbarui: 29 Des 2026 10.00</p>')
+  })
+})

@@ -1,10 +1,11 @@
 import type { LocalReceipt } from '@mandalika/sync'
-import { SPLIT_LABEL, paymentLabel } from './paymentLabels'
+import { SPLIT_LABEL, tenderLabel } from './paymentLabels'
 
-/** A payment method for display where the configured labels are not at hand: the built-in name, else the id made
- *  readable ("go_pay" -> "Go Pay"; Backoffice ids are the lower-cased name with underscores). */
-export function methodDisplayLabel(code: string): string {
-  const known = paymentLabel(code)
+/** A payment method for display: the built-in name, else the configured label, else (the method is gone or the
+ *  settings are not loaded) the id made readable ("go_pay" -> "Go Pay"; Backoffice ids are the lower-cased name
+ *  with underscores). */
+export function methodDisplayLabel(code: string, methods?: readonly { id: string; label: string }[]): string {
+  const known = tenderLabel(code, methods)
   if (known !== code) return known
   return code.split(/[_-]/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || code
 }
@@ -20,13 +21,13 @@ export interface QueuedSale {
 
 /** The sales still queued on this tablet, oldest first (by when each sale was captured). Reads the engine's own
  *  receipt view (`localReceipts()`); parked sales are NOT here, they already show under "Perlu ditinjau". */
-export function queuedSalesFrom(receipts: readonly LocalReceipt[]): QueuedSale[] {
+export function queuedSalesFrom(receipts: readonly LocalReceipt[], methods?: readonly { id: string; label: string }[]): QueuedSale[] {
   return receipts
     .filter((r) => r.state === 'queued')
     .map((r) => ({
       key: r.idempotencyKey,
       number: r.orderNumber,
-      methodLabel: r.tenders && new Set(r.tenders.map((t) => t.method)).size > 1 ? SPLIT_LABEL : methodDisplayLabel(r.paymentMethod),
+      methodLabel: r.tenders && new Set(r.tenders.map((t) => t.method)).size > 1 ? SPLIT_LABEL : methodDisplayLabel(r.paymentMethod, methods),
       total: r.quotedTotal,
       capturedAt: r.capturedAt,
     }))

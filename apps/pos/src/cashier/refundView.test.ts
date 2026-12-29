@@ -137,3 +137,10 @@ describe('RefundDialog reason limit', () => {
     expect(canSubmitRefundReason('x'.repeat(MAX_REFUND_REASON_CHARS + 1))).toBe(false)
   })
 })
+
+describe('refundDetail payment name', () => {
+  it('uses the configured label of a method', () => {
+    const payload = { orderNumber: 'BSD-G0007', total: 225000, paymentMethod: 'bca' }
+    expect(refundDetail(payload, [{ id: 'bca', label: 'BCA' }])).toMatch(/ · BCA$/)
+  })
+})
