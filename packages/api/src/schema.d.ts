@@ -7347,10 +7347,14 @@ export interface components {
             /** @description The APK build the release is for; null on a very old release. */
             nativeVersionCode: number | null;
             /**
-             * @description pilot: only the pilot outlet; open: every tablet of the build.
+             * @description pilot: only the pilot outlet; open: every tablet of the build; unavailable: the file is outside the server's bucket, so no tablet is offered it.
              * @enum {string}
              */
-            status: "pilot" | "open" | "replaced" | "withdrawn";
+            status: "pilot" | "open" | "replaced" | "withdrawn" | "unavailable";
+            /** @description The version every tablet of the build may get once this release is withdrawn; null when there is none. */
+            nextOpenVersion: string | null;
+            /** @description The same for the pilot outlet's tablets. */
+            nextPilotVersion: string | null;
             /** @description test or production; null when not known. */
             releaseType: string | null;
             /** Format: int64 */

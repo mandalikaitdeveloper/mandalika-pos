@@ -68,31 +68,42 @@ const (
 	ReleaseOpen      = "open"
 	ReleaseReplaced  = "replaced"
 	ReleaseWithdrawn = "withdrawn"
+	// ReleaseUnavailable: the file lies outside this server's bucket, so no tablet is offered it.
+	ReleaseUnavailable = "unavailable"
 )
 
 // StageRow is what decides a release's stage. TargetCode is the build it is for, NativeCode the
 // build it is offered to every tablet of (nil in the pilot and once withdrawn). Rows from before
-// the pilot stage have no TargetCode.
+// the pilot stage have no TargetCode. Unavailable marks a file outside the server's bucket.
 type StageRow struct {
+	Version                string
 	TargetCode, NativeCode *int
-	Withdrawn              bool
+	Withdrawn, Unavailable bool
+}
+
+// build is the APK build the release is for; nil when it was never offered to anyone.
+func (r StageRow) build() *int {
+	if r.TargetCode != nil {
+		return r.TargetCode
+	}
+	return r.NativeCode
 }
 
 // ReleaseStatuses names the stage of each row; rows are ordered newest first. A release is in the
-// pilot only while it is the newest one of its build that is not withdrawn, and open while it is
+// pilot only while it is the newest one of its build that tablets can get, and open while it is
 // the newest one of its build offered to every tablet.
 func ReleaseStatuses(rows []StageRow) []string {
 	out := make([]string, len(rows))
 	seen, seenOpen := map[int]bool{}, map[int]bool{}
 	for i, r := range rows {
 		out[i] = ReleaseReplaced
-		code := r.TargetCode
-		if code == nil {
-			code = r.NativeCode
-		}
+		code := r.build()
 		switch {
 		case r.Withdrawn:
 			out[i] = ReleaseWithdrawn
+			continue
+		case r.Unavailable:
+			out[i] = ReleaseUnavailable
 			continue
 		case code == nil: // never offered to anyone
 			continue
@@ -104,4 +115,27 @@ func ReleaseStatuses(rows []StageRow) []string {
 		seen[*code] = true
 	}
 	return out
+}
+
+// OfferedAfterWithdrawal names what is offered once rows[i] is withdrawn, with every other row of
+// its version and build: the version every tablet of that build may get, and the one the pilot
+// outlet's tablets get. nil when there is none. Rows are ordered newest first.
+func OfferedAfterWithdrawal(rows []StageRow, i int) (everyone, pilot *string) {
+	code := rows[i].build()
+	if code == nil {
+		return nil, nil
+	}
+	for j := range rows {
+		r := &rows[j]
+		if c := r.build(); r.Withdrawn || r.Unavailable || c == nil || *c != *code || r.Version == rows[i].Version {
+			continue
+		}
+		if pilot == nil {
+			pilot = &r.Version
+		}
+		if r.NativeCode != nil {
+			return &r.Version, pilot
+		}
+	}
+	return nil, pilot
 }

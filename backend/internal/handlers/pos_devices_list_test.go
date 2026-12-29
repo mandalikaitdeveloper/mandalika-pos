@@ -83,6 +83,11 @@ func TestBuildPOSDeviceList(t *testing.T) {
 		if got := marked(buildPOSDeviceList(rows, open, open, nil, pilotID, devNow)); got != nil {
 			t.Errorf("opened release: marked %v, want none", got)
 		}
+		silent := devRow(1, "A", "", 14)
+		silent.OutletID = pilotID
+		if got := marked(buildPOSDeviceList([]read.POSDeviceRow{silent}, open, pilot, nil, pilotID, devNow)); got != nil {
+			t.Errorf("a tablet that has not reported its version: marked %v, want none", got)
+		}
 	})
 
 	t.Run("stale_version_unreported", func(t *testing.T) {

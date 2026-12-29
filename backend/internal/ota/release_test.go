@@ -82,6 +82,54 @@ func TestReleaseStatuses(t *testing.T) {
 	}
 }
 
+func TestReleaseStatusesOfFilesOutsideTheBucket(t *testing.T) {
+	four := 14
+	rows := []StageRow{
+		{TargetCode: &four, NativeCode: &four, Unavailable: true},
+		{TargetCode: &four, Unavailable: true},
+		{TargetCode: &four, Unavailable: true, Withdrawn: true},
+		{TargetCode: &four, NativeCode: &four},
+	}
+	want := []string{"unavailable", "unavailable", "withdrawn", "open"}
+	if got := ReleaseStatuses(rows); !slices.Equal(got, want) {
+		t.Errorf("got %v want %v", got, want)
+	}
+}
+
+func TestOfferedAfterWithdrawal(t *testing.T) {
+	code := func(c int) *int { return &c }
+	open := func(v string, c int) StageRow { return StageRow{Version: v, TargetCode: code(c), NativeCode: code(c)} }
+	pilot := func(v string, c int) StageRow { return StageRow{Version: v, TargetCode: code(c)} }
+	gone := func(v string) StageRow { return StageRow{Version: v, TargetCode: code(14), Withdrawn: true} }
+	outside := func(v string) StageRow { r := open(v, 14); r.Unavailable = true; return r }
+	tests := []struct {
+		name            string
+		rows            []StageRow
+		everyone, pilot string
+	}{
+		{"the open release before it", []StageRow{open("3", 14), open("2", 14), open("1", 14)}, "2", "2"},
+		{"nothing before it", []StageRow{open("1", 14)}, "", ""},
+		{"a pilot falls back to the open one", []StageRow{pilot("2", 14), open("1", 14)}, "1", "1"},
+		{"the pilot outlet falls back to an older pilot", []StageRow{open("3", 14), pilot("2", 14), open("1", 14)}, "1", "2"},
+		{"withdrawn, outside and other builds are passed over",
+			[]StageRow{open("6", 14), gone("5"), outside("4"), open("3", 15), open("2", 14)}, "2", "2"},
+		{"the same version again goes with it", []StageRow{open("2", 14), pilot("2", 14), open("1", 14)}, "1", "1"},
+		{"a row without a build", []StageRow{{Version: "2"}, open("1", 14)}, "", ""},
+	}
+	str := func(v *string) string {
+		if v == nil {
+			return ""
+		}
+		return *v
+	}
+	for _, tt := range tests {
+		everyone, atPilot := OfferedAfterWithdrawal(tt.rows, 0)
+		if str(everyone) != tt.everyone || str(atPilot) != tt.pilot {
+			t.Errorf("%s: everyone %q pilot %q, want %q %q", tt.name, str(everyone), str(atPilot), tt.everyone, tt.pilot)
+		}
+	}
+}
+
 func TestDecideWithdrawnVersion(t *testing.T) {
 	rel := &Release{Version: "2.33.0", URL: "u", Checksum: "c", Withdrawn: []string{"99.0.0"}}
 	if got := Decide(rel, "99.0.0", "2.1"); got.URL != "u" || got.Version != "2.33.0" {

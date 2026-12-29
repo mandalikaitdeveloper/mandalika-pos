@@ -127,7 +127,11 @@ func (r *Repo) OtaPilotOutlet(ctx context.Context) (id, name *string, err error)
 
 // OtaReleaseRow is one release as the admin list shows it. A nil value is not known.
 type OtaReleaseRow struct {
-	ID, Version, Checksum  string
+	ID, Version, Checksum string
+	// Status is one of the ota.Release* stages. NextOpen and NextPilot are what is offered once
+	// this release is withdrawn, to every tablet of its build and to the pilot outlet's.
+	Status                 string
+	NextOpen, NextPilot    *string
 	TargetCode, NativeCode *int
 	ReleaseType, CommitSHA *string
 	Size                   int64
@@ -139,44 +143,52 @@ type OtaReleaseRow struct {
 	WithdrawnByName        *string
 }
 
-// Stage is what ota.ReleaseStatuses needs of the row.
-func (o OtaReleaseRow) Stage() ota.StageRow {
-	return ota.StageRow{TargetCode: o.TargetCode, NativeCode: o.NativeCode, Withdrawn: o.WithdrawnAt != nil}
-}
+// otaListed is how many releases the admin list shows, besides the ones still offered.
+const otaListed = 50
 
 // OtaReleaseList returns the newest 50 tablet releases, newest first, and for each APK build its
-// newest open and newest pilot release that is not withdrawn, however old: a release that is still
-// offered must stay in the list, where it can be withdrawn.
-func (r *Repo) OtaReleaseList(ctx context.Context) ([]OtaReleaseRow, error) {
+// open and pilot release, however old: a release that is still offered must stay in the list,
+// where it can be withdrawn. Releases with a file outside bucket are offered to no tablet.
+func (r *Repo) OtaReleaseList(ctx context.Context, bucket string) ([]OtaReleaseRow, error) {
 	rows, err := r.Pool.Query(ctx,
 		`SELECT r.id::text, r.version, r.checksum, r.target_version_code, r.native_version_code,
 		        r.release_type, r.commit_sha, r.size, r.created_at, c.display_name,
-		        r.opened_at, op.display_name, r.withdrawn_at, w.display_name
+		        r.opened_at, op.display_name, r.withdrawn_at, w.display_name, r.url
 		   FROM ota_releases r
 		   LEFT JOIN users c ON c.id = r.created_by
 		   LEFT JOIN users op ON op.id = r.opened_by
 		   LEFT JOIN users w ON w.id = r.withdrawn_by
-		  WHERE r.id IN (
-		        (SELECT id FROM ota_releases WHERE platform = 'android'
-		          ORDER BY created_at DESC, id LIMIT 50)
-		        UNION
-		        (SELECT DISTINCT ON (COALESCE(target_version_code, native_version_code), native_version_code IS NULL) id
-		           FROM ota_releases WHERE platform = 'android' AND withdrawn_at IS NULL
-		          ORDER BY COALESCE(target_version_code, native_version_code), native_version_code IS NULL, created_at DESC, id))
+		  WHERE r.platform = 'android'
 		  ORDER BY r.created_at DESC, r.id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []OtaReleaseRow{}
+	all, stages := []OtaReleaseRow{}, []ota.StageRow{}
 	for rows.Next() {
 		var o OtaReleaseRow
+		var url string
 		if err := rows.Scan(&o.ID, &o.Version, &o.Checksum, &o.TargetCode, &o.NativeCode,
 			&o.ReleaseType, &o.CommitSHA, &o.Size, &o.CreatedAt, &o.CreatedByName,
-			&o.OpenedAt, &o.OpenedByName, &o.WithdrawnAt, &o.WithdrawnByName); err != nil {
+			&o.OpenedAt, &o.OpenedByName, &o.WithdrawnAt, &o.WithdrawnByName, &url); err != nil {
 			return nil, err
 		}
+		all = append(all, o)
+		stages = append(stages, ota.StageRow{Version: o.Version, TargetCode: o.TargetCode, NativeCode: o.NativeCode,
+			Withdrawn: o.WithdrawnAt != nil, Unavailable: !ota.InBucket(url, bucket)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := []OtaReleaseRow{}
+	for i, status := range ota.ReleaseStatuses(stages) {
+		if i >= otaListed && status != ota.ReleaseOpen && status != ota.ReleasePilot {
+			continue
+		}
+		o := all[i]
+		o.Status = status
+		o.NextOpen, o.NextPilot = ota.OfferedAfterWithdrawal(stages, i)
 		out = append(out, o)
 	}
-	return out, rows.Err()
+	return out, nil
 }

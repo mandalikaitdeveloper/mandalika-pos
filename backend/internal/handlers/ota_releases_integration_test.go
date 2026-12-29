@@ -120,16 +120,12 @@ func TestOtaReleasesPostgres(t *testing.T) {
 	}
 	statuses := func() (out []string) {
 		t.Helper()
-		rows, err := rd.OtaReleaseList(ctx)
+		rows, err := rd.OtaReleaseList(ctx, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		stages := make([]ota.StageRow, len(rows))
-		for i, r := range rows {
-			stages[i] = r.Stage()
-		}
-		for i, s := range ota.ReleaseStatuses(stages) {
-			out = append(out, rows[i].Version+":"+s)
+		for _, r := range rows {
+			out = append(out, r.Version+":"+r.Status)
 		}
 		return out
 	}
@@ -199,6 +195,10 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		open(publish("2.30.0", 14))
 		bad := publish("99.0.0", 14)
 		open(bad)
+		rows, err := rd.OtaReleaseList(ctx, "")
+		if err != nil || rows[0].NextOpen == nil || *rows[0].NextOpen != "2.30.0" || rows[0].NextPilot == nil || *rows[0].NextPilot != "2.30.0" {
+			t.Fatalf("what comes back: %+v %v", rows, err)
+		}
 		withdraw(bad)
 		withdraw(bad) // already withdrawn: no change, no error
 		expect("after withdrawing", check(other), "2.30.0")
@@ -366,7 +366,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		if got := statuses(); !slices.Equal(got, []string{"2.10.0:open"}) {
 			t.Errorf("list %v", got)
 		}
-		rows, err := rd.OtaReleaseList(ctx)
+		rows, err := rd.OtaReleaseList(ctx, "")
 		if err != nil || len(rows) != 1 || rows[0].ReleaseType != nil || rows[0].CommitSHA != nil || rows[0].CreatedByName != nil {
 			t.Errorf("an old row's unknown values must stay null: %+v %v", rows, err)
 		}
@@ -391,14 +391,14 @@ func TestOtaReleasesPostgres(t *testing.T) {
 				t.Errorf("withdraw %q: %v", id, err)
 			}
 		}
-		rows, err := rd.OtaReleaseList(ctx)
+		rows, err := rd.OtaReleaseList(ctx, "")
 		if err != nil || len(rows) != 2 || rows[0].OpenedByName == nil || *rows[0].OpenedByName != "Admin Rilis" ||
 			rows[0].CreatedByName == nil || rows[0].ReleaseType == nil || *rows[0].ReleaseType != "test" ||
 			rows[0].CommitSHA == nil || *rows[0].CommitSHA != strings.Repeat("b", 40) {
 			t.Errorf("list rows: %+v %v", rows, err)
 		}
 		withdraw(newer)
-		rows, err = rd.OtaReleaseList(ctx)
+		rows, err = rd.OtaReleaseList(ctx, "")
 		if err != nil || rows[0].WithdrawnByName == nil || *rows[0].WithdrawnByName != "Admin Rilis" {
 			t.Errorf("who withdrew: %+v %v", rows, err)
 		}
@@ -585,6 +585,22 @@ func TestOtaReleasesPostgres(t *testing.T) {
 			}
 		}
 
+		// The release list says the same: the newest file outside the bucket replaces nothing.
+		rows, err := rd.OtaReleaseList(ctx, "test-ota-bucket")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var shown []string
+		for _, r := range rows {
+			shown = append(shown, r.Version+":"+r.Status)
+		}
+		if want := []string{"2.32.0:unavailable", "2.31.0:unavailable", "2.30.0:open"}; !slices.Equal(shown, want) {
+			t.Errorf("release list %v, want %v", shown, want)
+		}
+		if rows[2].NextOpen != nil || rows[2].NextPilot != nil {
+			t.Errorf("a file outside the bucket is named as what comes back: %v %v", rows[2].NextOpen, rows[2].NextPilot)
+		}
+
 		exec(`DELETE FROM ota_releases WHERE id=$1`, inside)
 		expect("only releases outside the bucket", check(pilot), "")
 
@@ -660,6 +676,9 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		if len(got.Releases) != 2 || got.Releases[0].Status != "open" || got.Releases[0].Id.String() != newer ||
 			got.Releases[1].Status != "replaced" {
 			t.Errorf("after opening: %+v", got.Releases)
+		}
+		if next, err := got.Releases[0].NextPilotVersion.Get(); err != nil || next != "2.30.0" || !got.Releases[0].NextOpenVersion.IsNull() {
+			t.Errorf("what comes back after withdrawing: %+v", got.Releases[0])
 		}
 		got = list(call(http.MethodPost, "/ota/releases/"+newer+"/withdraw", nil))
 		if got.Releases[0].Status != "withdrawn" || got.Releases[1].Status != "pilot" {

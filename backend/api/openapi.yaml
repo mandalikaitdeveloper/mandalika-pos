@@ -3267,12 +3267,14 @@ components:
         data: { $ref: '#/components/schemas/PosDeviceList' }
     OtaRelease:
       type: object
-      required: [id, version, nativeVersionCode, status, releaseType, size, checksum, commitSha, createdAt, createdByName, openedAt, openedByName, withdrawnAt, withdrawnByName]
+      required: [id, version, nativeVersionCode, status, nextOpenVersion, nextPilotVersion, releaseType, size, checksum, commitSha, createdAt, createdByName, openedAt, openedByName, withdrawnAt, withdrawnByName]
       properties:
         id: { type: string, format: uuid }
         version: { type: string }
         nativeVersionCode: { type: integer, nullable: true, description: "The APK build the release is for; null on a very old release." }
-        status: { type: string, enum: [pilot, open, replaced, withdrawn], x-enum-varnames: [OtaReleaseStatusPilot, OtaReleaseStatusOpen, OtaReleaseStatusReplaced, OtaReleaseStatusWithdrawn], description: "pilot: only the pilot outlet; open: every tablet of the build." }
+        status: { type: string, enum: [pilot, open, replaced, withdrawn, unavailable], x-enum-varnames: [OtaReleaseStatusPilot, OtaReleaseStatusOpen, OtaReleaseStatusReplaced, OtaReleaseStatusWithdrawn, OtaReleaseStatusUnavailable], description: "pilot: only the pilot outlet; open: every tablet of the build; unavailable: the file is outside the server's bucket, so no tablet is offered it." }
+        nextOpenVersion: { type: string, nullable: true, description: "The version every tablet of the build may get once this release is withdrawn; null when there is none." }
+        nextPilotVersion: { type: string, nullable: true, description: "The same for the pilot outlet's tablets." }
         releaseType: { type: string, nullable: true, description: "test or production; null when not known." }
         size: { type: integer, format: int64 }
         checksum: { type: string }

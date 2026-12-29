@@ -10,14 +10,13 @@ import (
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/auth"
-	"github.com/mandalika/pos-backend/internal/ota"
 )
 
 // The admin's side of tablet updates (admin-only routes). Each change answers with the fresh list.
 
 // ListOtaReleases is GET /ota/releases.
 func (h *Handlers) ListOtaReleases(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.Repo.OtaReleaseList(r.Context())
+	rows, err := h.Repo.OtaReleaseList(r.Context(), h.otaBucket)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
@@ -27,13 +26,8 @@ func (h *Handlers) ListOtaReleases(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	stages := make([]ota.StageRow, len(rows))
-	for i, row := range rows {
-		stages[i] = row.Stage()
-	}
-	statuses := ota.ReleaseStatuses(stages)
 	releases := make([]api.OtaRelease, 0, len(rows))
-	for i, row := range rows {
+	for _, row := range rows {
 		id, err := uuid.Parse(row.ID)
 		if err != nil {
 			writeErr(w, r, http.StatusInternalServerError, err)
@@ -44,7 +38,8 @@ func (h *Handlers) ListOtaReleases(w http.ResponseWriter, r *http.Request) {
 			build = row.NativeCode
 		}
 		releases = append(releases, api.OtaRelease{
-			Id: id, Version: row.Version, NativeVersionCode: nullableOf(build), Status: api.OtaReleaseStatus(statuses[i]),
+			Id: id, Version: row.Version, NativeVersionCode: nullableOf(build), Status: api.OtaReleaseStatus(row.Status),
+			NextOpenVersion: nullableOf(row.NextOpen), NextPilotVersion: nullableOf(row.NextPilot),
 			ReleaseType: nullableOf(row.ReleaseType), Size: row.Size, Checksum: row.Checksum, CommitSha: nullableOf(row.CommitSHA),
 			CreatedAt: row.CreatedAt, CreatedByName: nullableOf(row.CreatedByName),
 			OpenedAt: nullableOf(row.OpenedAt), OpenedByName: nullableOf(row.OpenedByName),
