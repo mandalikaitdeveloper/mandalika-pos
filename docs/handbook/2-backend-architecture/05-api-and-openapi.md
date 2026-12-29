@@ -70,9 +70,10 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
 - **Nullable fields.** `openapi-typescript` drops `nullable: true` on a schema that uses `$ref`, so TypeScript sees
   `T | undefined`, not `T | null | undefined`. When clearing such a field from TypeScript, send `undefined` or omit it.
   Go uses pointers with `omitempty`, so a missing field and a null read the same on the wire.
-- **Password work.** At most four password or PIN checks run at once on a server, and one waits at most 5 seconds
-  for its turn. After that sign-in, the own password change, user creation, password reset, setting a PIN and the PIN
-  check of a transfer receipt answer **503** with `Retry-After: 5`; nothing is checked, stored or counted.
+- **Password work.** A server checks only a few passwords or PINs at the same time, and a request waits at most
+  5 seconds for its turn. After that sign-in, the own password change, user creation, password reset, setting a PIN and
+  the PIN check of a transfer receipt answer **503** with `Retry-After: 5`. Nothing is checked or stored and no failed
+  sign-in or wrong PIN is counted; the request limits still apply.
 - **Emails** are stored in lower case and match in any letter case.
 - **Questions back.** A line save of a running stock count that sends `movementSeen` can be answered 409
   `count_line_moved` with the moved lines; nothing is saved until it is repeated with `countedWhen`. Late sales are
