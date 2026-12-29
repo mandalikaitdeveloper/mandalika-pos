@@ -23,7 +23,7 @@ POS app builds (APK) and tablet updates (OTA), newest first.
 | 2026-12-05 | OTA | production | 2.28.0 | 14 | `4aabfdd053d72e41fb395af745eaf42706d19414` | not recorded | not recorded | 13692639... |
 | 2026-12-03 | OTA | production | 2.27.0 | 14 | `c8f34ba835c287ac52cf054f407e7e6f324adb68` | not recorded | not recorded | b73823bd... |
 | 2026-12-02 | OTA | production | 2.26.0 | 14 | `0707f581ccd4d28790d000918f41ebb5c4e387ea` | not recorded | not recorded | bacffea8... |
-| 2026-11-28 | OTA | production | 2.25.0 | 14 | not recorded | not recorded | not recorded | 1c6ec404... |
+| 2026-11-28 | OTA | production | 2.25.0 | 14 | `ba4160288f5d1b6de2acfb752e5733ae430a7c42` | not recorded | not recorded | 1c6ec404... |
 | 2026-11-27 | OTA | production | 2.24.0 | not recorded | not recorded | not recorded | not recorded | 076efaf9... |
 | 2026-11-26 | OTA | production | 2.23.1 | not recorded | not recorded | not recorded | not recorded | 3a54cde0... |
 | 2026-11-26 | OTA | production | 2.23.0 | not recorded | not recorded | not recorded | not recorded | af313e4d... |
