@@ -3,6 +3,7 @@ package read
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,35 +27,52 @@ func scanOtaRelease(row pgx.Row) (rel ota.Release, err error) {
 
 // LatestOtaRelease returns the most recently published release that a tablet of this APK build at
 // this outlet may get, or (nil, nil) when there is none: one that is open for every tablet, or, at
-// the pilot outlet, one still in the pilot. Withdrawn releases and legacy rows without a build
-// never match. outletID is compared as text, so any value is safe.
-func (r *Repo) LatestOtaRelease(ctx context.Context, platform string, nativeVersionCode int, outletID string) (*ota.Release, error) {
-	rel, err := scanOtaRelease(r.Pool.QueryRow(ctx,
+// the pilot outlet, one still in the pilot. Withdrawn releases, legacy rows without a build and
+// files outside bucket never match. outletID is compared as text, so any value is safe.
+func (r *Repo) LatestOtaRelease(ctx context.Context, platform string, nativeVersionCode int, outletID, bucket string) (*ota.Release, error) {
+	rows, err := r.Pool.Query(ctx,
 		`SELECT `+otaReleaseColumns+`
 		   FROM ota_releases r
 		  WHERE r.platform = $1 AND r.withdrawn_at IS NULL
 		    AND (r.native_version_code = $2
 		         OR (r.target_version_code = $2
 		             AND EXISTS (SELECT 1 FROM ota_settings s WHERE s.pilot_outlet_id::text = $3)))
-		  ORDER BY r.created_at DESC LIMIT 1`, platform, nativeVersionCode, outletID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
+		  ORDER BY r.created_at DESC`, platform, nativeVersionCode, outletID)
 	if err != nil {
 		return nil, err
 	}
-	return &rel, nil
+	defer rows.Close()
+	for rows.Next() {
+		rel, err := scanOtaRelease(rows)
+		if err != nil {
+			return nil, err
+		}
+		if otaInBucket(ctx, rel, bucket) {
+			return &rel, nil
+		}
+	}
+	return nil, rows.Err()
+}
+
+// otaInBucket is ota.InBucket, with an error in the log for a release that is skipped.
+func otaInBucket(ctx context.Context, rel ota.Release, bucket string) bool {
+	if ota.InBucket(rel.URL, bucket) {
+		return true
+	}
+	slog.ErrorContext(ctx, "ota release skipped: its file address is outside OTA_BUCKET",
+		"platform", rel.Platform, "version", rel.Version, "version_code", rel.NativeVersionCode)
+	return false
 }
 
 // LatestOtaReleases returns, per native version code, the release LatestOtaRelease would pick for
 // platform: at the pilot outlet when pilot is true, everywhere else when it is false.
-func (r *Repo) LatestOtaReleases(ctx context.Context, platform string, pilot bool) (map[int]ota.Release, error) {
+func (r *Repo) LatestOtaReleases(ctx context.Context, platform string, pilot bool, bucket string) (map[int]ota.Release, error) {
 	rows, err := r.Pool.Query(ctx,
-		`SELECT DISTINCT ON (COALESCE(r.target_version_code, r.native_version_code)) `+otaReleaseColumns+`
+		`SELECT `+otaReleaseColumns+`
 		   FROM ota_releases r
 		  WHERE r.platform = $1 AND r.withdrawn_at IS NULL
 		    AND (r.native_version_code IS NOT NULL OR ($2::bool AND r.target_version_code IS NOT NULL))
-		  ORDER BY COALESCE(r.target_version_code, r.native_version_code), r.created_at DESC`, platform, pilot)
+		  ORDER BY r.created_at DESC`, platform, pilot)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +83,9 @@ func (r *Repo) LatestOtaReleases(ctx context.Context, platform string, pilot boo
 		if err != nil {
 			return nil, err
 		}
-		out[rel.NativeVersionCode] = rel
+		if _, done := out[rel.NativeVersionCode]; !done && otaInBucket(ctx, rel, bucket) {
+			out[rel.NativeVersionCode] = rel
+		}
 	}
 	return out, rows.Err()
 }

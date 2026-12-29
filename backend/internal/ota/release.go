@@ -4,12 +4,27 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 )
+
+// storageURL begins every address of a file in the public storage.
+const storageURL = "https://storage.googleapis.com/"
+
+// InBucket reports whether a release's zip lies in bucket, the only place tablets are sent to.
+// A path that could be read as leaving the bucket does not count. With no bucket set, every
+// address passes.
+func InBucket(url, bucket string) bool {
+	if bucket == "" {
+		return true
+	}
+	path, ok := strings.CutPrefix(url, storageURL+bucket+"/")
+	return ok && !strings.Contains(path, "..") && !strings.Contains(strings.ToLower(path), "%2e") && !strings.Contains(path, `\`)
+}
 
 // ReleaseURL is the one address a release's zip may have: the build and the version are both in
 // the path, so two releases never share a file.
 func ReleaseURL(bucket, platform string, code int, version string) string {
-	return fmt.Sprintf("https://storage.googleapis.com/%s/pos/%s/%d/%s.zip", bucket, platform, code, version)
+	return fmt.Sprintf(storageURL+"%s/pos/%s/%d/%s.zip", bucket, platform, code, version)
 }
 
 var releaseVersionRe = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$`)

@@ -96,7 +96,7 @@ func (h *Handlers) OtaCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ota.Decide(nil, body.VersionName, body.VersionBuild))
 		return
 	}
-	latest, err := h.Repo.LatestOtaRelease(r.Context(), platform, code, strings.ToLower(customID))
+	latest, err := h.Repo.LatestOtaRelease(r.Context(), platform, code, strings.ToLower(customID), h.otaBucket)
 	if err != nil {
 		// Public endpoint: writeErr logs the real error once and echoes only a generic message.
 		writeErr(w, r, http.StatusInternalServerError, fmt.Errorf("ota check: latest release (%s): %w", platform, err))

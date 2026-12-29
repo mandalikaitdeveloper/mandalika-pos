@@ -29,12 +29,12 @@ func (h *Handlers) ListPOSDevices(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	open, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform, false)
+	open, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform, false, h.otaBucket)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	pilot, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform, true)
+	pilot, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform, true, h.otaBucket)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return

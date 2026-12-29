@@ -94,3 +94,33 @@ func TestDecideWithdrawnVersion(t *testing.T) {
 		t.Errorf("a tablet on the release itself got %+v", got)
 	}
 }
+
+func TestInBucket(t *testing.T) {
+	const bucket = "mandalika-pos-ota"
+	tests := []struct {
+		name, url string
+		want      bool
+	}{
+		{"build and version in the path", "https://storage.googleapis.com/mandalika-pos-ota/pos/android/14/2.33.0.zip", true},
+		{"older path without a build number", "https://storage.googleapis.com/mandalika-pos-ota/pos/android/2.30.0.zip", true},
+		{"another host", "https://example.invalid/mandalika-pos-ota/pos/android/2.30.0.zip", false},
+		{"a host that begins like the storage host", "https://storage.googleapis.com.example.invalid/mandalika-pos-ota/a.zip", false},
+		{"another bucket", "https://storage.googleapis.com/another/pos/android/2.30.0.zip", false},
+		{"a bucket whose name begins like ours", "https://storage.googleapis.com/mandalika-pos-ota-staging/pos/android/2.30.0.zip", false},
+		{"a user name in the address", "https://someone@storage.googleapis.com/mandalika-pos-ota/pos/android/2.30.0.zip", false},
+		{"the storage host as a user name", "https://storage.googleapis.com@example.invalid/mandalika-pos-ota/a.zip", false},
+		{"not https", "http://storage.googleapis.com/mandalika-pos-ota/pos/android/2.30.0.zip", false},
+		{"a path that climbs out", "https://storage.googleapis.com/mandalika-pos-ota/../another/a.zip", false},
+		{"an encoded path that climbs out", "https://storage.googleapis.com/mandalika-pos-ota/%2E%2e/another/a.zip", false},
+		{"a backslash", `https://storage.googleapis.com/mandalika-pos-ota/..\another\a.zip`, false},
+		{"empty", "", false},
+	}
+	for _, tt := range tests {
+		if got := InBucket(tt.url, bucket); got != tt.want {
+			t.Errorf("%s: InBucket(%q) = %v, want %v", tt.name, tt.url, got, tt.want)
+		}
+		if !InBucket(tt.url, "") {
+			t.Errorf("%s: with no bucket set every address passes", tt.name)
+		}
+	}
+}

@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -534,6 +536,41 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		if got := list(); got["P1"] != "needs_apk" || got["L1"] != "behind" {
 			t.Errorf("a pilot for a new APK: %v", got)
 		}
+	})
+
+	t.Run("only_files_in_the_bucket_are_offered", func(t *testing.T) {
+		reset()
+		h.SetOtaBucket("test-ota-bucket")
+		defer h.SetOtaBucket("")
+		var logs bytes.Buffer
+		before := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		defer slog.SetDefault(before)
+
+		// The path without a build number is the one older releases were stored with.
+		inside := publish("2.30.0", 14)
+		open(inside)
+		exec(`UPDATE ota_releases SET url='https://storage.googleapis.com/test-ota-bucket/pos/android/2.30.0.zip' WHERE id=$1`, inside)
+		outside := publish("2.31.0", 14) // stored with an address outside the bucket
+		open(outside)
+		publish("2.32.0", 14) // the same, still in the pilot
+
+		expect("pilot outlet", check(pilot), "2.30.0")
+		expect("another outlet", check(other), "2.30.0")
+		if got := logs.String(); !strings.Contains(got, "level=ERROR") || !strings.Contains(got, "version=2.31.0") {
+			t.Errorf("a skipped release is not logged as an error: %s", got)
+		}
+		for _, atPilot := range []bool{false, true} {
+			got, err := rd.LatestOtaReleases(ctx, "android", atPilot, "test-ota-bucket")
+			if err != nil || got[14].Version != "2.30.0" {
+				t.Errorf("tablet list, pilot=%v: %+v, %v; want 2.30.0", atPilot, got, err)
+			}
+		}
+		exec(`DELETE FROM ota_releases WHERE id=$1`, inside)
+		expect("only releases outside the bucket", check(pilot), "")
+
+		h.SetOtaBucket("")
+		expect("no bucket set", check(pilot), "2.32.0")
 	})
 
 	t.Run("endpoints_answer", func(t *testing.T) {
