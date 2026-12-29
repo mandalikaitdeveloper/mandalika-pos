@@ -1,4 +1,4 @@
-import type { OfflineCapState } from '@mandalika/sync'
+import { OFFLINE_CAP_MS, type OfflineCapState } from '@mandalika/sync'
 
 /** A05: after 12 h without an online contact, new sales, refunds and cash in/out lock until the
  *  tablet reconnects. Shift close stays allowed and recorded work is never touched. */
@@ -15,6 +15,15 @@ export function offlineHours(state: Pick<OfflineCapState, 'offlineMs'>): number 
 /** The refusal text when the tablet is locked, else null (proceed). */
 export function offlineLockMessage(state: OfflineCapState): string | null {
   return state.level === 'locked' ? OFFLINE_LOCKED_MESSAGE : null
+}
+
+/** The main-screen warning from 10 h: the time left before selling stops, rounded down; else null. */
+export function offlineLockSoonMessage(state: OfflineCapState): string | null {
+  if (state.level !== 'warn' || state.offlineMs === null) return null
+  const minutes = Math.floor((OFFLINE_CAP_MS - state.offlineMs) / 60_000)
+  const hours = Math.floor(minutes / 60)
+  const left = minutes < 1 ? 'kurang dari 1 mnt' : [hours > 0 ? `${hours} jam` : '', minutes % 60 > 0 ? `${minutes % 60} mnt` : ''].filter(Boolean).join(' ')
+  return `Sisa ${left}: penjualan berhenti setelah 12 jam tanpa koneksi.`
 }
 
 /** The nudge shown from 10 h, else null. */

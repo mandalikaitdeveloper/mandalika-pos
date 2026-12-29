@@ -25,7 +25,7 @@ import { useOfflineData } from '../hooks/useOfflineData'
 import { useOfflineCap } from '../hooks/useOfflineCap'
 import { useIsWide } from '../hooks/useIsWide'
 import { cartColumnShown, catalogTopSlotShown } from './cartColumn'
-import { OFFLINE_LOCKED_MESSAGE, offlineLockMessage } from '../lib/offlineCap'
+import { OFFLINE_LOCKED_MESSAGE, offlineLockMessage, offlineLockSoonMessage } from '../lib/offlineCap'
 import { Banner, IconMenu } from '../components/ui'
 import { useShift } from '../hooks/useShift'
 import { useTerminalLabel } from '../hooks/useTerminalLabel'
@@ -479,6 +479,8 @@ export default function CashierScreen() {
   // A05: past 12 h without an online contact, new sales/refunds are locked until the tablet
   // reconnects. Evaluated at action time (never cached) and the engine itself never refuses.
   const offlineCap = useOfflineCap(engine)
+  // A notice only: the gates below ask the engine, never this.
+  const lockSoon = offlineData.isOnline ? null : offlineLockSoonMessage(offlineCap)
   const offlineLock = (): string | null => offlineLockMessage(engine.offlineState())
 
   // D-6: carts parked on this tablet (never queued, never sent). Restore re-validates promos against the live catalog.
@@ -1534,6 +1536,8 @@ export default function CashierScreen() {
       {offlineCap.level === 'locked' && (
         <Banner tone="danger" message={OFFLINE_LOCKED_MESSAGE} action={{ label: 'Cek koneksi', onClick: () => void offlineData.resync() }} />
       )}
+
+      {lockSoon && <Banner tone="warn" message={lockSoon} action={{ label: 'Cek koneksi', onClick: () => void offlineData.resync() }} />}
 
       {parked.banner && (
         <Banner tone="danger" message={parkedSaleMessage(parked.banner.ref)}

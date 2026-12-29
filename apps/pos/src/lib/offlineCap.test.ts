@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncEngine } from '@mandalika/sync'
 import { controllableKV } from '../../../../packages/sync/src/testFixtures/controllableKV'
-import { OFFLINE_LOCKED_MESSAGE, offlineLockMessage, offlineWarnMessage } from './offlineCap'
+import { OFFLINE_LOCKED_MESSAGE, offlineLockMessage, offlineLockSoonMessage, offlineWarnMessage } from './offlineCap'
 
 const H = 3_600_000
 const state = (level: 'unknown' | 'ok' | 'warn' | 'locked', offlineMs: number | null) => ({ level, offlineMs })
@@ -46,5 +46,17 @@ describe('an online tablet is never locked by a wrong clock (A05)', () => {
     vi.setSystemTime(new Date('2026-10-19T09:00:00Z')) // corrected; the tablet reaches the server
     await engine.checkVersion()
     expect(offlineLockMessage(engine.offlineState())).toBeNull()
+  })
+})
+
+describe('offlineLockSoonMessage (main screen)', () => {
+  it('says how much time is left between 10 and 12 hours, rounded down', () => {
+    expect(offlineLockSoonMessage(state('warn', 10 * H))).toBe('Sisa 2 jam: penjualan berhenti setelah 12 jam tanpa koneksi.')
+    expect(offlineLockSoonMessage(state('warn', 10 * H + 90_000))).toBe('Sisa 1 jam 58 mnt: penjualan berhenti setelah 12 jam tanpa koneksi.')
+    expect(offlineLockSoonMessage(state('warn', 11 * H + 45 * 60_000))).toBe('Sisa 15 mnt: penjualan berhenti setelah 12 jam tanpa koneksi.')
+    expect(offlineLockSoonMessage(state('warn', 12 * H - 1))).toBe('Sisa kurang dari 1 mnt: penjualan berhenti setelah 12 jam tanpa koneksi.')
+  })
+  it('says nothing below 10 hours, when locked (the lock banner speaks) or without a known contact', () => {
+    for (const s of [state('unknown', null), state('ok', 9 * H), state('locked', 12 * H)]) expect(offlineLockSoonMessage(s)).toBeNull()
   })
 })
