@@ -194,7 +194,7 @@ describe('a sale the tablet refused to store', () => {
 
   /** The sale gate's two steps, as CashierScreen runs them. */
   async function attempt(d: Device, held: ReturnType<typeof createSaleNumber>, saleUuid: string) {
-    const orderNumber = held.again(saleUuid, d.engine.usedOrderNumbers()) ?? (await take(d))
+    const orderNumber = held.again(saleUuid) ?? (await take(d))
     held.keep(saleUuid, orderNumber)
     await d.engine.enqueue('order', { orderNumber, paymentMethod: 'cash', quotedTotal: 1000 }, saleUuid)
     held.clear()
@@ -232,9 +232,21 @@ describe('a sale the tablet refused to store', () => {
     expect(await attempt(await boot(), createSaleNumber(), SALE)).toBe('BSD-AA0009')
   })
 
-  it('takes a new number when the refused write turns out to be stored', async () => {
+  // The first write lands unseen, a second refusal reads the row back, and the third try must still name the
+  // number that is stored: the queue keeps the item it already has under this key.
+  it('shows the stored number when a refused write turns out to be stored', async () => {
+    await setUp('AA', '7')
+    const d = await boot()
     const held = createSaleNumber()
-    held.keep(SALE, 'BSD-AA0008')
-    expect(held.again(SALE, ['BSD-AA0008'])).toBeNull()
+    journal.ctl.failAt = 'afterCommit'
+    journal.ctl.readAllFails = true
+    await expect(attempt(d, held, SALE)).rejects.toThrow()
+    journal.ctl.readAllFails = false
+    journal.ctl.mode = 'reject'
+    await expect(attempt(d, held, SALE)).rejects.toThrow()
+    journal.ctl.mode = 'ok'
+    expect(stored(d)).toEqual(['BSD-AA0008'])
+    expect(await attempt(d, held, SALE)).toBe('BSD-AA0008')
+    expect(stored(d)).toEqual(['BSD-AA0008'])
   })
 })

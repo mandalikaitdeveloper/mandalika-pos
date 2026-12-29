@@ -1045,7 +1045,7 @@ export default function CashierScreen() {
         // sale share one idempotency key (a draft can never become a second sale).
         const saleUuid = openCart.saleUuidFor(state)
         // A sale the tablet refused to store keeps its number for the next try.
-        const again = refusedNumber.current.again(saleUuid, engine.usedOrderNumbers())
+        const again = refusedNumber.current.again(saleUuid)
         const reserved = again ? { orderNo: again, error: undefined } : await reserveOrderNo(engine.getSnapshot().outletCode, engine.deviceId, authStore.outletId, undefined, engine.usedOrderNumbers())
         orderNo = reserved.orderNo
         refusedNumber.current.keep(saleUuid, orderNo)

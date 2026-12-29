@@ -102,14 +102,15 @@ export async function reserveOrderNo(
 /**
  * The number of a sale the tablet refused to store, kept for the next try of the SAME sale: same uuid, so same
  * idempotency key, so it can only ever be one sale. Any other sale takes a new number and leaves a gap; the counter
- * is never lowered, because a refused write is no proof that nothing reached the disk. Memory only: a restart forgets.
+ * is never lowered, because a refused write is no proof that nothing reached the disk. A refused write that did reach
+ * it is kept under that key with this number, so the number is used again then too. Memory only: a restart forgets.
  */
 export function createSaleNumber() {
   let held: { saleUuid: string; orderNo: string } | null = null
   return {
     /** The number to use again, or null to reserve a new one. */
-    again(saleUuid: string, usedOrderNumbers: readonly string[]): string | null {
-      return held && held.saleUuid === saleUuid && !usedOrderNumbers.includes(held.orderNo) ? held.orderNo : null
+    again(saleUuid: string): string | null {
+      return held?.saleUuid === saleUuid ? held.orderNo : null
     },
     keep(saleUuid: string, orderNo: string): void {
       held = { saleUuid, orderNo }
