@@ -24,9 +24,13 @@ type fakeOwnStore struct {
 	changeErr error
 	revoked   []string
 	changes   []OwnPasswordChange
+	onLookup  func() // called by CredentialsByID
 }
 
 func (f *fakeOwnStore) CredentialsByID(_ context.Context, id string) (*User, string, error) {
+	if f.onLookup != nil {
+		f.onLookup()
+	}
 	if f.lookupErr != nil {
 		return nil, "", f.lookupErr
 	}
