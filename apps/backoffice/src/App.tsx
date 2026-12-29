@@ -5,6 +5,7 @@ import { confirmLeave } from './lib/navGuard'
 import { navigate } from './lib/router/navigate'
 import { groupBySection, resolveLocation, visibleRoutes } from './lib/router/routes'
 import { useRoute } from './lib/router/useRoute'
+import { ChangePasswordModal } from './shell/ChangePasswordModal'
 import { Header } from './shell/Header'
 import { LoginScreen } from './shell/LoginScreen'
 import { AccessDenied, LoadingFill, ScreenHost } from './shell/ScreenHost'
@@ -18,6 +19,8 @@ export default function App() {
   const loc = useRoute()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [compact, setCompact] = useState(false)
+  // Held here: inside the header or the sidebar the dialog would be clipped.
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
 
   const visible = useMemo(() => visibleRoutes(user), [user])
@@ -59,6 +62,11 @@ export default function App() {
     return () => ro.disconnect()
   }, [user])
 
+  // A sign-out closes the dialog, so it does not open again after the next sign-in.
+  useEffect(() => {
+    if (!user) setPasswordOpen(false)
+  }, [user])
+
   // main is the scroll box: a new place starts at the top, Back/Forward restores where the entry was.
   useScrollRestore(mainRef)
 
@@ -67,6 +75,11 @@ export default function App() {
 
   const logoutIfAllowed = async () => {
     if (await confirmLeave()) logout()
+  }
+
+  const openPassword = () => {
+    setSidebarOpen(false)
+    setPasswordOpen(true)
   }
 
   let body
@@ -90,6 +103,7 @@ export default function App() {
       <Sidebar
         groups={groups}
         onLogout={logoutIfAllowed}
+        onChangePassword={openPassword}
         activeId={activeId}
         badgeOf={badgeOf}
         user={user}
@@ -99,7 +113,7 @@ export default function App() {
       />
       {/* Keep the sticky table headers immediately below the one blurred toolbar. */}
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Header compact={compact} onToggle={() => setCompact(v => !v)} route={shown} user={user} onOpenMenu={() => setSidebarOpen(true)} onLogout={logoutIfAllowed} />
+        <Header compact={compact} onToggle={() => setCompact(v => !v)} route={shown} user={user} onOpenMenu={() => setSidebarOpen(true)} onLogout={logoutIfAllowed} onChangePassword={openPassword} />
         <main
           id="konten"
           ref={mainRef}
@@ -109,6 +123,7 @@ export default function App() {
           <NavBadgeContext.Provider value={badgeOf}>{body}</NavBadgeContext.Provider>
         </main>
       </div>
+      {passwordOpen && <ChangePasswordModal user={user} onClose={() => setPasswordOpen(false)} />}
     </div>
   )
 }

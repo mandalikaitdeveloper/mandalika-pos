@@ -2,7 +2,7 @@
 // subject because it is a DataTable page with a tab strip. Synthetic API, no real backend.
 import type { ScenarioPage } from './fixture'
 import { openBackoffice, navTo } from './fixture'
-import { BO_SHOT_VIEWPORTS, captureShot } from './shots'
+import { BO_SHOT_VIEWPORTS, SHOT_VIEWPORTS, captureShot } from './shots'
 
 const OUTLET = '00000000-0000-4000-8f6d-0000000000e1'
 const TOTAL = 60
@@ -49,6 +49,99 @@ const scrollBoxes = (page: ScenarioPage) =>
     }
     return found
   })
+
+/** "Ganti kata sandi" from the account menu: the dialog fits, sends what was typed, names each refusal, and gives focus back. */
+const ownPasswordDialog = async (page: ScenarioPage) => {
+  let status = 404 // a server without the route
+  const sent: unknown[] = []
+  let answer = Promise.resolve() // replaced to keep a request waiting
+  await page.route('http://127.0.0.1:59999/api/v1/account/password', async (route) => {
+    sent.push(route.request().postDataJSON())
+    await answer
+    await (status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { error: 'SYNTHETIC' } }))
+  })
+  const account = page.locator('header button[aria-label="MV Admin · Admin"]')
+  const dialog = page.getByRole('dialog', { name: 'Ganti Kata Sandi' })
+  const open = async () => {
+    await account.click()
+    await page.getByRole('button', { name: 'Ganti kata sandi' }).click()
+    await dialog.waitFor()
+  }
+  const fits = () => dialog.evaluate((el) => {
+    const boxes = Array.from(el.querySelectorAll('.surface-solid, input, button.flex-1')).map((n) => n.getBoundingClientRect())
+    return boxes.every((b) => b.left >= 0 && b.top >= 0 && b.right <= window.innerWidth && b.bottom <= window.innerHeight)
+  })
+  for (const viewport of ['bo-phone', 'bo-1024', 'bo-desktop'] as const) {
+    await page.setViewportSize(SHOT_VIEWPORTS[viewport])
+    await account.click()
+    if (process.env.A34C_RUN_DIR) await captureShot(page, 'account-menu', [viewport])
+    await page.keyboard.press('Escape')
+    await open()
+    check(await fits(), `the password dialog fits at ${viewport}`)
+    if (process.env.A34C_RUN_DIR) await captureShot(page, 'password-dialog', [viewport])
+    await dialog.getByRole('button', { name: 'Batal' }).click()
+    check(await account.evaluate((el) => el === document.activeElement), `focus returns to the account button at ${viewport}`)
+  }
+  await page.setViewportSize(SHOT_VIEWPORTS['bo-phone'])
+  await open()
+  await dialog.getByLabel('Kata sandi lama').fill('lama-sandi-1')
+  await dialog.getByLabel('Kata sandi baru', { exact: true }).fill('baru-sandi-1')
+  await dialog.getByLabel('Ulangi kata sandi baru').fill('baru-sandi-2')
+  const send = dialog.getByRole('button', { name: 'Ganti Kata Sandi' })
+  await send.click()
+  await dialog.getByText('Konfirmasi kata sandi tidak sama.').waitFor()
+  check(sent.length === 0, 'nothing is sent while the two new passwords differ')
+  await dialog.getByLabel('Ulangi kata sandi baru').fill('baru-sandi-1')
+  await send.click()
+  await dialog.getByText('Gagal mengganti kata sandi. Coba lagi.').waitFor()
+  const body = JSON.stringify(sent[0])
+  const typed = JSON.stringify({ currentPassword: 'lama-sandi-1', newPassword: 'baru-sandi-1', refresh: 'SYNTHETIC-NON-TOKEN' })
+  check(sent.length === 1 && body === typed, `the dialog sends what was typed and this session's token, got ${body}`)
+  status = 503
+  await send.click()
+  await dialog.getByText('Server sedang sibuk. Coba lagi sebentar.').waitFor()
+  status = 422
+  await send.click()
+  await dialog.getByText('Kata sandi lama salah.').waitFor()
+  const marked = async (label: string) => (await dialog.getByLabel(label, { exact: true }).getAttribute('aria-invalid')) === 'true'
+  check(await marked('Kata sandi lama') && !await marked('Ulangi kata sandi baru'), 'a wrong old password is marked on that field')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'password-dialog-wrong', ['bo-phone'])
+  status = 204
+  let release = () => {}
+  answer = new Promise<void>((resolve) => { release = resolve })
+  await send.click()
+  await dialog.getByRole('button', { name: 'Mengganti...' }).waitFor()
+  check(await dialog.getByRole('button', { name: 'Batal' }).isDisabled(), 'Batal is off while the change is being sent')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Buang', exact: true }).click()
+  check(await dialog.isVisible(), 'the dialog stays while the change is being sent')
+  release()
+  await page.getByText('Kata sandi diganti. Sesi lain sudah diakhiri.').waitFor()
+  check(!await dialog.isVisible(), 'a change closes the dialog')
+  // The phone menu has the same entry: the drawer closes and only the dialog stays.
+  await page.getByRole('button', { name: 'Buka menu' }).click()
+  await page.locator('#menu-utama').getByRole('button', { name: 'Akun MV Admin' }).click()
+  await page.getByRole('button', { name: 'Ganti kata sandi' }).click()
+  await dialog.waitFor()
+  check(!await page.locator('#menu-utama').isVisible(), 'the phone menu closes when the dialog opens')
+  check(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus is inside the dialog')
+  await page.keyboard.press('Escape')
+  check(!await dialog.isVisible(), 'Escape closes the dialog')
+
+  // A session that ends with the dialog open: the next sign-in starts without it.
+  await page.route('http://127.0.0.1:59999/api/v1/auth/refresh', (route) => route.fulfill({ status: 401, json: { error: 'SYNTHETIC' } }))
+  status = 401
+  await open()
+  await dialog.getByLabel('Kata sandi lama').fill('lama-sandi-1')
+  await dialog.getByLabel('Kata sandi baru', { exact: true }).fill('baru-sandi-1')
+  await dialog.getByLabel('Ulangi kata sandi baru').fill('baru-sandi-1')
+  await send.click()
+  await page.getByLabel('Email').fill('mv.admin@example.invalid')
+  await page.getByLabel('Kata sandi', { exact: true }).fill('lama-sandi-1')
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click()
+  await account.waitFor()
+  check(!await dialog.isVisible(), 'the dialog does not open again after a sign-out')
+}
 
 export const kitShellFlow = async (page: ScenarioPage) => {
   const results: object[] = []
@@ -211,5 +304,6 @@ export const kitShellFlow = async (page: ScenarioPage) => {
     await captureShot(page, 'k2-produk-flamboyan', BO_SHOT_VIEWPORTS)
     await page.evaluate(() => { document.documentElement.dataset.brand = 'mandalika' })
   }
+  await ownPasswordDialog(page)
   return results
 }

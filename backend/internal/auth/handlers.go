@@ -20,6 +20,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/clientip"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/rules"
 )
 
 // authBackend is the Postgres surface the handlers need (faked in tests).
@@ -40,6 +41,10 @@ type Handler struct {
 	backend authBackend
 	// reset overrides Store for admin password reset (tests); nil uses Store.
 	reset resetStore
+	// ownPW overrides Store for a user's own password change (tests); nil uses Store.
+	ownPW ownPasswordStore
+	// hashNewPW overrides rules.HashPassword for that change (tests); nil uses it.
+	hashNewPW func(string) (string, error)
 	// now overrides time.Now for the reset marker and session times (tests).
 	now func() time.Time
 	// events overrides Store for the login history (tests); see ev().
@@ -215,6 +220,13 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		h.recordLogin(r, req, o)
 		httpx.Err(w, http.StatusUnauthorized, "invalid email or password")
+		return
+	}
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		// Nothing was checked, so no failed attempt is counted.
+		slog.Warn("login_password_check_busy")
+		h.recordLogin(r, req, loginOutcome{reason: ReasonServerError})
+		PasswordBusy(w)
 		return
 	}
 	if err != nil {

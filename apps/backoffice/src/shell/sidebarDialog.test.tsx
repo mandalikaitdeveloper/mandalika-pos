@@ -5,7 +5,7 @@ import { Sidebar } from './Sidebar'
 
 const user = { id: 'u1', displayName: 'MV Admin', role: 'admin', permissions: [] } as unknown as User
 const render = (open: boolean) =>
-  renderToStaticMarkup(<Sidebar groups={[]} activeId={null} badgeOf={() => null} user={user} onLogout={async () => {}} compact={false} open={open} onClose={() => {}} />)
+  renderToStaticMarkup(<Sidebar groups={[]} activeId={null} badgeOf={() => null} user={user} onLogout={async () => {}} onChangePassword={() => {}} compact={false} open={open} onClose={() => {}} />)
 
 describe('Sidebar as the phone menu', () => {
   it('is a labelled modal dialog while it is open', () => {

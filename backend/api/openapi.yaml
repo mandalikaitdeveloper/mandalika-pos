@@ -4306,6 +4306,13 @@ components:
       required: [password]
       properties:
         password: { type: string, format: password, minLength: 8, maxLength: 128 }
+    ChangeOwnPasswordRequest:
+      type: object
+      required: [currentPassword, newPassword, refresh]
+      properties:
+        currentPassword: { type: string, format: password }
+        newPassword: { type: string, format: password, minLength: 8, maxLength: 128 }
+        refresh: { type: string, description: 'refresh token of the session that stays signed in' }
     SetReceivePinRequest:
       type: object
       properties:
@@ -5333,6 +5340,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '413': { description: 'request body over the 8 KiB cap', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '429': { description: rate limited }
+        '503':
+          description: the server is too busy to check or store a password; nothing was done, retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /api/v1/auth/refresh:
     post:
       operationId: refresh
@@ -5372,6 +5384,31 @@ paths:
       responses:
         '200': { description: ok }
         '400': { description: 'request body over the 16 KiB cap (a malformed body is ignored and still returns 200)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/account/password:
+    post:
+      operationId: changeOwnPassword
+      tags: [auth]
+      summary: Change the caller's own password and end the caller's other sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeOwnPasswordRequest' }
+      responses:
+        '204': { description: password changed and the other sessions ended }
+        '400': { description: 'weak password | same as the old one | invalid body', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'the sent refresh token is no session of the caller, or the password changed meanwhile: nothing changed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: 'request body over the 8 KiB cap', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'current password is wrong', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: 'rate limited, the sign-in limits', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '500': { description: password change failed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503':
+          description: the server is too busy to check or store a password; nothing was done, retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /api/v1/auth/me:
     get:
       operationId: me
@@ -5402,6 +5439,11 @@ paths:
               schema: { $ref: '#/components/schemas/UserResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '503':
+          description: the server is too busy to check or store a password; nothing was done, retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /api/v1/users:
     get:
       operationId: listUsers
@@ -5433,6 +5475,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/UserResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '503':
+          description: the server is too busy to check or store a password; nothing was done, retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /api/v1/users/{id}:
     parameters:
       - name: id
@@ -9126,7 +9173,7 @@ paths:
             Retry-After: { schema: { type: integer } }
           content: { application/json: { schema: { $ref: '#/components/schemas/ReceiveApprovalLocked' } } }
         '503':
-          description: lock wait timed out or the database is busy; nothing was verified, retry after Retry-After
+          description: lock wait timed out, or the database or the PIN check is busy; nothing was verified or counted, retry after Retry-After
           headers:
             Retry-After: { schema: { type: integer } }
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -9237,6 +9284,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503':
+          description: the server is too busy to check or store a password; nothing was done, retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /api/v1/users/{id}/receive-pin-lockout:
     delete:
       operationId: clearUserReceivePinLockout
@@ -9264,6 +9316,11 @@ paths:
             schema: { $ref: '#/components/schemas/SetReceivePinRequest' }
       responses:
         '200': { description: ok, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+        '503':
+          description: the server is too busy to check or store a password; nothing was done, retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   # --- ERP outbox (plan step 5) ---
   /api/v1/internal/erp/relay:
     post:

@@ -17,7 +17,7 @@ import (
 //   - login and rotation: users FOR SHARE (conflicts with reset's UPDATE users
 //     and with logout's FOR NO KEY UPDATE, never with each other);
 //   - logout: users FOR NO KEY UPDATE, then the family's rows;
-//   - reset: UPDATE users, then the user's rows.
+//   - reset and own password change: UPDATE users, then the user's rows.
 // A fixed order cannot deadlock.
 
 var (

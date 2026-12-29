@@ -2,14 +2,11 @@ package write
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -75,21 +72,6 @@ type ApprovalBinding struct {
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func isUUID(s string) bool { return uuidRe.MatchString(s) }
-
-var (
-	dummyOnce sync.Once
-	dummyHash string
-)
-
-// dummyPinHash gives unknown/ineligible approvers the same argon2 cost as a real one.
-func dummyPinHash() string {
-	dummyOnce.Do(func() {
-		b := make([]byte, 16)
-		_, _ = rand.Read(b)
-		dummyHash, _ = rules.HashPassword(hex.EncodeToString(b))
-	})
-	return dummyHash
-}
 
 type lockRow struct {
 	state rules.LockoutState
@@ -171,6 +153,8 @@ type pinCheck struct {
 // counters and the audit row on tx itself and returns *LockedError / ErrApprovalRefused:
 // returning the refusal into the caller's deferred rollback would make the lockout never fire.
 // On success nothing is written yet; the caller does its own work and then calls succeed.
+// rules.ErrPasswordBusy is returned before anything is counted or committed, so a busy
+// server never locks a PIN.
 func checkApproverPIN(ctx context.Context, tx pgx.Tx, s pinSubject) (*pinCheck, error) {
 	// Lockout rows exist only for real users (FK). Lock order: approver, then requester.
 	if s.authorized {
@@ -211,11 +195,18 @@ func checkApproverPIN(ctx context.Context, tx pgx.Tx, s pinSubject) (*pinCheck, 
 	}
 
 	eligible := s.authorized && s.hash != nil && *s.hash != "" && s.setAt != nil
-	toCheck := dummyPinHash()
+	var pinOK bool
+	var checkErr error
 	if eligible {
-		toCheck = *s.hash
+		pinOK, checkErr = rules.VerifyPassword(s.pin, *s.hash)
+	} else {
+		// Unknown and ineligible approvers cost as much as a real one.
+		checkErr = rules.SpendPasswordCheck(s.pin)
 	}
-	pinOK, _ := rules.VerifyPassword(s.pin, toCheck)
+	// Any other error is a stored value that is no hash: it counts as a wrong PIN.
+	if errors.Is(checkErr, rules.ErrPasswordBusy) {
+		return nil, checkErr
+	}
 
 	if !(eligible && pinOK) {
 		outcome := "wrong_pin"

@@ -172,7 +172,8 @@ compare only the change caused by your own documents.
 1. Sign in on the Backoffice, then on the POS. Sign out.
 
 Expected: success; a wrong password shows a generic message (no hint whether the email exists); the sign-in
-appears in "Riwayat Login" with outlet and app; after sign out the refresh token no longer works.
+appears in "Riwayat Login" with outlet and app; after sign out the refresh token no longer works. The email is
+accepted in any letter case.
 
 **QA-AUTH-02: refresh rotation**
 
@@ -254,6 +255,14 @@ Expected: all sessions of that user end; the old password stops working.
 1. As a cashier at outlet A, request customers, orders, shifts and stock counts by id from outlet B.
 
 Expected: 404 or 403, never data.
+
+**QA-AUTH-13: change your own password**
+
+1. Sign in to the Backoffice on two browsers with a manager test account. In the first, open the account menu >
+   "Ganti kata sandi", type a wrong old password, then the right one.
+
+Expected: the wrong one shows "Kata sandi lama salah." and nothing changes. With the right one the first browser
+stays signed in, the second is signed out, the old password no longer works and the new one does.
 
 ### Negative and edge cases
 

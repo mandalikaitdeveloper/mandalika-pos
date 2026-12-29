@@ -57,7 +57,7 @@ func TestResetPasswordRouteBlocksSelfInAnySpelling(t *testing.T) {
 	}
 }
 
-// Password changes are admin-reset only: PUT /users/{id} must reject `password`.
+// PUT /users/{id} never changes a password: it must reject `password`.
 func TestUpdateUserRejectsPasswordField(t *testing.T) {
 	router, issue := newRouteHarness(t)
 	rec := send(router, http.MethodPut, "/api/v1/users/22222222-2222-2222-2222-222222222222",

@@ -67,6 +67,7 @@ Treat the outlet scope as part of the data's identity. Cached lists are keyed by
 - `src/auth.tsx` and `src/api.ts` share `authStore`. The access token lives only in memory. The refresh token is kept in browser storage under `mandalika.backoffice.refresh`. A silent refresh keeps the user signed in through the working day and also adopts the refreshed user, so a rights change applies without signing in again.
 - Sessions are day-bound. The key `mandalika.backoffice.loginDate` holds the sign-in day, and a refresh token from an earlier calendar day is not honoured. A new day means a new sign-in.
 - On a 401 the API client calls `onUnauthorized`, which clears the tokens and the cached lists.
+- "Ganti kata sandi" in the account menu opens `shell/ChangePasswordModal.tsx` (old password needed). The user's other sessions end and this one stays.
 - Private supplement (ask the SA): security notes on token storage.
 
 ## 6.6 Data fetching

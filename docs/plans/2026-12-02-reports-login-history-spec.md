@@ -294,11 +294,9 @@ sends its device id to an older backend would get "invalid body" and could not s
   `scripts/ci/codegen_gate.py`.
 - Any `package.json` change ships with `pnpm-lock.yaml`.
 
-## 10. Known gap found while designing (not in scope)
+## 10. Answer time of a sign-in
 
-`Store.Authenticate` returns early for an unknown email without hashing a password, so an unknown email
-answers measurably faster than a wrong password (email enumeration by timing). Pre-existing; worth a
-small separate fix (verify against a dummy hash).
+An unknown email does the same password work as a wrong password.
 
 ## 11. Left to the builder
 

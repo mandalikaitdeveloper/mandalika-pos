@@ -12,6 +12,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/rules"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -95,6 +96,10 @@ func (h *Handlers) CreateTransferReceiveApproval(w http.ResponseWriter, r *http.
 // mintError maps a mint refusal to its HTTP shape. Unknown, ineligible, no-PIN and
 // wrong-PIN approvers all return the identical 403 body.
 func mintError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		auth.PasswordBusy(w)
+		return
+	}
 	var locked *write.LockedError
 	if errors.As(err, &locked) {
 		// A hard lock (either subject) has no countdown: retryAfterSeconds 0 and no Retry-After
