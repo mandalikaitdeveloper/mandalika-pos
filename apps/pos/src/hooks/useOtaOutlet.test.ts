@@ -6,7 +6,7 @@ import type { KV } from '@mandalika/sync'
 const h = vi.hoisted(() => ({
   values: new Map<string, string>(),
   authStore: { outletId: null as string | null },
-  announce: vi.fn(async (_id: string | null) => {}),
+  announce: vi.fn<(id: string | null) => Promise<void>>(async () => {}),
 }))
 vi.mock('react', async (orig) => {
   const actual = await orig<typeof import('react')>()

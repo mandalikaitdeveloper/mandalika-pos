@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   setMultiDelay: vi.fn(async () => {}),
   cancelDelay: vi.fn(async () => {}),
   set: vi.fn(async () => {}),
-  setCustomId: vi.fn(async (_o: { customId: string }) => {}),
+  setCustomId: vi.fn<(o: { customId: string }) => Promise<void>>(async () => {}),
   triggerUpdateCheck: vi.fn(async () => ({ status: 'queued', queued: true })),
 }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => h.native } }))
@@ -206,5 +206,80 @@ describe('the tablet names its outlet', () => {
     await announceOtaOutlet('o1')
     expect(h.setCustomId).not.toHaveBeenCalled()
     expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+  })
+})
+
+describe('a running app asks for updates', () => {
+  const online = vi.fn(async () => true)
+  beforeEach(() => {
+    vi.useFakeTimers()
+    online.mockReset()
+    online.mockResolvedValue(true)
+    h.triggerUpdateCheck.mockReset()
+    h.triggerUpdateCheck.mockResolvedValue({ status: 'queued', queued: true })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const start = async () => {
+    const m = await import('./otaUpdate')
+    return { every: m.OTA_CHECK_EVERY_MS, stop: m.startOtaPeriodicCheck(online) }
+  }
+
+  it('asks every 4 hours, not at start', async () => {
+    const { every, stop } = await start()
+    expect(every).toBe(4 * 60 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(every - 1)
+    expect(online).not.toHaveBeenCalled()
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(every)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(2)
+    stop()
+  })
+  it('does not ask while the server cannot be reached', async () => {
+    online.mockResolvedValueOnce(false)
+    const { every, stop } = await start()
+    await vi.advanceTimersByTimeAsync(every)
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(every)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+    stop()
+  })
+  it('never runs two checks at the same time', async () => {
+    h.triggerUpdateCheck.mockReturnValue(new Promise(() => {}))
+    const { every, stop } = await start()
+    await vi.advanceTimersByTimeAsync(every * 3)
+    expect(online).toHaveBeenCalledTimes(1)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+    stop()
+  })
+  it('asks again after a check that failed', async () => {
+    h.triggerUpdateCheck.mockRejectedValueOnce(new Error('older app'))
+    const { every, stop } = await start()
+    await vi.advanceTimersByTimeAsync(every * 2)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(2)
+    stop()
+  })
+  it('only asks: nothing is applied', async () => {
+    const { every, stop } = await start()
+    await vi.advanceTimersByTimeAsync(every)
+    expect(h.reload).not.toHaveBeenCalled()
+    expect(h.set).not.toHaveBeenCalled()
+    stop()
+  })
+  it('stops asking once stopped', async () => {
+    const { every, stop } = await start()
+    stop()
+    await vi.advanceTimersByTimeAsync(every * 2)
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+  })
+  it('does nothing off-device', async () => {
+    h.native = false
+    const { every, stop } = await start()
+    await vi.advanceTimersByTimeAsync(every)
+    expect(online).not.toHaveBeenCalled()
+    stop()
   })
 })

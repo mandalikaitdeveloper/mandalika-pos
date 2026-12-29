@@ -15,6 +15,7 @@ vi.mock('react', async (orig) => {
 })
 vi.mock('./auth', () => ({ useAuth: () => h.auth }))
 vi.mock('./hooks/useOtaOutlet', () => ({ useOtaOutlet: () => {} }))
+vi.mock('./hooks/useOtaPeriodicCheck', () => ({ useOtaPeriodicCheck: () => {} }))
 vi.mock('./native', () => ({ hideSplash: h.hide, otaNotifyReady: h.notify }))
 vi.mock('./cashier/SyncProvider', () => ({ SyncProvider: () => null }))
 vi.mock('./cashier/CashierScreen', () => ({ default: () => null }))

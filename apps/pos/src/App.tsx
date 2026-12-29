@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react'
 import { useAuth } from './auth'
 import { useOtaOutlet } from './hooks/useOtaOutlet'
+import { useOtaPeriodicCheck } from './hooks/useOtaPeriodicCheck'
 import { hideSplash, otaNotifyReady } from './native'
 import { ToastProvider } from './components/ui/Toast'
 import { SyncProvider } from './cashier/SyncProvider'
@@ -152,6 +153,7 @@ function OutletUnassignedScreen() {
 export default function App() {
   const { user, ready, terminalState } = useAuth()
   useOtaOutlet(ready, user, terminalState)
+  useOtaPeriodicCheck(ready)
   // The native launch splash has launchAutoHide:false. SyncProvider hides it
   // post-login, but the pre-login screen never mounts SyncProvider — so on a
   // fresh/logged-out app the splash covered the WebView forever (blank app).
