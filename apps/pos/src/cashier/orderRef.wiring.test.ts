@@ -12,8 +12,11 @@ describe('receipt number wiring', () => {
     expect(gate).toContain('reserveOrderNo(engine.getSnapshot().outletCode, engine.deviceId, authStore.outletId, undefined, engine.usedOrderNumbers())')
   })
   it('the start step runs after the queue is read and before the first send', () => {
-    const raise = provider.indexOf('raiseOrderSeqs(getKV(), engine.usedOrderNumbers())')
+    // Awaited, so the repaired counter is written before the first send.
+    const raise = provider.indexOf('await raiseOrderSeqs(getKV(), engine.usedOrderNumbers())')
     expect(raise).toBeGreaterThan(provider.indexOf('await engine.rehydrate()'))
+    // A start that only sends repairs the counter too.
+    expect(provider.slice(provider.indexOf('await engine.rehydrate()'), raise)).not.toContain('flushOnly')
     expect(raise).toBeLessThan(provider.indexOf('.resync()'))
     expect(raise).toBeLessThan(provider.indexOf('engine.start('))
   })
