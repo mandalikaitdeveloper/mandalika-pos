@@ -286,7 +286,9 @@ outlet yet, gets open releases only.
   outlet before it has that update. The same holds for an APK whose built-in bundle is older.
 - A tablet of the pilot outlet may need two restarts when an older open release is
   downloading at the same time as the pilot one.
-- **Withdraw** ("Tarik") stops offering a release. A tablet that already downloaded it keeps
+- **Withdraw** ("Tarik") stops offering a release. Withdrawing an open release offers the previous
+  open one again at once; the question names it. To stop a bad update: withdraw, publish a fix,
+  check it at the pilot outlet, open it. A tablet that already downloaded it keeps
   it until a later release; a tablet running a withdrawn version may take a lower number
   published after it. A withdrawn number is never used again.
 - The version must be higher than every release of the same APK build that is not withdrawn,

@@ -185,7 +185,8 @@ The POS web bundle can be updated without a new APK, using the self-hosted Capgo
   `origin/staging`. `OTA_RELEASE_TYPE=production` also runs the release debug gate. A journal guard refuses
   journal-adjacent file changes since the target APK's build commit unless `OTA_JOURNAL_CHANGE_ACK=1`.
 - **Limits.** Each bundle targets one APK versionCode, so never reuse a versionCode across builds. Native changes need
-  an APK. A bundle that confirms ("notifyAppReady") is never auto-reverted; roll forward with a higher version.
+  an APK. A bundle that confirms ("notifyAppReady") is never auto-reverted; withdraw it and roll forward with a higher version
+  ([chapter 12](12-rollback.md), 12.5).
 
 ## 7.7 Redis (Upstash)
 

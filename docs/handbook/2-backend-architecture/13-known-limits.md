@@ -1,7 +1,7 @@
 # 13. Known limits and technical debt
 
 In short: the system is pre-launch and holds test data. Its weak points are mostly operational (free-tier services,
-no scheduled off-host backup, no alerting record, no release ledger) and a few
+no scheduled off-host backup, no alerting record, a release list that is filled by hand) and a few
 open audit parents. This chapter lists them so nobody learns them in production, and it lists everything this handbook
 could not verify. It also lists stale repo documents so they can be fixed.
 

@@ -41,8 +41,9 @@ APK on a test tablet (neither was done as of 2026-12-21).
   refund is running ("Refund sedang berjalan"), or the cart is not empty ("Keranjang belum kosong").
 - **Rollback:** the app confirms a bundle (`notifyAppReady`) after the journal booted and the app first
   rendered. A bundle that is not confirmed on its first launch (about 30 seconds) is rolled back to the
-  previous good bundle or the APK's builtin, and that version is never tried again on that tablet: publish a
-  higher version. A bundle that confirmed is never auto-reverted; a later fault needs a fix bundle or an APK.
+  previous good bundle or the APK's builtin, and that version is never tried again on that tablet: withdraw the
+  release and publish a higher version. A bundle that confirmed is never auto-reverted; a later fault needs the
+  same steps or an APK.
 
 ### Preconditions
 
@@ -94,7 +95,7 @@ update; this case checks the app is safe anyway. A lost item is critical.)
 1. Ask the Frontend developer to publish a staging bundle that fails to mount the app. Let the tablet check.
 
 Expected: the tablet rolls back to the previous good bundle or builtin within about 30 seconds of the first
-launch and does not retry that version. Publishing a higher version works.
+launch and does not retry that version. A higher version published afterwards is offered to the pilot outlet, and to every tablet once opened.
 
 **QA-OTA-07: environment separation**
 

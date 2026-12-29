@@ -136,8 +136,8 @@ outlet only, until an admin opens it.
 | O10 | The tablet shows the new version under "Tablet POS" | yes | |
 | O11 | Before "Buka untuk semua": a pilot tablet has the version, a tablet of another outlet does not | yes | |
 | O12 | The row is added to `docs/RELEASES.md` | yes | |
-| O11 | No second offering of the same version to the same tablet | yes | |
-| O12 | Rollback plan: a higher version, or an APK; a confirmed bundle is never auto-reverted | noted | |
+| O13 | No second offering of the same version to the same tablet | yes | |
+| O14 | Rollback plan: withdraw, then a higher version that is opened, or an APK; a confirmed bundle is never auto-reverted | noted | |
 
 ## 6.7 APK release
 

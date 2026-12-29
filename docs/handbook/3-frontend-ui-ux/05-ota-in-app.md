@@ -51,7 +51,7 @@ Rules for this call:
 
 - It must stay in `App`'s first effect, not in `main.tsx`. `main.tsx` mounts `App` only after `bootStorage()` succeeded, so reaching the effect proves the journal booted. A boot error never reaches it, so a broken bundle stays unconfirmed and is rolled back. A crash while `App` first renders also stays unconfirmed.
 - Never gate it on the network, on sign-in or on sync. A tablet that is offline or signed out would otherwise be rolled back for no reason.
-- A crash in a later screen (login or cashier) is not auto-reverted, because the bundle has already confirmed. There is no error boundary around the cashier screen yet. Fix it by rolling forward with a higher version.
+- A crash in a later screen (login or cashier) is not auto-reverted, because the bundle has already confirmed. There is no error boundary around the cashier screen yet. Fix it by withdrawing the release, then rolling forward with a higher version and opening it for every tablet.
 - It is locked by `App.otaReady.test.tsx` and `bootStorage.wiring.test.ts`. Do not weaken those tests.
 
 ## 5.4 One bundle, one APK

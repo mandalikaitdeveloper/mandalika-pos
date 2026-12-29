@@ -8,6 +8,8 @@ POS app builds (APK) and tablet updates (OTA), newest first.
   `(shortened)` or ending in `...` is only the beginning, as it was noted at the time.
 - Date: the day of the release as it was recorded (the printed rows use UTC).
 - Id: the release id of a tablet update, the workflow run of an APK.
+- The commits of APK 1.9, 2.0 and 2.1 are written as their release manifests say; they are no longer in this
+  repository.
 - Releases older than the rows below are not listed. The Backoffice list (Pengaturan > Tablet POS) shows what the
   server has now; this file is the record over time.
 
