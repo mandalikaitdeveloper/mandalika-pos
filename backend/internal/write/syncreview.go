@@ -39,8 +39,9 @@ const resolutionSelect = `
 // syncReviewAppliedNote is the note of an entry the server closed because its item arrived after all.
 const syncReviewAppliedNote = "Sudah masuk ke server lewat kirim ulang."
 
-// closeAppliedSQL closes the open entries among keys $1 whose item is on the server, in the name of user $2 (an empty $4 means
-// any outlet). key_conflict is left to a person: the key is known, but the parked contents differ from what was
+// closeAppliedSQL closes the open entries among keys $1 whose item is on the server, in the name of user $2. A report passes
+// its outlet as $4 and touches its own entries only; a batch passes an empty one, and the probe's outlet condition alone applies.
+// key_conflict is left to a person: the key is known, but the parked contents differ from what was
 // stored. IS DISTINCT FROM keeps entries without a code (parked by attempt counting) included.
 const closeAppliedSQL = `
 	UPDATE sync_review_items s
@@ -68,7 +69,9 @@ func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userI
 // UpsertSyncReviewReports stores a check-in for outletID and returns the keys of
 // this request that are resolved: by head office, or closed here because the item
 // is already on the server. A key stored under another outlet is left untouched
-// and never returned. Re-reporting never reopens.
+// and never returned. Re-reporting never reopens, and never takes back a
+// key_conflict: a resend clears the code on the tablet, while the two versions of
+// the item still differ.
 func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID string, items []SyncReviewReport) ([]SyncReviewResolution, error) {
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
@@ -83,8 +86,10 @@ func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)
 			ON CONFLICT (idempotency_key) DO UPDATE SET
 			  last_reported_at = now(),
-			  review_code = EXCLUDED.review_code,
-			  review_reason = EXCLUDED.review_reason,
+			  review_code = CASE WHEN sync_review_items.review_code = 'key_conflict'
+			    THEN sync_review_items.review_code ELSE EXCLUDED.review_code END,
+			  review_reason = CASE WHEN sync_review_items.review_code = 'key_conflict'
+			    THEN sync_review_items.review_reason ELSE EXCLUDED.review_reason END,
 			  last_error = EXCLUDED.last_error
 			WHERE sync_review_items.outlet_id = EXCLUDED.outlet_id`,
 			it.Key, outletID, elNullUUID(it.CapturedOutletID), it.OpType,

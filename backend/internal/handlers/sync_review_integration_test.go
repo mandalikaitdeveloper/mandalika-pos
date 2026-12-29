@@ -77,6 +77,18 @@ func TestSyncReviewPostgres(t *testing.T) {
 		($2,'b@example.invalid','x','RV cashier B','cashier',$5),
 		($3,'ho@example.invalid','x','RV head office','manager',NULL)`, cashierA, cashierB, headOffice, outletA, outletB)
 
+	// A stored sale, as the server's replay probe reads it: the key and the order it made.
+	sale := func(key, outlet string) {
+		t.Helper()
+		exec(`WITH o AS (INSERT INTO orders(id,order_uuid,order_number,idempotency_key,outlet_id,cashier_id,cashier_name,subtotal,total,payment_method,status)
+			VALUES(gen_random_uuid(),gen_random_uuid(),$1,$1,$2,$3,'RV',1,1,'cash','completed') RETURNING id)
+			INSERT INTO processed_keys(idempotency_key,order_id) SELECT $1,id FROM o`, key, outlet, cashierA)
+	}
+	receipt := func(key, opType, outlet string) {
+		t.Helper()
+		exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,$2,$3,'f','{}')`, key, opType, outlet)
+	}
+
 	rd, wr, svc := read.New(pool), write.New(pool), service.NewOrderService(pool)
 	h := New(rd, nil, auth.NewStore(pool), wr, svc, syncpkg.New(pool, rd, svc, wr), nil)
 	secret := []byte("RV-SYNTHETIC-TEST-KEY")
@@ -122,6 +134,9 @@ func TestSyncReviewPostgres(t *testing.T) {
 	}
 	item := func(key, code, payload string) string {
 		return fmt.Sprintf(`{"idempotencyKey":%q,"type":"refund","reviewCode":%q,"reviewReason":"denied","clientCreatedAt":"2026-10-12T03:00:00Z","payload":%s}`, key, code, payload)
+	}
+	typed := func(itemType, key, code string) string {
+		return fmt.Sprintf(`{"idempotencyKey":%q,"type":%q,"reviewCode":%q,"clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`, key, itemType, code)
 	}
 	// Escape ':' the way the backoffice's encodeURIComponent does (url.PathEscape leaves ':' alone).
 	resolve := func(token, key, note string) (int, string) {
@@ -244,7 +259,7 @@ func TestSyncReviewPostgres(t *testing.T) {
 			}
 		}
 		exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES('devA:refund-ok','refund',$1,'f','{}')`, outletA)
-		exec(`INSERT INTO processed_keys(idempotency_key) VALUES('devA:order-ok')`)
+		sale("devA:order-ok", outletA)
 		exec(`INSERT INTO transfers(source_outlet_id,dest_outlet_id,status,received_idempotency_key) VALUES($1,$2,'completed','devA:trf-ok')`, outletB, outletA)
 		for _, k := range []string{"devA:refund-ok", "devA:order-ok", "devA:trf-ok"} {
 			if !applied(k) {
@@ -333,8 +348,8 @@ func TestSyncReviewPostgres(t *testing.T) {
 
 	t.Run("a report that arrives after the item is stored is closed and answered", func(t *testing.T) {
 		const key = "devA:reported-late"
-		exec(`INSERT INTO processed_keys(idempotency_key) VALUES($1)`, key)
-		got := report(tokA, item(key, "rejected", `{}`))
+		sale(key, outletA)
+		got := report(tokA, typed("order", key, "rejected"))
 		if len(got) != 1 || got[0].Key != key || got[0].Note != appliedNote || got[0].ResolvedByName != "RV cashier A" {
 			t.Fatalf("resolved = %+v", got)
 		}
@@ -342,9 +357,9 @@ func TestSyncReviewPostgres(t *testing.T) {
 
 	t.Run("another outlet neither closes nor learns a stored item", func(t *testing.T) {
 		const key = "devA:other-outlet"
-		report(tokA, item(key, "rejected", `{}`))
-		exec(`INSERT INTO processed_keys(idempotency_key) VALUES($1)`, key)
-		if got := report(tokB, item(key, "rejected", `{}`)); len(got) != 0 {
+		report(tokA, typed("order", key, "rejected"))
+		sale(key, outletA)
+		if got := report(tokB, typed("order", key, "rejected")); len(got) != 0 {
 			t.Fatalf("resolved = %+v", got)
 		}
 		if got := closed(key); got.at != nil {
@@ -369,6 +384,112 @@ func TestSyncReviewPostgres(t *testing.T) {
 		}
 		if got := closed(shift); got.at != nil {
 			t.Fatalf("closed by the batch: %+v", got)
+		}
+	})
+
+	// The tablet drops a parked item it is told is resolved, so another item under the same key proves nothing.
+	t.Run("only an item of the same kind at the same outlet closes an entry", func(t *testing.T) {
+		const trf = "00000000-0000-4000-8b00-0000000000c1"
+		cases := []struct {
+			name, itemType, key string
+			store               func(key string)
+		}{
+			{"refund, a sale stored", "refund", "devA:k-refund-sale", func(k string) { sale(k, outletA) }},
+			{"void, a sale stored", "void", "devA:k-void-sale", func(k string) { sale(k, outletA) }},
+			{"void, a refund stored", "void", "devA:k-void-refund", func(k string) { receipt(k, "refund", outletA) }},
+			{"sale, a refund stored", "order", "devA:k-sale-refund", func(k string) { receipt(k, "refund", outletA) }},
+			{"refund at another outlet", "refund", "devA:k-refund-b", func(k string) { receipt(k, "refund", outletB) }},
+			{"sale at another outlet", "order", "devA:k-sale-b", func(k string) { sale(k, outletB) }},
+			{"transfer receive, a sale stored", "transfer_receive", "devA:k-trf-sale", func(k string) { sale(k, outletA) }},
+			{"transfer received at another outlet", "transfer_receive", "devA:k-trf-b", func(k string) {
+				exec(`INSERT INTO transfers(source_outlet_id,dest_outlet_id,status,received_idempotency_key) VALUES($1,$2,'completed',$3)`, outletA, outletB, k)
+			}},
+		}
+		for _, c := range cases {
+			report(tokA, typed(c.itemType, c.key, "forbidden"))
+			c.store(c.key)
+			if got := report(tokA, typed(c.itemType, c.key, "forbidden")); len(got) != 0 || closed(c.key).at != nil {
+				t.Errorf("%s: closed: %+v", c.name, got)
+			}
+		}
+		for _, c := range []struct {
+			name, itemType, key string
+			store               func(key string)
+		}{
+			{"sale", "order", "devA:ok-sale", func(k string) { sale(k, outletA) }},
+			{"refund", "refund", "devA:ok-refund", func(k string) { receipt(k, "refund", outletA) }},
+			{"void", "void", "devA:ok-void", func(k string) { receipt(k, "void", outletA) }},
+			{"transfer receive", "transfer_receive", "devA:ok-trf", func(k string) {
+				exec(`INSERT INTO transfers(source_outlet_id,dest_outlet_id,status,received_idempotency_key) VALUES($1,$2,'completed',$3)`, outletB, outletA, k)
+			}},
+			// A later receipt replaced the transfer's key: the count is under its request's key only.
+			{"transfer count kept for approval", "transfer_receive", "devA:ok-trf-request", func(k string) {
+				exec(`INSERT INTO transfers(id,source_outlet_id,dest_outlet_id,status) VALUES($1,$2,$3,'completed')`, trf, outletB, outletA)
+				exec(`INSERT INTO transfer_receive_requests(transfer_id,items,discrepancy_reason,received_via,idempotency_key,requested_by)
+					VALUES($1,'[]','x','pos',$2,$3)`, trf, k, cashierA)
+			}},
+		} {
+			report(tokA, typed(c.itemType, c.key, "forbidden"))
+			c.store(c.key)
+			if got := report(tokA, typed(c.itemType, c.key, "forbidden")); len(got) != 1 {
+				t.Errorf("%s: not closed: %+v", c.name, got)
+			}
+		}
+		// Stored for the outlet the item was captured at, reported from a tablet now set to another one.
+		const moved = "devA:ok-moved"
+		sale(moved, outletA)
+		got := report(tokB, fmt.Sprintf(`{"idempotencyKey":%q,"type":"order","capturedOutletId":%q,"clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`, moved, outletA))
+		if len(got) != 1 {
+			t.Errorf("captured outlet: not closed: %+v", got)
+		}
+	})
+
+	t.Run("a batch item closes no entry of another kind or outlet", func(t *testing.T) {
+		const kind = "devA:batch-kind"
+		report(tokA, item(kind, "forbidden", `{}`))
+		if status, code := send(tokA, "customer_create", kind, `{"customerId":"00000000-0000-4000-8b00-0000000000d1","name":"RV pelanggan","phone":"081200000001"}`); status != "ok" {
+			t.Fatalf("send = %s %s", status, code)
+		}
+		if got := closed(kind); got.at != nil {
+			t.Fatalf("closed by another kind: %+v", got)
+		}
+		const outlet = "devA:batch-outlet"
+		report(tokA, typed("customer_create", outlet, "forbidden"))
+		if status, code := send(tokB, "customer_create", outlet, `{"customerId":"00000000-0000-4000-8b00-0000000000d2","name":"RV pelanggan B","phone":"081200000002"}`); status != "ok" {
+			t.Fatalf("send = %s %s", status, code)
+		}
+		if got := closed(outlet); got.at != nil {
+			t.Fatalf("closed by another outlet: %+v", got)
+		}
+	})
+
+	t.Run("an item answered with an error closes nothing, even under a stored key", func(t *testing.T) {
+		const key = "devA:stored-but-refused"
+		report(tokA, typed("shift_open", key, "forbidden"))
+		receipt(key, "shift_open", outletA)
+		if status, code := send(tokA, "shift_open", key, openShift); status != "error" || code != "key_conflict" {
+			t.Fatalf("send = %s %s", status, code)
+		}
+		if got := closed(key); got.at != nil {
+			t.Fatalf("closed: %+v", got)
+		}
+	})
+
+	t.Run("a reported key conflict stays one", func(t *testing.T) {
+		const key = "devA:conflict-kept"
+		receipt(key, "refund", outletA)
+		report(tokA, item(key, "key_conflict", `{}`))
+		for _, later := range []string{
+			item(key, "forbidden", `{}`),
+			`{"idempotencyKey":"devA:conflict-kept","type":"refund","clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`,
+		} {
+			if got := report(tokA, later); len(got) != 0 || closed(key).at != nil {
+				t.Fatalf("closed: %+v", got)
+			}
+		}
+		var code string
+		if err := pool.QueryRow(ctx, `SELECT review_code FROM sync_review_items WHERE idempotency_key=$1`, key).Scan(&code); err != nil || code != "key_conflict" {
+			t.Fatalf("code=%q err=%v", code, err)
 		}
 	})
 }
