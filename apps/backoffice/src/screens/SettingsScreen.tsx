@@ -12,6 +12,7 @@ import { LocationsSection } from './settings/LocationsSection'
 import { SettingsCard } from './settings/SettingsCard'
 import { SettingRow } from './settings/SettingRow'
 import { TabletPosSection } from './settings/TabletPosSection'
+import { OtaReleasesSection } from './settings/OtaReleasesSection'
 import { RecipeSection } from './settings/RecipeSection'
 import { OperasionalSection } from './settings/OperasionalSection'
 import { TransaksiSection } from './settings/TransaksiSection'
@@ -143,8 +144,9 @@ export default function SettingsScreen() {
         </>
       )}
 
-      {/* ── Tablet POS: read-only, adds no changes to the draft ── */}
+      {/* ── Tablet POS: adds no changes to the draft (the release list saves by itself, admin only) ── */}
       {section === 'tabletPos' && <TabletPosSection />}
+      {section === 'tabletPos' && user?.role === 'admin' && <OtaReleasesSection />}
 
       {/* ── Transaksi: Pajak & Pembulatan · Metode Pembayaran · Struk ── */}
       {section === 'transaksi' && (

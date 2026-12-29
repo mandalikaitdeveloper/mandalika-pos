@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { PosDevice, PosDeviceSummary } from '@mandalika/api'
-import { agoText, appVersionText, deviceExplanation, groupDevices, statusLabel, summaryLines } from './tabletPosView'
+import { agoText, appVersionText, deviceExplanation, groupDevices, statusLabel, statusNote, summaryLines } from './tabletPosView'
 
 const device = (over: Partial<PosDevice> = {}): PosDevice => ({
   deviceId: 'd1', outletId: 'o1', outletName: 'Outlet Satu', code: 'T1', appVersion: '2.29.0', nativeVersionCode: 14,
@@ -20,6 +20,25 @@ describe('statusLabel', () => {
   it('reads Tidak aktif for an inactive tablet whatever the status', () => {
     expect(statusLabel(device({ active: false, status: 'behind' }))).toBe('Tidak aktif')
     expect(statusLabel(device({ active: false, status: 'up_to_date' }))).toBe('Tidak aktif')
+  })
+})
+
+describe('statusNote', () => {
+  const withdrawn = device({ status: 'behind', appVersion: '99.0.0', latestVersion: null })
+  const pilot = device({ status: 'behind', latestVersion: '2.34.0', latestIsPilot: true })
+  it('says a withdrawn version has no replacement instead of promising an update', () => {
+    expect(statusNote(withdrawn)).toBe('Versi ini sudah ditarik. Belum ada pengganti.')
+    expect(deviceExplanation(withdrawn)).toBe('Versi ini sudah ditarik. Belum ada pengganti.')
+  })
+  it('names a release that is still in the pilot', () => {
+    expect(statusNote(pilot)).toBe('Rilis uji 2.34.0: baru sampai setelah aplikasinya mengirim outlet')
+    expect(deviceExplanation(pilot)).toBe(statusNote(pilot))
+  })
+  it('adds nothing for an open release, another status or an inactive tablet', () => {
+    expect(statusNote(device({ status: 'behind', latestVersion: '2.34.0' }))).toBeNull()
+    expect(statusNote(device({ status: 'up_to_date' }))).toBeNull()
+    expect(statusNote({ ...pilot, active: false })).toBeNull()
+    expect(deviceExplanation(device({ status: 'behind' }))).toContain('Pembaruan aplikasi tersedia')
   })
 })
 

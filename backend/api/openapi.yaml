@@ -3238,6 +3238,7 @@ components:
         versionSeenAt: { type: string, format: date-time, nullable: true }
         status: { type: string, enum: [up_to_date, behind, needs_apk, unreported] }
         latestVersion: { type: string, nullable: true }
+        latestIsPilot: { type: boolean, description: "True when the tablet is behind a latestVersion that is not open for every tablet: only the pilot outlet can get it. Absent otherwise." }
         active: { type: boolean }
         lastUserName: { type: string, nullable: true }
     PosDeviceRelease:

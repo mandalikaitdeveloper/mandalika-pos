@@ -7319,6 +7319,8 @@ export interface components {
             /** @enum {string} */
             status: "up_to_date" | "behind" | "needs_apk" | "unreported";
             latestVersion: string | null;
+            /** @description True when the tablet is behind a latestVersion that is not open for every tablet: only the pilot outlet can get it. Absent otherwise. */
+            latestIsPilot?: boolean;
             active: boolean;
             lastUserName: string | null;
         };

@@ -17,8 +17,10 @@ vi.mock('../lib/router/useScreenTabs', () => ({
   }),
 }))
 vi.mock('../lib/useUnsavedChanges', () => ({ useUnsavedChanges: () => {} }))
-vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
+const auth = vi.hoisted(() => ({ role: 'admin' }))
+vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: auth.role } }) }))
 vi.mock('./settings/TabletPosSection', () => ({ TabletPosSection: () => <section>tablet-pos-body</section> }))
+vi.mock('./settings/OtaReleasesSection', () => ({ OtaReleasesSection: () => <section>ota-releases-body</section> }))
 
 import SettingsScreen from './SettingsScreen'
 
@@ -29,5 +31,14 @@ describe('SettingsScreen Tablet POS tab', () => {
     expect(html).toContain('Tablet POS')
     expect(html).not.toContain('data-dirty')
     expect(html).not.toContain('data-testid="save-bar"')
+  })
+
+  it('shows the release list to an admin only', () => {
+    expect(renderToStaticMarkup(<SettingsScreen />)).toContain('ota-releases-body')
+    auth.role = 'manager'
+    const html = renderToStaticMarkup(<SettingsScreen />)
+    auth.role = 'admin'
+    expect(html).toContain('tablet-pos-body')
+    expect(html).not.toContain('ota-releases-body')
   })
 })

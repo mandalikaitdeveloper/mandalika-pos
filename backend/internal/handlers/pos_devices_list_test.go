@@ -61,6 +61,30 @@ func TestBuildPOSDeviceList(t *testing.T) {
 		}
 	})
 
+	t.Run("latest_is_pilot_only_while_it_is_not_open", func(t *testing.T) {
+		const pilotID = "00000000-0000-4000-8000-0000000000bb"
+		atPilot := devRow(1, "A", "2.29.0", 14)
+		atPilot.OutletID = pilotID
+		elsewhere := devRow(2, "B", "2.28.0", 14)
+		open := devLatest()
+		pilot := map[int]ota.Release{13: open[13], 14: {Version: "2.30.0", URL: "p14", NativeVersionCode: 14}}
+		marked := func(l api.PosDeviceList) (out []string) {
+			for _, d := range l.Devices {
+				if d.LatestIsPilot != nil && *d.LatestIsPilot {
+					out = append(out, d.Code)
+				}
+			}
+			return out
+		}
+		rows := []read.POSDeviceRow{atPilot, elsewhere}
+		if got := fmt.Sprint(marked(buildPOSDeviceList(rows, open, pilot, nil, pilotID, devNow))); got != "[C1]" {
+			t.Errorf("pilot release: marked %s, want [C1]", got)
+		}
+		if got := marked(buildPOSDeviceList(rows, open, open, nil, pilotID, devNow)); got != nil {
+			t.Errorf("opened release: marked %v, want none", got)
+		}
+	})
+
 	t.Run("stale_version_unreported", func(t *testing.T) {
 		for _, c := range []struct {
 			gap  time.Duration

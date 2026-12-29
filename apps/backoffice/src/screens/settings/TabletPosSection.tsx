@@ -13,7 +13,7 @@ import { MessageStrip } from '../../ui/MessageStrip'
 import { Pagination } from '../../ui/Pagination'
 import { SlideOver } from '../../ui/SlideOver'
 import {
-  agoText, appVersionText, deviceExplanation, DEVICE_FILTERS, groupDevices, statusLabel, summaryLines,
+  agoText, appVersionText, deviceExplanation, DEVICE_FILTERS, groupDevices, statusLabel, statusNote, summaryLines,
   type DeviceFilter,
 } from './tabletPosView'
 import './tabletPos.css'
@@ -42,7 +42,10 @@ const COLUMNS: Column<PosDevice>[] = [
   </> },
   { id: 'apk', header: 'APK', align: 'right', cell: d => cell(d, d.nativeVersionCode ?? '—', true) },
   { id: 'seen', header: 'Terakhir terhubung', align: 'right', cell: d => cell(d, agoText(d.lastSeenAt, new Date())) },
-  { id: 'status', header: 'Status', cell: d => cell(d, <Status device={d} />) },
+  { id: 'status', header: 'Status', cell: d => cell(d, <>
+    <Status device={d} />
+    {statusNote(d) && <span className="block text-xs text-ink-700 mt-1">{statusNote(d)}</span>}
+  </>) },
   { id: 'user', header: 'Terakhir masuk', cell: d => cell(d, d.lastUserName ?? '—') },
 ]
 

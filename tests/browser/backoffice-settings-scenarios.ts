@@ -21,12 +21,23 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   const locationWrites: Record<string, unknown>[] = []
   let failTabletRefresh = false
   const tablet = { outletId: OUTLET, outletName: 'MV Outlet', nativeVersionCode: 14, lastUserName: 'Rina',
-    status: 'behind', latestVersion: '2.30.0', appVersion: 'builtin', versionSeenAt: '2026-12-15T18:00:00Z', lastSeenAt: '2026-12-15T18:00:00Z' }
+    status: 'behind', latestVersion: '2.30.0', latestIsPilot: true, appVersion: 'builtin', versionSeenAt: '2026-12-15T18:00:00Z', lastSeenAt: '2026-12-15T18:00:00Z' }
   const server: Record<string, unknown> = {
     taxEnabled: true, taxRate: 11, roundingEnabled: false, roundingType: 'none', paymentMethods: METHODS,
     receipt: { headerText: 'Hai', footerText: 'Terima kasih' }, autoOpenShift: false, allowNegativeStock: true,
     recipesEnabled: false, inventoryApprovalRequired: false, splitTenderEnabled: true, documents: { brandName: 'Mandalika' },
   }
+  // Tablet updates: the release list and the pilot outlet, admin only.
+  const pilotOutlet = { ...outlet, id: '00000000-0000-4000-8f6a-0000000000a2', name: 'MV Pilot Dua', code: 'P2' }
+  let twoOutlets = false
+  let withdrawnTablet = false
+  const release = (id: string, version: string, status: string) => ({ id, version, nativeVersionCode: 14, status, releaseType: 'test',
+    size: 1000, checksum: 'e33990cbfdf31e2826600a32b982739980c305c8ae009aada61eb653b0480c13', commitSha: '1d1896e9f581b92c5c38265dc097cf5d9ef27163',
+    createdAt: '2026-12-15T18:00:00Z', createdByName: 'MV Admin', openedAt: null, openedByName: null, withdrawnAt: null, withdrawnByName: null })
+  const releases = [release('r-pilot', '2.30.0', 'pilot'), release('r-open', '2.29.0', 'open'),
+    release('r-replaced', '2.28.0', 'replaced'), release('r-withdrawn', '2.27.0', 'withdrawn')]
+  const releaseWrites: string[] = []
+  const releaseList = () => ({ data: { bucket: 'mv-bucket', pilotOutletId: OUTLET, pilotOutletName: 'MV Outlet', releases } })
   // Another admin saves a new tax rate between this tab's load and its save: the next cache-bypassing GET sees it.
   let otherAdminTaxRate: number | null = null
 
@@ -35,7 +46,14 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
     const req = route.request()
     const url = new URL(req.url())
     if (url.pathname.includes('/auth/')) return route.fulfill({ json: { data: { access: 'SYNTHETIC-NON-TOKEN', refresh: 'SYNTHETIC-NON-TOKEN', user } } })
-    if (url.pathname.endsWith('/outlets')) return route.fulfill({ json: { data: [outlet] } })
+    if (url.pathname.endsWith('/outlets')) return route.fulfill({ json: { data: twoOutlets ? [outlet, pilotOutlet] : [outlet] } })
+    if (url.pathname.includes('/ota/')) {
+      if (req.method() === 'GET') return route.fulfill({ json: releaseList() })
+      releaseWrites.push(`${req.method()} ${url.pathname.slice(url.pathname.indexOf('/ota/'))}`)
+      if (url.pathname.endsWith('/withdraw')) return route.fulfill({ status: 409, json: { error: 'Rilis ini sudah ditarik.' } })
+      if (url.pathname.endsWith('/r-pilot/open')) { releases[0].status = 'open'; releases[1].status = 'replaced' }
+      return route.fulfill({ json: releaseList() })
+    }
     if (url.pathname.endsWith('/outlets/' + OUTLET) && req.method() === 'PUT') {
       locationWrites.push(req.postDataJSON())
       if (locationWrites.length === 1) return route.fulfill({ status: 503, json: { error: 'Koneksi gagal' } })
@@ -48,7 +66,9 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
       if (failTabletRefresh) return route.fulfill({ status: 503, json: { error: 'Koneksi terputus' } })
       return route.fulfill({ json: { data: {
         summary: { activeCount: 1, upToDateCount: 0, releases: [{ nativeVersionCode: 14, version: '2.30.0' }] },
-        devices: [{ ...tablet, deviceId: 'd1', code: 'AA', active: true }, { ...tablet, deviceId: 'd2', code: 'BB', active: false }],
+        devices: [{ ...tablet, deviceId: 'd1', code: 'AA', active: true },
+          ...(withdrawnTablet ? [{ ...tablet, deviceId: 'd3', code: 'CC', active: true, appVersion: '99.0.0', latestVersion: null, latestIsPilot: undefined }] : []),
+          { ...tablet, deviceId: 'd2', code: 'BB', active: false }],
       } } })
     }
     if (url.pathname.endsWith('/settings/app')) {
@@ -113,6 +133,45 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   await page.getByText(/Daftar masih menampilkan data terakhir/).waitFor({ state: 'detached' })
   check(await page.locator(SAVE_BAR).count() === 0 && puts.length === 0, 'tablet filters and detail never touch settings')
   await page.setViewportSize(viewport)
+
+  // Tablet updates: an open release is asked first and sends one request; a refusal stays in its dialog.
+  withdrawnTablet = true
+  twoOutlets = true
+  await clickTab(page, 'locations')
+  await clickTab(page, 'tabletPos')
+  const releaseTable = page.getByRole('table', { name: 'Rilis aplikasi' })
+  await releaseTable.getByText('Uji di outlet pilot').waitFor()
+  await page.getByText('Rilis uji 2.30.0: baru sampai setelah aplikasinya mengirim outlet').waitFor()
+  await page.getByText('Versi ini sudah ditarik. Belum ada pengganti.').waitFor()
+  const shots = ['bo-1024', 'bo-desktop'] as const
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'tablet-pos-atas', shots)
+  if (process.env.A34C_RUN_DIR) {
+    const size = page.viewportSize()!
+    for (const width of [1024, 1440]) {
+      await page.setViewportSize({ width, height: width === 1024 ? 768 : 900 })
+      await releaseTable.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: `${process.env.A34C_RUN_DIR}/shots/rilis-aplikasi@${width}.png` })
+    }
+    await page.setViewportSize(size)
+  }
+  const alert = page.getByRole('alertdialog')
+  await page.getByLabel('Outlet pilot', { exact: true }).selectOption(pilotOutlet.id)
+  await alert.getByText('Versi 2.30.0 yang sedang diuji langsung ditawarkan ke tablet di MV Pilot Dua.').waitFor()
+  await alert.getByRole('button', { name: 'Batal' }).click()
+  check(releaseWrites.length === 0 && await page.getByLabel('Outlet pilot', { exact: true }).inputValue() === OUTLET, 'cancel keeps the pilot outlet')
+  await releaseTable.getByRole('button', { name: 'Tarik versi 2.29.0, APK 14' }).click()
+  await alert.getByRole('button', { name: 'Tarik rilis' }).click()
+  await alert.getByText('Rilis ini sudah ditarik.').waitFor()
+  await alert.getByRole('button', { name: 'Batal' }).click()
+  await releaseTable.getByRole('button', { name: 'Buka untuk semua: versi 2.30.0, APK 14' }).click()
+  await alert.getByRole('heading', { name: 'Buka versi 2.30.0 untuk semua tablet?' }).waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'rilis-buka', ['bo-1024'])
+  await alert.getByRole('button', { name: 'Buka untuk semua', exact: true }).click()
+  await page.getByText('Versi 2.30.0 dibuka untuk semua tablet.').waitFor()
+  await releaseTable.getByRole('button', { name: 'Buka untuk semua: versi 2.30.0, APK 14' }).waitFor({ state: 'detached' })
+  check(releaseWrites.join() === 'POST /ota/releases/r-open/withdraw,POST /ota/releases/r-pilot/open', `release writes: ${releaseWrites.join()}`)
+  check(await page.locator(SAVE_BAR).count() === 0 && puts.length === 0, 'releases save by themselves, never through the settings')
+  results.push({ step: 'tablet-releases' })
   await clickTab(page, 'transaksi')
 
   // (0) opening the screen is not a change

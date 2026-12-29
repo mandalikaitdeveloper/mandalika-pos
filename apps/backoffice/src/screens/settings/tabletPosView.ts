@@ -63,13 +63,21 @@ export function groupDevices(devices: PosDevice[]) {
   return groups
 }
 
+/** What "Tertinggal" alone would get wrong, for the row and the detail; null when nothing needs adding. */
+export function statusNote(d: PosDevice): string | null {
+  if (!d.active || d.status !== 'behind') return null
+  // Behind with nothing to offer: the version it runs was withdrawn.
+  if (!d.latestVersion) return 'Versi ini sudah ditarik. Belum ada pengganti.'
+  return d.latestIsPilot ? `Rilis uji ${d.latestVersion}: baru sampai setelah aplikasinya mengirim outlet` : null
+}
+
 export function deviceExplanation(d: PosDevice): string {
   if (!d.active) return 'Tidak ada kontak dalam 7 hari terakhir. Tablet ini tidak masuk hitungan tablet aktif.'
   switch (d.status) {
     case 'needs_apk':
       return 'Rilis aplikasi yang lebih baru memerlukan APK baru. Periksa pemasangan APK pada tablet ini.'
     case 'behind':
-      return 'Pembaruan aplikasi tersedia untuk APK yang terpasang. Periksa pembaruan di tablet ini.'
+      return statusNote(d) ?? 'Pembaruan aplikasi tersedia untuk APK yang terpasang. Periksa pembaruan di tablet ini.'
     case 'unreported':
       return d.appVersion != null || d.nativeVersionCode != null
         ? 'Versi yang tersimpan berasal dari laporan sebelumnya. Versi saat ini belum dapat dipastikan.'

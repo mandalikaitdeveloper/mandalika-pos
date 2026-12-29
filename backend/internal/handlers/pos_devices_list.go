@@ -86,11 +86,16 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Releas
 		if row.LastSeenAt != nil {
 			lastContact = *row.LastSeenAt
 		}
+		// Behind a version that is not open for every tablet: only the pilot outlet can get it.
+		var latestIsPilot *bool
+		if status == ota.StatusBehind && latestVersion != nil && open[*row.NativeVersionCode].Version != *latestVersion {
+			latestIsPilot = new(true)
+		}
 		devices = append(devices, api.PosDevice{
 			DeviceId: deviceID, OutletId: outletID, OutletName: row.OutletName, Code: row.Code,
 			AppVersion: nullableOf(row.AppVersion), NativeVersionCode: nullableOf(row.NativeVersionCode),
 			LastSeenAt: nullableOf(row.LastSeenAt), VersionSeenAt: nullableOf(row.VersionSeenAt),
-			Status: api.PosDeviceStatus(status), LatestVersion: nullableOf(latestVersion),
+			Status: api.PosDeviceStatus(status), LatestVersion: nullableOf(latestVersion), LatestIsPilot: latestIsPilot,
 			Active: !lastContact.Before(now.Add(-posDeviceActiveWindow)), LastUserName: nullableOf(row.LastUserName),
 		})
 	}
