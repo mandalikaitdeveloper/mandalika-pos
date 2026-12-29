@@ -228,6 +228,12 @@ jobs:
             echo "| versionCode | $VCODE |"
             echo "| APK SHA-256 | \`$SHA\` |"
             echo "| built_at | $BUILT_AT |"
+            echo ""
+            echo "Row for docs/RELEASES.md:"
+            echo ""
+            echo '```'
+            printf '| %s | APK | %s | %s | %s | `%s` | `%s` | %s | run %s |\n' "${BUILT_AT%T*}" "$APP_ENV" "$VNAME" "$VCODE" "${{ github.sha }}" "$SHA" "$RELEASE_TYPE" "${{ github.run_id }}"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "version_name=$VNAME"

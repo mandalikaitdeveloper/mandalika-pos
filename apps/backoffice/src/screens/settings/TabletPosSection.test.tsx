@@ -51,6 +51,16 @@ describe('TabletPosSection', () => {
     expect(html).toContain('Tertinggal (terbaru 2.29.0)')
   })
 
+  it('writes the pilot and the withdrawn note in the row itself', () => {
+    m.list = list([
+      dev({ latestVersion: '2.34.0', latestIsPilot: true }),
+      dev({ deviceId: 'd2', code: 'T2', appVersion: '99.0.0', latestVersion: null }),
+    ])
+    const html = renderToStaticMarkup(<TabletPosSection />)
+    expect(html).toContain('Rilis uji 2.34.0, khusus outlet pilot. Aplikasi lama yang belum mengirim outlet menunggu sampai rilis dibuka untuk semua.')
+    expect(html).toContain('Versi ini sudah ditarik. Belum ada pengganti.')
+  })
+
   it('keeps the server order', () => {
     const html = renderToStaticMarkup(<TabletPosSection />)
     expect(html.indexOf('>T1<')).toBeLessThan(html.indexOf('>OLD<'))

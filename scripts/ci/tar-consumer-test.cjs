@@ -84,22 +84,25 @@ async function worker(name, dir) {
     b.fill(255, 124, 134); b[134] = 254; b[135] = 0; // base-256 -512
     fs.writeFileSync(file, checksum(b));
     fs.writeFileSync(path.join(dir, 'add.txt'), 'x');
-    const warnings = [];
-    try {
-      if (name === 'negative-replace') tar.replace({ file, cwd: dir, sync: true }, ['add.txt']);
-      else tar.list({ file, sync: true, onwarn: code => warnings.push(code) });
-      return { terminated: true, handling: 'completed', warnings };
-    } catch (error) {
-      assert(!(error instanceof RangeError), 'not an uncontrolled stack overflow');
-      return { terminated: true, handling: 'rejected', code: error.code || error.name };
-    }
+    // tar 8 has no `sync` option: without waiting here the case would end before the archive is read.
+    const read = name === 'negative-replace'
+      ? () => tar.replace({ file, cwd: dir }, ['add.txt'])
+      : () => tar.list({ file });
+    const before = fs.readFileSync(file);
+    await assert.rejects(read, { code: 'TAR_BAD_ARCHIVE', message: /invalid size/ });
+    assert.deepEqual(fs.readFileSync(file), before, 'the refused archive is left as it was');
+    return { terminated: true, handling: 'rejected', code: 'TAR_BAD_ARCHIVE' };
   }
   if (name === 'long-path-selection') {
     const longPath = Buffer.from('a/'.repeat(4000) + 'leaf\0');
     fs.writeFileSync(file, archive([entry('././@LongLink', longPath, 'L'), entry('placeholder', Buffer.alloc(0))]));
     const listed = [];
-    tar.list({ file, sync: true, onReadEntry: e => listed.push(e.path) }, ['not-present']);
+    const warnings = [];
+    await tar.list({ file, onReadEntry: e => listed.push(e.path), onwarn: code => warnings.push(code) }, ['not-present']);
     assert.equal(listed.length, 0);
+    assert.deepEqual(warnings, ['TAR_ENTRY_ERROR'], 'read to the end: nothing matches the selection');
+    await tar.list({ file, onReadEntry: e => listed.push(e.path) }, ['a']);
+    assert.deepEqual(listed, [longPath.toString('utf8', 0, longPath.length - 1)], 'the long path itself is found');
     return { pathSegments: 4001, selected: 0, terminated: true };
   }
   if (name === 'small-ratio-limit') {
@@ -114,6 +117,10 @@ async function worker(name, dir) {
     return { inputBytes: input.length, gzipBytes: compressed.length, maxDecompressionRatio: 2, rejected: true };
   }
   throw new Error('Unknown fixture');
+}
+// A case counts only when it reported its result: a promise that never settles ends the child with exit 0.
+function reported(stdout) {
+  try { return typeof JSON.parse(stdout) === 'object'; } catch { return false; }
 }
 async function main() {
   if (option('--worker')) {
@@ -135,7 +142,7 @@ async function main() {
   // override deliberately leaves Capacitor's declared range. That is accepted ONLY for the exact reviewed
   // parent range below; if Capacitor changes its tar range, this fails until the override is re-reviewed.
   // tar 8 needs Node >= 22 (every workflow pins 22).
-  const EXPECTED_TAR = '8.0.2';
+  const EXPECTED_TAR = '8.1.12';
   const REVIEWED_OUT_OF_RANGE_PARENT = '^7.5.3';
   const inRange = workspaceRequire('semver').satisfies(manifest.version, parent.dependencies.tar);
   report.overrideOutOfParentRange = !inRange;
@@ -153,7 +160,7 @@ async function main() {
         env: { ...process.env, NODE_OPTIONS: '' }, windowsHide: true,
       });
       const size = bytesUnder(dir);
-      const ok = result.status === 0 && !result.error && size <= limits.fixtureBytes;
+      const ok = result.status === 0 && !result.error && reported(result.stdout) && size <= limits.fixtureBytes;
       passed &&= ok;
       report.cases.push({ name, command: [process.execPath, ...args], cwd: dir, exit: result.status,
         signal: result.signal, error: result.error?.code, status: ok ? 'pass' : 'fail', fixtureBytes: size,

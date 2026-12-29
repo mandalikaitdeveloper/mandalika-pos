@@ -1,0 +1,45 @@
+# Released app versions
+
+POS app builds (APK) and tablet updates (OTA), newest first.
+
+- Add the row in the same sitting as the release: `make ota-release` prints it, and so does the summary of the Android
+  build (`android-release.yml`).
+- A value that was not written down reads `not recorded`. Do not fill a gap by guessing. A value marked
+  `(shortened)` or ending in `...` is only the beginning, as it was noted at the time.
+- Date: the day of the release as it was recorded (the printed rows use UTC).
+- Id: the release id of a tablet update, the workflow run of an APK.
+- The commits of APK 1.9, 2.0 and 2.1 are written as their release manifests say; they are no longer in this
+  repository.
+- Releases older than the rows below are not listed. The Backoffice list (Pengaturan > Tablet POS) shows what the
+  server has now; this file is the record over time.
+
+| Date | Kind | Environment | Version | APK build | Commit | SHA-256 | Type | Id |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-29 | OTA | staging | 2.33.0 | 14 | `1d1896e9f581b92c5c38265dc097cf5d9ef27163` | `e33990cbfdf31e2826600a32b982739980c305c8ae009aada61eb653b0480c13` | test | 3c8dfe22-9549-4a65-835f-9dcd8da4be99 |
+| not recorded | OTA | staging | 2.32.0 | 14 | not recorded | not recorded | not recorded | not recorded |
+| not recorded | OTA | staging | 2.31.0 | not recorded | not recorded | not recorded | not recorded | not recorded |
+| not recorded | APK | staging | not recorded | 14 | not recorded | not recorded | not recorded | run 51717017900 |
+| 2026-12-24 | APK | staging | 2.3 | 14 | `f9b2f0219afdc827292ebabc03216f9c6380fdba` | `77c6b544147bf75d4f1f9090461da65de3ae07572d1a0e0a448fb8ae2492e03c` | test | run 51672651505 |
+| 2026-12-05 | OTA | production | 2.30.0 | 14 | `a6630296d22a05097264fa08bf3ee0228311c577` | not recorded | not recorded | 00869d50... |
+| 2026-12-05 | OTA | production | 2.29.0 | 14 | `887facc5d3123bcc13052991e17a4c70d4bbafb0` | not recorded | not recorded | 82effec1... |
+| 2026-12-05 | OTA | production | 2.28.0 | 14 | `4aabfdd053d72e41fb395af745eaf42706d19414` | not recorded | not recorded | 13692639... |
+| 2026-12-03 | OTA | production | 2.27.0 | 14 | `c8f34ba835c287ac52cf054f407e7e6f324adb68` | not recorded | not recorded | b73823bd... |
+| 2026-12-02 | OTA | production | 2.26.0 | 14 | `0707f581ccd4d28790d000918f41ebb5c4e387ea` | not recorded | not recorded | bacffea8... |
+| 2026-11-28 | OTA | production | 2.25.0 | 14 | `ba4160288f5d1b6de2acfb752e5733ae430a7c42` | not recorded | not recorded | 1c6ec404... |
+| 2026-11-27 | OTA | production | 2.24.0 | not recorded | not recorded | not recorded | not recorded | 076efaf9... |
+| 2026-11-26 | OTA | production | 2.23.1 | not recorded | not recorded | not recorded | not recorded | 3a54cde0... |
+| 2026-11-26 | OTA | production | 2.23.0 | not recorded | not recorded | not recorded | not recorded | af313e4d... |
+| 2026-11-24 | OTA | production | 2.22.0 | not recorded | `768792620315e4bfaba6862d1019550ba5799083` | not recorded | not recorded | 7fdbda9a... |
+| 2026-11-24 | OTA | production | 2.21.0 | not recorded | `6c375a5b87ec1f60c6bf38f771929e8496f408fb` | not recorded | not recorded | 3c1abbad... |
+| 2026-11-23 | OTA | production | 2.20.1 | 14 | `b67454cd1193e761388cecea50f655f9c456fe65` | `af5f9d36` (shortened) | not recorded | ec2e37d4... |
+| 2026-11-20 | OTA | production | 2.20.0 (registered again on a new database) | not recorded | `f3e264b3c213ec653062444784df478f76711b78` | `c82fefb6` (shortened) | not recorded | 92ccec55... |
+| 2026-11-18 | OTA | production | 2.20.0 | 14 | `f3e264b3c213ec653062444784df478f76711b78` | `6fb5f3d7` (shortened) | not recorded | 2c1b5b73... |
+| 2026-11-17 | OTA | production | 2.19.0 | 14 | not recorded | `76bb1d39` (shortened) | not recorded | cb3e601d... |
+| 2026-11-17 | OTA | production | 2.18.0 | 14 | `56b0b742c68620a7bfe50c9f4ee937eb96d3132e` | not recorded | not recorded | not recorded |
+| 2026-11-17 | OTA | production | 2.17.1 | 14 | `ea7edaa8d6c593d3e91420ed5c7d7022d8c4983a` | `d4e88633` (shortened) | not recorded | e8b3f22d... |
+| 2026-11-17 | OTA | production | 2.17.0 | 14 | `2f0e32e367f92eaf3252db0de79d9c858e34d349` | `962896a7` (shortened) | not recorded | ff4eda5b... |
+| 2026-11-10 | APK | production | 2.3 | 14 | `cdcfa44e301e999afd1f0e6f6059cdadd07a2d2e` | `11fb7cbf` (shortened) | test | run 42754707726 |
+| 2026-11-09 | APK | production | 2.2 | 13 | `db4cca71b489170d5f026aec3854116da274f1b5` | `75f0db01` (shortened) | test | run 42645099571 |
+| 2026-10-15 | APK | production | 2.1 | 12 | `a2cffe3cbcc4b8f7da1d065c1a57b12ee79f680a` | `db1deae1de4736f837c39d21dbd272e0fe38b502ee5b005383588afa28c28e0d` | test | run 38750599071 |
+| 2026-10-14 | APK | production | 2.0 | 11 | `374e14a2867e7b36a2e5ed8147c904bce654233e` | `4f4dc428dcb17ec6d2de4dc1d650222e351e98c643ecabc8a8133c0d0bbc1500` | test | run 38631533645 |
+| 2026-10-12 | APK | production | 1.9 | 10 | `f08c94f0a266d79574680a55ec07e907960160b9` | `ceaf16cb4b0b35ddbc76651b3d210de1920b254791616e6ea547f1ddef3e3ac4` | test | run 38238041869 |

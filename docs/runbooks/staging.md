@@ -22,7 +22,9 @@ Design history: `docs/plans/2026-12-20-staging-plan.md`.
 
 Service environment variables: `APP_ENV=staging`, `ENV=production` (the boot safety checks run only
 when `ENV=production`), `SENTRY_ENVIRONMENT=staging`, `PUBLIC_LINK_BASE_URL` set to the staging
-address above, `ERP_OUTLET_PUSH_ENABLED=false`.
+address above, `ERP_OUTLET_PUSH_ENABLED=false`, `OTA_BUCKET=mandalika-pos-ota-staging` (without it
+the server refuses to publish a tablet update; a staging server refuses to start with production's
+bucket).
 
 ## Cloudflare
 
@@ -46,6 +48,8 @@ to `main` (then merge `main` back into `staging`).
 2. Backend: `scripts/deploy-backend.sh stg-<tag> --target staging`, then smoke `/readyz`, then
    `scripts/promote-backend.sh stg-<tag> --target staging`.
 3. POS web layer: `make ota-release VERSION=x.y.z TARGET=staging` (uses `SEED_ADMIN_PASSWORD_STAGING`).
+   It reaches the pilot outlet only; after the check, open it in the staging Backoffice
+   (Pengaturan > Tablet POS), then add the printed row to `docs/RELEASES.md`.
 4. Staging APK: push first (the workflow builds from origin), then
    `gh workflow run android-release.yml --ref staging -f app_env=staging -f api_url=<staging address>`.
 

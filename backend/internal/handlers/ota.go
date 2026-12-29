@@ -16,21 +16,45 @@ import (
 )
 
 var errOtaMissingFields = errors.New("version, url, and checksum are required")
+var errOtaPlatform = errors.New("platform must be android")
+var errOtaVersion = errors.New("version must be x.y.z (digits only, no leading zeros)")
+var errOtaURL = errors.New("url must be exactly")
+var errOtaChecksum = errors.New("checksum must be the SHA-256 of the zip: 64 lowercase hex characters")
+var errOtaReleaseType = errors.New("releaseType must be test or production")
+var errOtaNoBucket = errors.New("OTA_BUCKET is not set on this server")
 var errOtaNativeVersionCode = errors.New("nativeVersionCode (the target APK versionCode, >= 1) is required")
 var errOtaCommitSha = errors.New("commitSha (40-char lowercase hex of the tested commit) is required")
 
 var otaCommitShaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var otaChecksumRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// validateOtaPublish checks the required fields of a publish request.
-func validateOtaPublish(in ota.Release) error {
+// validateOtaPublish checks a publish request. The address must be the zip of this build and
+// version in this deployment's bucket. The address is checked before the release type, so an
+// older release script is told the address first.
+func validateOtaPublish(in ota.Release, bucket string) error {
 	if in.Version == "" || in.URL == "" || in.Checksum == "" {
 		return errOtaMissingFields
+	}
+	if in.Platform != "android" {
+		return errOtaPlatform
 	}
 	if in.NativeVersionCode < 1 || in.NativeVersionCode > math.MaxInt32 {
 		return errOtaNativeVersionCode
 	}
+	if !ota.ValidReleaseVersion(in.Version) {
+		return errOtaVersion
+	}
+	if want := ota.ReleaseURL(bucket, in.Platform, in.NativeVersionCode, in.Version); in.URL != want {
+		return fmt.Errorf("%w %s; use scripts/ota-release.sh from the current branch", errOtaURL, want)
+	}
+	if !otaChecksumRe.MatchString(in.Checksum) {
+		return errOtaChecksum
+	}
 	if !otaCommitShaRe.MatchString(in.CommitSHA) {
 		return errOtaCommitSha
+	}
+	if in.ReleaseType != "test" && in.ReleaseType != "production" {
+		return errOtaReleaseType
 	}
 	return nil
 }
@@ -48,7 +72,8 @@ func (h *Handlers) OtaCheck(w http.ResponseWriter, r *http.Request) {
 		VersionBuild string          `json:"version_build"`
 		VersionCode  json.RawMessage `json:"version_code"`
 		// Capgo's persisted random install id and the app-set custom id (the bound outlet id
-		// once the POS sets it). Opaque, client-asserted, logged only; never trusted or echoed.
+		// once the POS sets it). Opaque and claimed by the tablet, never echoed. The custom id
+		// picks the pilot releases; that is not an access check (the files are public).
 		DeviceID string `json:"device_id"`
 		CustomID string `json:"custom_id"`
 	}
@@ -71,7 +96,7 @@ func (h *Handlers) OtaCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ota.Decide(nil, body.VersionName, body.VersionBuild))
 		return
 	}
-	latest, err := h.Repo.LatestOtaRelease(r.Context(), platform, code)
+	latest, err := h.Repo.LatestOtaRelease(r.Context(), platform, code, strings.ToLower(customID), h.otaBucket)
 	if err != nil {
 		// Public endpoint: writeErr logs the real error once and echoes only a generic message.
 		writeErr(w, r, http.StatusInternalServerError, fmt.Errorf("ota check: latest release (%s): %w", platform, err))
@@ -105,7 +130,7 @@ func logOtaCheck(platform, versionName, versionBuild string, versionCode int, de
 		"version_code", versionCode, "device_id", deviceID, "custom_id", customID, "offered", offered)
 }
 
-// OtaPublish (authed, manage_settings) records a new bundle. Called by the
+// OtaPublish (admin) records a new bundle for the pilot outlet. Called by the
 // ota-release script after uploading the zip to GCS.
 func (h *Handlers) OtaPublish(w http.ResponseWriter, r *http.Request) {
 	in, ok := decodeWrite[ota.Release](w, r)
@@ -115,12 +140,20 @@ func (h *Handlers) OtaPublish(w http.ResponseWriter, r *http.Request) {
 	if in.Platform == "" {
 		in.Platform = "android"
 	}
-	if err := validateOtaPublish(in); err != nil {
+	if h.otaBucket == "" {
+		writeErr(w, r, http.StatusServiceUnavailable, errOtaNoBucket)
+		return
+	}
+	if err := validateOtaPublish(in, h.otaBucket); err != nil {
 		writeErr(w, r, http.StatusBadRequest, err)
 		return
 	}
 	uid, _ := r.Context().Value(auth.CtxUserID).(string)
 	id, err := h.Write.PublishOtaRelease(r.Context(), in, uid)
+	if errors.Is(err, ota.ErrVersionUsed) || errors.Is(err, ota.ErrVersionNotHigher) {
+		writeErr(w, r, http.StatusConflict, err)
+		return
+	}
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return

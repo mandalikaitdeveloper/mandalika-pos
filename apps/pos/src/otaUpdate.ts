@@ -5,6 +5,8 @@
 // background, emits `updateAvailable` and queues the bundle as "next". This module OBSERVES that queue and,
 // when the cashier taps "Mulai ulang sekarang", calls reload() to apply the already-queued bundle. Nothing
 // here ever applies an update on its own. Everything is a no-op off-device and never throws.
+// It also names the tablet's outlet to the updater and asks it to check (for a new outlet, and every few
+// hours while the app stays open); a check only downloads and queues.
 //
 // Capgo would also apply the queued bundle the moment the app goes to the background (installNext), which
 // reloads the WebView and drops an open cart if the cashier switches to an EDC/e-wallet app mid-checkout.
@@ -147,6 +149,72 @@ export const watchOtaUpdates: OtaWatch = async (onReady) => {
   } catch {
     return noop
   }
+}
+
+const BUSY_RETRY_MS = 30_000
+const BUSY_RETRIES = 5
+
+let announced: string | undefined
+let announcement = 0
+
+/**
+ * Tell the updater which outlet this tablet belongs to (none = ''), so the server can offer it that
+ * outlet's releases, and with an outlet ask for a check right away: the check at app start can run before
+ * the outlet is set. The same outlet again does nothing. An older shell keeps the start-up check alone.
+ * `already_running` only means the updater's checking thread is still alive (8.50.2), not that a request or
+ * a download is, so the two checks can overlap. If they are offered different versions, the file that
+ * finishes last is queued, and a pilot release may then arrive one restart later.
+ */
+export async function announceOtaOutlet(outletId: string | null): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return
+  const customId = outletId ?? ''
+  if (customId === announced) return
+  announced = customId
+  const mine = ++announcement // a newer call takes over, retries included
+  try {
+    const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
+    try {
+      await CapacitorUpdater.setCustomId({ customId })
+    } catch (err) {
+      if (mine === announcement) announced = undefined // not set: the next call tries again
+      throw err
+    }
+    if (!customId) return
+    for (let retry = 0; mine === announcement; retry++) {
+      const { status } = await CapacitorUpdater.triggerUpdateCheck()
+      if (status !== 'already_running' || retry === BUSY_RETRIES) return
+      await sleep(BUSY_RETRY_MS)
+    }
+  } catch {
+    /* plugin absent or older shell */
+  }
+}
+
+/** How often a running app asks for an update: the updater's own check runs only when the app is opened. */
+export const OTA_CHECK_EVERY_MS = 4 * 60 * 60 * 1000
+
+/**
+ * Ask for an update every OTA_CHECK_EVERY_MS, first one interval from now (never during start-up), when the
+ * server can be reached and the previous round is over. Returns a stop function. Native only, never throws.
+ */
+export function startOtaPeriodicCheck(isReachable: () => Promise<boolean>): () => void {
+  if (!Capacitor.isNativePlatform()) return noop
+  let busy = false
+  const ask = async () => {
+    if (!(await isReachable())) return
+    const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
+    await CapacitorUpdater.triggerUpdateCheck() // a version already downloading is not fetched again; another one can download alongside
+  }
+  const timer = setInterval(() => {
+    if (busy) return
+    busy = true
+    void ask()
+      .catch(noop) // an older shell keeps the start-up check alone
+      .finally(() => {
+        busy = false
+      })
+  }, OTA_CHECK_EVERY_MS)
+  return () => clearInterval(timer)
 }
 
 /** Apply the queued bundle now. Resolves only if the reload did not happen (the WebView is destroyed on success). */

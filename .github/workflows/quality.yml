@@ -50,6 +50,8 @@ jobs:
         run: bash scripts/staging/guard.test.sh
       - name: Release-gate helper tests (git and gh stubbed)
         run: bash scripts/lib/require-green-ci.test.sh
+      - name: Tablet update publishing tests (gcloud and curl stubbed)
+        run: bash scripts/lib/ota-publish.test.sh
       - name: Cloud Run target helper tests (gcloud stubbed)
         run: bash scripts/lib/cloudrun.test.sh
       - name: Runtime account check tests (made-up answers, Google is not asked)

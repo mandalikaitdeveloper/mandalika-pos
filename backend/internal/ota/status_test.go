@@ -33,7 +33,7 @@ func TestDeviceStatus(t *testing.T) {
 		{"no releases at all", ReportedVersion{str("2.29.0"), num(14)}, map[int]Release{}, StatusUpToDate, nil},
 	}
 	for _, c := range cases {
-		gotStatus, gotLatest := DeviceStatus(c.v, c.latest)
+		gotStatus, gotLatest := DeviceStatus(c.v, c.latest, nil)
 		if gotStatus != c.wantStatus {
 			t.Errorf("%s: status = %q, want %q", c.name, gotStatus, c.wantStatus)
 		}
@@ -42,6 +42,41 @@ func TestDeviceStatus(t *testing.T) {
 			t.Errorf("%s: latestVersion = %q, want nil", c.name, *gotLatest)
 		case c.wantLatest != nil && (gotLatest == nil || *gotLatest != *c.wantLatest):
 			t.Errorf("%s: latestVersion = %v, want %q", c.name, gotLatest, *c.wantLatest)
+		}
+	}
+}
+
+func TestDeviceStatusWithdrawn(t *testing.T) {
+	older := map[int]Release{14: {Version: "2.30.0", URL: "u", NativeVersionCode: 14}}
+	newer := map[int]Release{14: {Version: "99.0.1", URL: "u", NativeVersionCode: 14, Withdrawn: []string{"99.0.0"}}}
+	withdrawn := map[int][]string{14: {"99.0.0"}, 15: {"98.0.0"}}
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	cases := []struct {
+		name       string
+		version    string
+		latest     map[int]Release
+		wantStatus string
+		wantLatest *string
+	}{
+		// Nothing is offered, so no version is named.
+		{"older release left", "99.0.0", older, StatusBehind, nil},
+		{"no release left", "99.0.0", map[int]Release{}, StatusBehind, nil},
+		{"replacement published", "99.0.0", newer, StatusBehind, str("99.0.1")},
+		{"withdrawn for another build only", "98.0.0", older, StatusUpToDate, str("2.30.0")},
+		{"on the release left", "2.30.0", older, StatusUpToDate, str("2.30.0")},
+	}
+	for _, c := range cases {
+		status, latest := DeviceStatus(ReportedVersion{str(c.version), num(14)}, c.latest, withdrawn)
+		got, want := "none", "none"
+		if latest != nil {
+			got = *latest
+		}
+		if c.wantLatest != nil {
+			want = *c.wantLatest
+		}
+		if status != c.wantStatus || got != want {
+			t.Errorf("%s: %s %s, want %s %s", c.name, status, got, c.wantStatus, want)
 		}
 	}
 }

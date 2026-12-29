@@ -23,9 +23,16 @@ APK on a test tablet (neither was done as of 2026-12-21).
 - **Release gate:** the script refuses unless the tree is clean, HEAD is pushed, the latest push runs of the
   four required workflows (quality, backend, postgres, browser) are green on that exact commit, and the commit
   is on the target's branch (`staging` for staging, `main` for production). It refuses to republish the
-  version that is already the current release for that versionCode. Staging uses the staging server, bucket `gs://mandalika-pos-ota-staging`, app id
+  version that the server would refuse (used before, or not higher than the releases of that versionCode). Staging uses the staging server, bucket `gs://mandalika-pos-ota-staging`, app id
   `com.mandalika.pos.staging` and builds with the staging variables. Production refuses a server address that
   looks like staging.
+- **Who publishes:** admins only (publish, release list, open, withdraw, pilot outlet). The server takes a file
+  address in its own bucket only, with the build and the version in the path, and a 64-character SHA-256. An
+  uploaded file is never overwritten.
+- **Pilot first:** a new release reaches only the tablets of the pilot outlet. An admin opens it for everyone or
+  withdraws it in the Backoffice (Pengaturan > Tablet POS > Rilis aplikasi). A tablet without an outlet, or with a
+  version that does not send its outlet yet, gets open releases only. A tablet that downloaded a withdrawn release
+  keeps it until a later release, and may then take a lower number.
 - **Journal guard (A35):** the script refuses changes to the offline journal files since the APK's build commit
   unless `OTA_JOURNAL_CHANGE_ACK=1`, and requires that the commit descends from the APK's commit. Rules for
   what may go by OTA are in `RUNBOOK.md` ("Journal rollback-compatibility rule").
@@ -34,8 +41,9 @@ APK on a test tablet (neither was done as of 2026-12-21).
   refund is running ("Refund sedang berjalan"), or the cart is not empty ("Keranjang belum kosong").
 - **Rollback:** the app confirms a bundle (`notifyAppReady`) after the journal booted and the app first
   rendered. A bundle that is not confirmed on its first launch (about 30 seconds) is rolled back to the
-  previous good bundle or the APK's builtin, and that version is never tried again on that tablet: publish a
-  higher version. A bundle that confirmed is never auto-reverted; a later fault needs a fix bundle or an APK.
+  previous good bundle or the APK's builtin, and that version is never tried again on that tablet: withdraw the
+  release and publish a higher version. A bundle that confirmed is never auto-reverted; a later fault needs the
+  same steps or an APK.
 
 ### Preconditions
 
@@ -47,7 +55,7 @@ APK on a test tablet (neither was done as of 2026-12-21).
 **QA-OTA-01: publish gate refusals** (BLOCKED; the SA runs, you witness)
 
 1. Ask the SA to try each refusal and show the output: a dirty tree, an unpushed commit, a commit whose CI is
-   not green, a commit not on `staging`, the version that is already current, and (production target only) a
+   not green, a commit not on `staging`, a version that was already released, and (production target only) a
    staging address.
 
 Expected: each is refused with a clear message, and nothing is uploaded.
@@ -87,7 +95,7 @@ update; this case checks the app is safe anyway. A lost item is critical.)
 1. Ask the Frontend developer to publish a staging bundle that fails to mount the app. Let the tablet check.
 
 Expected: the tablet rolls back to the previous good bundle or builtin within about 30 seconds of the first
-launch and does not retry that version. Publishing a higher version works.
+launch and does not retry that version. A higher version published afterwards is offered to the pilot outlet, and to every tablet once opened.
 
 **QA-OTA-07: environment separation**
 

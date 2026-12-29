@@ -10,8 +10,8 @@ a permission guard, and sometimes three CI lists.
 | Item | Value |
 |---|---|
 | File | `backend/api/openapi.yaml` (OpenAPI 3.1.0, `info.version` 0.2.0, about 10,000 lines) |
-| Paths | 228 path entries (226 under `/api/v1`, plus `/healthz` and `/livez`) |
-| Router | 285 route registrations in `server.go` (more than the spec because methods share paths and some routes are not in the spec) |
+| Paths | 232 path entries (230 under `/api/v1`, plus `/healthz` and `/livez`) |
+| Router | 289 route registrations in `server.go` (more than the spec because methods share paths and some routes are not in the spec) |
 | Go generator | `backend/cmd/codegen`, config `backend/api/oapi-codegen.yaml`, output `backend/internal/api/api.gen.go` (about 51,000 lines, committed) |
 | TypeScript generator | `openapi-typescript` through `corepack pnpm --filter @mandalika/api gen`, output `packages/api/src/schema.d.ts` (committed) |
 | Hand-written TS | `packages/api/src/client.ts`, `index.ts`, `pagination.ts`; domain types in `packages/types` |

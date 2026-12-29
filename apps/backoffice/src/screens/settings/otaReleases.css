@@ -1,0 +1,16 @@
+/* The release list beside the sidebar at 1024 px is too narrow for eight columns: each release becomes a block, so the
+   actions stay in view (the same pattern as tabletPos.css). */
+.ota-releases { container: releases / inline-size; overflow-wrap: anywhere }
+@container releases (width < 59rem) {
+  .ota-releases :is(table, tbody) { display: block }
+  .ota-releases thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .ota-releases tbody tr {
+    display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); align-items: start; gap: .75rem; padding: 1rem;
+  }
+  .ota-releases table tr td { display: block; padding: 0; text-align: left }
+  .ota-releases td[colspan], .ota-releases td:nth-child(8) { grid-column: 1 / -1 }
+  .ota-releases td:nth-child(3) { grid-column: 3 / -1 }
+  .ota-releases td:not([colspan], :nth-child(8))::before {
+    content: attr(data-col-label); display: block; margin-bottom: .125rem; font-size: .75rem; color: var(--muted-foreground);
+  }
+}

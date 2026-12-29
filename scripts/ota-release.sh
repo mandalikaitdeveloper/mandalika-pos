@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Build the POS web bundle, Capgo-zip it, upload to GCS, register via /ota/publish.
+# The release reaches the pilot outlet only; an admin opens it for every tablet in the Backoffice
+# (Pengaturan > Tablet POS). The server is asked first: it must know pilot releases, publish from
+# the same bucket and accept the version. An uploaded file is never overwritten.
 #
 # Usage: make ota-release VERSION=1.0.1
 #        (or: VERSION=1.0.1 bash scripts/ota-release.sh)
@@ -28,10 +31,16 @@ set -euo pipefail
 
 # --- Inputs & validation -------------------------------------------------
 VERSION="${VERSION:?set VERSION=x.y.z}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-  echo "VERSION must be semver x.y.z (got '$VERSION')" >&2
+# The same rule as the server: no "v", no suffix, no leading zeros.
+[[ "$VERSION" =~ ^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$ ]] || {
+  echo "VERSION must be x.y.z, digits only, no leading zeros (got '$VERSION')" >&2
   exit 1
 }
+OTA_RELEASE_TYPE="${OTA_RELEASE_TYPE:-test}"
+case "$OTA_RELEASE_TYPE" in
+  test | production) ;;
+  *) echo "OTA_RELEASE_TYPE must be test or production (got '$OTA_RELEASE_TYPE')" >&2; exit 1 ;;
+esac
 
 PROD_BASE="https://mandalika-pos-538849926142.asia-southeast2.run.app"
 TARGET="${TARGET:-production}"
@@ -79,6 +88,8 @@ echo "OTA target: $TARGET ($BASE, $BUCKET, $APP_ID)"
 # shellcheck source=lib/ota-journal-guard.sh
 source "$REPO_ROOT/scripts/lib/ota-journal-guard.sh"
 ota_journal_guard "$RELEASE_SHA" || exit 1
+# shellcheck source=lib/ota-publish.sh
+source "$REPO_ROOT/scripts/lib/ota-publish.sh"
 
 # Build from a clean checkout of exactly the tested commit, never the working tree.
 WT="$(mktemp -d)"
@@ -88,9 +99,7 @@ git worktree add --detach "$WT" "$RELEASE_SHA" 2>/dev/null || { echo "could not 
 ROOT="$WT"
 cd "$ROOT"
 echo "building from a clean checkout of ${RELEASE_SHA:0:7}"
-corepack pnpm install --frozen-lockfile
 
-OTA_RELEASE_TYPE="${OTA_RELEASE_TYPE:-test}"
 case "$OTA_RELEASE_TYPE" in
   test) echo "OTA release type: test (debug settings allowed)" ;;
   production)
@@ -101,7 +110,6 @@ case "$OTA_RELEASE_TYPE" in
     }
     echo "OTA release type: production (debug gate passed)"
     ;;
-  *) echo "OTA_RELEASE_TYPE must be test or production (got '$OTA_RELEASE_TYPE')" >&2; exit 1 ;;
 esac
 
 # When overriding NATIVE_VERSION_CODE, build from the commit that matches the target APK.
@@ -112,37 +120,12 @@ NATIVE_CODE="${NATIVE_VERSION_CODE:-$(sed -n 's/^[[:space:]]*versionCode[[:space
 }
 echo "targets APK versionCode $NATIVE_CODE (apps/pos/android/app/build.gradle; override with NATIVE_VERSION_CODE)"
 
-# Parse a value out of a JSON blob on stdin, tolerating leading/trailing noise
-# (the Capgo CLI prints progress lines before its JSON object). Prints an empty
-# line on any parse error so callers can guard leniently.
-json_get() {
-  python -c "
-import sys, json
-s = sys.stdin.read()
-try:
-    d = json.loads(s[s.index('{'):s.rindex('}') + 1])
-    v = d
-    for k in '$1'.split('.'):
-        v = v[k] if isinstance(v, dict) else ''
-    print(v if v is not None else '')
-except Exception:
-    print('')
-"
-}
-
-# --- 1. Refuse re-publishing the current version -------------------------
-# /ota/check echoes the latest published version in .version (bare JSON). A
-# sentinel version_name that can never match forces the "download" branch,
-# whose body carries the latest .version. No release yet => empty => proceed.
-CUR=$(curl -sS -X POST "$BASE/api/v1/ota/check" \
-  -H 'Content-Type: application/json' \
-  -d '{"platform":"android","version_name":"__none__","version_code":"'"$NATIVE_CODE"'"}' | json_get version) || true
-if [ "$CUR" = "$VERSION" ]; then
-  echo "version $VERSION is already the current published release; nothing to do" >&2
-  exit 1
-fi
+# --- 1. Ask the server before anything is built --------------------------
+ota_login || exit 1
+ota_preflight "$VERSION" "$NATIVE_CODE" "$BUCKET_NAME" || exit 1
 
 # --- 2. Build the POS web bundle against the target API --------------------
+corepack pnpm install --frozen-lockfile
 env VITE_API_URL="$BASE" ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} corepack pnpm --filter @mandalika/pos build
 
 # --- 3. Capgo-format zip (checksum + zip file) ---------------------------
@@ -161,28 +144,33 @@ ZIP="$ROOT/apps/pos/$(printf '%s' "$ZIPJSON" | json_get filename)"
 [ -n "$CHECKSUM" ] || { echo "capgo zip: no checksum in --json output" >&2; exit 1; }
 [ -f "$ZIP" ] || { echo "capgo zip not found at '$ZIP' — check the CLI --json output keys" >&2; exit 1; }
 SIZE=$(wc -c < "$ZIP" | tr -d '[:space:]')
+ota_check_zip "$ZIP" "$CHECKSUM" || exit 1
 
 # --- 4. Upload to the public bucket --------------------------------------
-DEST="$BUCKET/pos/android/$VERSION.zip"
-gcloud storage cp "$ZIP" "$DEST"
-URL="https://storage.googleapis.com/$BUCKET_NAME/pos/android/$VERSION.zip"
+OBJECT="$(ota_object_path "$NATIVE_CODE" "$VERSION")"
+URL="https://storage.googleapis.com/$BUCKET_NAME/$OBJECT"
+ota_upload "$ZIP" "$BUCKET/$OBJECT" || exit 1
 
-# --- 5. Register the release (authed manage_settings) --------------------
-# Password never touches argv: piped to curl via stdin, JSON-escaped by python
-# (env-passed, not argv). Token stays in a variable; neither is printed.
-PW="$(gcloud secrets versions access latest --secret="$ADMIN_SECRET")"
-LOGIN=$(OTA_AE="$ADMIN_EMAIL" OTA_PW="$PW" python -c \
-  "import json,os;print(json.dumps({'email':os.environ['OTA_AE'],'password':os.environ['OTA_PW']}))" \
-  | curl -sS -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' --data @-) || true
-unset PW
-TOK=$(printf '%s' "$LOGIN" | json_get data.access)
-[ -n "$TOK" ] || { echo "login failed (no access token returned)" >&2; exit 1; }
+# --- 5. Check the public file, then register the release (admin) ----------
+unpublished() {
+  echo "the file is uploaded but not published; run again with the next version number" >&2
+  exit 1
+}
+ota_verify_upload "$URL" "$CHECKSUM" || unpublished
+# Signed in again: the build can outlast the access token.
+ota_login || unpublished
+rc=0
+ota_publish "{\"platform\":\"android\",\"version\":\"$VERSION\",\"url\":\"$URL\",\"checksum\":\"$CHECKSUM\",\"size\":$SIZE,\"nativeVersionCode\":$NATIVE_CODE,\"commitSha\":\"$RELEASE_SHA\",\"releaseType\":\"$OTA_RELEASE_TYPE\"}" "$VERSION" "$NATIVE_CODE" "$CHECKSUM" || rc=$?
+case "$rc" in
+  0) ;;
+  2)
+    echo "the file is uploaded, but the result of publishing is unknown: check the release list before running again" >&2
+    exit 1
+    ;;
+  *) unpublished ;;
+esac
 
-RESP=$(curl -sS -X POST "$BASE/api/v1/ota/publish" \
-  -H "Authorization: Bearer $TOK" \
-  -H 'Content-Type: application/json' \
-  -d "{\"platform\":\"android\",\"version\":\"$VERSION\",\"url\":\"$URL\",\"checksum\":\"$CHECKSUM\",\"size\":$SIZE,\"nativeVersionCode\":$NATIVE_CODE,\"commitSha\":\"$RELEASE_SHA\"}") || true
-ID=$(printf '%s' "$RESP" | json_get id)
-[ -n "$ID" ] || { echo "publish failed: $RESP" >&2; exit 1; }
-
-echo "OTA $VERSION published (id=$ID, size=${SIZE}B) -> $URL"
+echo "OTA $VERSION published for the pilot outlet (id=$ID, size=${SIZE}B) -> $URL"
+echo "Open it for every tablet in Backoffice > Pengaturan > Tablet POS."
+echo "Row for the release list:"
+ota_ledger_row "$TARGET" "$VERSION" "$NATIVE_CODE" "$RELEASE_SHA" "$CHECKSUM" "$OTA_RELEASE_TYPE" "$ID"

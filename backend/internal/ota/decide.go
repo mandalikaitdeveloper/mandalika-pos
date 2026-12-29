@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,6 +23,10 @@ type Release struct {
 	// CommitSHA binds the release to the tested commit it was built from (A34);
 	// recorded at publish, never returned by the public /ota/check.
 	CommitSHA string `json:"commitSha"`
+	// ReleaseType is test or production; like CommitSHA it is never returned by /ota/check.
+	ReleaseType string `json:"releaseType"`
+	// Withdrawn holds the versions withdrawn after being published before this one.
+	Withdrawn []string `json:"-"`
 }
 
 // ParseVersionCode reads the Capgo plugin's version_code, sent as a JSON string
@@ -80,7 +85,8 @@ func isBuiltin(reqVersionName, reqVersionBuild string) bool {
 // An update (url set) is offered only when the release is strictly newer
 // semver than the device's current version; equal, older, or unparseable
 // versions on either side never get an update. A built-in bundle (see isBuiltin)
-// always counts as older than any parseable release.
+// always counts as older than any parseable release, and so does a version in
+// latest.Withdrawn: a tablet running a withdrawn release may go to a lower number.
 func Decide(latest *Release, reqVersionName, reqVersionBuild string) CheckResponse {
 	if latest == nil {
 		return CheckResponse{Message: "no release"}
@@ -92,7 +98,7 @@ func Decide(latest *Release, reqVersionName, reqVersionBuild string) CheckRespon
 	if !ok {
 		return CheckResponse{Version: latest.Version, Message: "no update"}
 	}
-	if !isBuiltin(reqVersionName, reqVersionBuild) {
+	if !isBuiltin(reqVersionName, reqVersionBuild) && !slices.Contains(latest.Withdrawn, reqVersionName) {
 		dev, ok := parseDeviceVersion(reqVersionName)
 		if !ok || compareSemver(rel, dev) <= 0 {
 			return CheckResponse{Version: latest.Version, Message: "no update"}

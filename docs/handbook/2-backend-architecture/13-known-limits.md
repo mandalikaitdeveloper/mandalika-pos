@@ -1,7 +1,7 @@
 # 13. Known limits and technical debt
 
 In short: the system is pre-launch and holds test data. Its weak points are mostly operational (free-tier services,
-no scheduled off-host backup, no alerting record, no release ledger) and a few
+no scheduled off-host backup, no alerting record, a release list that is filled by hand) and a few
 open audit parents. This chapter lists them so nobody learns them in production, and it lists everything this handbook
 could not verify. It also lists stale repo documents so they can be fixed.
 
@@ -41,10 +41,9 @@ Private supplement (ask the SA): access, dependency and security debt.
 
 ## 13.4 Release and recovery debt
 
-- No APK or OTA release ledger. CI artifacts expire after 90 days. Keep each released APK, its manifest and its checksum.
-- The OTA release type (`test` or `production`) is not stored with the release.
-- A staged OTA rollout is not built: a bundle reaches every tablet on that `versionCode` at once, so prefer an APK for
-  journal-adjacent changes and confirm zero pending sales first.
+- The list of releases (`docs/RELEASES.md`) is filled by hand. CI artifacts expire after 90 days. Keep each released APK,
+  its manifest and its checksum.
+- A withdrawn release stays on a tablet that already downloaded it, until a later release.
 - The daily off-host database backup (`ops/backup/`, `docs/runbooks/backup.md`) is built but not set up in Google Cloud
   as of this revision, and a restore into hosted Supabase is not rehearsed. Up to 24 hours of server data can be lost.
   Supabase backup and recovery settings are unknown.

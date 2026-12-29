@@ -29,12 +29,31 @@ func (h *Handlers) ListPOSDevices(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	latest, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform)
+	open, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform, false, h.otaBucket)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, api.PosDeviceListResponse{Data: buildPOSDeviceList(rows, latest, time.Now())})
+	pilot, err := h.Repo.LatestOtaReleases(r.Context(), posDevicePlatform, true, h.otaBucket)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	withdrawn, err := h.Repo.WithdrawnOtaVersions(r.Context(), posDevicePlatform)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	pilotOutlet, _, err := h.Repo.OtaPilotOutlet(r.Context())
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	pilotID := ""
+	if pilotOutlet != nil {
+		pilotID = *pilotOutlet
+	}
+	writeJSON(w, http.StatusOK, api.PosDeviceListResponse{Data: buildPOSDeviceList(rows, open, pilot, withdrawn, pilotID, time.Now())})
 }
 
 // posDeviceStatusRank orders the list (R6): tablets needing attention first.
@@ -43,8 +62,10 @@ var posDeviceStatusRank = map[api.PosDeviceStatus]int{
 }
 
 // buildPOSDeviceList turns rows into the API list: per-tablet status, the R6 order and the fleet
-// summary over active tablets. now is the single clock for the 7-day and 15-minute rules.
-func buildPOSDeviceList(rows []read.POSDeviceRow, latest map[int]ota.Release, now time.Time) api.PosDeviceList {
+// summary over active tablets. A tablet is measured against what its outlet can receive: pilot
+// at pilotOutletID, open (the releases for every tablet) elsewhere; the summary names the open
+// one. now is the single clock for the 7-day and 15-minute rules.
+func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Release, withdrawn map[int][]string, pilotOutletID string, now time.Time) api.PosDeviceList {
 	devices := make([]api.PosDevice, 0, len(rows))
 	for _, row := range rows {
 		deviceID, err1 := uuid.Parse(row.DeviceID)
@@ -52,7 +73,11 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, latest map[int]ota.Release, no
 		if err1 != nil || err2 != nil {
 			continue
 		}
-		status, latestVersion := ota.DeviceStatus(ota.ReportedVersion{AppVersion: row.AppVersion, NativeVersionCode: row.NativeVersionCode}, latest)
+		latest := open
+		if row.OutletID == pilotOutletID {
+			latest = pilot
+		}
+		status, latestVersion := ota.DeviceStatus(ota.ReportedVersion{AppVersion: row.AppVersion, NativeVersionCode: row.NativeVersionCode}, latest, withdrawn)
 		// R1: stale overrides needs_apk on purpose (a stale version means the stored code may be stale too).
 		if row.LastSeenAt != nil && row.VersionSeenAt != nil && row.LastSeenAt.Sub(*row.VersionSeenAt) > posDeviceStaleVersion {
 			status = ota.StatusUnreported
@@ -61,11 +86,16 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, latest map[int]ota.Release, no
 		if row.LastSeenAt != nil {
 			lastContact = *row.LastSeenAt
 		}
+		// Behind a version that is not open for every tablet: only the pilot outlet can get it.
+		var latestIsPilot *bool
+		if status == ota.StatusBehind && latestVersion != nil && open[*row.NativeVersionCode].Version != *latestVersion {
+			latestIsPilot = new(true)
+		}
 		devices = append(devices, api.PosDevice{
 			DeviceId: deviceID, OutletId: outletID, OutletName: row.OutletName, Code: row.Code,
 			AppVersion: nullableOf(row.AppVersion), NativeVersionCode: nullableOf(row.NativeVersionCode),
 			LastSeenAt: nullableOf(row.LastSeenAt), VersionSeenAt: nullableOf(row.VersionSeenAt),
-			Status: api.PosDeviceStatus(status), LatestVersion: nullableOf(latestVersion),
+			Status: api.PosDeviceStatus(status), LatestVersion: nullableOf(latestVersion), LatestIsPilot: latestIsPilot,
 			Active: !lastContact.Before(now.Add(-posDeviceActiveWindow)), LastUserName: nullableOf(row.LastUserName),
 		})
 	}
@@ -82,7 +112,7 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, latest map[int]ota.Release, no
 		}
 		return a.Code < b.Code
 	})
-	return api.PosDeviceList{Summary: posDeviceSummary(devices, latest), Devices: devices}
+	return api.PosDeviceList{Summary: posDeviceSummary(devices, open), Devices: devices}
 }
 
 // posDeviceSummary counts active tablets only. releases holds the highest native code that has a

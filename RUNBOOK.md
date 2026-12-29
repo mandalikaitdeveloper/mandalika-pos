@@ -265,12 +265,38 @@ Pelanggan, Produk and Bahan each have Template, Import and Export. The import is
 4. Download the artifact. It contains `release-manifest.json` (commit, run id,
    release_type, api_url, versionName/Code, APK sha256). Verify the signature
    with `apksigner verify --print-certs`.
-5. Store the APK and manifest in `Downloads/mandalika-apk/`.
+5. Store the APK and manifest in `Downloads/mandalika-apk/`, and add the row from the
+   build summary to `docs/RELEASES.md`.
 
 ### Web-layer OTA
 
 `make ota-release VERSION=x.y.z` (POS web bundle only; native changes need an
-APK). It gates on a clean, pushed, CI-green commit (`OTA_RELEASE_TYPE=test|production`).
+APK). It gates on a clean, pushed, CI-green commit (`OTA_RELEASE_TYPE=test|production`)
+and needs an admin account and a server with `OTA_BUCKET` set (production
+`mandalika-pos-ota`, staging `mandalika-pos-ota-staging`). Deploy the server before using
+the script.
+
+**Pilot first.** A new release reaches only the tablets of the pilot outlet
+(Backoffice > Pengaturan > Tablet POS > Rilis aplikasi, admin only). After it has run there,
+press "Buka untuk semua". Without a pilot outlet it reaches no tablet until one is chosen or
+the release is opened. A tablet without an outlet, or with a version that does not send its
+outlet yet, gets open releases only.
+
+- **The first update with this change has to be opened for everyone:** no tablet sends its
+  outlet before it has that update. The same holds for an APK whose built-in bundle is older.
+- A tablet of the pilot outlet may need two restarts when an older open release is
+  downloading at the same time as the pilot one.
+- **Withdraw** ("Tarik") stops offering a release. Withdrawing an open release offers the previous
+  open one again at once; the question names it. To stop a bad update: withdraw, publish a fix,
+  check it at the pilot outlet, open it. A tablet that already downloaded it keeps
+  it until a later release; a tablet running a withdrawn version may take a lower number
+  published after it. A withdrawn number is never used again.
+- The version must be higher than every release of the same APK build that is not withdrawn,
+  and never one that was used before. The file is never overwritten: if the script stops after
+  the upload, run it again with the next number.
+- **After a lost connection, look into the release list before running the script again:**
+  the release may already be there.
+- Add the row the script prints to `docs/RELEASES.md`.
 
 `scripts/ota-release.sh` also refuses journal-adjacent changes since the target
 APK's build commit unless acknowledged (rule 4 below).
@@ -285,10 +311,10 @@ APK's build commit unless acknowledged (rule 4 below).
 - Capgo protects only a bundle's **first launch** (about 30 s for a not-yet
   confirmed bundle; native config, APK-only). An unconfirmed bundle is rolled
   back to the previous good bundle or the APK's builtin, and that version is
-  **never retried** on that tablet: publish a higher semver.
+  **never retried** on that tablet: withdraw it, publish a higher version and open that.
 - A bundle that has already confirmed is never auto-reverted. A later defect
-  (BootError on a later launch, bad queue writes) needs a higher-version fix OTA
-  (roll forward) or an APK.
+  (BootError on a later launch, bad queue writes) needs an APK, or the bad release
+  withdrawn and a higher-version fix that is opened for every tablet.
 - With real journal corruption the rollback lands on the previous good bundle or
   the builtin, which hits the same error. The queue is kept (nothing is lost); use `quarantineCorruptRows`.
 - **Receipts and C1 (OTA 2.2.0).** Rolling a tablet back to a bundle older than C1 means that
@@ -324,11 +350,11 @@ handled, by the previous bundle and by the APK's builtin.
    refuses journal-adjacent file changes since the base unless
    `OTA_JOURNAL_CHANGE_ACK=1`. Once such a change exists since the APK base, every
    later OTA on that versionCode needs the ack again (expected: re-read the list).
-5. Today a journal-adjacent OTA reaches every tablet on that versionCode at once
-   (staged rollout is not built yet). Prefer shipping it by APK; if it must be an
-   OTA, confirm 0 pending sales first and watch the first tablets to update.
-   `/ota/check` logs `device_id`/`custom_id`; the Cloud Run access log carries the
-   caller IP for the same request, so the two can be joined.
+5. A journal-adjacent OTA reaches the pilot outlet first; opening it reaches every tablet
+   on that versionCode at once. Prefer shipping it by APK; if it must be an OTA, confirm 0
+   pending sales on the pilot tablets first, watch them, and open it only after that.
+   `/ota/check` logs `device_id`/`custom_id` (the outlet id the tablet names); the Cloud Run
+   access log carries the caller IP for the same request, so the two can be joined.
 
 ## Tablet upgrade rules
 
@@ -449,7 +475,7 @@ new review.
      `SET refresh_revoked_before:<user_id> <unix seconds of refresh_revoked_before + 2> EX 31536000`.
   Use the Redis console you already have; no new tool is needed. Do not roll back past the
   cleanup release that removes the mirror.
-- PostgreSQL gates: 63 fixtures on ports 26439-26507 (the list and the newest port are in `scripts/ci/postgres_gate.py`).
+- PostgreSQL gates: 64 fixtures on ports 26439-26507 (the list and the newest port are in `scripts/ci/postgres_gate.py`).
 - Logs: `gcloud run services logs read mandalika-pos --region asia-southeast2`.
 
 ---

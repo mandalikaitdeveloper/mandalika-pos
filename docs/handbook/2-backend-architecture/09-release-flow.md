@@ -111,6 +111,9 @@ scripts/promote-backend.sh stg-<tag> --target staging
 make ota-release VERSION=<x.y.z> TARGET=staging
 ```
 
+   It reaches the pilot outlet only. After the check, open it for everyone in the staging Backoffice and add the row to
+   `docs/RELEASES.md`.
+
    If native code changed, push first, then build a staging APK:
 
 ```bash
@@ -149,7 +152,8 @@ scripts/promote-backend.sh <tag>
    builds on that push). Check the live page loads as production, with no STAGING label. The Cloudflare build result is seen in the
    dashboard; the repo does not report it.
 6. Production OTA if the POS web layer changed: `make ota-release VERSION=<x.y.z>` (add `OTA_RELEASE_TYPE=production`
-   for a production-grade bundle). Release soak: see 9.1.
+   for a production-grade bundle). It reaches the pilot outlet first; open it after the check and add the row to
+   `docs/RELEASES.md`. Release soak: see 9.1.
 7. Production APK only for native changes (9.6).
 8. Record the new revision, tag, commit and migration number in `HANDOFF.md`. After a straight-to-`main` change, merge
    `main` back into `staging`.
