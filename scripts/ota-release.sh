@@ -159,7 +159,16 @@ unpublished() {
 ota_verify_upload "$URL" "$CHECKSUM" || unpublished
 # Signed in again: the build can outlast the access token.
 ota_login || unpublished
-ota_publish "{\"platform\":\"android\",\"version\":\"$VERSION\",\"url\":\"$URL\",\"checksum\":\"$CHECKSUM\",\"size\":$SIZE,\"nativeVersionCode\":$NATIVE_CODE,\"commitSha\":\"$RELEASE_SHA\",\"releaseType\":\"$OTA_RELEASE_TYPE\"}" || unpublished
+rc=0
+ota_publish "{\"platform\":\"android\",\"version\":\"$VERSION\",\"url\":\"$URL\",\"checksum\":\"$CHECKSUM\",\"size\":$SIZE,\"nativeVersionCode\":$NATIVE_CODE,\"commitSha\":\"$RELEASE_SHA\",\"releaseType\":\"$OTA_RELEASE_TYPE\"}" "$VERSION" "$NATIVE_CODE" "$CHECKSUM" || rc=$?
+case "$rc" in
+  0) ;;
+  2)
+    echo "the file is uploaded, but the result of publishing is unknown: check the release list before running again" >&2
+    exit 1
+    ;;
+  *) unpublished ;;
+esac
 
 echo "OTA $VERSION published for the pilot outlet (id=$ID, size=${SIZE}B) -> $URL"
 echo "Open it for every tablet in Backoffice > Pengaturan > Tablet POS."

@@ -55,7 +55,8 @@ ota_preflight() {
   case "$status" in
     200) ;;
     401 | 403) echo "the server refused the release list (HTTP $status): publishing needs an admin account" >&2; return 1 ;;
-    *) echo "the server does not know pilot releases yet (HTTP $status): deploy the server first" >&2; return 1 ;;
+    404 | 405) echo "the server does not know pilot releases yet (HTTP $status): deploy the server first" >&2; return 1 ;;
+    *) echo "the server answered HTTP $status, try again" >&2; return 1 ;;
   esac
   printf '%s' "${resp%$'\n'*}" | OTA_VERSION="$1" OTA_CODE="$2" OTA_BUCKET_NAME="$3" "$(_ota_python)" -c '
 import json, os, re, sys
@@ -114,15 +115,44 @@ ota_verify_upload() {
   [ "$got" = "$2" ] || { echo "the file at $1 is not the file that was built (SHA-256 $got)" >&2; return 1; }
 }
 
-# ota_publish <json body>: registers the release and sets ID.
-ota_publish() {
+# ota_find_release <version> <versionCode> <checksum>: prints the id of that release in the
+# server's list, "none" when the list does not have it, and nothing when the list cannot be read.
+ota_find_release() {
   local resp
+  resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOK" "$BASE/api/v1/ota/releases") || return 0
+  [ "${resp##*$'\n'}" = 200 ] || return 0
+  printf '%s' "${resp%$'\n'*}" | OTA_VERSION="$1" OTA_CODE="$2" OTA_SUM="$3" "$(_ota_python)" -c '
+import json, os, sys
+
+want = (os.environ["OTA_VERSION"], int(os.environ["OTA_CODE"]), os.environ["OTA_SUM"])
+try:
+    rows = json.loads(sys.stdin.buffer.read().decode("utf-8"))["data"]["releases"]
+    ids = [r["id"] for r in rows if (r["version"], r["nativeVersionCode"], r["checksum"]) == want]
+except (ValueError, KeyError, TypeError):
+    sys.exit()
+print(ids[0] if ids else "none")
+' | tr -d '\r'
+}
+
+# ota_publish <json body> <version> <versionCode> <checksum>: registers the release and sets ID.
+# An answer without an id is checked against the release list, because it can be lost after the
+# server stored the release. Returns 1 when the release is not there, 2 when that is not known.
+ota_publish() {
+  local resp found
   resp=$(curl -sS -X POST "$BASE/api/v1/ota/publish" \
     -H "Authorization: Bearer $TOK" \
     -H 'Content-Type: application/json' \
     -d "$1") || true
   ID=$(printf '%s' "$resp" | json_get id)
-  [ -n "$ID" ] || { echo "publish failed: $resp" >&2; return 1; }
+  [ -z "$ID" ] || return 0
+  echo "publish failed: ${resp:-no answer}" >&2
+  found=$(ota_find_release "$2" "$3" "$4")
+  case "$found" in
+    "") return 2 ;;
+    none) return 1 ;;
+  esac
+  ID="$found"
+  echo "the release list has this release, so it is published" >&2
 }
 
 # ota_ledger_row <environment> <version> <versionCode> <commit> <checksum> <type> <id>: one row

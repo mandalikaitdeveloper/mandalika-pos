@@ -25,12 +25,13 @@ esac
 STUB_EOF
 cat >"$WORK/bin/curl" <<'STUB_EOF'
 #!/usr/bin/env bash
-out=""; url=""; status=""
+out=""; url=""; status=""; auth=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift ;;
     -w) status=1; shift ;;
-    -X | -H) shift ;;
+    -X) shift ;;
+    -H) [ "$2" != "Authorization: Bearer stand-in-token" ] || auth=1; shift ;;
     --data | -d) if [ "$2" = "@-" ]; then cat >/dev/null; else printf '%s' "$2" >"$STUB/sent"; fi; shift ;;
     http*) url="$1" ;;
   esac
@@ -39,8 +40,21 @@ done
 echo "curl $url" >>"$STUB/calls"
 case "$url" in
   */api/v1/auth/login) echo '{"data":{"access":"stand-in-token"}}' ;;
-  */api/v1/ota/releases) cat "$STUB/list"; [ -z "$status" ] || printf '\n%s' "$(cat "$STUB/list_status")" ;;
-  */api/v1/ota/publish) cat "$STUB/publish" ;;
+  */api/v1/ota/releases)
+    cat "$STUB/list"
+    code="$(cat "$STUB/list_status")"
+    [ -n "$auth" ] || code=401
+    [ -z "$status" ] || printf '\n%s' "$code" ;;
+  */api/v1/ota/publish)
+    [ -n "$auth" ] || { echo '{"error":"unauthorized"}'; exit 0; }
+    # stored: the list the server has once the request is in. The answer is then lost.
+    if [ -f "$STUB/stored" ]; then
+      cp "$STUB/stored" "$STUB/list"
+      [ ! -f "$STUB/list_dies" ] || echo 503 >"$STUB/list_status"
+      echo "curl: (52) Empty reply from server" >&2
+      exit 52
+    fi
+    cat "$STUB/publish" ;;
   https://storage.googleapis.com/*)
     [ ! -f "$STUB/download_fails" ] || exit 22
     cp "$STUB/object" "$out"
@@ -80,7 +94,7 @@ server() {
 }
 reset() {
   local f
-  for f in calls sent object list list_status publish upload_fails download_fails download_changed cli_checksum_wrong; do
+  for f in calls sent object list list_status publish upload_fails download_fails download_changed cli_checksum_wrong stored list_dies; do
     rm -f "${STUB:?}/$f"
   done
   echo '{"id":"11111111-1111-4111-8111-111111111111"}' >"$STUB/publish"
@@ -111,6 +125,14 @@ preflight() { ota_preflight "$1" 14 "$BUCKET_NAME"; }
 
 reset; server "" '""' null 404
 expect "a server without the release list stops the release" 1 "deploy the server first" preflight 2.33.0
+reset; server "" '""' null 405
+expect "a server that refuses the method is as old" 1 "deploy the server first" preflight 2.33.0
+for status in 429 500 503; do
+  reset; server "" '""' null "$status"
+  expect "HTTP $status is a reason to try again" 1 "the server answered HTTP $status, try again" preflight 2.33.0
+  out=$(preflight 2.33.0 2>&1)
+  [[ "$out" != *"deploy"* ]] && pass "HTTP $status does not ask for a deploy" || fail "HTTP $status does not ask for a deploy" "$out"
+done
 reset; server "" null null 403
 expect "an account that may not list releases is told so" 1 "admin account" preflight 2.33.0
 reset; echo 'not json' >"$STUB/list"
@@ -168,7 +190,7 @@ git -C "$R" init -q
 git -C "$R" -c core.autocrlf=false add -A
 git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm scratch
 
-release() { (cd "$R" && VERSION="${1:-2.33.0}" TARGET=staging OTA_API_URL="$BASE" bash scripts/ota-release.sh); }
+release() { (cd "$R" && VERSION="${1:-2.33.0}" TARGET="${TARGET:-staging}" OTA_API_URL="$BASE" bash scripts/ota-release.sh); }
 called() { grep -q -- "$1" "$STUB/calls" 2>/dev/null; }
 line_of() { grep -n -m1 -- "$1" "$STUB/calls" | cut -d: -f1; }
 
@@ -184,6 +206,18 @@ called "gs://$BUCKET_NAME/pos/android/14/2.33.0.zip" && pass "uploads under the 
 sent="$(cat "$STUB/sent")"
 [[ "$sent" == *"\"url\":\"https://storage.googleapis.com/$BUCKET_NAME/pos/android/14/2.33.0.zip\""* ]] && [[ "$sent" == *'"releaseType":"test"'* ]] &&
   pass "registers the same address and the release type" || fail "publish request" "$sent"
+[[ "$sent" == *"\"commitSha\":\"$(git -C "$R" rev-parse HEAD)\""* ]] &&
+  pass "registers the released commit" || fail "registers the released commit" "$sent"
+called 'secret=SEED_ADMIN_PASSWORD_STAGING' && called 'bundle zip com.mandalika.pos.staging ' &&
+  pass "staging signs in and zips as staging" || fail "staging signs in and zips as staging" "$(cat "$STUB/calls")"
+
+reset; server "" '"mandalika-pos-ota"'
+out=$(TARGET=production BASE=https://mandalika-pos-test.invalid release 2>&1); rc=$?
+sent="$(cat "$STUB/sent" 2>/dev/null)"
+[ $rc -eq 0 ] && called "gs://mandalika-pos-ota/pos/android/14/2.33.0.zip" &&
+  [[ "$sent" == *'"url":"https://storage.googleapis.com/mandalika-pos-ota/pos/android/14/2.33.0.zip"'* ]] &&
+  called 'secret=SEED_ADMIN_PASSWORD$' && called 'bundle zip com.mandalika.pos ' &&
+  pass "production uses the production bucket, secret and app id" || fail "production target (rc=$rc)" "$out"
 
 # stops <name> <text> <call that must not have happened> [version]
 stops() {
@@ -194,6 +228,9 @@ stops() {
 reset; server "" "\"$BUCKET_NAME\"" null 404; stops "an old server stops the script before the build" "deploy the server first" corepack
 reset; server "$(rel 2.33.0 14)"; stops "a used version stops the script before the build" "already released" corepack
 reset; stops "a version the server cannot read stops the script" "VERSION must be" curl 02.1.0
+for call in curl corepack; do
+  reset; OTA_RELEASE_TYPE=prod stops "an unknown release type stops the script before any $call call" "OTA_RELEASE_TYPE must be" "$call"
+done
 reset; touch "$STUB/cli_checksum_wrong"; stops "a wrong checksum stops before the upload" "checksum" "storage cp"
 reset; touch "$STUB/upload_fails"; stops "a refused upload is not registered" "Nothing was published" /api/v1/ota/publish
 reset; touch "$STUB/download_changed"; stops "a changed download is not registered" "uploaded but not published" /api/v1/ota/publish
@@ -201,6 +238,34 @@ reset; echo '{"error":"nope"}' >"$STUB/publish"
 out=$(release 2>&1); rc=$?
 [ $rc -ne 0 ] && [[ "$out" == *"uploaded but not published; run again with the next version number"* ]] &&
   pass "a refused registration says what to do" || fail "a refused registration (rc=$rc)" "$out"
+
+# The answer to the registration can be lost after the server stored the release.
+# stored <version> <build> <checksum>: the list the server has afterwards.
+ZIP_SUM="$(echo "stand-in zip" | sha256sum | cut -d' ' -f1)"
+stored() {
+  printf '{"data":{"bucket":"%s","pilotOutletId":null,"releases":[{"id":"22222222-2222-4222-8222-222222222222","version":"%s","nativeVersionCode":%s,"checksum":"%s","withdrawnAt":null}]}}' \
+    "$BUCKET_NAME" "$1" "$2" "$3" >"$STUB/stored"
+}
+reset; stored 2.33.0 14 "$ZIP_SUM"
+out=$(release 2>&1); rc=$?
+[ $rc -eq 0 ] && [[ "$out" == *"published for the pilot outlet (id=22222222-2222-4222-8222-222222222222"* ]] &&
+  [[ "$out" == *"| 22222222-2222-4222-8222-222222222222 |"* ]] && [[ "$out" != *"not published"* ]] &&
+  pass "a lost answer is looked up in the release list" || fail "a lost answer, release stored (rc=$rc)" "$out"
+# not_it <name> <version> <build> <checksum>: a row that is not this release.
+not_it() {
+  local out rc
+  reset; stored "$2" "$3" "$4"
+  out=$(release 2>&1); rc=$?
+  if [ $rc -ne 0 ] && [[ "$out" == *"uploaded but not published"* ]] && [[ "$out" != *"| OTA |"* ]]; then pass "$1"; else fail "$1 (rc=$rc)" "$out"; fi
+}
+not_it "another version in the list is not this release" 2.32.0 14 "$ZIP_SUM"
+not_it "another APK build in the list is not this release" 2.33.0 15 "$ZIP_SUM"
+not_it "another file in the list is not this release" 2.33.0 14 "$(printf '0%.0s' {1..64})"
+reset; stored 2.33.0 14 "$ZIP_SUM"; touch "$STUB/list_dies"
+out=$(release 2>&1); rc=$?
+[ $rc -ne 0 ] && [[ "$out" == *"result of publishing is unknown: check the release list"* ]] &&
+  [[ "$out" != *"not published"* ]] && [[ "$out" != *"next version number"* ]] &&
+  pass "without the list the result is unknown" || fail "a lost answer, list gone (rc=$rc)" "$out"
 
 [ $FAILS -eq 0 ] || { echo "$FAILS test(s) failed"; exit 1; }
 echo "all tests passed"
