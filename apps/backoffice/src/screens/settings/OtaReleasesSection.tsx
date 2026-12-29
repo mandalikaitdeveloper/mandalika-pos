@@ -112,7 +112,10 @@ export function OtaReleasesSection() {
           <Select label="Outlet pilot" hint="Disimpan langsung." value={pilotId ?? ''} disabled={busy}
             onChange={(e) => choosePilot(e.target.value)}>
             <option value="" disabled>Pilih outlet</option>
-            {pilotId && !active.some((o) => o.id === pilotId) && <option value={pilotId}>{`${pilotName} (nonaktif)`}</option>}
+            {pilotId && !active.some((o) => o.id === pilotId) && (
+              // Until the outlet list is there, nothing says the outlet is inactive.
+              <option value={pilotId}>{outlets.data ? `${pilotName} (nonaktif)` : pilotName}</option>
+            )}
             {active.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </Select>
         </div>

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { OtaRelease, OtaReleaseList, Outlet } from '@mandalika/api'
 
-const m = vi.hoisted(() => ({ list: undefined as unknown, outlets: [] as unknown[], error: null as string | null }))
+const m = vi.hoisted(() => ({ list: undefined as unknown, outlets: [] as unknown[] | undefined, error: null as string | null }))
 
 vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: (fetcher: () => unknown) => {
@@ -75,6 +75,13 @@ describe('OtaReleasesSection', () => {
   it('keeps a pilot outlet that is no longer active visible', () => {
     m.list = list({ pilotOutletId: 'o2', pilotOutletName: 'Tutup' })
     expect(render()).toMatch(/<option value="o2" selected="">Tutup \(nonaktif\)<\/option>/)
+  })
+
+  it('does not call the pilot outlet inactive while the outlet list is not there', () => {
+    m.outlets = undefined
+    const html = render()
+    expect(html).toMatch(/<option value="o1" selected="">BSD<\/option>/)
+    expect(html).not.toContain('nonaktif')
   })
 
   it('has its own empty and error states', () => {
