@@ -311,10 +311,11 @@ APK's build commit unless acknowledged (rule 4 below).
 - Capgo protects only a bundle's **first launch** (about 30 s for a not-yet
   confirmed bundle; native config, APK-only). An unconfirmed bundle is rolled
   back to the previous good bundle or the APK's builtin, and that version is
-  **never retried** on that tablet: withdraw it, publish a higher version and open that.
+  **never retried** on that tablet: withdraw it, publish a higher version, check that at the
+  pilot outlet and open it.
 - A bundle that has already confirmed is never auto-reverted. A later defect
   (BootError on a later launch, bad queue writes) needs an APK, or the bad release
-  withdrawn and a higher-version fix that is opened for every tablet.
+  withdrawn and a higher-version fix, checked at the pilot outlet and then opened for every tablet.
 - With real journal corruption the rollback lands on the previous good bundle or
   the builtin, which hits the same error. The queue is kept (nothing is lost); use `quarantineCorruptRows`.
 - **Receipts and C1 (OTA 2.2.0).** Rolling a tablet back to a bundle older than C1 means that
