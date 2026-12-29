@@ -14,34 +14,95 @@ import (
 	"github.com/mandalika/pos-backend/internal/ota"
 )
 
+const otaTestBucket = "test-ota-bucket"
+
+func validOtaPublish() ota.Release {
+	return ota.Release{Platform: "android", Version: "1.0.1",
+		URL:      "https://storage.googleapis.com/test-ota-bucket/pos/android/9/1.0.1.zip",
+		Checksum: strings.Repeat("0123456789abcdef", 4), NativeVersionCode: 9,
+		CommitSHA: "0123456789abcdef0123456789abcdef01234567", ReleaseType: "test"}
+}
+
 func TestValidateOtaPublish(t *testing.T) {
-	valid := ota.Release{Version: "1.0.1", URL: "https://x/a.zip", Checksum: "abc", NativeVersionCode: 9, CommitSHA: "0123456789abcdef0123456789abcdef01234567"}
+	const base = "https://storage.googleapis.com/test-ota-bucket/pos/android/"
+	url := func(u string) func(r *ota.Release) { return func(r *ota.Release) { r.URL = u } }
 	tests := []struct {
 		name   string
 		mutate func(r *ota.Release)
 		want   error
 	}{
 		{"valid", func(r *ota.Release) {}, nil},
+		{"valid production", func(r *ota.Release) { r.ReleaseType = "production" }, nil},
 		{"missing version", func(r *ota.Release) { r.Version = "" }, errOtaMissingFields},
-		{"missing url", func(r *ota.Release) { r.URL = "" }, errOtaMissingFields},
+		{"missing url", url(""), errOtaMissingFields},
 		{"missing checksum", func(r *ota.Release) { r.Checksum = "" }, errOtaMissingFields},
+		{"another platform", func(r *ota.Release) { r.Platform = "ios" }, errOtaPlatform},
 		{"missing commit sha", func(r *ota.Release) { r.CommitSHA = "" }, errOtaCommitSha},
 		{"short commit sha", func(r *ota.Release) { r.CommitSHA = "0123abc" }, errOtaCommitSha},
 		{"uppercase commit sha", func(r *ota.Release) { r.CommitSHA = "0123456789ABCDEF0123456789ABCDEF01234567" }, errOtaCommitSha},
 		{"non-hex commit sha", func(r *ota.Release) { r.CommitSHA = "g123456789abcdef0123456789abcdef01234567" }, errOtaCommitSha},
 		{"native code zero", func(r *ota.Release) { r.NativeVersionCode = 0 }, errOtaNativeVersionCode},
 		{"native code over int32", func(r *ota.Release) { r.NativeVersionCode = math.MaxInt32 + 1 }, errOtaNativeVersionCode},
-		{"native code max int32", func(r *ota.Release) { r.NativeVersionCode = math.MaxInt32 }, nil},
+		{"native code max int32", func(r *ota.Release) { r.NativeVersionCode, r.URL = math.MaxInt32, base+"2147483647/1.0.1.zip" }, nil},
 		{"native code negative", func(r *ota.Release) { r.NativeVersionCode = -1 }, errOtaNativeVersionCode},
+		{"version with a v", func(r *ota.Release) { r.Version = "v1.0.1" }, errOtaVersion},
+		{"two-part version", func(r *ota.Release) { r.Version = "1.0" }, errOtaVersion},
+		{"other host", url("https://example.invalid/test-ota-bucket/pos/android/9/1.0.1.zip"), errOtaURL},
+		{"other bucket", url("https://storage.googleapis.com/another/pos/android/9/1.0.1.zip"), errOtaURL},
+		{"path without the build", url(base + "1.0.1.zip"), errOtaURL},
+		{"another build in the path", url(base + "10/1.0.1.zip"), errOtaURL},
+		{"another version in the path", url(base + "9/1.0.2.zip"), errOtaURL},
+		{"query appended", url(base + "9/1.0.1.zip?x=1"), errOtaURL},
+		{"uppercase checksum", func(r *ota.Release) { r.Checksum = strings.Repeat("0123456789ABCDEF", 4) }, errOtaChecksum},
+		{"63 character checksum", func(r *ota.Release) { r.Checksum = r.Checksum[:63] }, errOtaChecksum},
+		{"missing release type", func(r *ota.Release) { r.ReleaseType = "" }, errOtaReleaseType},
+		{"unknown release type", func(r *ota.Release) { r.ReleaseType = "beta" }, errOtaReleaseType},
+		// An older release script sends the old address and no type: the address is what it is told.
+		{"old script", func(r *ota.Release) { r.URL, r.ReleaseType = base+"1.0.1.zip", "" }, errOtaURL},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := valid
+			r := validOtaPublish()
 			tt.mutate(&r)
-			if got := validateOtaPublish(r); !errors.Is(got, tt.want) {
+			if got := validateOtaPublish(r, otaTestBucket); !errors.Is(got, tt.want) {
 				t.Errorf("got %v want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// publishOta posts one publish request to a handler with no database.
+func publishOta(t *testing.T, h *Handlers, in ota.Release) (int, string) {
+	t.Helper()
+	body, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.OtaPublish(rec, httptest.NewRequest(http.MethodPost, "/api/v1/ota/publish", bytes.NewReader(body)))
+	var out struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out.Error
+}
+
+// A nil Write proves that nothing is stored.
+func TestOtaPublishWithoutBucket(t *testing.T) {
+	code, msg := publishOta(t, &Handlers{}, validOtaPublish())
+	if code != http.StatusServiceUnavailable || msg != "OTA_BUCKET is not set on this server" {
+		t.Errorf("got %d %q", code, msg)
+	}
+}
+
+// The release script prints the answer, so the expected address has to be in it.
+func TestOtaPublishNamesTheExpectedAddress(t *testing.T) {
+	in := validOtaPublish()
+	in.URL, in.ReleaseType = "https://storage.googleapis.com/test-ota-bucket/pos/android/1.0.1.zip", ""
+	code, msg := publishOta(t, &Handlers{otaBucket: otaTestBucket}, in)
+	want := "url must be exactly https://storage.googleapis.com/test-ota-bucket/pos/android/9/1.0.1.zip; use scripts/ota-release.sh from the current branch"
+	if code != http.StatusBadRequest || msg != want {
+		t.Errorf("got %d %q", code, msg)
 	}
 }
 

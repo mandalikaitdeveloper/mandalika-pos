@@ -2522,6 +2522,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ota/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tablet update releases, newest first, and the pilot outlet (admin) */
+        get: operations["listOtaReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ota/releases/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Offer a release to every tablet of its APK build (admin) */
+        post: operations["openOtaRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ota/releases/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop offering a release; a tablet that downloaded it keeps it (admin) */
+        post: operations["withdrawOtaRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ota/pilot-outlet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the outlet whose tablets get a new release first (admin) */
+        put: operations["setOtaPilotOutlet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sales-staff": {
         parameters: {
             query?: never;
@@ -7269,6 +7337,48 @@ export interface components {
         };
         PosDeviceListResponse: {
             data: components["schemas"]["PosDeviceList"];
+        };
+        OtaRelease: {
+            /** Format: uuid */
+            id: string;
+            version: string;
+            /** @description The APK build the release is for; null on a very old release. */
+            nativeVersionCode: number | null;
+            /**
+             * @description pilot: only the pilot outlet; open: every tablet of the build.
+             * @enum {string}
+             */
+            status: "pilot" | "open" | "replaced" | "withdrawn";
+            /** @description test or production; null when not known. */
+            releaseType: string | null;
+            /** Format: int64 */
+            size: number;
+            checksum: string;
+            commitSha: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            createdByName: string | null;
+            /** Format: date-time */
+            openedAt: string | null;
+            openedByName: string | null;
+            /** Format: date-time */
+            withdrawnAt: string | null;
+            withdrawnByName: string | null;
+        };
+        OtaReleaseList: {
+            /** @description The bucket the server publishes from; null when publishing is not set up. */
+            bucket: string | null;
+            /** Format: uuid */
+            pilotOutletId: string | null;
+            pilotOutletName: string | null;
+            releases: components["schemas"]["OtaRelease"][];
+        };
+        OtaReleaseListResponse: {
+            data: components["schemas"]["OtaReleaseList"];
+        };
+        OtaPilotOutletInput: {
+            /** Format: uuid */
+            outletId: string;
         };
         /** @description Exactly one of orderUuid (client order uuid) or orderId (server id). */
         ReceiptLinkRequest: {
@@ -15069,6 +15179,152 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listOtaReleases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the newest 50 releases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtaReleaseListResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    openOtaRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the release list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtaReleaseListResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description release not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description the release is withdrawn, or a newer one exists for its APK build */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    withdrawOtaRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the release list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtaReleaseListResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description release not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setOtaPilotOutlet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OtaPilotOutletInput"];
+            };
+        };
+        responses: {
+            /** @description the release list after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OtaReleaseListResponse"];
+                };
+            };
+            /** @description invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description outlet not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description the outlet is not active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listSalesStaff: {

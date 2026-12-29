@@ -476,7 +476,15 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				r.Post("/loyalty-conditions", h.CreateLoyaltyCondition)
 				r.Put("/loyalty-conditions/{id}", h.UpdateLoyaltyCondition)
 				r.Delete("/loyalty-conditions/{id}", h.DeleteLoyaltyCondition)
+			})
+			// Tablet updates: admin only.
+			r.Group(func(r chi.Router) {
+				r.Use(mw.RequireRole("admin"))
 				r.Post("/ota/publish", h.OtaPublish)
+				r.Get("/ota/releases", h.ListOtaReleases)
+				r.Post("/ota/releases/{id}/open", h.OpenOtaRelease)
+				r.Post("/ota/releases/{id}/withdraw", h.WithdrawOtaRelease)
+				r.Put("/ota/pilot-outlet", h.SetOtaPilotOutlet)
 			})
 			// Permintaan Barang, outlet side (request_stock; own outlet from the request context).
 			r.Group(func(r chi.Router) {

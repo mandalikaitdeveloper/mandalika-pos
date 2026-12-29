@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/auth"
@@ -420,6 +422,114 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		publish("3.0.0", 15)
 		if got := list(); got["P1"] != "needs_apk" || got["L1"] != "up_to_date" {
 			t.Errorf("a pilot for a new APK: %v", got)
+		}
+	})
+
+	t.Run("endpoints_answer", func(t *testing.T) {
+		reset()
+		h.SetOtaBucket("test-ota-bucket")
+		router := chi.NewRouter()
+		router.Post("/ota/publish", h.OtaPublish)
+		router.Get("/ota/releases", h.ListOtaReleases)
+		router.Post("/ota/releases/{id}/open", h.OpenOtaRelease)
+		router.Post("/ota/releases/{id}/withdraw", h.WithdrawOtaRelease)
+		router.Put("/ota/pilot-outlet", h.SetOtaPilotOutlet)
+		call := func(method, path string, body any) (int, []byte) {
+			t.Helper()
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := context.WithValue(ctx, auth.CtxUserID, admin)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(string(raw))).WithContext(c))
+			return rec.Code, rec.Body.Bytes()
+		}
+		refused := func(label string, status int, message string, code int, body []byte) {
+			t.Helper()
+			var out struct{ Error string }
+			if err := json.Unmarshal(body, &out); err != nil || code != status || out.Error != message {
+				t.Errorf("%s: %d %s, want %d %q", label, code, body, status, message)
+			}
+		}
+		list := func(code int, body []byte) api.OtaReleaseList {
+			t.Helper()
+			var out api.OtaReleaseListResponse
+			if err := json.Unmarshal(body, &out); err != nil || code != http.StatusOK {
+				t.Fatalf("list: %d %s", code, body)
+			}
+			return out.Data
+		}
+		in := func(version string) ota.Release {
+			r := release(version, 14)
+			r.URL = "https://storage.googleapis.com/test-ota-bucket/pos/android/14/" + version + ".zip"
+			return r
+		}
+		publishHTTP := func(version string) string {
+			t.Helper()
+			code, body := call(http.MethodPost, "/ota/publish", in(version))
+			var out struct{ ID string }
+			if err := json.Unmarshal(body, &out); err != nil || code != http.StatusOK || out.ID == "" {
+				t.Fatalf("publish %s: %d %s", version, code, body)
+			}
+			return out.ID
+		}
+
+		older := publishHTTP("2.30.0")
+		newer := publishHTTP("2.31.0")
+		code, body := call(http.MethodPost, "/ota/publish", in("2.31.0"))
+		refused("same version again", http.StatusConflict, ota.ErrVersionUsed.Error(), code, body)
+		code, body = call(http.MethodPost, "/ota/publish", in("2.29.0"))
+		refused("lower version", http.StatusConflict, ota.ErrVersionNotHigher.Error(), code, body)
+
+		code, body = call(http.MethodPost, "/ota/releases/"+older+"/open", nil)
+		refused("open the older pilot", http.StatusConflict, "Sudah ada rilis yang lebih baru untuk APK ini.", code, body)
+		code, body = call(http.MethodPost, "/ota/releases/"+unknown+"/open", nil)
+		refused("open an unknown release", http.StatusNotFound, "Rilis tidak ditemukan.", code, body)
+		code, body = call(http.MethodPost, "/ota/releases/"+unknown+"/withdraw", nil)
+		refused("withdraw an unknown release", http.StatusNotFound, "Rilis tidak ditemukan.", code, body)
+
+		got := list(call(http.MethodPost, "/ota/releases/"+newer+"/open", nil))
+		if len(got.Releases) != 2 || got.Releases[0].Status != "open" || got.Releases[0].Id.String() != newer ||
+			got.Releases[1].Status != "replaced" {
+			t.Errorf("after opening: %+v", got.Releases)
+		}
+		got = list(call(http.MethodPost, "/ota/releases/"+newer+"/withdraw", nil))
+		if got.Releases[0].Status != "withdrawn" || got.Releases[1].Status != "pilot" {
+			t.Errorf("after withdrawing: %+v", got.Releases)
+		}
+		code, body = call(http.MethodPost, "/ota/releases/"+newer+"/open", nil)
+		refused("open a withdrawn release", http.StatusConflict, "Rilis ini sudah ditarik.", code, body)
+
+		code, body = call(http.MethodPut, "/ota/pilot-outlet", map[string]string{"outletId": closed})
+		refused("closed pilot outlet", http.StatusConflict, "Outlet ini tidak aktif.", code, body)
+		code, body = call(http.MethodPut, "/ota/pilot-outlet", map[string]string{"outletId": unknown})
+		refused("unknown pilot outlet", http.StatusNotFound, "Outlet tidak ditemukan.", code, body)
+		got = list(call(http.MethodPut, "/ota/pilot-outlet", map[string]string{"outletId": other}))
+		bucket, errB := got.Bucket.Get()
+		pilotID, errP := got.PilotOutletId.Get()
+		name, errN := got.PilotOutletName.Get()
+		if errB != nil || errP != nil || errN != nil || bucket != "test-ota-bucket" || pilotID.String() != other || name != "Outlet Lain" {
+			t.Errorf("list head: %q %v %q (%v %v %v)", bucket, pilotID, name, errB, errP, errN)
+		}
+		// Every field is present, and what is not known or did not happen is null.
+		_, body = call(http.MethodGet, "/ota/releases", nil)
+		var shape struct {
+			Data struct {
+				Releases []map[string]any `json:"releases"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &shape); err != nil || len(shape.Data.Releases) != 2 {
+			t.Fatalf("list shape: %s", body)
+		}
+		row := shape.Data.Releases[1] // published, never opened or withdrawn
+		for _, key := range []string{"openedAt", "openedByName", "withdrawnAt", "withdrawnByName"} {
+			if v, present := row[key]; !present || v != nil {
+				t.Errorf("%s = %v (present %v), want null", key, v, present)
+			}
+		}
+		if row["nativeVersionCode"] != float64(14) || row["createdByName"] != "Admin Rilis" || row["size"] != float64(10) {
+			t.Errorf("row %v", row)
 		}
 	})
 }

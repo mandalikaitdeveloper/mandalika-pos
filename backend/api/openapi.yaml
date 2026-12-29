@@ -3264,6 +3264,42 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/PosDeviceList' }
+    OtaRelease:
+      type: object
+      required: [id, version, nativeVersionCode, status, releaseType, size, checksum, commitSha, createdAt, createdByName, openedAt, openedByName, withdrawnAt, withdrawnByName]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: string }
+        nativeVersionCode: { type: integer, nullable: true, description: "The APK build the release is for; null on a very old release." }
+        status: { type: string, enum: [pilot, open, replaced, withdrawn], x-enum-varnames: [OtaReleaseStatusPilot, OtaReleaseStatusOpen, OtaReleaseStatusReplaced, OtaReleaseStatusWithdrawn], description: "pilot: only the pilot outlet; open: every tablet of the build." }
+        releaseType: { type: string, nullable: true, description: "test or production; null when not known." }
+        size: { type: integer, format: int64 }
+        checksum: { type: string }
+        commitSha: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        createdByName: { type: string, nullable: true }
+        openedAt: { type: string, format: date-time, nullable: true }
+        openedByName: { type: string, nullable: true }
+        withdrawnAt: { type: string, format: date-time, nullable: true }
+        withdrawnByName: { type: string, nullable: true }
+    OtaReleaseList:
+      type: object
+      required: [bucket, pilotOutletId, pilotOutletName, releases]
+      properties:
+        bucket: { type: string, nullable: true, description: "The bucket the server publishes from; null when publishing is not set up." }
+        pilotOutletId: { type: string, format: uuid, nullable: true }
+        pilotOutletName: { type: string, nullable: true }
+        releases: { type: array, items: { $ref: '#/components/schemas/OtaRelease' } }
+    OtaReleaseListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/OtaReleaseList' }
+    OtaPilotOutletInput:
+      type: object
+      required: [outletId]
+      properties:
+        outletId: { type: string, format: uuid }
     ReceiptLinkRequest:
       type: object
       description: Exactly one of orderUuid (client order uuid) or orderId (server id).
@@ -8452,6 +8488,69 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PosDeviceListResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/ota/releases:
+    get:
+      operationId: listOtaReleases
+      tags: [settings]
+      summary: Tablet update releases, newest first, and the pilot outlet (admin)
+      responses:
+        '200':
+          description: the newest 50 releases
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OtaReleaseListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/ota/releases/{id}/open:
+    post:
+      operationId: openOtaRelease
+      tags: [settings]
+      summary: Offer a release to every tablet of its APK build (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: the release list after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OtaReleaseListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 'release not found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'the release is withdrawn, or a newer one exists for its APK build', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/ota/releases/{id}/withdraw:
+    post:
+      operationId: withdrawOtaRelease
+      tags: [settings]
+      summary: Stop offering a release; a tablet that downloaded it keeps it (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: the release list after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OtaReleaseListResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 'release not found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/ota/pilot-outlet:
+    put:
+      operationId: setOtaPilotOutlet
+      tags: [settings]
+      summary: Choose the outlet whose tablets get a new release first (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OtaPilotOutletInput' }
+      responses:
+        '200':
+          description: the release list after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OtaReleaseListResponse' }
+        '400': { description: 'invalid body', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 'outlet not found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'the outlet is not active', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/sales-staff:
     get:
       operationId: listSalesStaff
