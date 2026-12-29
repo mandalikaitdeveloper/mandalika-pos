@@ -193,14 +193,15 @@ const (
 // several password checks at once: one alone takes about 0.2 s, its database and Redis calls included.
 const loginRefusedFloor = 500 * time.Millisecond
 
-// holdUntil waits until at, or until the client is gone.
-func holdUntil(ctx context.Context, at time.Time) {
-	timer := time.NewTimer(time.Until(at))
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
+// holdRefusal waits for the next full step of refusedFloor since the request arrived: one step, or
+// more when the work took longer. The end of the request's context does not shorten the wait, because
+// a client that closes only its sending side ends the context and still reads the answer.
+func (h *Handler) holdRefusal(arrived time.Time) {
+	if h.refusedFloor <= 0 {
+		return
 	}
+	worked := time.Since(arrived)
+	time.Sleep((worked/h.refusedFloor+1)*h.refusedFloor - worked)
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
@@ -239,7 +240,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			o = loginOutcome{reason: ReasonWrongPassword, user: u}
 		}
 		h.recordLogin(r, req, o)
-		holdUntil(ctx, arrived.Add(h.refusedFloor))
+		h.holdRefusal(arrived)
 		httpx.Err(w, http.StatusUnauthorized, "invalid email or password")
 		return
 	}

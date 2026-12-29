@@ -67,14 +67,43 @@ func TestSuccessfulSignInIsNotHeld(t *testing.T) {
 	}
 }
 
-func TestRefusedSignInIsNotHeldForAClientThatLeft(t *testing.T) {
+// The request's context also ends when a client closes only its sending side; it can still read the answer.
+func TestRefusedSignInIsHeldForAClientThatStoppedSending(t *testing.T) {
+	const floor = 200 * time.Millisecond
 	h := lhHandler(t, wrongPasswordFake(), &fakeSink{})
-	h.refusedFloor = time.Minute
+	h.refusedFloor = floor
 	req := lhReq("203.0.113.42", lhBody("ani@b.com"))
-	ctx, cancel := context.WithTimeout(req.Context(), 50*time.Millisecond)
-	defer cancel()
-	if _, d := timedLogin(h, req.WithContext(ctx)); d > 10*time.Second {
-		t.Errorf("answered after %v, want as soon as the client left", d)
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+	if code, d := timedLogin(h, req.WithContext(ctx)); code != http.StatusUnauthorized || d < floor {
+		t.Errorf("%d after %v, want 401 after at least %v", code, d, floor)
+	}
+}
+
+// slowBackend takes a while for every check.
+type slowBackend struct {
+	*fakeBackend
+	work time.Duration
+}
+
+func (b *slowBackend) Authenticate(ctx context.Context, email, password string) (*User, string, error) {
+	time.Sleep(b.work)
+	return b.fakeBackend.Authenticate(ctx, email, password)
+}
+
+// Work that takes longer than one step waits for the end of the next one, so the time still shows nothing.
+func TestRefusedSignInAnswersInFullSteps(t *testing.T) {
+	const step, work, extra = 400 * time.Millisecond, 500 * time.Millisecond, 200 * time.Millisecond
+	took := map[string]time.Duration{}
+	for name, fb := range map[string]*fakeBackend{"known": wrongPasswordFake(), "unknown": unknownEmailFake()} {
+		h := lhHandler(t, fb, &fakeSink{})
+		h.backend, h.events, h.refusedFloor = &slowBackend{fakeBackend: fb, work: work}, &slowSink{extra: extra}, step
+		if _, took[name] = timedLogin(h, lhReq("203.0.113.44", lhBody("ani@b.com"))); took[name] < 2*step {
+			t.Errorf("%s: answered after %v, want at least %v", name, took[name], 2*step)
+		}
+	}
+	if diff := (took["unknown"] - took["known"]).Abs(); diff > extra/2 {
+		t.Errorf("known %v, unknown %v: the difference shows", took["known"], took["unknown"])
 	}
 }
 

@@ -316,8 +316,11 @@ func permissionsOf(ctx context.Context, q querier, uid string) ([]string, error)
 func (s *Store) Authenticate(ctx context.Context, email, password string) (*User, string, error) {
 	u, err := s.byEmailRow(ctx, email)
 	if errors.Is(err, ErrNotFound) {
-		// The permissions query and one password check, both results dropped.
-		_, _ = permissionsOf(ctx, s.Pool, uuid.Nil.String())
+		// The permissions query and one password check, both results dropped. A failed query is an
+		// error here too, or a database problem would answer the two cases differently.
+		if _, perr := permissionsOf(ctx, s.Pool, uuid.Nil.String()); perr != nil {
+			return nil, "", perr
+		}
 		if busy := rules.SpendPasswordCheck(password); busy != nil {
 			return nil, "", busy
 		}
