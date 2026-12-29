@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mandalika/pos-backend/internal/cache"
 	"github.com/mandalika/pos-backend/internal/clientip"
 )
 
@@ -66,4 +67,42 @@ func TestSignInTryCountsWhenTheClientHasStoppedSending(t *testing.T) {
 	if n := c.Count(t.Context(), key); n != 1 {
 		t.Errorf("tries counted in Redis for this address and email = %d, want 1", n)
 	}
+}
+
+// lockAccount brings the account's failures in Redis to the limit.
+func lockAccount(t *testing.T, c *cache.Cache, email string) {
+	t.Helper()
+	for range loginEmailFailLimit {
+		c.Incr(t.Context(), loginEmailKey(email), loginEmailFailWindow)
+	}
+}
+
+func TestLockHoldsWhenTheClientHasStoppedSending(t *testing.T) {
+	t.Run("sign-in", func(t *testing.T) {
+		c, _ := miniCache(t)
+		lockAccount(t, c, "ani@b.com")
+		h := lhHandler(t, newFake(), &fakeSink{})
+		h.Cache = c
+		req := lhReq("203.0.113.48", lhBody("ani@b.com"))
+		ctx, stop := context.WithCancel(req.Context())
+		stop()
+		if rec := lhDo(h, req.WithContext(ctx)); rec.Code != http.StatusTooManyRequests {
+			t.Errorf("status %d, want 429", rec.Code)
+		}
+	})
+	t.Run("own password", func(t *testing.T) {
+		c, _ := miniCache(t)
+		lockAccount(t, c, "Kasir@Outlet.ID")
+		st := newOwnStore(t)
+		h := ownHandler(t, st, c)
+		req := httptest.NewRequest(http.MethodPost, "/account/password",
+			strings.NewReader(ownBody(oldPW, "S3cret-new-pass", ownRefresh(t, h, targetID))))
+		ctx, stop := context.WithCancel(context.WithValue(req.Context(), CtxUserID, targetID))
+		st.onLookup = stop
+		rec := httptest.NewRecorder()
+		h.ChangeOwnPassword(rec, req.WithContext(ctx))
+		if rec.Code != http.StatusTooManyRequests || len(st.changes) != 0 {
+			t.Errorf("status %d, %d changes, want 429 and none", rec.Code, len(st.changes))
+		}
+	})
 }

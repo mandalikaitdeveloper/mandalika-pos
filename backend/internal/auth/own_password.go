@@ -110,7 +110,7 @@ func (h *Handler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emailKey := loginEmailKey(u.Email)
-	if emailCapReached(h.Cache.Count(ctx, emailKey)) {
+	if h.accountLocked(ctx, emailKey) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(loginEmailFailWindow.Seconds())))
 		httpx.Err(w, http.StatusTooManyRequests, "too many attempts, try later")
 		return

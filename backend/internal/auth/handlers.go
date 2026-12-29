@@ -181,6 +181,12 @@ func (h *Handler) countWrongPassword(ctx context.Context, emailKey string) {
 	h.Cache.Incr(context.WithoutCancel(ctx), emailKey, loginEmailFailWindow)
 }
 
+// accountLocked reports whether the account has had its share of failures. Like countWrongPassword it
+// does not depend on the request's context, or Redis would not be asked once that has ended.
+func (h *Handler) accountLocked(ctx context.Context, emailKey string) bool {
+	return emailCapReached(h.Cache.Count(context.WithoutCancel(ctx), emailKey))
+}
+
 // emailCapReached reports whether a failure count has hit the per-account cap.
 func emailCapReached(n int64) bool { return n >= loginEmailFailLimit }
 
@@ -232,7 +238,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emailKey := loginEmailKey(req.Email)
-	if emailCapReached(h.Cache.Count(ctx, emailKey)) {
+	if h.accountLocked(ctx, emailKey) {
 		h.recordLogin(r, req, loginOutcome{reason: ReasonAccountLocked})
 		w.Header().Set("Retry-After", strconv.Itoa(int(loginEmailFailWindow.Seconds())))
 		httpx.Err(w, http.StatusTooManyRequests, "too many attempts, try later")
