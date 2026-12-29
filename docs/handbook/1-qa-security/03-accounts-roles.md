@@ -156,5 +156,6 @@ the submitter cannot reject their own document (use "batalkan", cancel).
 ## 3.8 Account hygiene
 
 - One person, one account. Do not share logins.
+- A manager or admin changes their own password in the Backoffice: account menu, "Ganti kata sandi". A cashier asks an admin to reset it.
 - Never use an admin account for tests that can lock an account. Use your own test account.
 - If a password is exposed, tell the SA at once so it is reset.

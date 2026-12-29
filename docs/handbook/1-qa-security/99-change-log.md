@@ -9,6 +9,7 @@
 | 02 | 2026-12-28 | Stock counts: moved lines, late sales and recount (5.3 and cases QA-STK-06, QA-STK-07). | IT Dev |
 | 03 | 2026-12-28 | Outlet coverage of stock work, who sends and receives a transfer, approval of a difference at receipt (3.4, 5.4, case QA-STK-08b). | IT Dev |
 | 04 | 2026-12-29 | Tablet texts: time left before the offline lock, "Salin log", review entries that close by themselves, receipt numbers can repeat (5.3, 7). | IT Dev |
+| 05 | 2026-12-29 | Own password change in the Backoffice, emails in any letter case (3.8, cases QA-AUTH-01 and QA-AUTH-13). | IT Dev |
 
 ## Related documents
 

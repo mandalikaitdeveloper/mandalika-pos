@@ -30,7 +30,7 @@ route.
 | Case | Fact |
 |---|---|
 | In the router, not in the spec | `/readyz`, `/api/v1/ota/check`, `/api/v1/ota/publish`, `/r/{token}` (public receipt page, GET and POST) |
-| In both | `/healthz`, `/livez`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/internal/erp/*`, `/admin/erp/*` |
+| In both | `/healthz`, `/livez`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/account/password`, `/internal/erp/*`, `/admin/erp/*` |
 | In both, admin only | `POST /api/v1/auth/register` (admin user provisioning; same handler as `POST /users`) |
 
 Treat the router as the truth for "does this route exist", and the spec as the truth for "what shape does it have".
@@ -51,6 +51,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 | `/orders`, `/shifts`, `/cash-flows`, `/receipt-links`, `/error-logs` | about 15 | Any authenticated role, with outlet scope; refund and void routes need `process_refund` / `void_any`; reading `/error-logs` is admin only |
 | `/users`, `/custom-roles`, `/admin/*` | about 20 | Admin only |
 | `/auth/*` | 5 | Login, refresh and logout are public in the strict `auth` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
+| `/account/password` | 1 | Any signed-in role changes their own password; it shares the sign-in's limits |
 | `/ota/*`, `/internal/erp/*`, `/r/*`, health | 9 | See chapter 3 |
 
 Counts come from grouping `server.go` registrations by first path segment; the "about" rows are approximate.
@@ -69,6 +70,10 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
 - **Nullable fields.** `openapi-typescript` drops `nullable: true` on a schema that uses `$ref`, so TypeScript sees
   `T | undefined`, not `T | null | undefined`. When clearing such a field from TypeScript, send `undefined` or omit it.
   Go uses pointers with `omitempty`, so a missing field and a null read the same on the wire.
+- **Password work.** At most four password or PIN checks run at once on a server, and one waits at most 5 seconds
+  for its turn. After that sign-in, the own password change, user creation, password reset, setting a PIN and the PIN
+  check of a transfer receipt answer **503** with `Retry-After: 5`; nothing is checked, stored or counted.
+- **Emails** are stored in lower case and match in any letter case.
 - **Questions back.** A line save of a running stock count that sends `movementSeen` can be answered 409
   `count_line_moved` with the moved lines; nothing is saved until it is repeated with `countedWhen`. Late sales are
   read with the count (`lateSales`), recounted with `/stock-counts/{id}/recount` and closed with
