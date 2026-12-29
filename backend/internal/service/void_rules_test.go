@@ -223,12 +223,20 @@ func TestVoidCountedInClose(t *testing.T) {
 	lateCorrected := late
 	lateCorrected.HasReplacementCorrection = true
 	open := voidFacts{ShiftStatus: "open", CreatedAt: voidT0}
+	// The mark set when the sale was saved wins over the times.
+	yes, no := true, false
+	missed, counted := before, late
+	missed.ArrivedAfterClose, counted.ArrivedAfterClose = &yes, &no
+	missedCorrected := missed
+	missedCorrected.HasReplacementCorrection = true
 	for name, c := range map[string]struct {
 		f    voidFacts
 		want bool
 	}{
 		"created before close": {before, true}, "late sale": {late, false},
 		"late but booked replacement": {lateCorrected, true}, "open shift": {open, false},
+		"marked late, created before close": {missed, false}, "marked in time, created after close": {counted, true},
+		"marked late but booked replacement": {missedCorrected, true},
 	} {
 		if got := voidCountedInClose(c.f); got != c.want {
 			t.Errorf("%s = %v, want %v", name, got, c.want)
@@ -252,5 +260,19 @@ func TestReplacementNeedsDelta(t *testing.T) {
 	}
 	if replacementNeedsDelta(false, orig) {
 		t.Error("shift still open: want false")
+	}
+	// The mark set when the sale was saved wins over the times.
+	yes, no := true, false
+	orig.ArrivedAfterClose = &yes
+	if replacementNeedsDelta(true, orig) {
+		t.Error("original marked late, created before close: want false")
+	}
+	orig.HasReplacementCorrection = true
+	if !replacementNeedsDelta(true, orig) {
+		t.Error("original marked late that is a booked replacement: want true")
+	}
+	late = voidFacts{ShiftClosedAt: &closedAt, CreatedAt: closedAt.Add(time.Minute), ArrivedAfterClose: &no}
+	if !replacementNeedsDelta(true, late) {
+		t.Error("original marked in time, created after close: want true")
 	}
 }

@@ -835,10 +835,10 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		  stock_warning, points_redeemed, points_redemption_amount, discount_label, discount_breakdown, points_earned, discount_warning, discount_warning_reason, applied_discount_codes, tender_warning, tender_warning_reason,
 		  receipt_snapshot, quote_warning, quote_warning_reason,
 		  replaces_order_id, business_date, correction_amount, pending_shift_open_key, points_debt_settled,
-		  customer_warning_reason, applied_discount_code_rows)
+		  customer_warning_reason, applied_discount_code_rows, arrived_after_close)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
 		        $19,$20,$21,$22,$23,$24,'completed',$25,$26,$27,$28,$29,$30,$31,$32,$33::jsonb,$34,$35,$36,$37::jsonb,$38,$39,$40::jsonb,$41,$42,
-		        $43,$44::date,$45,$46,$47,$48,$49::jsonb)
+		        $43,$44::date,$45,$46,$47,$48,$49::jsonb,false)
 		RETURNING id`,
 		orderNumber, in.OrderUUID, in.IdempotencyKey, nullUUID(in.DeviceID), in.OutletID,
 		in.CashierID, in.CashierName, nullUUID(in.SalesmanID), nullStr(in.SalesmanName),
@@ -860,6 +860,15 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			return "", false, false, orderKeyConflict(err)
 		}
 		return "", false, false, fmt.Errorf("insert order: %w", err)
+	}
+
+	if in.ShiftID != "" {
+		// A close and this sale wait for each other on the shift row (foreign key of the INSERT above). This separate
+		// statement therefore reads the final status: closed here means the close did not count this sale.
+		if _, e := tx.Exec(ctx, `UPDATE orders SET arrived_after_close = true
+			WHERE id=$1 AND EXISTS (SELECT 1 FROM shifts WHERE id=$2 AND status='closed')`, orderID, in.ShiftID); e != nil {
+			return "", false, false, fmt.Errorf("mark late sale: %w", e)
+		}
 	}
 
 	// C6: one order_tenders row per payment line (a single tender is one row), same tx.

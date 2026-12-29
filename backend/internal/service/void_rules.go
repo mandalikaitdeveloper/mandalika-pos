@@ -112,16 +112,19 @@ func decideVoidAuthority(f voidFacts, in VoidInput) (VoidAuthority, error) {
 	return "", ErrVoidForbidden
 }
 
-// inCloseSnapshot reports whether an order existed when its shift closed, so the close
-// snapshot includes it.
-func inCloseSnapshot(createdAt time.Time, closedAt *time.Time) bool {
-	return closedAt != nil && !createdAt.After(*closedAt)
+// inCloseSnapshot reports whether the close of the sale's shift counted the sale: by the mark set when the sale was
+// saved, or by the times for a sale saved before the mark existed.
+func inCloseSnapshot(f voidFacts) bool {
+	if f.ArrivedAfterClose != nil {
+		return !*f.ArrivedAfterClose
+	}
+	return f.ShiftClosedAt != nil && !f.CreatedAt.After(*f.ShiftClosedAt)
 }
 
 // voidCountedInClose is decision C's "counted": the order's closed shift's snapshot includes it
-// (it was created before the close), or it is a replacement already booked as a correction.
+// (it was saved before the close), or it is a replacement already booked as a correction.
 func voidCountedInClose(f voidFacts) bool {
-	return f.ShiftStatus == "closed" && (inCloseSnapshot(f.CreatedAt, f.ShiftClosedAt) || f.HasReplacementCorrection)
+	return f.ShiftStatus == "closed" && (inCloseSnapshot(f) || f.HasReplacementCorrection)
 }
 
 // replacementNeedsDelta: a replacement committed on a shift that is closed now needs a +delta
@@ -129,5 +132,5 @@ func voidCountedInClose(f voidFacts) bool {
 // was, so replacing it books nothing. orig.ShiftClosedAt is the shift's closed_at as of the
 // replacement's commit.
 func replacementNeedsDelta(replShiftClosedNow bool, orig voidFacts) bool {
-	return replShiftClosedNow && (inCloseSnapshot(orig.CreatedAt, orig.ShiftClosedAt) || orig.HasReplacementCorrection)
+	return replShiftClosedNow && (inCloseSnapshot(orig) || orig.HasReplacementCorrection)
 }
