@@ -566,6 +566,25 @@ func TestOtaReleasesPostgres(t *testing.T) {
 				t.Errorf("tablet list, pilot=%v: %+v, %v; want 2.30.0", atPilot, got, err)
 			}
 		}
+		// The Backoffice's tablet list does not call a tablet behind because of a skipped release.
+		exec(`DELETE FROM pos_devices`)
+		exec(`INSERT INTO pos_devices(device_id,outlet_id,code,last_seen_at,app_version,native_version_code,version_seen_at) VALUES
+			('00000000-0000-4000-8000-0000000000d1',$1,'P1',now(),'2.30.0',14,now()),
+			('00000000-0000-4000-8000-0000000000d2',$2,'L1',now(),'2.30.0',14,now())`, pilot, other)
+		c := context.WithValue(ctx, auth.CtxRole, "admin")
+		c = context.WithValue(c, auth.CtxCoverage, coverage.Coverage{All: true})
+		rec := httptest.NewRecorder()
+		h.ListPOSDevices(rec, httptest.NewRequest(http.MethodGet, "/pos/devices", nil).WithContext(c))
+		var list api.PosDeviceListResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Data.Devices) != 2 {
+			t.Fatalf("tablet list: %d %s", rec.Code, rec.Body.String())
+		}
+		for _, d := range list.Data.Devices {
+			if d.Status != api.UpToDate {
+				t.Errorf("tablet %s is %s, want up_to_date", d.Code, d.Status)
+			}
+		}
+
 		exec(`DELETE FROM ota_releases WHERE id=$1`, inside)
 		expect("only releases outside the bucket", check(pilot), "")
 

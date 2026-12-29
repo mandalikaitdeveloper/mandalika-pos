@@ -200,6 +200,18 @@ describe('the tablet names its outlet', () => {
     await expect(announceOtaOutlet('o1')).resolves.toBeUndefined()
     expect(h.setCustomId).toHaveBeenCalledTimes(2)
   })
+  it('keeps the newer outlet when an older call fails late', async () => {
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    let fail = (_: Error) => {}
+    h.setCustomId.mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)))
+    const older = announceOtaOutlet('o1')
+    await vi.waitFor(() => expect(h.setCustomId).toHaveBeenCalledTimes(1))
+    await announceOtaOutlet('o2')
+    fail(new Error('late'))
+    await older
+    await announceOtaOutlet('o2')
+    expect(h.setCustomId).toHaveBeenCalledTimes(2)
+  })
   it('makes no call off-device', async () => {
     h.native = false
     const { announceOtaOutlet } = await import('./otaUpdate')

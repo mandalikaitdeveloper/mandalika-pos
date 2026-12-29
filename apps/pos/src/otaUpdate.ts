@@ -161,6 +161,9 @@ let announcement = 0
  * Tell the updater which outlet this tablet belongs to (none = ''), so the server can offer it that
  * outlet's releases, and with an outlet ask for a check right away: the check at app start can run before
  * the outlet is set. The same outlet again does nothing. An older shell keeps the start-up check alone.
+ * `already_running` only means the updater's checking thread is still alive (8.50.2), not that a request or
+ * a download is, so the two checks can overlap. If they are offered different versions, the file that
+ * finishes last is queued, and a pilot release may then arrive one restart later.
  */
 export async function announceOtaOutlet(outletId: string | null): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
