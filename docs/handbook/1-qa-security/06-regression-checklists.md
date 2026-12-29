@@ -119,7 +119,8 @@ repo, so this table is the proposal that matches what past releases did (check t
 ## 6.6 POS OTA release (web layer)
 
 Gate: `make ota-release VERSION=x.y.z [TARGET=staging]` (clean, pushed, four green gates, commit on the target
-branch, version not already the current release). One bundle targets one native versionCode.
+branch, a version the server accepts). One bundle targets one native versionCode. A new release reaches the pilot
+outlet only, until an admin opens it.
 
 | # | Check | Expected | Done |
 |---|---|---|---|
@@ -133,6 +134,8 @@ branch, version not already the current release). One bundle targets one native 
 | O8 | Queued items survive the update `QA-OTA-05` | yes | |
 | O9 | A sale, a refund and a shift close after the update | pass | |
 | O10 | The tablet shows the new version under "Tablet POS" | yes | |
+| O11 | Before "Buka untuk semua": a pilot tablet has the version, a tablet of another outlet does not | yes | |
+| O12 | The row is added to `docs/RELEASES.md` | yes | |
 | O11 | No second offering of the same version to the same tablet | yes | |
 | O12 | Rollback plan: a higher version, or an APK; a confirmed bundle is never auto-reverted | noted | |
 

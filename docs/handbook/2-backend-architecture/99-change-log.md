@@ -11,6 +11,7 @@
 | 04 | 2026-12-28 | Outlet coverage of stock routes, transfer counts that wait for approval, waiting receipts in count readiness (4.4, 5.2, 6.3). | IT Dev |
 | 05 | 2026-12-29 | The receipt number is a label and can repeat; the unique keys of an order (4.3, 6.4). | IT Dev |
 | 06 | 2026-12-29 | Own password route, emails in lower case, limit on password work (4.6, 5.1, 5.2, 5.3). | IT Dev |
+| 07 | 2026-12-30 | Tablet updates: admin-only publishing, server bucket, pilot and withdrawn stages, release list (4, 5, 7.6, 8, 9, 13.4). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

@@ -57,7 +57,7 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
 
 ### Staging OTA
 
-1. Pick a new version `x.y.z` higher than the current one (semantic version, three numbers). The script refuses a version that is already the current release. A version that was rolled back on a tablet is never retried, so never reuse a number.
+1. Pick a new version `x.y.z` higher than the current one (semantic version, three numbers). The script refuses a number that was released before for that APK build, or that is not higher than the releases still offered. A version that was rolled back on a tablet is never retried, so never reuse a number.
 2. Make sure your commit is pushed and is on `origin/staging`. The script requires a clean, pushed, CI-green commit on the target's branch.
 3. Run:
 
@@ -71,9 +71,9 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
    - builds from a clean checkout of exactly that commit with `VITE_APP_ENV=staging`, the staging server address and the staging Backoffice address,
    - zips the bundle with a pinned Capgo CLI,
    - uploads it to the staging bucket `mandalika-pos-ota-staging`,
-   - signs in to the staging server with the admin secret (the password never appears on a command line) and registers the release for the target APK version code.
-4. It ends with a line `OTA <version> published (id=..., size=...)`. If it prints anything else, read the message. Common refusals: not on the target branch, journal guard, a production address given for a staging target, or the version already published.
-5. On a staging test tablet (the app "Mandalika POS Staging"), open the app with the network on. After a short while the banner "Versi baru siap, mulai ulang saat kasir kosong" appears. Empty the cart, open the connection sheet and tap "Mulai ulang sekarang". Check the new behaviour, and check in the Backoffice (Pengaturan, "Tablet POS") that the tablet reports the new version.
+   - signs in to the staging server with the admin secret (the password never appears on a command line) and registers the release for the target APK version code, for the pilot outlet only.
+4. It ends with `OTA <version> published for the pilot outlet (id=..., size=...)` and a row for `docs/RELEASES.md`. If it prints anything else, read the message. Common refusals: not on the target branch, journal guard, a production address given for a staging target, a server without the release list, another bucket, or a version that was already released. After a lost connection, look into the release list before running it again.
+5. On a staging test tablet of the pilot outlet (the app "Mandalika POS Staging"), open the app with the network on. After a short while the banner "Versi baru siap, mulai ulang saat kasir kosong" appears. Empty the cart, open the connection sheet and tap "Mulai ulang sekarang". Check the new behaviour, and check in the Backoffice (Pengaturan, "Tablet POS") that the tablet reports the new version.
 6. Test the update with a cart open: the button must refuse with "Keranjang belum kosong." and the cart must survive.
 
 ### Production OTA
@@ -88,7 +88,7 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
    ```
 
    (`TARGET` defaults to production. The script refuses a production target whose server address looks like staging.)
-5. Watch the first tablets that update. A bundle reaches every tablet on that APK version code at once; a staged rollout is not built yet.
+5. Watch the pilot tablets. A tablet there may need two restarts when an older open release is downloading at the same time. When they run the version without trouble, open it in the Backoffice (Pengaturan, "Tablet POS", "Buka untuk semua"), or withdraw it ("Tarik"). The first update that carries the pilot stage has to be opened for everyone, because no tablet sends its outlet before it has it.
 6. If a bundle fails to start on a tablet, the updater rolls it back after its first launch and does not retry that version. Fix the code and publish a higher version (roll forward). A bundle that has already confirmed is never rolled back automatically, so a later defect needs a higher-version fix or an APK.
 
 ## 13.4 When an APK is needed instead

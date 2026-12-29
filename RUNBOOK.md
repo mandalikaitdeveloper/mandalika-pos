@@ -265,12 +265,36 @@ Pelanggan, Produk and Bahan each have Template, Import and Export. The import is
 4. Download the artifact. It contains `release-manifest.json` (commit, run id,
    release_type, api_url, versionName/Code, APK sha256). Verify the signature
    with `apksigner verify --print-certs`.
-5. Store the APK and manifest in `Downloads/mandalika-apk/`.
+5. Store the APK and manifest in `Downloads/mandalika-apk/`, and add the row from the
+   build summary to `docs/RELEASES.md`.
 
 ### Web-layer OTA
 
 `make ota-release VERSION=x.y.z` (POS web bundle only; native changes need an
-APK). It gates on a clean, pushed, CI-green commit (`OTA_RELEASE_TYPE=test|production`).
+APK). It gates on a clean, pushed, CI-green commit (`OTA_RELEASE_TYPE=test|production`)
+and needs an admin account and a server with `OTA_BUCKET` set (production
+`mandalika-pos-ota`, staging `mandalika-pos-ota-staging`). Deploy the server before using
+the script.
+
+**Pilot first.** A new release reaches only the tablets of the pilot outlet
+(Backoffice > Pengaturan > Tablet POS > Rilis aplikasi, admin only). After it has run there,
+press "Buka untuk semua". Without a pilot outlet it reaches no tablet until one is chosen or
+the release is opened. A tablet without an outlet, or with a version that does not send its
+outlet yet, gets open releases only.
+
+- **The first update with this change has to be opened for everyone:** no tablet sends its
+  outlet before it has that update. The same holds for an APK whose built-in bundle is older.
+- A tablet of the pilot outlet may need two restarts when an older open release is
+  downloading at the same time as the pilot one.
+- **Withdraw** ("Tarik") stops offering a release. A tablet that already downloaded it keeps
+  it until a later release; a tablet running a withdrawn version may take a lower number
+  published after it. A withdrawn number is never used again.
+- The version must be higher than every release of the same APK build that is not withdrawn,
+  and never one that was used before. The file is never overwritten: if the script stops after
+  the upload, run it again with the next number.
+- **After a lost connection, look into the release list before running the script again:**
+  the release may already be there.
+- Add the row the script prints to `docs/RELEASES.md`.
 
 `scripts/ota-release.sh` also refuses journal-adjacent changes since the target
 APK's build commit unless acknowledged (rule 4 below).
@@ -324,11 +348,11 @@ handled, by the previous bundle and by the APK's builtin.
    refuses journal-adjacent file changes since the base unless
    `OTA_JOURNAL_CHANGE_ACK=1`. Once such a change exists since the APK base, every
    later OTA on that versionCode needs the ack again (expected: re-read the list).
-5. Today a journal-adjacent OTA reaches every tablet on that versionCode at once
-   (staged rollout is not built yet). Prefer shipping it by APK; if it must be an
-   OTA, confirm 0 pending sales first and watch the first tablets to update.
-   `/ota/check` logs `device_id`/`custom_id`; the Cloud Run access log carries the
-   caller IP for the same request, so the two can be joined.
+5. A journal-adjacent OTA reaches the pilot outlet first; opening it reaches every tablet
+   on that versionCode at once. Prefer shipping it by APK; if it must be an OTA, confirm 0
+   pending sales on the pilot tablets first, watch them, and open it only after that.
+   `/ota/check` logs `device_id`/`custom_id` (the outlet id the tablet names); the Cloud Run
+   access log carries the caller IP for the same request, so the two can be joined.
 
 ## Tablet upgrade rules
 

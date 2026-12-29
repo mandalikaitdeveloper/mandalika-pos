@@ -11,6 +11,7 @@
 | 04 | 2026-12-29 | Tablet texts: time left before the offline lock, "Salin log", review entries that close by themselves, receipt numbers can repeat (5.3, 7). | IT Dev |
 | 05 | 2026-12-29 | Own password change in the Backoffice, emails in any letter case (3.8, cases QA-AUTH-01 and QA-AUTH-13). | IT Dev |
 | 06 | 2026-12-30 | A refused sign-in is answered at a fixed time (case QA-AUTH-01). | IT Dev |
+| 07 | 2026-12-30 | Tablet updates: admins only, pilot outlet first, open and withdraw, release list (3, 5.10, 6.6). | IT Dev |
 
 ## Related documents
 

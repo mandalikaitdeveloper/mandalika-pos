@@ -161,9 +161,15 @@ The POS web bundle can be updated without a new APK, using the self-hosted Capgo
 
 - **Publish.** `make ota-release VERSION=x.y.z [TARGET=staging]` builds the bundle from a clean checkout of the tested
   commit, zips it with a pinned Capgo CLI, uploads it to the public GCS bucket, then calls `POST /api/v1/ota/publish`
-  (permission `manage_settings`) with version, URL, checksum, size, the target `nativeVersionCode` and the
-  `commitSha`. The script logs in with the environment's admin account from Secret Manager; the password never touches
+  (admin only) with version, URL, checksum, size, the target `nativeVersionCode`, the `commitSha` and the release
+  type. The server accepts only `https://storage.googleapis.com/<OTA_BUCKET>/pos/android/<build>/<version>.zip`, a
+  64-character SHA-256 and a version that is higher than every release of the build that is not withdrawn and was
+  never used. The script asks `GET /ota/releases` before it builds, and uploads only when the object does not exist. The script logs in with the environment's admin account from Secret Manager; the password never touches
   the command line. The backend stores metadata only (`ota_releases`).
+- **Stages.** A release starts in the pilot: only tablets of the pilot outlet (`ota_settings`) are offered it. An
+  admin opens it for every tablet of the build, or withdraws it, in Backoffice "Pengaturan > Tablet POS". The tablet
+  names its outlet as the updater's `custom_id`; the value is claimed by the tablet and is not an access check.
+  A tablet running a withdrawn version may take a later release with a lower number.
 - **Check.** The plugin calls the public `POST /api/v1/ota/check` (rate limited per IP). `ota.Decide` answers: no
   release; up to date; no update; or an update with URL and checksum. An update is offered only if the release is
   **strictly newer** semver than the device and only to devices on the **same native versionCode** (min-version guard,

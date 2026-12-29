@@ -8,7 +8,7 @@ In short: OTA (over the air) lets the team update the POS web layer on tablets w
 |---|---|---|
 | Capgo updater plugin | `@capgo/capacitor-updater` in `apps/pos` | Checks the server, downloads and installs bundles. Runs in its default `autoUpdate: true` mode |
 | Update address | `plugins.CapacitorUpdater.updateUrl` in `apps/pos/capacitor.config.ts` | Baked into the APK at `cap sync`: `<server>/api/v1/ota/check` for the environment the APK was built for |
-| Server | Backend endpoints `/ota/check` (public) and `/ota/publish` (admin) | Offers the latest release for a device's APK version code. [Part 2, chapter 7](../2-backend-architecture/07-integrations.md) covers it |
+| Server | Backend endpoints `/ota/check` (public) and `/ota/publish` (admin) | Offers the latest release for a device's APK version code and outlet. [Part 2, chapter 7](../2-backend-architecture/07-integrations.md) covers it |
 | Bundle storage | A public Cloud Storage bucket per environment: `mandalika-pos-ota` (production) and `mandalika-pos-ota-staging` | Holds the zip files |
 | Glue code | `apps/pos/src/otaUpdate.ts`, `src/native.ts`, `src/lib/otaUpdateController.ts`, `src/lib/otaApplyGate.ts`, `src/hooks/useOtaUpdate.ts` | The app's own behaviour on top of the plugin |
 | Version report | `apps/pos/src/appVersion.ts` | Reads the bundle version and the APK version code and reports them with the version poll and at sign-in |
@@ -36,6 +36,11 @@ flowchart TD
 
 Figure 1: how a web-layer update reaches a tablet and how an unconfirmed bundle is rolled back.
 
+**Which releases a tablet gets.** A new release is offered to the pilot outlet first. The app therefore names its
+outlet to the updater (`announceOtaOutlet` in `otaUpdate.ts`, driven by `src/hooks/useOtaOutlet.ts`): the signed-in
+outlet, else the outlet the terminal is bound to, and then asks for a check. An app that stays open also asks every
+4 hours (`src/hooks/useOtaPeriodicCheck.ts`).
+
 ## 5.3 Confirming a bundle: `notifyAppReady`
 
 A new bundle must tell the updater that it started. `otaNotifyReady()` in `src/native.ts` calls `CapacitorUpdater.notifyAppReady()`. It is called from the first effect of `App` in `apps/pos/src/App.tsx`.
@@ -54,6 +59,7 @@ Rules for this call:
 Each OTA bundle is registered for exactly one APK version code (`nativeVersionCode`). The server offers a bundle only to a tablet running that APK build (the min-version guard, backend migration 0049). Consequences:
 
 - Bump `versionCode` in `apps/pos/android/app/build.gradle` for every APK build, and never reuse a code. Otherwise a bundle could reach a tablet whose native layer does not match.
+- A release is first offered to the pilot outlet only; an admin opens it for everyone or withdraws it.
 - After a new APK, tablets on the old APK stop receiving new bundles. The Backoffice (Pengaturan, "Tablet POS") lists each tablet's bundle version and APK version code, and flags a tablet on an older APK as "Perlu APK baru".
 - A staging bundle only reaches the staging app, because the staging app has its own app id, address and bucket.
 

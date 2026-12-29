@@ -41,7 +41,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 | `manage_customers` | Kelola Pelanggan | "Pelanggan" screen. The server also requires it (or admin) for the customer list, detail and edit routes; cashiers use the phone-only lookup on the POS. Deleting a customer is admin-only. |
 | `manage_outlets` | Kelola Outlet | Create and edit outlets. A non-admin may edit only an outlet in its coverage. |
 | `manage_promotions` | Kelola Promosi | "Promosi" screen and its writes. |
-| `manage_settings` | Pengaturan | "Pengaturan" screen, OTA publish. |
+| `manage_settings` | Pengaturan | "Pengaturan" screen. |
 | `process_refund` | Proses Refund | Refund and cross-outlet return routes. |
 | `void_any` | Batalkan Transaksi | Void routes in the Backoffice (within the void window) and replacement on the POS. |
 | `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids a sale in the open shift (POS). |

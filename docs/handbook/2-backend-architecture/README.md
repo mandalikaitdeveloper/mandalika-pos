@@ -4,7 +4,7 @@
 |---|---|
 | No. Dokumen | FRM-IT-03 |
 | Judul | Dokumentasi Sistem — Mandalika POS — Part 2: Backend & Architecture |
-| Rev. | 06 |
+| Rev. | 07 |
 | Tanggal Efektif | 2026-12-29 |
 | Disusun oleh | System Analyst, IT Dev |
 | Disetujui oleh | |

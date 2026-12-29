@@ -17,7 +17,7 @@ environments currently hold test data, because the product is pre-launch.
 | Database | Supabase project `mandalika-pos-test` (Singapore), moved from Neon on 2026-11-20 | Own free Supabase project |
 | Database secret | env `DATABASE_URL` reads the secret `DATABASE_URL_SUPABASE` | env `DATABASE_URL` reads the secret `DATABASE_URL_STAGING` |
 | Redis | Upstash | Own Upstash, secret `REDIS_URL_STAGING` |
-| OTA bucket | `gs://mandalika-pos-ota` | `gs://mandalika-pos-ota-staging` |
+| OTA bucket (server setting `OTA_BUCKET`; publishing is refused without it) | `gs://mandalika-pos-ota` | `gs://mandalika-pos-ota-staging` |
 | Scheduler jobs | `erp-relay`, `erp-catalog-pull-incremental`, `erp-catalog-pull-full` | `erp-relay-staging`, `erp-catalog-pull-incremental-staging` |
 | Backoffice | Cloudflare Pages project `mandalika-pos`, production branch `main` | Preview deployments of the same project, branch `staging` only |
 | Browser POS | Cloudflare Pages project name not verified | Pages project `mandalika-kasir-staging`, production branch `staging` |

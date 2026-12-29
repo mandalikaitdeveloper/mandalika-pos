@@ -23,9 +23,16 @@ APK on a test tablet (neither was done as of 2026-12-21).
 - **Release gate:** the script refuses unless the tree is clean, HEAD is pushed, the latest push runs of the
   four required workflows (quality, backend, postgres, browser) are green on that exact commit, and the commit
   is on the target's branch (`staging` for staging, `main` for production). It refuses to republish the
-  version that is already the current release for that versionCode. Staging uses the staging server, bucket `gs://mandalika-pos-ota-staging`, app id
+  version that the server would refuse (used before, or not higher than the releases of that versionCode). Staging uses the staging server, bucket `gs://mandalika-pos-ota-staging`, app id
   `com.mandalika.pos.staging` and builds with the staging variables. Production refuses a server address that
   looks like staging.
+- **Who publishes:** admins only (publish, release list, open, withdraw, pilot outlet). The server takes a file
+  address in its own bucket only, with the build and the version in the path, and a 64-character SHA-256. An
+  uploaded file is never overwritten.
+- **Pilot first:** a new release reaches only the tablets of the pilot outlet. An admin opens it for everyone or
+  withdraws it in the Backoffice (Pengaturan > Tablet POS > Rilis aplikasi). A tablet without an outlet, or with a
+  version that does not send its outlet yet, gets open releases only. A tablet that downloaded a withdrawn release
+  keeps it until a later release, and may then take a lower number.
 - **Journal guard (A35):** the script refuses changes to the offline journal files since the APK's build commit
   unless `OTA_JOURNAL_CHANGE_ACK=1`, and requires that the commit descends from the APK's commit. Rules for
   what may go by OTA are in `RUNBOOK.md` ("Journal rollback-compatibility rule").
@@ -47,7 +54,7 @@ APK on a test tablet (neither was done as of 2026-12-21).
 **QA-OTA-01: publish gate refusals** (BLOCKED; the SA runs, you witness)
 
 1. Ask the SA to try each refusal and show the output: a dirty tree, an unpushed commit, a commit whose CI is
-   not green, a commit not on `staging`, the version that is already current, and (production target only) a
+   not green, a commit not on `staging`, a version that was already released, and (production target only) a
    staging address.
 
 Expected: each is refused with a clear message, and nothing is uploaded.
