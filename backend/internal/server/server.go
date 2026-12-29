@@ -175,6 +175,9 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 		r.Group(func(r chi.Router) {
 			r.Use(mw.RequireAuth(cfg, mw.WithRevocation(pv)))
 			r.Get("/auth/me", ah.Me)
+			// Own password: same per-IP bucket as sign-in. The path has no /auth/ so that clients
+			// refresh an expired access token first.
+			r.With(mw.RateLimit(c, "auth", 10, time.Minute)).Post("/account/password", ah.ChangeOwnPassword)
 
 			// Catalog / reference (any authenticated user; cashier sells).
 			r.Get("/products", h.Products)

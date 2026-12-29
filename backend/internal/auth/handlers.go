@@ -40,6 +40,8 @@ type Handler struct {
 	backend authBackend
 	// reset overrides Store for admin password reset (tests); nil uses Store.
 	reset resetStore
+	// ownPW overrides Store for a user's own password change (tests); nil uses Store.
+	ownPW ownPasswordStore
 	// now overrides time.Now for the reset marker and session times (tests).
 	now func() time.Time
 	// events overrides Store for the login history (tests); see ev().

@@ -345,7 +345,8 @@ func withoutHash(u *User) *User {
 // when non-nil, replaces the permission set. outletIDs is the full coverage (home
 // first) and allOutlets the all-outlets flag; omitted, they keep the values the API
 // shows today. The MERGED state must pass coverage.Validate before anything is
-// written. Passwords are not changed here; admins use ResetPassword.
+// written. Passwords are not changed here; admins use ResetPassword, and a user their own with
+// ChangeOwnPassword.
 // ErrNotFound when the user does not exist.
 func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID, photo *string, perms *[]string, outletIDs *[]string, allOutlets *bool) error {
 	tx, err := s.Pool.Begin(ctx)
@@ -776,4 +777,58 @@ func (s *Store) ResetPassword(ctx context.Context, id, hash string) (ResetResult
 		s.Versions.Publish(pctx, id, newVersion)
 	}
 	return res, nil
+}
+
+// ChangeOwnPassword stores the new hash and ends every session but the one of KeepJTI, in one
+// transaction (users row first, then its token rows, as everywhere). It returns the jtis it revoked.
+// ErrCredentialsChanged when the hash is no longer VerifiedHash, ErrRefreshRejected when KeepJTI is no
+// session of the user; neither writes anything.
+func (s *Store) ChangeOwnPassword(ctx context.Context, in OwnPasswordChange) ([]string, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var newVersion int64
+	err = tx.QueryRow(ctx,
+		`UPDATE users SET password_hash=$1, refresh_revoked_before=now(), perm_version=perm_version+1
+		  WHERE id=$2 AND password_hash=$3 RETURNING perm_version`, in.NewHash, in.UserID, in.VerifiedHash,
+	).Scan(&newVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrCredentialsChanged
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The row may be revoked: a client that refreshed on the way here sends the token it had before.
+	var family string
+	err = tx.QueryRow(ctx,
+		`SELECT COALESCE(family_id, jti) FROM refresh_tokens WHERE jti=$1 AND user_id=$2`, in.KeepJTI, in.UserID,
+	).Scan(&family)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrRefreshRejected
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx,
+		`UPDATE refresh_tokens SET revoked=true, revoked_at=now(), revoke_reason='reset'
+		  WHERE user_id=$1 AND NOT revoked AND COALESCE(family_id, jti) <> $2 RETURNING jti`, in.UserID, family)
+	if err != nil {
+		return nil, err
+	}
+	revoked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if s.Versions != nil {
+		pctx, cancel := publishCtx(ctx)
+		defer cancel()
+		s.Versions.Publish(pctx, in.UserID, newVersion)
+	}
+	return revoked, nil
 }

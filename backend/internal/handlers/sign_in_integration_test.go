@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/handlers"
 )
 
@@ -24,6 +26,10 @@ func TestSignInPostgres(t *testing.T) {
 	t.Run("row left with capitals signs in", g.emailLeftover)
 	t.Run("admin reset takes the email in any case", g.emailAdminReset)
 	t.Run("unknown email takes as long as a wrong password", g.sameWork)
+	t.Run("own password change ends the other sessions", g.ownPasswordSessions)
+	t.Run("own password change with the just rotated token", g.ownPasswordRotated)
+	t.Run("refused own password change writes nothing", g.ownPasswordRefused)
+	t.Run("own password changed meanwhile", g.ownPasswordStale)
 	t.Run("migration lowercases emails without a twin", g.emailMigration)
 }
 
@@ -181,5 +187,117 @@ func (g *auGate) sameWork(t *testing.T) {
 		if got := g.authTime(t, email); got < wrong/2 {
 			t.Errorf("%s took %v, a wrong password %v", name, got, wrong)
 		}
+	}
+}
+
+const siNewPW = "S3cret-si-pass-2"
+
+func (g *auGate) changeOwn(t *testing.T, srv http.Handler, access, current, next, refresh string) (int, string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"currentPassword": current, "newPassword": next, "refresh": refresh})
+	w := g.call(srv, "POST", "/api/v1/account/password", string(body), access, g.nextIP())
+	return w.Code, w.Body.String()
+}
+
+func (g *auGate) me(srv http.Handler, access string) (int, string) {
+	w := g.call(srv, "GET", "/api/v1/auth/me", "", access, g.nextIP())
+	return w.Code, w.Body.String()
+}
+
+// credentials is what a refused change must leave as it is.
+func (g *auGate) credentials(t *testing.T, id string) (s string) {
+	t.Helper()
+	if err := g.pool.QueryRow(g.ctx, `SELECT u.password_hash || ' ' || u.perm_version || ' ' ||
+		(SELECT count(*) FROM refresh_tokens r WHERE r.user_id=u.id AND NOT r.revoked) FROM users u WHERE u.id=$1`, id).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func (g *auGate) ownPasswordSessions(t *testing.T) {
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	_, email := g.newUser("cashier")
+	a, b := g.mustLogin(srv, email), g.mustLogin(srv, email)
+	if code, body := g.changeOwn(t, srv, a.Access, auPW, siNewPW, a.Refresh); code != http.StatusNoContent {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if code, body := g.me(srv, b.Access); code != 401 || !strings.Contains(body, "token revoked") {
+		t.Errorf("other session's access token: %d %s", code, body)
+	}
+	if _, code := g.refresh(srv, b.Refresh); code != 401 {
+		t.Errorf("other session's refresh: %d, want 401", code)
+	}
+	kept, code := g.refresh(srv, a.Refresh)
+	if code != 200 {
+		t.Fatalf("own refresh: %d, want 200", code)
+	}
+	if code, body := g.me(srv, kept.Access); code != 200 {
+		t.Errorf("own new access token: %d %s", code, body)
+	}
+	if _, code := g.login(srv, email, auPW); code != 401 {
+		t.Errorf("old password: %d, want 401", code)
+	}
+	if _, code := g.login(srv, email, siNewPW); code != 200 {
+		t.Errorf("new password: %d, want 200", code)
+	}
+}
+
+func (g *auGate) ownPasswordRotated(t *testing.T) {
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	_, email := g.newUser("manager")
+	first := g.mustLogin(srv, email)
+	second, code := g.refresh(srv, first.Refresh)
+	if code != 200 {
+		t.Fatalf("refresh: %d", code)
+	}
+	// A client that refreshed on the way resends the body it built, with the token just replaced.
+	if code, body := g.changeOwn(t, srv, second.Access, auPW, siNewPW, first.Refresh); code != http.StatusNoContent {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if _, code := g.refresh(srv, second.Refresh); code != 200 {
+		t.Errorf("own refresh: %d, want 200", code)
+	}
+}
+
+func (g *auGate) ownPasswordRefused(t *testing.T) {
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	id, email := g.newUser("cashier")
+	_, otherEmail := g.newUser("cashier")
+	mine, other := g.mustLogin(srv, email), g.mustLogin(srv, otherEmail)
+	g.mustLogin(srv, email)
+	before := g.credentials(t, id)
+	if code, body := g.changeOwn(t, srv, mine.Access, "S3cret-wrong-0", siNewPW, mine.Refresh); code != 422 {
+		t.Errorf("wrong current password: %d %s", code, body)
+	}
+	if code, body := g.changeOwn(t, srv, mine.Access, auPW, siNewPW, other.Refresh); code != 409 {
+		t.Errorf("another user's refresh token: %d %s", code, body)
+	}
+	if after := g.credentials(t, id); after != before {
+		t.Errorf("a refused change wrote: %q -> %q", before, after)
+	}
+}
+
+func (g *auGate) ownPasswordStale(t *testing.T) {
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	id, email := g.newUser("cashier")
+	p := g.mustLogin(srv, email)
+	before := g.credentials(t, id)
+	for name, tc := range map[string]struct {
+		in   auth.OwnPasswordChange
+		want error
+	}{
+		"hash changed meanwhile": {auth.OwnPasswordChange{UserID: id, VerifiedHash: "outdated", NewHash: "x", KeepJTI: g.jti(p.Refresh)}, auth.ErrCredentialsChanged},
+		"session not stored":     {auth.OwnPasswordChange{UserID: id, VerifiedHash: g.hash, NewHash: "x", KeepJTI: "00000000-0000-4000-8f25-0000000000ff"}, auth.ErrRefreshRejected},
+	} {
+		if _, err := g.store.ChangeOwnPassword(g.ctx, tc.in); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+	}
+	if after := g.credentials(t, id); after != before {
+		t.Errorf("a refused change wrote: %q -> %q", before, after)
 	}
 }
