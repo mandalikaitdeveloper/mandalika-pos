@@ -203,7 +203,7 @@ export function startOtaPeriodicCheck(isReachable: () => Promise<boolean>): () =
   const ask = async () => {
     if (!(await isReachable())) return
     const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
-    await CapacitorUpdater.triggerUpdateCheck() // the updater does not start a second download of a version it is fetching
+    await CapacitorUpdater.triggerUpdateCheck() // a version already downloading is not fetched again; another one can download alongside
   }
   const timer = setInterval(() => {
     if (busy) return
