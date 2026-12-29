@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mandalika/pos-backend/internal/handlers"
 )
@@ -21,6 +23,7 @@ func TestSignInPostgres(t *testing.T) {
 	t.Run("same email in another case is refused", g.emailTaken)
 	t.Run("row left with capitals signs in", g.emailLeftover)
 	t.Run("admin reset takes the email in any case", g.emailAdminReset)
+	t.Run("unknown email takes as long as a wrong password", g.sameWork)
 	t.Run("migration lowercases emails without a twin", g.emailMigration)
 }
 
@@ -149,5 +152,34 @@ func (g *auGate) emailAdminReset(t *testing.T) {
 	u, _, err := g.store.Authenticate(g.ctx, "si.boss@example.invalid", "S3cret-si-pass-1")
 	if err != nil || u.ID != id {
 		t.Errorf("sign-in after reset: user %v err %v", u, err)
+	}
+}
+
+// authTime is the median time of five refused sign-ins, after one to warm up.
+func (g *auGate) authTime(t *testing.T, email string) time.Duration {
+	t.Helper()
+	var took []time.Duration
+	for i := range 6 {
+		start := time.Now()
+		if _, _, err := g.store.Authenticate(g.ctx, email, "not-the-password"); err == nil {
+			t.Fatalf("sign-in as %q succeeded", email)
+		}
+		if i > 0 {
+			took = append(took, time.Since(start))
+		}
+	}
+	slices.Sort(took)
+	return took[len(took)/2]
+}
+
+func (g *auGate) sameWork(t *testing.T) {
+	_, known := g.newUser("cashier")
+	id, unusable := g.newUser("cashier")
+	g.exec(`UPDATE users SET password_hash='!firebase-migrated-no-password' WHERE id=$1`, id)
+	wrong := g.authTime(t, known)
+	for name, email := range map[string]string{"unknown email": "si.nobody@example.invalid", "unusable stored hash": unusable} {
+		if got := g.authTime(t, email); got < wrong/2 {
+			t.Errorf("%s took %v, a wrong password %v", name, got, wrong)
+		}
 	}
 }
