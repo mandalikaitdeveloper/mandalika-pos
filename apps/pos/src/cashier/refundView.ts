@@ -1,15 +1,12 @@
 import type { components } from '@mandalika/api'
 import { MAX_REFUND_REASON_CHARS, canRefund as userCanRefund, isCashMethod, variantLabel } from '@mandalika/types'
 import { formatRupiah } from './pricing'
-import { PAYMENT_LABELS, SPLIT_LABEL, tenderLabel } from '../lib/paymentLabels'
+import { SPLIT_LABEL, tenderLabel } from '../lib/paymentLabels'
 import { SPLIT_METHOD_ID } from './tenderSplit'
 import {
   buildRefundBasis, cacheHasRefunds, isExhausted, pickedUnits, refundAmountFor, remainingAmount, selectionToItems,
   type RefundCache, type RefundItemInput, type Selection,
 } from './refundSelection'
-
-// Re-exported so existing importers (localReceipts, panels) keep their import path.
-export { PAYMENT_LABELS }
 
 type Order = components['schemas']['Order']
 
@@ -287,11 +284,11 @@ export function prepareRefund(i: {
 
 /** "BSD-G0007 · Rp 225.000 · Tunai" from a refund's captured snapshot (plus "2 barang" for a per-line refund);
  *  undefined for items queued before the snapshot existed (they render as before). */
-export function refundDetail(payload: Readonly<Record<string, unknown>> | undefined): string | undefined {
+export function refundDetail(payload: Readonly<Record<string, unknown>> | undefined, methods?: readonly { id: string; label: string }[]): string | undefined {
   if (!payload) return undefined
   const { orderNumber, total, paymentMethod } = payload
   if (typeof orderNumber !== 'string' || orderNumber === '' || typeof total !== 'number' || !Number.isFinite(total)) return undefined
-  const method = typeof paymentMethod === 'string' && paymentMethod !== '' ? (PAYMENT_LABELS[paymentMethod] ?? paymentMethod) : null
+  const method = typeof paymentMethod === 'string' && paymentMethod !== '' ? tenderLabel(paymentMethod, methods) : null
   const units = Array.isArray(payload.items)
     ? (payload.items as { quantity?: unknown }[]).reduce((n, it) => n + (typeof it?.quantity === 'number' ? it.quantity : 0), 0)
     : 0

@@ -25,6 +25,8 @@ interface CustomerProfileSheetProps {
   profile: CustomerProfile | null
   /** This tablet's receipts for the customer: the history when the server cannot answer. */
   localOrders: LocalHistoryOrder[]
+  /** The configured payment methods, to name each purchase. Optional. */
+  paymentMethods?: readonly { id: string; label: string }[]
   loyaltyEnabled: boolean
   /** Live reward count from the cart preview, or null when it is not known (offline, not attached). */
   rewardsCount: number | null
@@ -71,10 +73,10 @@ export function freshCustomer(customer: Customer, profile: { customer: { id: str
 interface HistoryRow { id: string; number: string; at: string; total: number; lines: Line[]; paymentMethod?: string; outletCode?: string }
 
 /** Second line of a purchase card: date, outlet (server only), payment method, and the reward given. */
-function orderMeta(o: HistoryRow): string {
+function orderMeta(o: HistoryRow, methods?: readonly { id: string; label: string }[]): string {
   const gifts = o.lines.filter((l) => l.free).map((l) => l.name)
   return [
-    dateText(o.at), o.outletCode ?? null, o.paymentMethod ? methodDisplayLabel(o.paymentMethod) : null,
+    dateText(o.at), o.outletCode ?? null, o.paymentMethod ? methodDisplayLabel(o.paymentMethod, methods) : null,
     gifts.length > 0 ? `hadiah ${gifts.join(', ')}` : null,
   ].filter((p) => p).join(' · ')
 }
@@ -82,7 +84,7 @@ function orderMeta(o: HistoryRow): string {
 /** W3b Profil Pelanggan (B3, D-25): who they are, what to talk about, what they bought, and a one-tap repeat. Server
  *  data is online-only; without it the sheet shows the local record and this tablet's receipts. */
 export function CustomerProfileSheet({
-  customer, status, profile, localOrders, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
+  customer, status, profile, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
 }: CustomerProfileSheetProps) {
   const server = status === 'ready' && profile !== null
   const tier = server ? profile.customer.tier : customer ? knownTier(customer) : null
@@ -150,7 +152,7 @@ export function CustomerProfileSheet({
                     <div key={o.id} className="surface-card mb-2 flex items-center gap-3 rounded-control px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[0.9375rem] font-bold text-ink-900">{itemsText(o.lines) || o.number}</p>
-                        <p className="truncate text-[0.8125rem] text-ink-500">{orderMeta(o)}</p>
+                        <p className="truncate text-[0.8125rem] text-ink-500">{orderMeta(o, paymentMethods)}</p>
                       </div>
                       <span className="flex-shrink-0 text-[0.9375rem] font-bold text-ink-900 tnum">{formatRupiah(o.total)}</span>
                       <Button variant="ghost" disabled={paid.length === 0} onClick={() => onRepeat(o.lines)} aria-label={`Ulangi ${o.number}`} className="flex-shrink-0 bg-paper-1!">Ulangi</Button>

@@ -60,13 +60,14 @@ export { STUCK_RETRY_MESSAGE }
 
 /** Parked items (needs review) and, separately, still-retrying items that keep failing. */
 function attention(engine: SyncEngine): { review: FailedItem[]; stuck: FailedItem[] } {
+  const methods = engine.getSnapshot().appSettings?.paymentMethods
   const review: FailedItem[] = engine.reviewItems().map((r) => ({
     idempotencyKey: r.idempotencyKey,
     type: r.type,
     clientCreatedAt: r.clientCreatedAt,
     reviewCode: r.reviewCode,
     lastError: r.reviewReason ?? r.lastError,
-    detail: r.type === 'refund' ? refundDetail(r.payload) : r.type === 'void' ? voidDetail(r.payload) : undefined,
+    detail: r.type === 'refund' ? refundDetail(r.payload, methods) : r.type === 'void' ? voidDetail(r.payload) : undefined,
     reported: engine.isReviewReported(r.idempotencyKey),
     ownedBy:
       r.ownerUserId && r.ownerUserId !== authStore.userId

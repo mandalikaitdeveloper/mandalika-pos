@@ -73,6 +73,14 @@ export function currentAppVersion(): AppVersionInfo | null {
   return resolved
 }
 
+/** The version as the drawer shows it, e.g. "Versi 2.32.0 · APK 14"; null when nothing is known. */
+export function appVersionLine(info: AppVersionInfo | null): string | null {
+  if (!info) return null
+  const bundle = info.appVersion === 'builtin' ? 'bawaan' : info.appVersion
+  const parts = [bundle ? `Versi ${bundle}` : '', info.nativeVersionCode ? `APK ${info.nativeVersionCode}` : '']
+  return parts.filter(Boolean).join(' · ') || null
+}
+
 export function resetAppVersionForTests(): void {
   memo = null
   resolved = null

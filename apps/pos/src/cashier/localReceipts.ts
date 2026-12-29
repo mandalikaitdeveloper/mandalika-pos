@@ -1,7 +1,8 @@
 import type { components } from '@mandalika/api'
 import type { ReceiptData } from '@mandalika/printer'
 import type { LocalReceipt } from '@mandalika/sync'
-import { PAYMENT_LABELS, type LocalSaleRef, type PartialGate } from './refundView'
+import type { LocalSaleRef, PartialGate } from './refundView'
+import { tenderLabel } from '../lib/paymentLabels'
 import { receiptFromQuote, type ReceiptSnapshot } from './receiptQuote'
 import { buildRefundBasis, type RefundCache } from './refundSelection'
 import type { CashFlagMethod } from '@mandalika/types'
@@ -28,6 +29,12 @@ export function localBadge(r: Pick<LocalReceipt, 'state' | 'refundQueued' | 'ref
 export function filterLocalReceipts<T extends Pick<LocalReceipt, 'orderNumber'>>(rows: readonly T[], term: string): T[] {
   const t = term.trim().toLowerCase()
   return t === '' ? [...rows] : rows.filter((r) => r.orderNumber.toLowerCase().includes(t))
+}
+
+/** What the list says when it shows nothing: a search without a hit names the number that was looked for. */
+export function emptyReceiptsText(total: number, search: string): string {
+  const term = search.trim()
+  return total > 0 && term !== '' ? `Tidak ada struk dengan nomor "${term}" di tablet ini` : 'Belum ada struk di tablet ini'
 }
 
 export function localSaleRef(r: Pick<LocalReceipt, 'orderUuid' | 'serverOrderId'> & Partial<Pick<LocalReceipt, 'voidQueued' | 'voided'>>): LocalSaleRef {
@@ -108,12 +115,12 @@ export const REFUND_VIA_HISTORY_OFFLINE = 'Refund struk ini lewat Riwayat saat o
 
 /** The slip for a reprint from a local receipt, built from the stored A10 snapshot only. Null when there is
  *  nothing trustworthy to print (no snapshot, or no quoted total). Never touches the outbox. */
-export function reprintReceiptData(r: LocalReceipt, outlet?: ReceiptData['outlet']): ReceiptData | null {
+export function reprintReceiptData(r: LocalReceipt, outlet?: ReceiptData['outlet'], methods?: readonly { id: string; label: string }[]): ReceiptData | null {
   if (!isSnapshot(r.receiptSnapshot) || typeof r.quotedTotal !== 'number') return null
   const data = receiptFromQuote({ quotedTotal: r.quotedTotal, receiptSnapshot: r.receiptSnapshot }, {
     orderRef: r.orderNumber,
     dateTime: new Date(r.capturedAt),
-    paymentLabel: PAYMENT_LABELS[r.paymentMethod] ?? r.paymentMethod,
+    paymentLabel: tenderLabel(r.paymentMethod, methods),
     customerName: null,
     customerPhone: null,
     cashierName: '-',

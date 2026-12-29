@@ -108,3 +108,11 @@ describe('Void replacement receipt', () => {
     expect(h).toContain('+')
   })
 })
+
+describe('receipt payment name', () => {
+  it('uses the configured label of a method', () => {
+    const h = paper(html({}, { paymentMethod: 'bca', methods: [{ id: 'bca', label: 'BCA' }] }))
+    expect(h).toContain('>BCA<')
+    expect(h).not.toContain('>bca<')
+  })
+})

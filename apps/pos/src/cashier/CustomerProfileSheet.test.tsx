@@ -71,3 +71,10 @@ describe('CustomerProfileSheet', () => {
     expect(render({ customer: null })).toBe('')
   })
 })
+
+describe('CustomerProfileSheet payment name', () => {
+  it('uses the configured label of a method', () => {
+    const html = render({ profile: { ...profile, lastOrders: [{ ...profile.lastOrders[0], paymentMethod: 'bca' }] } as never, paymentMethods: [{ id: 'bca', label: 'BCA' }] })
+    expect(html).toContain('· BCA')
+  })
+})

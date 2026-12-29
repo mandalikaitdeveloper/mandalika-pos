@@ -17,7 +17,7 @@ vi.mock('@capgo/capacitor-updater', () => {
   return { CapacitorUpdater: { current: h.current } }
 })
 
-import { APP_VERSION_TIMEOUT_MS, currentAppVersion, readAppVersion, resetAppVersionForTests } from './appVersion'
+import { APP_VERSION_TIMEOUT_MS, appVersionLine, currentAppVersion, readAppVersion, resetAppVersionForTests } from './appVersion'
 
 beforeEach(() => {
   h.native = true
@@ -85,5 +85,15 @@ describe('readAppVersion', () => {
     expect(currentAppVersion()).toEqual({ appVersion: '2.29.0', nativeVersionCode: 14 })
     expect(h.current).toHaveBeenCalledTimes(1)
     expect(h.getInfo).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('appVersionLine', () => {
+  it('names the bundle and the APK, and leaves out what is not known', () => {
+    expect(appVersionLine({ appVersion: '2.32.0', nativeVersionCode: 14 })).toBe('Versi 2.32.0 · APK 14')
+    expect(appVersionLine({ appVersion: 'builtin', nativeVersionCode: 14 })).toBe('Versi bawaan · APK 14')
+    expect(appVersionLine({ appVersion: '2.32.0' })).toBe('Versi 2.32.0')
+    expect(appVersionLine({ nativeVersionCode: 14 })).toBe('APK 14')
+    expect(appVersionLine(null)).toBeNull()
   })
 })

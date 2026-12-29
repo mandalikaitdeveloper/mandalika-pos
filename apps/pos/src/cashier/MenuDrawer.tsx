@@ -38,6 +38,8 @@ interface MenuDrawerProps {
   /** W7-06: the outlet shown under the user's name (W7 mock: "outlet · shift"). Optional: the shift number is not available here. */
   outletName?: string | null
   lastSyncedLabel?: string | null
+  /** This tablet's app version line; absent or null = not shown (web). */
+  appVersion?: string | null
   /** D-6 Pesanan tersimpan: how many carts are parked on this tablet, and the door to them. */
   heldCount: number
   onHeldOrders: () => void
@@ -97,6 +99,7 @@ export const MenuDrawer = memo(function MenuDrawer({
   isSyncing,
   outletName,
   lastSyncedLabel,
+  appVersion,
   heldCount,
   onHeldOrders,
   onHistory,
@@ -190,6 +193,7 @@ export const MenuDrawer = memo(function MenuDrawer({
         <div className="px-4 py-2 border-t border-paper-2 flex-shrink-0">
           <p className="text-[11px] text-ink-500">
             Powered by <span className="font-bold text-ink-700">Mandalika</span>
+            {appVersion ? ` · ${appVersion}` : ''}
             {lastSyncedLabel ? ` · Data terakhir diperbarui: ${lastSyncedLabel}` : ''}
           </p>
         </div>

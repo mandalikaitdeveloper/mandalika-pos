@@ -1,8 +1,9 @@
 import { memo, useMemo, useState } from 'react'
+import { tenderLabel } from '../lib/paymentLabels'
 import type { components } from '@mandalika/api'
 import { formatRupiah } from './pricing'
 import { MAX_REFUND_REASON_CHARS } from '@mandalika/types'
-import { PAYMENT_LABELS, defaultPayoutMethod, isSplitOrder, paidByText, payoutChoices, payoutWarning, refundPartialNote, tenderName, type PayoutMethodCfg } from './refundView'
+import { defaultPayoutMethod, isSplitOrder, paidByText, payoutChoices, payoutWarning, refundPartialNote, tenderName, type PayoutMethodCfg } from './refundView'
 import {
   EMPTY_SELECTION, GIVEAWAY_NOTE, REASON_PRESETS, WHOLE_ONLY_NOTE, buildReason, buildRefundBasis, lineLockReason, pickedUnits,
   refundAmountFor, remainingAmount, selectAll, setLineQty, toggleLine,
@@ -155,7 +156,7 @@ function RefundDialogBody({ order, cache, methods, isProcessing, error, onConfir
   const choices = useMemo(() => payoutChoices(order, methods), [order, methods])
   const payout = split ? (payoutPick ?? defaultPayoutMethod(order, methods) ?? undefined) : undefined
   const warning = split ? payoutWarning(order, payout, amount, methods) : null
-  const method = PAYMENT_LABELS[order.paymentMethod] ?? order.paymentMethod
+  const method = tenderLabel(order.paymentMethod, methods)
   const paidBy = split && (order.tenders?.length ?? 0) > 0 ? paidByText(order, methods) : `${method} ${formatRupiah(order.total)}`
 
   const confirm = () => {

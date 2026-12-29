@@ -31,7 +31,7 @@ describe('CashierScreen passes the receipt layout to every print', () => {
     const sale = src.slice(src.indexOf('const receipt: ReceiptData = receiptFromQuote('), src.indexOf('if (voidDraft) receipt.replacesOrderRef'))
     expect(sale).toContain('outlet: receiptOutlet(snapshot)')
     expect(sale).toContain('points: receiptPoints(')
-    expect(src).toContain('reprintReceiptData(r, receiptOutlet(snapshot))')
+    expect(src).toContain('reprintReceiptData(r, receiptOutlet(snapshot), settings.paymentMethods)')
     const history = src.slice(src.indexOf('const reprintOrder = '), src.indexOf('/** What this tablet saw acknowledged'))
     expect(history).toContain('outlet: receiptOutlet(snapshot)')
     expect(history).not.toContain('points')

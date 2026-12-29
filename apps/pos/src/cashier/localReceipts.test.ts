@@ -156,3 +156,10 @@ describe('localReceiptOrder giveaway without per-line data', () => {
     expect(flag(localReceiptOrder(withGiveaway, undefined, { productId: 'x', variantSize: 'STD' }), 1)).toBeUndefined()
   })
 })
+
+describe('reprint payment name', () => {
+  it('uses the configured label of a method', () => {
+    const d = reprintReceiptData(receipt({ paymentMethod: 'bca' }), undefined, [{ id: 'bca', label: 'BCA' }])!
+    expect(d.paymentLabel).toBe('BCA')
+  })
+})

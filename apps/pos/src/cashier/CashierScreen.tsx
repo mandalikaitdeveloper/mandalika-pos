@@ -105,7 +105,8 @@ import { diagnosticExportMessages, shareFailedSyncDiagnostics } from '../lib/fai
 import { track } from '../lib/activityLog'
 import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import { brand, hasFeature } from '../brand'
-import { PAYMENT_LABELS, tenderLabel } from '../lib/paymentLabels'
+import { tenderLabel } from '../lib/paymentLabels'
+import { appVersionLine, currentAppVersion } from '../appVersion'
 import { cashPredicate, planSaleTender, snapshotTenders } from './tenderSplit'
 import { buildSaleOrderPayload } from './salePayload'
 import { applyLockedTenders, commitVoidDraftSale, voidDraftRefusal, voidDroppedMessage, voidPayable, voidSlipData } from './void/voidCheckout'
@@ -1109,7 +1110,7 @@ export default function CashierScreen() {
       const receipt: ReceiptData = receiptFromQuote(quoteHolder.current!, {
         orderRef: orderNo,
         dateTime: saleAt,
-        paymentLabel: PAYMENT_LABELS[plan.paymentMethod] ?? plan.paymentMethod,
+        paymentLabel: methodLabel(plan.paymentMethod),
         customerName: state.selectedCustomer?.name ?? null,
         customerPhone: state.selectedCustomer?.phone ?? null,
         cashierName: user?.displayName ?? 'Kasir',
@@ -1170,7 +1171,7 @@ export default function CashierScreen() {
   // anything and never goes through the sale gate; the customer is not stored locally, so none is printed.
   const reprintLocal = (r: LocalReceipt) => {
     if (!printer.isPaired) { showToast('Pasangkan printer untuk cetak ulang struk'); return }
-    const receipt = reprintReceiptData(r, receiptOutlet(snapshot))
+    const receipt = reprintReceiptData(r, receiptOutlet(snapshot), settings.paymentMethods)
     if (!receipt) { showToast('Struk ini tidak punya rincian yang bisa dicetak'); return }
     printer
       .print(receipt, settings.receipt, true, receiptLayout)
@@ -1219,7 +1220,7 @@ export default function CashierScreen() {
       discountAmount: o.discountAmount,
       taxAmount: o.taxAmount,
       total: o.total,
-      paymentLabel: PAYMENT_LABELS[o.paymentMethod] ?? o.paymentMethod,
+      paymentLabel: methodLabel(o.paymentMethod),
       ...(orderReceiptTenders(o, settings.paymentMethods) ? { tenders: orderReceiptTenders(o, settings.paymentMethods) } : {}),
       amountPaid: o.amountPaid,
       change: o.change,
@@ -1677,6 +1678,7 @@ export default function CashierScreen() {
         onOpenProfile={hasFeature('customerProfile') ? openProfile : undefined}
       />
       <CustomerProfileSheet
+        paymentMethods={settings.paymentMethods}
         customer={profileCustomer} status={customerProfile.status} profile={customerProfile.profile}
         localOrders={profileCustomer ? localHistoryFor(engine.localReceiptsForCustomer(profileCustomer.id)) : []}
         loyaltyEnabled={loyalty.enabled && hasFeature('loyalty')}
@@ -1750,6 +1752,7 @@ export default function CashierScreen() {
         isOpen={state.isSuccessOpen} orderId={state.lastOrderId} orderNumber={state.lastOrderNumber} items={state.cart} giveaway={giveaway}
         totalRows={receiptRows}
         paymentMethod={successPayment.paymentMethod}
+        methods={settings.paymentMethods}
         amountPaid={successPayment.amountPaid}
         change={successPayment.change}
         tenders={state.isSuccessOpen ? lastReceipt.current?.tenders : undefined}
@@ -1824,6 +1827,7 @@ export default function CashierScreen() {
         lastSyncedLabel={offlineData.lastSyncedAt
           ? new Date(offlineData.lastSyncedAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
           : null}
+        appVersion={appVersionLine(currentAppVersion())}
         heldCount={heldOrders.held.length}
         onHeldOrders={() => heldOrders.setOpen(true)}
         onHistory={() => { setHistoryFocus(null); setShowHistory(true) }}

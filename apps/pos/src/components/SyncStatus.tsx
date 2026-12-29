@@ -5,7 +5,7 @@
  *  - a status card with one explanatory sentence
  *  - items saved on the tablet (count) and items needing review ("Perlu ditinjau"): type, time, detail,
  *    a plain sentence, and the raw error behind "Detail teknis". They are kept, never auto-retried, never deleted
- *  - actions: Kirim sekarang, Perbarui data, Bagikan log
+ *  - actions: Kirim sekarang, Perbarui data, Bagikan/Salin log
  * Selling is never blocked here. Reference data is pulled automatically while the cart is empty and no flow is
  * open (see the engine's auto-pull); "Perbarui data" stays as a fallback.
  */
@@ -13,6 +13,7 @@ import { memo, useState, type ReactNode } from 'react'
 import type { ConnectionState, OfflineCapState, WallState } from '@mandalika/sync'
 import type { FailedItem } from '../hooks/useOfflineData'
 import { chipModel } from '../lib/connectionChip'
+import { diagnosticExportLabel } from '../lib/failedSyncDiagnostics'
 import { queueCountsLine } from '../lib/queueGuard'
 import { OFFLINE_LOCKED_MESSAGE, offlineHours, offlineWarnMessage } from '../lib/offlineCap'
 import { OTA_BLOCK_COPY, type OtaBlockReason } from '../lib/otaApplyGate'
@@ -128,6 +129,8 @@ function explanation(o: {
   stockPending: boolean
   autoUpdate: boolean
   pendingCount: number
+  /** Parked items, also the rows marked as handled. */
+  reviewCount: number
 }): string | null {
   if (o.accountProblem && o.isOnline) return o.accountProblem
   if (!o.isOnline) {
@@ -140,6 +143,7 @@ function explanation(o: {
     return `${OFFLINE_BASE} (${left} jam lagi).`
   }
   if (o.pendingCount > 0) return 'Transaksi tersimpan di tablet dan sedang dikirim.'
+  if (o.reviewCount > 0) return 'Transaksi lain sudah terkirim. Yang perlu ditinjau masih tersimpan di tablet ini.'
   if (o.wallRaised) return o.autoUpdate ? 'Diperbarui otomatis saat keranjang kosong.' : null
   // No promise of an automatic update: the stock pull has its own hourly cap that autoUpdate does not reflect.
   if (o.stockPending) return 'Transaksi terkirim. Stok produk belum diperbarui; tekan Perbarui stok untuk memperbarui sekarang.'
@@ -254,7 +258,7 @@ export const SyncStatus = memo(function SyncStatus({
   const sinceLabel = connection === 'server_problem' ? 'Server bermasalah' : 'Offline'
   const statusTitle = offlineSince && review.length === 0 ? `${sinceLabel} sejak ${offlineSince} · penjualan tetap bisa` : chip.text
   const holdNote = serverHoldUntil > now ? `Server meminta jeda · kirim ulang otomatis ${queuedTimeText(new Date(serverHoldUntil).toISOString(), now)}` : null
-  const note = explanation({ isOnline, connection, cap: offlineCap, accountProblem, wallRaised: updateAvailable, stockPending, autoUpdate, pendingCount })
+  const note = explanation({ isOnline, connection, cap: offlineCap, accountProblem, wallRaised: updateAvailable, stockPending, autoUpdate, pendingCount, reviewCount: review.length })
   const canFlush = pendingCount > 0 && !hasFailed
 
   return (
@@ -390,7 +394,7 @@ export const SyncStatus = memo(function SyncStatus({
               )}
               {hasFailed && (
                 <Button variant="secondary" className="flex-1" onClick={onExportLog}>
-                  Bagikan log
+                  {diagnosticExportLabel()}
                 </Button>
               )}
             </div>

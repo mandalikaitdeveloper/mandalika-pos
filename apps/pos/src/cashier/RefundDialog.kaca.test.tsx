@@ -39,3 +39,13 @@ describe('RefundDialog Kaca header and rows (W4-08, W4-09)', () => {
     expect(html).not.toContain('bisa direfund')
   })
 })
+
+describe('RefundDialog payment name', () => {
+  it('uses the configured label of a method', () => {
+    const html = renderToStaticMarkup(createElement(RefundDialog, {
+      order: { ...order, paymentMethod: 'bca' } as Order, methods: [{ id: 'bca', label: 'BCA' }], isProcessing: false, onConfirm: vi.fn(), onClose: vi.fn(),
+    })).replace(/<!-- -->/g, '')
+    expect(html).toContain('Dibayar lewat BCA.')
+    expect(html).not.toContain('bca')
+  })
+})
