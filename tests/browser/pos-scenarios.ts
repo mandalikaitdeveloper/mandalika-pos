@@ -185,7 +185,7 @@ export const physicalQueue = async (page: ScenarioPage) =>{
  await page.evaluate(()=>{const orig=Storage.prototype.setItem;(window as any).__a01OrigSetItem=orig;Storage.prototype.setItem=function(k:string,v:string){if(k==='mandalika.pos.outbox')throw new DOMException('quota','QuotaExceededError');return orig.call(this,k,v)}});
  await page.getByRole('button',{name:'Bayar',exact:true}).click();await page.getByRole('button',{name:'QRIS',exact:true}).click();
  const confirm=page.getByRole('button',{name:/^Konfirmasi Rp/});await confirm.click();
- await page.getByText(/BELUM tersimpan di perangkat/).first().waitFor();
+ await page.getByText(/Penyimpanan tablet penuh.*Transaksi ini belum tersimpan/).first().waitFor();
  assert(await page.getByRole('heading',{name:'Pembayaran Berhasil'}).count()===0,'no success screen when the write failed');
  assert(await confirm.isEnabled(),'checkout stays open and retryable');
  assert(await outboxLength()===before,'failed write queued nothing');
