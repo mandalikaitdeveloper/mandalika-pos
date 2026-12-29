@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -96,6 +97,10 @@ type Config struct {
 	// host required, no query or fragment, no trailing slash. Never derived from the Host header.
 	PublicLinkBaseURL string
 	publicLinkBad     string
+	// OTABucket is OTA_BUCKET, the public bucket this deployment publishes tablet updates from.
+	// Unset: /ota/check still works and publishing is refused; there is no default on purpose.
+	OTABucket    string
+	otaBucketBad string
 	// ERPIntegrationEnabled is the ERP_INTEGRATION_ENABLED kill switch (true only for
 	// "true"/"1", any case): the catalog pull, stock reads and outbox relay stay off
 	// unless it is set. Default false.
@@ -293,6 +298,21 @@ func parsePublicLinkBase(raw string, prod bool) (base, bad string) {
 	return strings.TrimRight(u.Scheme+"://"+u.Host+u.EscapedPath(), "/"), ""
 }
 
+// productionOTABucket is the live service's bucket; a staging server must not publish from it.
+const productionOTABucket = "mandalika-pos-ota"
+
+var otaBucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$`)
+
+// parseOTABucket reads OTA_BUCKET: blank is allowed, anything else must be a bucket name. bad
+// names the problem ("" when fine).
+func parseOTABucket(raw string) (bucket, bad string) {
+	v := strings.TrimSpace(raw)
+	if v != "" && !otaBucketRe.MatchString(v) {
+		return "", "OTA_BUCKET must be a bucket name (lowercase letters, digits, - and _)"
+	}
+	return v, ""
+}
+
 // parseLegacyUntil parses SYNC_LEGACY_ENVELOPE_UNTIL: blank = unset (zero time),
 // otherwise RFC 3339 or a bare YYYY-MM-DD, which means 00:00 UTC of that day, i.e.
 // 07:00 WIB: write an explicit offset (e.g. 2026-11-01T00:00:00+07:00) for a WIB midnight.
@@ -321,6 +341,7 @@ func Load() *Config {
 	linkBase, linkBad := parsePublicLinkBase(os.Getenv("PUBLIC_LINK_BASE_URL"), strings.EqualFold(envName, "production"))
 	erpEnabled, erpEnabledOK := parseERPEnabled(os.Getenv("ERP_INTEGRATION_ENABLED"))
 	erpPush, erpPushOK := parseERPEnabled(os.Getenv("ERP_OUTLET_PUSH_ENABLED"))
+	otaBucket, otaBucketBad := parseOTABucket(os.Getenv("OTA_BUCKET"))
 	return &Config{
 		DBMaxConns:        dbMaxConns,
 		dbMaxConnsBad:     !dbMaxConnsOK,
@@ -334,6 +355,8 @@ func Load() *Config {
 		publicLinkUnset:   strings.TrimSpace(os.Getenv("PUBLIC_LINK_BASE_URL")) == "",
 		PublicLinkBaseURL: linkBase,
 		publicLinkBad:     linkBad,
+		OTABucket:         otaBucket,
+		otaBucketBad:      otaBucketBad,
 		Port:              getenv("PORT", "8080"),
 		Env:               getenv("ENV", "development"),
 		CORSOrigins:       splitTrim(getenv("CORS_ORIGINS", "http://localhost:5173")),
@@ -429,6 +452,9 @@ func (c *Config) Validate() error {
 	if c.publicLinkBad != "" {
 		return errors.New("invalid config: " + c.publicLinkBad)
 	}
+	if c.otaBucketBad != "" {
+		return errors.New("invalid config: " + c.otaBucketBad)
+	}
 	if c.appEnvBad != "" {
 		return fmt.Errorf("invalid config: APP_ENV must be production or staging (got %q)", c.appEnvBad)
 	}
@@ -437,6 +463,11 @@ func (c *Config) Validate() error {
 		if c.publicLinkUnset || isDefaultLinkHost(c.PublicLinkBaseURL) {
 			return errors.New("invalid config: APP_ENV=staging needs PUBLIC_LINK_BASE_URL set to the staging address (not production's)")
 		}
+		if c.OTABucket == productionOTABucket {
+			return errors.New("invalid config: APP_ENV=staging needs its own OTA_BUCKET (not production's)")
+		}
+	} else if strings.HasSuffix(c.OTABucket, "-staging") {
+		return errors.New("invalid config: OTA_BUCKET names a staging bucket on a production server")
 	}
 	if err := c.validateERP(); err != nil {
 		return err
@@ -448,6 +479,9 @@ func (c *Config) Validate() error {
 	}
 	if !c.IsProd() {
 		return nil
+	}
+	if c.OTABucket == "" {
+		slog.Warn("OTA_BUCKET is unset: /ota/publish refuses until it is set")
 	}
 	var errs []string
 

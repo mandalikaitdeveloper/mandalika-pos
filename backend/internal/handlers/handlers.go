@@ -62,6 +62,8 @@ type Handlers struct {
 	xoLog xoLogFunc
 	// linkBase is the origin of customer receipt links (config PUBLIC_LINK_BASE_URL; empty = default).
 	linkBase string
+	// otaBucket is the bucket tablet updates are published from (config OTA_BUCKET; empty = publishing off).
+	otaBucket string
 	// receiptLogo serves the brand logo of the public receipt page (nil = no logo).
 	receiptLogo *receiptlink.LogoCache
 	// receiptBrandRead replaces Repo.ReceiptBrand for the settings preview (tests only).
@@ -74,6 +76,9 @@ type Handlers struct {
 
 // SetReceiptLinkBase sets the origin the customer receipt/rating links are built on.
 func (h *Handlers) SetReceiptLinkBase(s string) { h.linkBase = s }
+
+// SetOtaBucket sets the bucket a published update's address must be in.
+func (h *Handlers) SetOtaBucket(s string) { h.otaBucket = s }
 
 // SetReceiptLogo sets the brand-logo cache of the public receipt page.
 func (h *Handlers) SetReceiptLogo(c *receiptlink.LogoCache) { h.receiptLogo = c }

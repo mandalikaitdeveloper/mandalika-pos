@@ -121,6 +121,7 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 	h.SetErpIntegrationEnabled(cfg.ERPIntegrationEnabled)
 	h.SetCrossOutletLookupLimit(cfg.XOLookupLimit, cfg.XOLookupWindow)
 	h.SetReceiptLinkBase(cfg.PublicLinkBaseURL)
+	h.SetOtaBucket(cfg.OTABucket)
 	h.SetReceiptLogo(receiptlink.NewLogoCache(cfg.CloudinaryName))
 
 	// Cloud Run reserves /healthz (Google answers 404 before the app sees it), so
