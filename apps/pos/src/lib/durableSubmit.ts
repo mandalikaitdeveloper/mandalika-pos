@@ -45,7 +45,7 @@ function isStorageFull(error: unknown): boolean {
 }
 
 /** Persistent, plain-language copy for a write that did not reach storage; a full storage is named, with what helps. */
-export function notSavedMessage(what: string, error?: unknown): string {
+export function notSavedMessage(what: string, error: unknown): string {
   if (isStorageFull(error)) return `Penyimpanan tablet penuh. Hapus foto atau video, lalu coba lagi. ${what} ini belum tersimpan.`
   return `${what} BELUM tersimpan di perangkat. Coba lagi.`
 }

@@ -27,7 +27,8 @@ describe('the number of a refused sale', () => {
 
   it('is kept for the same sale only and dropped once that sale is queued', () => {
     const gate = screen.slice(screen.indexOf('const outcome = await saleGate.current.run'), screen.indexOf("if (outcome.status === 'busy') return", screen.indexOf('const outcome = await saleGate.current.run')))
-    expect(gate).toContain('refusedNumber.current.again(saleUuid)')
+    expect(gate).toMatch(/const again = refusedNumber\.current\.again\(saleUuid\)\r?\n/)
+    expect(gate).toContain('const reserved = again ? { orderNo: again, error: undefined } : await reserveOrderNo(')
     expect(gate.indexOf('refusedNumber.current.keep(saleUuid, orderNo)')).toBeLessThan(gate.indexOf("engine.enqueue('order'"))
     expect(gate.indexOf('refusedNumber.current.clear()')).toBeGreaterThan(gate.indexOf("engine.enqueue('order'"))
   })

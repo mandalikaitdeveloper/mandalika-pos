@@ -3561,6 +3561,25 @@ func TestVoidPostgres(t *testing.T) {
 				wantBlocked(t, sendItem(cashierTok, closeItem(shift)), shift)
 			}
 		})
+		// A void captured at another outlet than the one that reports it is stored under the outlet of capture.
+		t.Run("captured_at_another_outlet", func(t *testing.T) {
+			for _, c := range []struct {
+				scope  string
+				blocks bool
+			}{{outlet, true}, {outletZ, false}} {
+				shift := openShift()
+				id, _, number := saleIn(shift)
+				reviewKey := keyOf()
+				parked(t, cashierTok, reviewKey, map[string]any{"orderId": id, "orderNumber": number, "originalShiftId": shift})
+				exec(`UPDATE sync_review_items SET captured_outlet_id=$2 WHERE idempotency_key=$1`, reviewKey, outletZ)
+				exec(`INSERT INTO operation_receipts(idempotency_key,op_type,scope,fingerprint,outcome) VALUES($1,'void',$2,'f','{}'::jsonb)`, reviewKey, c.scope)
+				if c.blocks {
+					wantBlocked(t, sendItem(cashierTok, closeItem(shift)), shift)
+				} else {
+					wantClosed(t, sendItem(cashierTok, closeItem(shift)), shift)
+				}
+			}
+		})
 		t.Run("unattributed_matched_through_the_sale", func(t *testing.T) {
 			for _, byUUID := range []bool{false, true} {
 				shift := openShift()
