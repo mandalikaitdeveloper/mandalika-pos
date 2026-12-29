@@ -49,10 +49,12 @@ type Handler struct {
 	now func() time.Time
 	// events overrides Store for the login history (tests); see ev().
 	events loginEventSink
+	// refusedFloor is loginRefusedFloor (NewHandler); 0 answers at once (unit tests).
+	refusedFloor time.Duration
 }
 
 func NewHandler(cfg *config.Config, store *Store, c *cache.Cache) *Handler {
-	return &Handler{Cfg: cfg, Store: store, Cache: c}
+	return &Handler{Cfg: cfg, Store: store, Cache: c, refusedFloor: loginRefusedFloor}
 }
 
 func (h *Handler) be() authBackend {
@@ -185,6 +187,22 @@ const (
 	maxRefreshBody = 16 << 10
 )
 
+// loginRefusedFloor is the least time between a complete sign-in request and its refusal. The work
+// behind a refusal differs a little between a known and an unknown email (the history row and its
+// caps); a refusal that goes out at a fixed time does not show which one it was. It leaves room for
+// several password checks at once: one alone takes about 0.2 s, its database and Redis calls included.
+const loginRefusedFloor = 500 * time.Millisecond
+
+// holdUntil waits until at, or until the client is gone.
+func holdUntil(ctx context.Context, at time.Time) {
+	timer := time.NewTimer(time.Until(at))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+}
+
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginBody)
@@ -197,6 +215,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "invalid body")
 		return
 	}
+	// From here, not from the first byte: a body sent slowly must not use the time up.
+	arrived := time.Now()
 	ctx := r.Context()
 	if limited, refusals := h.loginRateCount(ctx, loginRateKey(clientip.ClientIPBucket(r), req.Email)); limited {
 		h.recordLogin(r, req, loginOutcome{reason: ReasonRateLimited, refusals: refusals})
@@ -219,6 +239,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			o = loginOutcome{reason: ReasonWrongPassword, user: u}
 		}
 		h.recordLogin(r, req, o)
+		holdUntil(ctx, arrived.Add(h.refusedFloor))
 		httpx.Err(w, http.StatusUnauthorized, "invalid email or password")
 		return
 	}

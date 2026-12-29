@@ -296,7 +296,8 @@ sends its device id to an older backend would get "invalid body" and could not s
 
 ## 10. Answer time of a sign-in
 
-An unknown email does the same password work as a wrong password.
+An unknown email does the same password work as a wrong password. A refused sign-in is answered half a second
+after the request arrived, or later when the server is that slow, so the history row does not show in the time.
 
 ## 11. Left to the builder
 
