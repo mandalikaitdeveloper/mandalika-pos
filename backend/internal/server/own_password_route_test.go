@@ -23,6 +23,10 @@ func TestOwnPasswordRouteNeedsSignIn(t *testing.T) {
 		limited = send(router, http.MethodPost, path, tok, body).Code == http.StatusTooManyRequests
 	}
 	if !limited {
-		t.Fatal("no 429 from one address: the route is outside the sign-in limit")
+		t.Fatal("no 429 from one address: the route is not limited")
+	}
+	login := `{"email":"a@example.invalid","password":"longenough1"}`
+	if rec := send(router, http.MethodPost, "/api/v1/auth/login", "", login); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("sign-in from the same address: status %d want 429 body=%s", rec.Code, rec.Body)
 	}
 }
