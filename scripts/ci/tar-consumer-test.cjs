@@ -88,7 +88,9 @@ async function worker(name, dir) {
     const read = name === 'negative-replace'
       ? () => tar.replace({ file, cwd: dir }, ['add.txt'])
       : () => tar.list({ file });
-    await assert.rejects(read, { code: 'TAR_BAD_ARCHIVE' });
+    const before = fs.readFileSync(file);
+    await assert.rejects(read, { code: 'TAR_BAD_ARCHIVE', message: /invalid size/ });
+    assert.deepEqual(fs.readFileSync(file), before, 'the refused archive is left as it was');
     return { terminated: true, handling: 'rejected', code: 'TAR_BAD_ARCHIVE' };
   }
   if (name === 'long-path-selection') {
@@ -99,6 +101,8 @@ async function worker(name, dir) {
     await tar.list({ file, onReadEntry: e => listed.push(e.path), onwarn: code => warnings.push(code) }, ['not-present']);
     assert.equal(listed.length, 0);
     assert.deepEqual(warnings, ['TAR_ENTRY_ERROR'], 'read to the end: nothing matches the selection');
+    await tar.list({ file, onReadEntry: e => listed.push(e.path) }, ['a']);
+    assert.deepEqual(listed, [longPath.toString('utf8', 0, longPath.length - 1)], 'the long path itself is found');
     return { pathSegments: 4001, selected: 0, terminated: true };
   }
   if (name === 'small-ratio-limit') {
@@ -113,6 +117,10 @@ async function worker(name, dir) {
     return { inputBytes: input.length, gzipBytes: compressed.length, maxDecompressionRatio: 2, rejected: true };
   }
   throw new Error('Unknown fixture');
+}
+// A case counts only when it reported its result: a promise that never settles ends the child with exit 0.
+function reported(stdout) {
+  try { return typeof JSON.parse(stdout) === 'object'; } catch { return false; }
 }
 async function main() {
   if (option('--worker')) {
@@ -152,7 +160,7 @@ async function main() {
         env: { ...process.env, NODE_OPTIONS: '' }, windowsHide: true,
       });
       const size = bytesUnder(dir);
-      const ok = result.status === 0 && !result.error && size <= limits.fixtureBytes;
+      const ok = result.status === 0 && !result.error && reported(result.stdout) && size <= limits.fixtureBytes;
       passed &&= ok;
       report.cases.push({ name, command: [process.execPath, ...args], cwd: dir, exit: result.status,
         signal: result.signal, error: result.error?.code, status: ok ? 'pass' : 'fail', fixtureBytes: size,
