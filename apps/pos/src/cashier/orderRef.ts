@@ -122,7 +122,7 @@ export function createSaleNumber() {
 }
 
 /** {OUTLET}-{DEV}{SEQ}: DEV is a device code (2+ letters) or the one-character fallback tag. */
-const NUMBER_RE = /^[A-Z0-9]+-([A-Z]{2,}|[A-Z0-9])([0-9]+)$/
+export const NUMBER_RE = /^[A-Z0-9]+-([A-Z]{2,}|[A-Z0-9])([0-9]+)$/
 
 /**
  * Raise every stored counter to the highest number of its device part in `usedOrderNumbers`; never lower one.

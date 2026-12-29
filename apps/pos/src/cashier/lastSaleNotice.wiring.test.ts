@@ -14,7 +14,7 @@ describe('last sale notice wiring', () => {
     expect(hook).toMatch(/if \(outletId && shownOrderId\) getKV\(\)\.set\(lastSaleShownKey\(outletId\), shownOrderId\)/)
   })
 
-  it('keeps the marker back when the toast was not shown', () => {
-    expect(hook).toMatch(/if \(shown !== null\) getKV\(\)\.set/)
+  it('runs the start check with the stored marker and the real toast', () => {
+    expect(hook).toContain('sayLastSale(getKV(), outletId, receipts(), showToast, Date.now())')
   })
 })
