@@ -3,6 +3,7 @@
 | Rev. | Date | Change | By |
 |---|---|---|---|
 | 00 | 2026-12-21 | First issue. Checked against `main` `517044e9`. | System Analyst |
+| 01 | 2026-12-29 | Receipt counter repaired at start, refused writes, banner before the offline lock (3.3, 3.4). | IT Dev |
 
 ## How to add a row
 

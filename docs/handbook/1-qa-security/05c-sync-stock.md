@@ -22,7 +22,7 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
   server bugs) is treated as retryable so that a deploy can fix it.
 - Work budget: the server stops after about 20 seconds per batch and answers the rest as retryable "Ditunda".
 - **Offline cap (A05).** A tablet offline for more than 12 hours locks new sales, refunds and cash in/out
-  until it reconnects. A warning shows from 10 hours. Shift close, shift open and customer create are not
+  until it reconnects. A warning shows from 10 hours; on the main screen it gives the time left. Shift close, shift open and customer create are not
   capped (the drawer must always close). Transfer receive is not capped either; its approval grant expires 12
   hours after it is minted, on the server clock. The server also refuses capped items (sale, refund, void,
   cash flow) it can prove were captured after 12 hours offline (`offline_expired`) and parks them for review. Evidence is a server-signed contact
@@ -30,9 +30,12 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
   own (`backend/internal/sync/offlinecap.go`).
 - The queue chip next to the shift bar shows connection state. Tapping it opens **"Koneksi & antrean"**
   (connection and queue): items saved on the tablet, items in **"Perlu ditinjau"** (needs review), and the
-  actions **"Kirim sekarang"** (send now), **"Perbarui data"** (refresh data) and **"Bagikan log"** (share log).
+  actions **"Kirim sekarang"** (send now), **"Perbarui data"** (refresh data) and **"Bagikan log"** (share log),
+  which reads **"Salin log"** (copy log) on a tablet that has no share window.
 - Items the server refuses appear in the Backoffice **"Tinjauan Sinkron"** (tabs "Terbuka" and "Selesai").
-  A manager with `resolve_sync_review` decides. The nav badge shows the open count.
+  A manager with `resolve_sync_review` decides. The nav badge shows the open count. An entry closes by itself
+  when the same item (same kind, same outlet) arrives after all, with the note "Sudah masuk ke server lewat kirim
+  ulang."; an entry about different contents under one key stays for a person.
 - Reference data (catalog, prices, outlets, settings) is pulled automatically while the cart is empty
   (`/sync/pull`, `/sync/version`).
 
@@ -84,7 +87,8 @@ recap equals the sum of the events.
 
 Expected: the second refund is refused and parked. The tablet shows it under "Perlu ditinjau" with a plain
 sentence and "Detail teknis". The Backoffice "Tinjauan Sinkron" > "Terbuka" shows it with who, when and why.
-A manager resolves it; the item moves to "Selesai". Nothing is deleted by the system.
+A manager resolves it; the item moves to "Selesai". Nothing is deleted by the system. A receipt number can belong
+to more than one sale: compare the time and the amount too.
 
 **QA-SYNC-06: offline cap** (BLOCKED until staging APK)
 

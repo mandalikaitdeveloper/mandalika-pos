@@ -48,6 +48,11 @@ Rules that come from this model:
 | Review check-in | Every 5 minutes (new items within 30 seconds) the engine reports parked items to the server so head office sees them |
 | Optimistic stock | Local counts are adjusted for queued sales and refunds so the next sale sees the effect, then retired when the server acknowledges (`pendingStockDeltas`, `pendingCredits`, `settlingDebits`) |
 
+At start, before anything is sent, the receipt number counter is raised to the highest number in the outbox and the
+receipt archive (`raiseOrderSeqs`), so a stop right after a sale cannot give a number twice. A sale the journal
+refused (for example a full storage) is not saved: the message names the cause when it is known, and trying the same
+sale again keeps its number.
+
 The engine has a flush-only mode. When a terminal is in "mismatch" state, `SyncProvider flushOnly` still sends what is queued, but capture is refused.
 
 ```mermaid
@@ -80,7 +85,7 @@ Figure 1: an offline sale queued, sent when the network returns, acknowledged, a
 | Level | After | Effect |
 |---|---|---|
 | ok | under 10 hours | Normal |
-| warn | 10 hours | Warning chip, sales still allowed |
+| warn | 10 hours | Warning chip and a banner with the time left, sales still allowed |
 | locked | 12 hours (`OFFLINE_CAP_MS`) | Selling is locked until the tablet reaches the server. Queued transactions stay safe |
 
 The connection chip combines two axes: connection (online, offline, warn, locked) and queue (empty, sending, queued, stuck, parked, account problem). The matrix and the wording are in the UX direction plan, section 3.5. The pure logic is in `src/lib/connectionChip.ts`.
