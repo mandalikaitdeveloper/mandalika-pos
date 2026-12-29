@@ -466,14 +466,80 @@ type CashFlowInput struct {
 	// PendingShiftOpenKey (sync only) names the shift_open that had not landed at capture; used
 	// only when ShiftID is empty (migration 0098).
 	PendingShiftOpenKey string
+	// FromTablet is set by sync only; the zero value is the strict rule.
+	FromTablet bool
 }
 
+var (
+	ErrCashFlowAmount  = apperr.New(apperr.Rejected, "Jumlah kas harus lebih dari 0 dan paling banyak Rp 999.999.999.999.")
+	ErrCashFlowType    = apperr.New(apperr.Rejected, "Jenis kas tidak dikenal.")
+	ErrCashFlowNoShift = apperr.New(apperr.Rejected, "Buka shift dulu. Kas masuk/keluar hanya dicatat pada shift yang masih buka.")
+)
+
+// checkCashFlow is the one check of a cash entry, for both routes. An entry from a tablet may still use the two old
+// types; its shift is not checked here, because the cash already moved.
+func checkCashFlow(in CashFlowInput) error {
+	if cents := math.Round(in.Amount * 100); math.IsNaN(cents) || cents < 1 || in.Amount > maxSaleMoney {
+		return ErrCashFlowAmount
+	}
+	switch in.Type {
+	case "in", "out":
+		return nil
+	case "expense", "withdrawal":
+		if in.FromTablet {
+			return nil
+		}
+	}
+	return ErrCashFlowType
+}
+
+// lockOpenShift requires an open shift of the outlet and holds it open until the transaction ends: a close and a
+// direct cash entry wait for each other.
+func lockOpenShift(ctx context.Context, tx pgx.Tx, outletID, shiftID string) error {
+	if shiftID == "" {
+		return ErrCashFlowNoShift
+	}
+	if !isCanonicalUUID(shiftID) {
+		return ErrShiftNotInOutlet
+	}
+	var status string
+	err := tx.QueryRow(ctx, `SELECT status FROM shifts WHERE id=$1 AND outlet_id=$2 FOR SHARE`, shiftID, outletID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrShiftNotInOutlet
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" {
+		return ErrCashFlowNoShift
+	}
+	return nil
+}
+
+// AddCashFlow runs AddCashFlowTx in its own transaction, so the shift stays locked until the entry is saved.
 func (s *OrderService) AddCashFlow(ctx context.Context, in CashFlowInput) (string, error) {
-	return addCashFlow(ctx, s.Pool, in)
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	id, err := s.AddCashFlowTx(ctx, tx, in)
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
 }
 
 // AddCashFlowTx is AddCashFlow inside a caller-owned transaction.
 func (s *OrderService) AddCashFlowTx(ctx context.Context, tx pgx.Tx, in CashFlowInput) (string, error) {
+	if err := checkCashFlow(in); err != nil {
+		return "", err
+	}
+	if !in.FromTablet {
+		if err := lockOpenShift(ctx, tx, in.OutletID, in.ShiftID); err != nil {
+			return "", err
+		}
+	}
 	if in.ShiftID == "" && in.PendingShiftOpenKey != "" {
 		// Shift-less attribution: the advisory lock is the first statement of the transaction.
 		opened, err := ResolvePendingShiftOpen(ctx, tx, in.OutletID, in.PendingShiftOpenKey)

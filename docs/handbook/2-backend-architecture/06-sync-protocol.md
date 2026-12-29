@@ -68,7 +68,7 @@ POS write never waits on the ERP.
 | `refund` | Whole or per-line refund. Needs the refund permission of the authenticated caller, never taken from the payload. |
 | `void` | Cancels a sale ("Batalkan Transaksi"). Own-shift voids and any-sale voids are separate permissions. |
 | `shift_open` / `shift_close` | Opens or closes the outlet's shift. |
-| `cash_flow` | Cash in or out of the drawer. |
+| `cash_flow` | Cash in or out of the drawer: amount above 0, type `in` or `out` (also the old `expense` and `withdrawal`). Accepted on a closed shift and without one; a bad amount or type goes to review. |
 | `customer_create` | Creates a customer captured at the tablet. |
 | `transfer_receive` | Receives an inbound transfer, with the approval grant bound to the receipt. |
 

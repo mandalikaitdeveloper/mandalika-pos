@@ -480,6 +480,7 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 			OutletID: c.OutletID, ShiftID: flowShift, Type: p.Type,
 			Amount: p.Amount, Description: p.Description,
 			CashierID: c.UserID, CashierName: c.DisplayName,
+			FromTablet: true,
 		}
 		if flowShift == "" {
 			in.ShiftID, in.PendingShiftOpenKey = c.EnvelopeShiftID, c.PendingShiftOpenKey

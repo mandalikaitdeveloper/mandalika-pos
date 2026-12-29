@@ -65,12 +65,14 @@ func TestShiftCashPostgres(t *testing.T) {
 	router := chi.NewRouter()
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: secret}))
 	router.Post("/sync/batch", h.SyncBatch)
+	router.Post("/cash-flows", h.CreateCashFlow)
 
 	type result struct {
-		Status  string `json:"status"`
-		OrderID string `json:"orderId"`
-		Code    string `json:"code"`
-		Error   string `json:"error"`
+		Status    string `json:"status"`
+		OrderID   string `json:"orderId"`
+		Code      string `json:"code"`
+		Error     string `json:"error"`
+		Retryable *bool  `json:"retryable"`
 	}
 	send := func(item map[string]any) result {
 		t.Helper()
@@ -465,6 +467,180 @@ func TestShiftCashPostgres(t *testing.T) {
 		commit(closing)
 		if got := snapshot(theirs); !strings.HasPrefix(got, "0|0|0|0|") {
 			t.Fatalf("the other outlet's recap holds foreign money: %s", got)
+		}
+	})
+
+	direct := func(key string, body map[string]any) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Error(err)
+		}
+		r := httptest.NewRequest("POST", "/cash-flows", bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+tok)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	entry := func(shift, kind string, amount float64, note string) map[string]any {
+		return map[string]any{"shiftId": shift, "type": kind, "amount": amount, "description": note}
+	}
+	flows := func(note string) string {
+		return str(`SELECT count(*)::text FROM cash_flows WHERE description=$1`, note)
+	}
+	tabletCash := func(key, shift string, payload map[string]any) map[string]any {
+		env := map[string]any{"v": 1, "outletId": outletA, "userId": cashier, "deviceId": device,
+			"capturedAt": time.Now().UTC().Format(time.RFC3339)}
+		if shift != "" {
+			env["shiftId"], payload["shiftId"] = shift, shift
+		}
+		return map[string]any{"type": "cash_flow", "idempotencyKey": device + ":" + key, "envelope": env, "payload": payload}
+	}
+
+	t.Run("the direct route takes a positive in or out on an open shift only", func(t *testing.T) {
+		closed := openShift(outletA)
+		closeShift(closed)
+		open := openShift(outletA)
+		noAmount := entry(open, "in", 0, "shc-direct-bad")
+		delete(noAmount, "amount")
+		for name, body := range map[string]map[string]any{
+			"zero":         entry(open, "in", 0, "shc-direct-bad"),
+			"negative":     entry(open, "in", -5, "shc-direct-bad"),
+			"no amount":    noAmount,
+			"unknown type": entry(open, "cash_in", 5, "shc-direct-bad"),
+			"old type":     entry(open, "expense", 5, "shc-direct-bad"),
+			"closed shift": entry(closed, "in", 5, "shc-direct-bad"),
+			"no shift":     entry("", "in", 5, "shc-direct-bad"),
+		} {
+			for _, key := range []string{"", "shc-bad-" + name} {
+				if w := direct(key, body); w.Code != 400 {
+					t.Errorf("%s (key %q): %d %s", name, key, w.Code, w.Body.String())
+				}
+			}
+		}
+		if got := flows("shc-direct-bad"); got != "0" {
+			t.Fatalf("refused entries wrote %s rows", got)
+		}
+		for _, kind := range []string{"in", "out"} {
+			if w := direct("", entry(open, kind, 5, "shc-direct-ok")); w.Code != 201 {
+				t.Fatalf("%s: %d %s", kind, w.Code, w.Body.String())
+			}
+		}
+	})
+
+	t.Run("a direct entry sent again after the close gets its first answer", func(t *testing.T) {
+		shift := openShift(outletA)
+		body := entry(shift, "in", 5000, "shc-replay")
+		first := direct("shc-replay", body)
+		if first.Code != 201 {
+			t.Fatalf("first: %d %s", first.Code, first.Body.String())
+		}
+		closeShift(shift)
+		again := direct("shc-replay", body)
+		if again.Code != 201 || again.Body.String() != first.Body.String() || flows("shc-replay") != "1" {
+			t.Fatalf("again: %d %s rows=%s", again.Code, again.Body.String(), flows("shc-replay"))
+		}
+	})
+
+	t.Run("a direct entry waiting on a running close is never saved after it", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, key, rows string
+			status          int
+			commit          bool
+		}{
+			{"committed", "", "0", 400, true},
+			{"committed, keyed", "shc-wait-1", "0", 400, true},
+			{"rolled back", "", "1", 201, false},
+			{"rolled back, keyed", "shc-wait-2", "1", 201, false},
+		} {
+			note := "shc-wait " + tc.name
+			shift := openShift(outletA)
+			closing := begin(t)
+			closeIn(closing, shift)
+			done := make(chan *httptest.ResponseRecorder, 1)
+			body := entry(shift, "in", 5, note)
+			go func() { done <- direct(tc.key, body) }()
+			waitBlocked()
+			if tc.commit {
+				commit(closing)
+			} else if err := closing.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case w := <-done:
+				if w.Code != tc.status || flows(note) != tc.rows {
+					t.Fatalf("%s: %d %s rows=%s", tc.name, w.Code, w.Body.String(), flows(note))
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatalf("%s: the request did not finish", tc.name)
+			}
+		}
+	})
+
+	t.Run("a tablet entry is stored on an open shift, a closed one and without a shift", func(t *testing.T) {
+		closed := openShift(outletA)
+		sell(closed)
+		closeShift(closed)
+		before := snapshot(closed)
+		open := openShift(outletA)
+		for where, shift := range map[string]string{"open": open, "closed": closed, "none": ""} {
+			for _, kind := range []string{"in", "out", "expense", "withdrawal"} {
+				key := "shc-tab-" + where + "-" + kind
+				if r := send(tabletCash(key, shift, map[string]any{"type": kind, "amount": 5000, "description": key})); r.Status != "ok" {
+					t.Fatalf("%s: %+v", key, r)
+				}
+				if got := str(`SELECT COALESCE(shift_id::text,'') FROM cash_flows WHERE description=$1`, key); got != shift {
+					t.Fatalf("%s: shift %q, want %q", key, got, shift)
+				}
+			}
+		}
+		if got := snapshot(closed); got != before {
+			t.Fatalf("recap changed: %s, was %s", got, before)
+		}
+	})
+
+	t.Run("a bad tablet entry goes to review", func(t *testing.T) {
+		shift := openShift(outletA)
+		for name, payload := range map[string]map[string]any{
+			"zero":         {"type": "in", "amount": 0},
+			"negative":     {"type": "out", "amount": -5},
+			"no-amount":    {"type": "in"},
+			"unknown-type": {"type": "cash_in", "amount": 5},
+			"no-type":      {"amount": 5},
+		} {
+			key := "shc-review-" + name
+			payload["description"] = key
+			r := send(tabletCash(key, shift, payload))
+			if r.Status != "error" || r.Code != "rejected" || r.Retryable == nil || *r.Retryable {
+				t.Fatalf("%s: %+v", name, r)
+			}
+			if flows(key) != "0" || str(`SELECT count(*)::text FROM operation_receipts WHERE idempotency_key=$1`, device+":"+key) != "0" {
+				t.Fatalf("%s: left a row or a receipt", name)
+			}
+		}
+	})
+
+	t.Run("an entry stored before the check is still replayed", func(t *testing.T) {
+		item := tabletCash("shc-old-zero", "", map[string]any{"type": "in", "amount": 0, "description": "shc-old-zero"})
+		payload, err := json.Marshal(item["payload"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		if _, _, err := service.RunWithReceipt(ctx, pool, service.ReceiptClaim{Key: device + ":shc-old-zero", OpType: "cash_flow",
+			Scope: outletA, Payload: payload}, func(tx pgx.Tx) (json.RawMessage, error) {
+			if err := tx.QueryRow(ctx, `INSERT INTO cash_flows(outlet_id,type,amount,description) VALUES($1,'in',0,'shc-old-zero') RETURNING id`,
+				outletA).Scan(&id); err != nil {
+				return nil, err
+			}
+			return json.Marshal(map[string]string{"orderId": id})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if r := send(item); r.Status != "ok" || r.OrderID != id || flows("shc-old-zero") != "1" {
+			t.Fatalf("resend: %+v rows=%s", r, flows("shc-old-zero"))
 		}
 	})
 
