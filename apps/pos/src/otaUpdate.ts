@@ -149,6 +149,42 @@ export const watchOtaUpdates: OtaWatch = async (onReady) => {
   }
 }
 
+const BUSY_RETRY_MS = 30_000
+const BUSY_RETRIES = 5
+
+let announced: string | undefined
+let announcement = 0
+
+/**
+ * Tell the updater which outlet this tablet belongs to (none = ''), so the server can offer it that
+ * outlet's releases, and with an outlet ask for a check right away: the check at app start can run before
+ * the outlet is set. The same outlet again does nothing. An older shell keeps the start-up check alone.
+ */
+export async function announceOtaOutlet(outletId: string | null): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return
+  const customId = outletId ?? ''
+  if (customId === announced) return
+  announced = customId
+  const mine = ++announcement // a newer call takes over, retries included
+  try {
+    const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
+    try {
+      await CapacitorUpdater.setCustomId({ customId })
+    } catch (err) {
+      if (mine === announcement) announced = undefined // not set: the next call tries again
+      throw err
+    }
+    if (!customId) return
+    for (let retry = 0; mine === announcement; retry++) {
+      const { status } = await CapacitorUpdater.triggerUpdateCheck()
+      if (status !== 'already_running' || retry === BUSY_RETRIES) return
+      await sleep(BUSY_RETRY_MS)
+    }
+  } catch {
+    /* plugin absent or older shell */
+  }
+}
+
 /** Apply the queued bundle now. Resolves only if the reload did not happen (the WebView is destroyed on success). */
 export async function reloadToApplyOta(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Evt = { bundle: { id: string; version: string } }
 const h = vi.hoisted(() => ({
@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   setMultiDelay: vi.fn(async () => {}),
   cancelDelay: vi.fn(async () => {}),
   set: vi.fn(async () => {}),
+  setCustomId: vi.fn(async (_o: { customId: string }) => {}),
+  triggerUpdateCheck: vi.fn(async () => ({ status: 'queued', queued: true })),
 }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => h.native } }))
 vi.mock('@capgo/capacitor-updater', () => ({
@@ -23,6 +25,8 @@ vi.mock('@capgo/capacitor-updater', () => ({
     setMultiDelay: h.setMultiDelay,
     cancelDelay: h.cancelDelay,
     set: h.set,
+    setCustomId: h.setCustomId,
+    triggerUpdateCheck: h.triggerUpdateCheck,
   },
 }))
 
@@ -124,5 +128,83 @@ describe('OTA glue (C5)', () => {
     expect(h.cancelDelay).not.toHaveBeenCalled()
     expect(h.set).not.toHaveBeenCalled()
     expect(h.setMultiDelay).not.toHaveBeenCalled()
+  })
+})
+
+describe('the tablet names its outlet', () => {
+  beforeEach(() => {
+    vi.resetModules() // the outlet last announced is kept per app run
+    h.setCustomId.mockReset()
+    h.setCustomId.mockResolvedValue(undefined)
+    h.triggerUpdateCheck.mockReset()
+    h.triggerUpdateCheck.mockResolvedValue({ status: 'queued', queued: true })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const busy = { status: 'already_running', queued: false }
+
+  it('sets the outlet first, then asks for a check', async () => {
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    await announceOtaOutlet('o1')
+    expect(h.setCustomId).toHaveBeenCalledWith({ customId: 'o1' })
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+    expect(h.setCustomId.mock.invocationCallOrder[0]).toBeLessThan(h.triggerUpdateCheck.mock.invocationCallOrder[0])
+  })
+  it('does nothing for the same outlet again', async () => {
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    await announceOtaOutlet('o1')
+    await announceOtaOutlet('o1')
+    expect(h.setCustomId).toHaveBeenCalledTimes(1)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+  })
+  it('clears the outlet without asking for a check', async () => {
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    await announceOtaOutlet('o1')
+    h.triggerUpdateCheck.mockClear()
+    await announceOtaOutlet(null)
+    expect(h.setCustomId).toHaveBeenLastCalledWith({ customId: '' })
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+  })
+  it('tries again every 30 seconds while a check is running, 5 times at most', async () => {
+    vi.useFakeTimers()
+    h.triggerUpdateCheck.mockResolvedValue(busy)
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    void announceOtaOutlet('o1')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(h.triggerUpdateCheck).toHaveBeenCalledTimes(6)
+  })
+  it('stops retrying when another outlet is announced', async () => {
+    vi.useFakeTimers()
+    h.triggerUpdateCheck.mockResolvedValue(busy)
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    void announceOtaOutlet('o1')
+    await vi.advanceTimersByTimeAsync(0)
+    await announceOtaOutlet(null)
+    h.triggerUpdateCheck.mockClear()
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+  })
+  it('is silent when the plugin refuses, and tries a refused outlet again', async () => {
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    h.setCustomId.mockRejectedValueOnce(new Error('no plugin'))
+    await expect(announceOtaOutlet('o1')).resolves.toBeUndefined()
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
+    h.triggerUpdateCheck.mockRejectedValue(new Error('older app'))
+    await expect(announceOtaOutlet('o1')).resolves.toBeUndefined()
+    expect(h.setCustomId).toHaveBeenCalledTimes(2)
+  })
+  it('makes no call off-device', async () => {
+    h.native = false
+    const { announceOtaOutlet } = await import('./otaUpdate')
+    await announceOtaOutlet('o1')
+    expect(h.setCustomId).not.toHaveBeenCalled()
+    expect(h.triggerUpdateCheck).not.toHaveBeenCalled()
   })
 })
