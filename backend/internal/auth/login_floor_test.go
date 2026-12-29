@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,24 +40,41 @@ func timedLogin(h *Handler, req *http.Request) (int, time.Duration) {
 	return rec.Code, time.Since(start)
 }
 
-// A known and an unknown email leave different work behind (the history row and its caps). The time
-// of the answer must not show which one it was.
-func TestRefusedSignInAnswersAfterAFixedTime(t *testing.T) {
-	const floor, extra = 400 * time.Millisecond, 200 * time.Millisecond
-	took := map[string]time.Duration{}
-	for name, fb := range map[string]*fakeBackend{"known": wrongPasswordFake(), "unknown": unknownEmailFake()} {
+// refusals signs in with a wrong password and with an unknown email at the same time. Both checks take
+// work, and recording the unknown email takes extra on top. It returns how long the answers took.
+func refusals(t *testing.T, step, work, extra time.Duration) (known, unknown time.Duration) {
+	t.Helper()
+	var wg sync.WaitGroup
+	for fb, took := range map[*fakeBackend]*time.Duration{wrongPasswordFake(): &known, unknownEmailFake(): &unknown} {
 		sink := &slowSink{extra: extra}
 		h := lhHandler(t, fb, &sink.fakeSink)
-		h.events, h.refusedFloor = sink, floor
-		code, d := timedLogin(h, lhReq("203.0.113.40", lhBody("ani@b.com")))
-		if code != http.StatusUnauthorized || d < floor {
-			t.Errorf("%s: %d after %v, want 401 after at least %v", name, code, d, floor)
-		}
-		sink.only(t) // the row is written before the answer goes out
-		took[name] = d
+		h.backend, h.events, h.refusedFloor = &slowBackend{fakeBackend: fb, work: work}, sink, step
+		wg.Go(func() {
+			var code int
+			if code, *took = timedLogin(h, lhReq("203.0.113.40", lhBody("ani@b.com"))); code != http.StatusUnauthorized {
+				t.Errorf("status %d, want 401", code)
+			}
+			sink.only(t) // the row is written before the answer goes out
+		})
 	}
-	if diff := (took["unknown"] - took["known"]).Abs(); diff > extra/2 {
-		t.Errorf("known %v, unknown %v: the difference shows", took["known"], took["unknown"])
+	wg.Wait()
+	return known, unknown
+}
+
+// The time of the answer must not show whether the email has an account. Work that takes longer than
+// one step waits for the end of the next one.
+func TestRefusedSignInAnswersAtAFixedTime(t *testing.T) {
+	const step, extra = time.Second, 300 * time.Millisecond
+	for name, tc := range map[string]struct{ work, want time.Duration }{
+		"within one step":  {0, step},
+		"longer than that": {step + step/10, 2 * step},
+	} {
+		t.Run(name, func(t *testing.T) {
+			known, unknown := refusals(t, step, tc.work, extra)
+			if min(known, unknown) < tc.want || (unknown-known).Abs() > extra/2 {
+				t.Errorf("known %v, unknown %v, want both at %v", known, unknown, tc.want)
+			}
+		})
 	}
 }
 
@@ -108,22 +126,6 @@ type slowBackend struct {
 func (b *slowBackend) Authenticate(ctx context.Context, email, password string) (*User, string, error) {
 	time.Sleep(b.work)
 	return b.fakeBackend.Authenticate(ctx, email, password)
-}
-
-// Work that takes longer than one step waits for the end of the next one, so the time still shows nothing.
-func TestRefusedSignInAnswersInFullSteps(t *testing.T) {
-	const step, work, extra = 400 * time.Millisecond, 500 * time.Millisecond, 200 * time.Millisecond
-	took := map[string]time.Duration{}
-	for name, fb := range map[string]*fakeBackend{"known": wrongPasswordFake(), "unknown": unknownEmailFake()} {
-		h := lhHandler(t, fb, &fakeSink{})
-		h.backend, h.events, h.refusedFloor = &slowBackend{fakeBackend: fb, work: work}, &slowSink{extra: extra}, step
-		if _, took[name] = timedLogin(h, lhReq("203.0.113.44", lhBody("ani@b.com"))); took[name] < 2*step {
-			t.Errorf("%s: answered after %v, want at least %v", name, took[name], 2*step)
-		}
-	}
-	if diff := (took["unknown"] - took["known"]).Abs(); diff > extra/2 {
-		t.Errorf("known %v, unknown %v: the difference shows", took["known"], took["unknown"])
-	}
 }
 
 // lateBody hands out its bytes only after a pause, as a client can that sends its body slowly.

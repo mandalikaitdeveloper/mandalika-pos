@@ -121,7 +121,7 @@ func (h *Handler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil || !ok {
-		h.Cache.Incr(ctx, emailKey, loginEmailFailWindow)
+		h.countWrongPassword(ctx, emailKey)
 		slog.Warn("own_password_change_refused", "user", uid, "ip", ip)
 		httpx.Err(w, http.StatusUnprocessableEntity, "current password is wrong")
 		return

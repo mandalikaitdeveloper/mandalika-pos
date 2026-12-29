@@ -156,7 +156,7 @@ const loginRateLimit = 10
 // true over the limit; refusals is how many attempts over it this one is (1 for
 // the first refused attempt), 0 when not limited.
 func (h *Handler) loginRateCount(ctx context.Context, key string) (limited bool, refusals int64) {
-	n := h.Cache.Incr(ctx, "rl:login:"+key, loginRateWindow)
+	n := h.Cache.Incr(context.WithoutCancel(ctx), "rl:login:"+key, loginRateWindow)
 	if n > loginRateLimit {
 		return true, n - loginRateLimit
 	}
@@ -173,6 +173,12 @@ const (
 
 func loginEmailKey(email string) string {
 	return "rl:login:email:" + emailDigest(email)
+}
+
+// countWrongPassword counts a failure against the account. The request's context may have ended: a
+// client that closes only its sending side ends it and still reads the answer, so it counts all the same.
+func (h *Handler) countWrongPassword(ctx context.Context, emailKey string) {
+	h.Cache.Incr(context.WithoutCancel(ctx), emailKey, loginEmailFailWindow)
 }
 
 // emailCapReached reports whether a failure count has hit the per-account cap.
@@ -234,7 +240,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	u, hash, err := h.be().Authenticate(ctx, normalizeEmail(req.Email), req.Password)
 	if errors.Is(err, ErrNotFound) {
-		h.Cache.Incr(ctx, emailKey, loginEmailFailWindow)
+		h.countWrongPassword(ctx, emailKey)
 		o := loginOutcome{reason: ReasonUnknownEmail}
 		if errors.Is(err, ErrWrongPassword) && u != nil {
 			o = loginOutcome{reason: ReasonWrongPassword, user: u}
