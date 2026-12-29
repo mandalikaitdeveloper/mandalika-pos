@@ -84,22 +84,21 @@ async function worker(name, dir) {
     b.fill(255, 124, 134); b[134] = 254; b[135] = 0; // base-256 -512
     fs.writeFileSync(file, checksum(b));
     fs.writeFileSync(path.join(dir, 'add.txt'), 'x');
-    const warnings = [];
-    try {
-      if (name === 'negative-replace') tar.replace({ file, cwd: dir, sync: true }, ['add.txt']);
-      else tar.list({ file, sync: true, onwarn: code => warnings.push(code) });
-      return { terminated: true, handling: 'completed', warnings };
-    } catch (error) {
-      assert(!(error instanceof RangeError), 'not an uncontrolled stack overflow');
-      return { terminated: true, handling: 'rejected', code: error.code || error.name };
-    }
+    // tar 8 has no `sync` option: without waiting here the case would end before the archive is read.
+    const read = name === 'negative-replace'
+      ? () => tar.replace({ file, cwd: dir }, ['add.txt'])
+      : () => tar.list({ file });
+    await assert.rejects(read, { code: 'TAR_BAD_ARCHIVE' });
+    return { terminated: true, handling: 'rejected', code: 'TAR_BAD_ARCHIVE' };
   }
   if (name === 'long-path-selection') {
     const longPath = Buffer.from('a/'.repeat(4000) + 'leaf\0');
     fs.writeFileSync(file, archive([entry('././@LongLink', longPath, 'L'), entry('placeholder', Buffer.alloc(0))]));
     const listed = [];
-    tar.list({ file, sync: true, onReadEntry: e => listed.push(e.path) }, ['not-present']);
+    const warnings = [];
+    await tar.list({ file, onReadEntry: e => listed.push(e.path), onwarn: code => warnings.push(code) }, ['not-present']);
     assert.equal(listed.length, 0);
+    assert.deepEqual(warnings, ['TAR_ENTRY_ERROR'], 'read to the end: nothing matches the selection');
     return { pathSegments: 4001, selected: 0, terminated: true };
   }
   if (name === 'small-ratio-limit') {
@@ -135,7 +134,7 @@ async function main() {
   // override deliberately leaves Capacitor's declared range. That is accepted ONLY for the exact reviewed
   // parent range below; if Capacitor changes its tar range, this fails until the override is re-reviewed.
   // tar 8 needs Node >= 22 (every workflow pins 22).
-  const EXPECTED_TAR = '8.0.2';
+  const EXPECTED_TAR = '8.1.12';
   const REVIEWED_OUT_OF_RANGE_PARENT = '^7.5.3';
   const inRange = workspaceRequire('semver').satisfies(manifest.version, parent.dependencies.tar);
   report.overrideOutOfParentRange = !inRange;
