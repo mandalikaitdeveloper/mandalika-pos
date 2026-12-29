@@ -16,6 +16,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/handlers"
+	"github.com/mandalika/pos-backend/internal/rules"
 )
 
 // TestSignInPostgres: emails in any letter case, the user's own password change and the
@@ -38,7 +39,47 @@ func TestSignInPostgres(t *testing.T) {
 	t.Run("own password change ends a session without a family", g.ownPasswordNoFamily)
 	t.Run("refused own password change writes nothing", g.ownPasswordRefused)
 	t.Run("own password changed meanwhile", g.ownPasswordStale)
+	t.Run("busy password work answers 503 and counts nothing", g.passwordBusy)
 	t.Run("migration lowercases emails without a twin", g.emailMigration)
+}
+
+// passwordBusy: with every password slot taken nothing is checked, for a known and an unknown
+// email alike, and no failed sign-in is counted.
+func (g *auGate) passwordBusy(t *testing.T) {
+	c, mr := g.miniCache(t)
+	srv := g.router(c)
+	_, adminEmail := g.newUser("admin")
+	admin := g.mustLogin(srv, adminEmail).Access
+	target, email := g.newUser("cashier")
+
+	release := rules.HoldPasswordSlots(50 * time.Millisecond)
+	defer release()
+	refused := func(method, path, body, token string) {
+		t.Helper()
+		w := g.call(srv, method, path, body, token, g.nextIP())
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "5" ||
+			!strings.Contains(w.Body.String(), rules.ErrPasswordBusy.Error()) {
+			t.Errorf("%s %s: %d %s Retry-After=%q, want 503", method, path, w.Code, w.Body.String(), w.Header().Get("Retry-After"))
+		}
+	}
+	for _, typed := range []string{email, "si.nobody@example.invalid"} {
+		body, _ := json.Marshal(map[string]string{"email": typed, "password": "wrong-password"})
+		refused("POST", "/api/v1/auth/login", string(body), "")
+	}
+	for _, key := range mr.Keys() {
+		if strings.HasPrefix(key, "rl:login:email:") {
+			t.Errorf("a failed sign-in was counted: %s", key)
+		}
+	}
+	if code, body := g.siCreate(t, srv, admin, "si.busy@example.invalid"); code != http.StatusServiceUnavailable {
+		t.Errorf("create user: %d %s, want 503", code, body)
+	}
+	refused("PUT", "/api/v1/users/"+target+"/receive-pin", `{"pin":"4321"}`, admin)
+
+	release()
+	if _, code := g.login(srv, email, auPW); code != http.StatusOK {
+		t.Errorf("sign-in after the slots are free: %d, want 200", code)
+	}
 }
 
 // siInsert stores a user row with the email exactly as given.

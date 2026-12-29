@@ -181,7 +181,12 @@ func (h *Handlers) SetUserReceivePin(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "PIN harus 4-8 digit")
 		return
 	}
-	h.mutated(w, r, h.Store.SetReceivePin(r.Context(), id, pin))
+	err := h.Store.SetReceivePin(r.Context(), id, pin)
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		auth.PasswordBusy(w)
+		return
+	}
+	h.mutated(w, r, err)
 }
 
 // validReceivePin: 4-8 ASCII digits (A08; the server used to check only the length).
@@ -200,6 +205,10 @@ func validReceivePin(pin string) bool {
 // writeUserErr answers a user create/update failure: a domain refusal keeps its
 // prefixed text, a database error (e.g. a duplicate email) is sanitised.
 func writeUserErr(w http.ResponseWriter, r *http.Request, prefix string, err error) {
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		auth.PasswordBusy(w)
+		return
+	}
 	// A coverage refusal (apperr.Rejected) is answered 400 with its Indonesian text verbatim.
 	var coded apperr.Coded
 	if errors.As(err, &coded) && coded.ErrorCode() == apperr.Rejected {

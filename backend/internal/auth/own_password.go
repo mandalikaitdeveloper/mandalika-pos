@@ -108,13 +108,22 @@ func (h *Handler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusTooManyRequests, "too many attempts, try later")
 		return
 	}
-	if ok, err := rules.VerifyPassword(req.CurrentPassword, stored); err != nil || !ok {
+	ok, err := rules.VerifyPassword(req.CurrentPassword, stored)
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		PasswordBusy(w)
+		return
+	}
+	if err != nil || !ok {
 		h.Cache.Incr(ctx, emailKey, loginEmailFailWindow)
 		slog.Warn("own_password_change_refused", "user", uid, "ip", ip)
 		httpx.Err(w, http.StatusUnprocessableEntity, "current password is wrong")
 		return
 	}
 	hash, err := rules.HashPassword(req.NewPassword)
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		PasswordBusy(w)
+		return
+	}
 	if err != nil {
 		slog.Error("own_password_change_failed", "stage", "hash", "user", uid)
 		httpx.Err(w, http.StatusInternalServerError, "password change failed")

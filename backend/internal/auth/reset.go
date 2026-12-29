@@ -86,6 +86,10 @@ func (h *Handler) AdminResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, err := rules.HashPassword(req.Password)
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		PasswordBusy(w)
+		return
+	}
 	if err != nil {
 		slog.Error("admin_password_reset_failed", "stage", "hash", "actor", actorID, "target", targetID)
 		httpx.Err(w, http.StatusInternalServerError, "reset failed")

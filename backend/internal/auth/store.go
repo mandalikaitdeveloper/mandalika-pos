@@ -312,20 +312,29 @@ func permissionsOf(ctx context.Context, q querier, uid string) ([]string, error)
 // Authenticate verifies the credentials. It also returns the password hash it
 // verified against so IssueSession can detect a concurrent admin reset.
 // An unknown email does the work of a wrong password, so both take as long.
+// rules.ErrPasswordBusy comes without a user: nothing was checked.
 func (s *Store) Authenticate(ctx context.Context, email, password string) (*User, string, error) {
 	u, err := s.byEmailRow(ctx, email)
 	if errors.Is(err, ErrNotFound) {
 		// The permissions query and one password check, both results dropped.
 		_, _ = permissionsOf(ctx, s.Pool, uuid.Nil.String())
-		rules.SpendPasswordCheck(password)
+		if busy := rules.SpendPasswordCheck(password); busy != nil {
+			return nil, "", busy
+		}
 		return nil, "", err
 	}
 	if err != nil {
 		return nil, "", err
 	}
 	ok, err := rules.VerifyPassword(password, u.passwordHash)
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		return nil, "", err
+	}
 	if err != nil {
-		rules.SpendPasswordCheck(password) // a stored value that is no password hash is refused without hashing
+		// A stored value that is no password hash is refused without hashing.
+		if busy := rules.SpendPasswordCheck(password); busy != nil {
+			return nil, "", busy
+		}
 	}
 	if err != nil || !ok {
 		// A copy without the hash, for the login history only: never issue a session from it.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -26,16 +28,67 @@ const maxParallelHashes = 4
 
 var hashSlots = make(chan struct{}, maxParallelHashes)
 
+// passwordSlotWait is the longest a password check waits for a free slot.
+const passwordSlotWait = 5 * time.Second
+
+// hashSlotWait is passwordSlotWait, shortened only by HoldPasswordSlots.
+var hashSlotWait = passwordSlotWait
+
+// PasswordBusyRetryAfterSeconds is the Retry-After sent with ErrPasswordBusy.
+const PasswordBusyRetryAfterSeconds = 5
+
+// ErrPasswordBusy means no slot became free in time, so nothing was checked. It says nothing about
+// the password: a caller must not count it as a wrong one. Safe to show to the client.
+var ErrPasswordBusy = errors.New("Server sedang sibuk. Coba lagi sebentar.")
+
+// takeHashSlot takes a free slot at once, else waits at most hashSlotWait for one.
+func takeHashSlot() bool {
+	select {
+	case hashSlots <- struct{}{}:
+		return true
+	default:
+	}
+	timer := time.NewTimer(hashSlotWait)
+	defer timer.Stop()
+	select {
+	case hashSlots <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// HoldPasswordSlots takes every slot and shortens the wait to the given one until release is called
+// (calling it again does nothing). Only for tests of what a caller does with ErrPasswordBusy.
+func HoldPasswordSlots(wait time.Duration) (release func()) {
+	for range maxParallelHashes {
+		hashSlots <- struct{}{}
+	}
+	hashSlotWait = wait
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			hashSlotWait = passwordSlotWait
+			for range maxParallelHashes {
+				<-hashSlots
+			}
+		})
+	}
+}
+
 // idKey is argon2.IDKey once a slot is free.
-func idKey(password, salt []byte, t, m uint32, p uint8, n uint32) []byte {
-	hashSlots <- struct{}{}
+func idKey(password, salt []byte, t, m uint32, p uint8, n uint32) ([]byte, error) {
+	if !takeHashSlot() {
+		return nil, ErrPasswordBusy
+	}
 	defer func() { <-hashSlots }()
-	return argon2.IDKey(password, salt, t, m, p, n)
+	return argon2.IDKey(password, salt, t, m, p, n), nil
 }
 
 // SpendPasswordCheck does the work of one password check and drops the result.
-func SpendPasswordCheck(password string) {
-	_ = idKey([]byte(password), make([]byte, argonSaltLen), argonTime, argonMemory, argonThreads, argonKeyLen)
+func SpendPasswordCheck(password string) error {
+	_, err := idKey([]byte(password), make([]byte, argonSaltLen), argonTime, argonMemory, argonThreads, argonKeyLen)
+	return err
 }
 
 func HashPassword(password string) (string, error) {
@@ -43,7 +96,10 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	hash := idKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	hash, err := idKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	if err != nil {
+		return "", err
+	}
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -76,7 +132,10 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if err != nil {
 		return false, errBadHash
 	}
-	got := idKey([]byte(password), salt, t, mem, p, uint32(len(want)))
+	got, err := idKey([]byte(password), salt, t, mem, p, uint32(len(want)))
+	if err != nil {
+		return false, err
+	}
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 

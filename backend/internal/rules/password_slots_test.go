@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -25,7 +26,7 @@ func TestPasswordChecksWaitForAFreeSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, work := range map[string]func(){
-		"spend":  func() { SpendPasswordCheck("some password") },
+		"spend":  func() { _ = SpendPasswordCheck("some password") },
 		"hash":   func() { _, _ = HashPassword("some password") },
 		"verify": func() { _, _ = VerifyPassword("some password", hash) },
 	} {
@@ -89,5 +90,48 @@ func TestPasswordSlotIsFreedAfterAPanic(t *testing.T) {
 			<-hashSlots
 		}
 		t.Fatal("a slot was not freed after a panic")
+	}
+}
+
+func TestPasswordWorkGivesUpWhenNoSlotFrees(t *testing.T) {
+	// Made before the slots are taken: hashing needs one.
+	hash, err := HashPassword("some password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wait = 100 * time.Millisecond
+	release := HoldPasswordSlots(wait)
+	defer release()
+	for name, work := range map[string]func() error{
+		"spend": func() error { return SpendPasswordCheck("some password") },
+		"hash": func() error {
+			_, err := HashPassword("some password")
+			return err
+		},
+		"verify": func() error {
+			ok, err := VerifyPassword("some password", hash)
+			if ok {
+				t.Error("a password was accepted without being checked")
+			}
+			return err
+		},
+	} {
+		start := time.Now()
+		if err := work(); !errors.Is(err, ErrPasswordBusy) {
+			t.Errorf("%s: err = %v, want ErrPasswordBusy", name, err)
+		}
+		if waited := time.Since(start); waited < wait {
+			t.Errorf("%s gave up after %v, want at least %v", name, waited, wait)
+		}
+	}
+	release()
+	if n := len(hashSlots); n != 0 {
+		t.Errorf("slots still taken after release = %d, want 0", n)
+	}
+	if hashSlotWait != passwordSlotWait {
+		t.Errorf("wait after release = %v, want %v", hashSlotWait, passwordSlotWait)
+	}
+	if ok, err := VerifyPassword("some password", hash); err != nil || !ok {
+		t.Errorf("verify after release: ok=%v err=%v", ok, err)
 	}
 }

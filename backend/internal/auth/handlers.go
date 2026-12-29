@@ -20,6 +20,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/clientip"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/rules"
 )
 
 // authBackend is the Postgres surface the handlers need (faked in tests).
@@ -217,6 +218,13 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		h.recordLogin(r, req, o)
 		httpx.Err(w, http.StatusUnauthorized, "invalid email or password")
+		return
+	}
+	if errors.Is(err, rules.ErrPasswordBusy) {
+		// Nothing was checked, so no failed attempt is counted.
+		slog.Warn("login_password_check_busy")
+		h.recordLogin(r, req, loginOutcome{reason: ReasonServerError})
+		PasswordBusy(w)
 		return
 	}
 	if err != nil {

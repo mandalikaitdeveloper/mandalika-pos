@@ -9417,6 +9417,16 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description the server is too busy to check or store a password; nothing was done, retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     refresh: {
@@ -9564,6 +9574,16 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description the server is too busy to check or store a password; nothing was done, retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     me: {
@@ -9611,6 +9631,16 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description the server is too busy to check or store a password; nothing was done, retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listUsers: {
@@ -9660,6 +9690,16 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+            /** @description the server is too busy to check or store a password; nothing was done, retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getUser: {
@@ -16369,7 +16409,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReceiveApprovalLocked"];
                 };
             };
-            /** @description lock wait timed out or the database is busy; nothing was verified, retry after Retry-After */
+            /** @description lock wait timed out, or the database or the PIN check is busy; nothing was verified or counted, retry after Retry-After */
             503: {
                 headers: {
                     "Retry-After"?: number;
@@ -16532,6 +16572,16 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description the server is too busy to check or store a password; nothing was done, retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     clearUserReceivePinLockout: {
@@ -16607,6 +16657,16 @@ export interface operations {
                     "application/json": {
                         ok?: boolean;
                     };
+                };
+            };
+            /** @description the server is too busy to check or store a password; nothing was done, retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

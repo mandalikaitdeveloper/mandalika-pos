@@ -704,6 +704,29 @@ func TestReceiveApprovalPostgres(t *testing.T) {
 
 	// Keep this LAST: it clears every receive PIN of the fixture. The gate migrates a fresh
 	// database, so the file is executed here against rows that do carry a PIN.
+	t.Run("busy-password-work-counts-and-writes-nothing", func(t *testing.T) {
+		resetLocks(t)
+		tid := newTransfer(t)
+		rows := func() (int, int) {
+			return count(t, `SELECT count(*) FROM receive_pin_lockouts`), count(t, `SELECT count(*) FROM receive_pin_attempts`)
+		}
+		locks, tries := rows()
+		release := rules.HoldPasswordSlots(50 * time.Millisecond)
+		defer release()
+		// A wrong PIN, for an approver who may approve and for one who may not.
+		for _, approver := range []string{adminU, noPinU} {
+			code, hdr, body := call("POST", "/sync/transfer-receive-approvals", tokCashA, mintBody(tid, nextKey(), approver, "0000", 3, ""))
+			if code != 503 || hdr.Get("Retry-After") != "5" || !strings.Contains(body, rules.ErrPasswordBusy.Error()) {
+				t.Fatalf("mint while busy: %d %s Retry-After=%q, want 503", code, body, hdr.Get("Retry-After"))
+			}
+		}
+		if l, a := rows(); l != locks || a != tries {
+			t.Fatalf("lockout rows %d -> %d, attempt rows %d -> %d, want unchanged", locks, l, tries, a)
+		}
+		release()
+		mintOK(t, tokCashA, tid, nextKey(), adminU, 3, "")
+	})
+
 	t.Run("migration-0063-wipes-every-receive-pin", func(t *testing.T) {
 		if n := count(t, `SELECT count(*) FROM users WHERE receive_pin_hash IS NOT NULL`); n == 0 {
 			t.Fatal("fixture should still hold PINs")
