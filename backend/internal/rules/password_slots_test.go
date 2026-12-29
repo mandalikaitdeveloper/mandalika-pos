@@ -19,22 +19,42 @@ func fillHashSlots(t *testing.T) {
 }
 
 func TestPasswordChecksWaitForAFreeSlot(t *testing.T) {
-	fillHashSlots(t)
-	done := make(chan struct{})
-	go func() {
-		SpendPasswordCheck("some password")
-		close(done)
-	}()
-	select {
-	case <-done:
-		t.Fatal("a password check ran while every slot was taken")
-	case <-time.After(500 * time.Millisecond):
+	// Made before the slots are taken: hashing needs one.
+	hash, err := HashPassword("some password")
+	if err != nil {
+		t.Fatal(err)
 	}
-	<-hashSlots
-	select {
-	case <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the password check did not run after a slot was freed")
+	for name, work := range map[string]func(){
+		"spend":  func() { SpendPasswordCheck("some password") },
+		"hash":   func() { _, _ = HashPassword("some password") },
+		"verify": func() { _, _ = VerifyPassword("some password", hash) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fillHashSlots(t)
+			done := make(chan struct{})
+			go func() {
+				work()
+				close(done)
+			}()
+			select {
+			case <-done:
+				t.Fatal("password work ran while every slot was taken")
+			case <-time.After(500 * time.Millisecond):
+			}
+			<-hashSlots
+			select {
+			case <-done:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the password work did not run after a slot was freed")
+			}
+		})
+	}
+}
+
+func TestPasswordSlotsBoundTheMemory(t *testing.T) {
+	// argonMemory is in KiB.
+	if got := cap(hashSlots) * argonMemory; got > 256*1024 {
+		t.Errorf("password checks may hold %d KiB at once, want at most 256 MiB", got)
 	}
 }
 

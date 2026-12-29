@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/handlers"
@@ -24,10 +28,14 @@ func TestSignInPostgres(t *testing.T) {
 	t.Run("created with capitals signs in in any case", g.emailCreate)
 	t.Run("same email in another case is refused", g.emailTaken)
 	t.Run("row left with capitals signs in", g.emailLeftover)
+	t.Run("of two rows with capitals the older signs in", g.emailTwoCapitals)
 	t.Run("admin reset takes the email in any case", g.emailAdminReset)
 	t.Run("unknown email takes as long as a wrong password", g.sameWork)
+	t.Run("unknown email reads permissions too", g.samePermissionsQuery)
 	t.Run("own password change ends the other sessions", g.ownPasswordSessions)
 	t.Run("own password change with the just rotated token", g.ownPasswordRotated)
+	t.Run("own password change ends a session known only to Redis", g.ownPasswordRedisOnly)
+	t.Run("own password change ends a session without a family", g.ownPasswordNoFamily)
 	t.Run("refused own password change writes nothing", g.ownPasswordRefused)
 	t.Run("own password changed meanwhile", g.ownPasswordStale)
 	t.Run("migration lowercases emails without a twin", g.emailMigration)
@@ -145,6 +153,18 @@ func (g *auGate) emailLeftover(t *testing.T) {
 	signsInAs("Si.Left@Example.invalid", "00000000-0000-4000-8f25-000000000022")
 }
 
+func (g *auGate) emailTwoCapitals(t *testing.T) {
+	// The older row has the larger id, so the age decides and not the id.
+	const older, newer = "00000000-0000-4000-8f25-000000000029", "00000000-0000-4000-8f25-000000000028"
+	g.siInsert(t, older, "Si.Twin@example.invalid", "cashier")
+	g.siInsert(t, newer, "SI.TWIN@example.invalid", "cashier")
+	g.exec(`UPDATE users SET created_at=now()-interval '1 day' WHERE id=$1`, older)
+	u, _, err := g.store.Authenticate(g.ctx, "si.twin@example.invalid", auPW)
+	if err != nil || u.ID != older {
+		t.Errorf("sign-in: user %v err %v, want %s", u, err, older)
+	}
+}
+
 func (g *auGate) emailAdminReset(t *testing.T) {
 	const id = "00000000-0000-4000-8f25-000000000031"
 	g.siInsert(t, id, "Si.Boss@Example.invalid", "admin")
@@ -158,6 +178,15 @@ func (g *auGate) emailAdminReset(t *testing.T) {
 	u, _, err := g.store.Authenticate(g.ctx, "si.boss@example.invalid", "S3cret-si-pass-1")
 	if err != nil || u.ID != id {
 		t.Errorf("sign-in after reset: user %v err %v", u, err)
+	}
+	// Only an admin's password is reset this way.
+	other, email := g.newUser("manager")
+	before := g.credentials(t, other)
+	if _, err := g.store.ResetPasswordByEmail(g.ctx, email, "S3cret-si-pass-1"); !errors.Is(err, auth.ErrNotFound) {
+		t.Errorf("reset of a manager: err = %v, want %v", err, auth.ErrNotFound)
+	}
+	if after := g.credentials(t, other); after != before {
+		t.Errorf("reset of a manager wrote: %q -> %q", before, after)
 	}
 }
 
@@ -186,6 +215,38 @@ func (g *auGate) sameWork(t *testing.T) {
 	for name, email := range map[string]string{"unknown email": "si.nobody@example.invalid", "unusable stored hash": unusable} {
 		if got := g.authTime(t, email); got < wrong/2 {
 			t.Errorf("%s took %v, a wrong password %v", name, got, wrong)
+		}
+	}
+}
+
+// queryLog records the SQL of every query of a pool.
+type queryLog struct{ sql []string }
+
+func (l *queryLog) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	l.sql = append(l.sql, d.SQL)
+	return ctx
+}
+
+func (l *queryLog) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (g *auGate) samePermissionsQuery(t *testing.T) {
+	log := &queryLog{}
+	cfg := g.pool.Config()
+	cfg.ConnConfig.Tracer = log
+	pool, err := pgxpool.NewWithConfig(g.ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	store := auth.NewStore(pool)
+	_, known := g.newUser("cashier")
+	for name, email := range map[string]string{"wrong password": known, "unknown email": "si.nobody@example.invalid"} {
+		log.sql = nil
+		if _, _, err := store.Authenticate(g.ctx, email, "not-the-password"); err == nil {
+			t.Fatalf("sign-in as %q succeeded", email)
+		}
+		if !slices.ContainsFunc(log.sql, func(q string) bool { return strings.Contains(q, "FROM user_permissions") }) {
+			t.Errorf("%s: no permissions query in %q", name, log.sql)
 		}
 	}
 }
@@ -261,6 +322,50 @@ func (g *auGate) ownPasswordRotated(t *testing.T) {
 	}
 }
 
+func (g *auGate) ownPasswordRedisOnly(t *testing.T) {
+	c, mr := g.miniCache(t)
+	srv := g.router(c)
+	// redisOnly signs in and drops the session row: what is left is the Redis key.
+	redisOnly := func(email string) tokenPair {
+		p := g.mustLogin(srv, email)
+		g.exec(`DELETE FROM refresh_tokens WHERE jti=$1`, g.jti(p.Refresh))
+		if !mr.Exists("refresh:" + g.jti(p.Refresh)) {
+			t.Fatal("the session has no Redis key")
+		}
+		return p
+	}
+	_, email := g.newUser("cashier")
+	_, bystander := g.newUser("cashier")
+	a, b, untouched := g.mustLogin(srv, email), redisOnly(email), redisOnly(bystander)
+	if code, body := g.changeOwn(t, srv, a.Access, auPW, siNewPW, a.Refresh); code != http.StatusNoContent {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if _, code := g.refresh(srv, b.Refresh); code != 401 {
+		t.Errorf("refresh of the Redis-only session: %d, want 401", code)
+	}
+	// Without a password change such a session is still taken over.
+	if _, code := g.refresh(srv, untouched.Refresh); code != 200 {
+		t.Errorf("refresh of another user's Redis-only session: %d, want 200", code)
+	}
+}
+
+func (g *auGate) ownPasswordNoFamily(t *testing.T) {
+	c, _ := g.miniCache(t)
+	srv := g.router(c)
+	id, email := g.newUser("cashier")
+	a, b := g.mustLogin(srv, email), g.mustLogin(srv, email)
+	g.exec(`UPDATE refresh_tokens SET family_id=NULL WHERE user_id=$1`, id)
+	if code, body := g.changeOwn(t, srv, a.Access, auPW, siNewPW, a.Refresh); code != http.StatusNoContent {
+		t.Fatalf("change: %d %s", code, body)
+	}
+	if _, code := g.refresh(srv, b.Refresh); code != 401 {
+		t.Errorf("other session's refresh: %d, want 401", code)
+	}
+	if _, code := g.refresh(srv, a.Refresh); code != 200 {
+		t.Errorf("own refresh: %d, want 200", code)
+	}
+}
+
 func (g *auGate) ownPasswordRefused(t *testing.T) {
 	c, _ := g.miniCache(t)
 	srv := g.router(c)
@@ -285,6 +390,8 @@ func (g *auGate) ownPasswordStale(t *testing.T) {
 	srv := g.router(c)
 	id, email := g.newUser("cashier")
 	p := g.mustLogin(srv, email)
+	_, otherEmail := g.newUser("cashier")
+	other := g.mustLogin(srv, otherEmail)
 	before := g.credentials(t, id)
 	for name, tc := range map[string]struct {
 		in   auth.OwnPasswordChange
@@ -292,6 +399,7 @@ func (g *auGate) ownPasswordStale(t *testing.T) {
 	}{
 		"hash changed meanwhile": {auth.OwnPasswordChange{UserID: id, VerifiedHash: "outdated", NewHash: "x", KeepJTI: g.jti(p.Refresh)}, auth.ErrCredentialsChanged},
 		"session not stored":     {auth.OwnPasswordChange{UserID: id, VerifiedHash: g.hash, NewHash: "x", KeepJTI: "00000000-0000-4000-8f25-0000000000ff"}, auth.ErrRefreshRejected},
+		"another user's session": {auth.OwnPasswordChange{UserID: id, VerifiedHash: g.hash, NewHash: "x", KeepJTI: g.jti(other.Refresh)}, auth.ErrRefreshRejected},
 	} {
 		if _, err := g.store.ChangeOwnPassword(g.ctx, tc.in); !errors.Is(err, tc.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
