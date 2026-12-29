@@ -26,7 +26,7 @@ function actionName(action: ReleaseAction, r: OtaRelease) {
   return action === 'open' ? `${ACTION_LABEL.open}: ${which}` : `${ACTION_LABEL.withdraw} ${which}`
 }
 
-function columns(ask: (a: Asking) => void): Column<OtaRelease>[] {
+function columns(all: OtaRelease[], ask: (a: Asking) => void): Column<OtaRelease>[] {
   return [
     { id: 'version', header: 'Versi', nowrap: true, cell: (r) => <span className="font-semibold">{r.version}</span> },
     { id: 'apk', header: 'APK', align: 'right', cell: (r) => apkText(r.nativeVersionCode) },
@@ -40,7 +40,7 @@ function columns(ask: (a: Asking) => void): Column<OtaRelease>[] {
     { id: 'checksum', header: 'Checksum', nowrap: true, cell: (r) => <span title={r.checksum}>{r.checksum.slice(0, 12)}</span> },
     { id: 'actions', header: 'Aksi', cell: (r) => (
       <div className="flex flex-wrap gap-2">
-        {releaseActions(r.status).map((action) => (
+        {releaseActions(r, all).map((action) => (
           <Button key={action} size="sm" variant="secondary" aria-label={actionName(action, r)}
             onClick={() => ask({ kind: action, release: r })}>{ACTION_LABEL[action]}</Button>
         ))}
@@ -134,7 +134,7 @@ export function OtaReleasesSection() {
       </MessageStrip>}
 
       <DataTable caption="Rilis aplikasi" title="Daftar rilis" titleCount={q.data && releases.length}
-        columns={columns(ask)} rows={releases} rowKey={(r) => r.id} loading={q.loading && !q.data}
+        columns={columns(releases, ask)} rows={releases} rowKey={(r) => r.id} loading={q.loading && !q.data}
         error={q.error && (q.data ? 'Pembaruan gagal. Daftar masih menampilkan data terakhir. ' : 'Gagal memuat rilis aplikasi. ') + q.error}
         onRetry={() => void q.refetch()}
         empty={<p className="p-5 text-center text-ink-700">Belum ada rilis aplikasi. Rilis muncul di sini setelah diterbitkan.</p>}

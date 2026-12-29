@@ -18,11 +18,23 @@ describe('otaReleasesView', () => {
   })
 
   it('offers open and withdraw on a pilot release, withdraw on every other one that is not withdrawn', () => {
-    expect(releaseActions('pilot')).toEqual(['open', 'withdraw'])
-    expect(releaseActions('open')).toEqual(['withdraw'])
-    expect(releaseActions('replaced')).toEqual(['withdraw'])
-    expect(releaseActions('unavailable')).toEqual(['withdraw'])
-    expect(releaseActions('withdrawn')).toEqual([])
+    expect(releaseActions(rel({ status: 'pilot' }), [])).toEqual(['open', 'withdraw'])
+    expect(releaseActions(rel({ status: 'open' }), [])).toEqual(['withdraw'])
+    expect(releaseActions(rel({ status: 'replaced' }), [])).toEqual(['withdraw'])
+    expect(releaseActions(rel({ status: 'unavailable' }), [])).toEqual(['withdraw'])
+    expect(releaseActions(rel({ status: 'withdrawn' }), [])).toEqual([])
+  })
+
+  it('has no withdraw on a second row of a version that is still offered, which would go with it', () => {
+    for (const offered of ['open', 'pilot'] as const) {
+      const all = [rel({ status: offered }), rel({ id: 'r2', status: 'replaced' }), rel({ id: 'r3', status: 'unavailable' })]
+      expect(releaseActions(all[1], all)).toEqual([])
+      expect(releaseActions(all[2], all)).toEqual([])
+      expect(releaseActions(all[0], all)).toContain('withdraw')
+      for (const other of [{ version: '2.33.0' }, { nativeVersionCode: 15 }]) {
+        expect(releaseActions(rel({ id: 'r4', status: 'replaced', ...other }), all)).toEqual(['withdraw'])
+      }
+    }
   })
 
   it('writes the type and the APK build', () => {

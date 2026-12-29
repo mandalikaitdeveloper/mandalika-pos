@@ -10,10 +10,15 @@ export const STATUS = {
 
 export type ReleaseAction = 'open' | 'withdraw'
 
-/** Every release that is not withdrawn can be: a replaced one comes back when a newer one goes. */
-export function releaseActions(status: OtaRelease['status']): ReleaseAction[] {
-  if (status === 'pilot') return ['open', 'withdraw']
-  return status === 'withdrawn' ? [] : ['withdraw']
+/** Every release that is not withdrawn can be: a replaced one comes back when a newer one goes.
+ *  Withdrawing takes every row of the version and APK build along, so another row of one that is
+ *  still offered has no button of its own. */
+export function releaseActions(r: OtaRelease, all: OtaRelease[]): ReleaseAction[] {
+  if (r.status === 'pilot') return ['open', 'withdraw']
+  if (r.status === 'open') return ['withdraw']
+  const offeredToo = all.some((o) => (o.status === 'open' || o.status === 'pilot')
+    && o.version === r.version && o.nativeVersionCode === r.nativeVersionCode)
+  return r.status === 'withdrawn' || offeredToo ? [] : ['withdraw']
 }
 
 export function releaseTypeText(type: string | null): string {
