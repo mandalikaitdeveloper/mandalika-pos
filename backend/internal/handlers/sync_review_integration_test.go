@@ -404,6 +404,15 @@ func TestSyncReviewPostgres(t *testing.T) {
 			{"transfer received at another outlet", "transfer_receive", "devA:k-trf-b", func(k string) {
 				exec(`INSERT INTO transfers(source_outlet_id,dest_outlet_id,status,received_idempotency_key) VALUES($1,$2,'completed',$3)`, outletA, outletB, k)
 			}},
+			{"refund, a transfer received", "refund", "devA:k-refund-trf", func(k string) {
+				exec(`INSERT INTO transfers(source_outlet_id,dest_outlet_id,status,received_idempotency_key) VALUES($1,$2,'completed',$3)`, outletB, outletA, k)
+			}},
+			{"transfer count asked for at another outlet", "transfer_receive", "devA:k-trf-request-b", func(k string) {
+				const other = "00000000-0000-4000-8b00-0000000000c2"
+				exec(`INSERT INTO transfers(id,source_outlet_id,dest_outlet_id,status) VALUES($1,$2,$3,'completed')`, other, outletA, outletB)
+				exec(`INSERT INTO transfer_receive_requests(transfer_id,items,discrepancy_reason,received_via,idempotency_key,requested_by)
+					VALUES($1,'[]','x','pos',$2,$3)`, other, k, cashierA)
+			}},
 		}
 		for _, c := range cases {
 			report(tokA, typed(c.itemType, c.key, "forbidden"))
@@ -481,15 +490,16 @@ func TestSyncReviewPostgres(t *testing.T) {
 		report(tokA, item(key, "key_conflict", `{}`))
 		for _, later := range []string{
 			item(key, "forbidden", `{}`),
+			strings.Replace(item(key, "key_conflict", `{}`), `"denied"`, `"lain"`, 1),
 			`{"idempotencyKey":"devA:conflict-kept","type":"refund","clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`,
 		} {
 			if got := report(tokA, later); len(got) != 0 || closed(key).at != nil {
 				t.Fatalf("closed: %+v", got)
 			}
 		}
-		var code string
-		if err := pool.QueryRow(ctx, `SELECT review_code FROM sync_review_items WHERE idempotency_key=$1`, key).Scan(&code); err != nil || code != "key_conflict" {
-			t.Fatalf("code=%q err=%v", code, err)
+		var code, reason string
+		if err := pool.QueryRow(ctx, `SELECT review_code, review_reason FROM sync_review_items WHERE idempotency_key=$1`, key).Scan(&code, &reason); err != nil || code != "key_conflict" || reason != "denied" {
+			t.Fatalf("code=%q reason=%q err=%v", code, reason, err)
 		}
 	})
 }
