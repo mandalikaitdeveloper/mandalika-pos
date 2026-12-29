@@ -702,8 +702,6 @@ func TestReceiveApprovalPostgres(t *testing.T) {
 		}
 	})
 
-	// Keep this LAST: it clears every receive PIN of the fixture. The gate migrates a fresh
-	// database, so the file is executed here against rows that do carry a PIN.
 	t.Run("busy-password-work-counts-and-writes-nothing", func(t *testing.T) {
 		resetLocks(t)
 		tid := newTransfer(t)
@@ -727,6 +725,8 @@ func TestReceiveApprovalPostgres(t *testing.T) {
 		mintOK(t, tokCashA, tid, nextKey(), adminU, 3, "")
 	})
 
+	// Keep this LAST: it clears every receive PIN of the fixture. The gate migrates a fresh
+	// database, so the file is executed here against rows that do carry a PIN.
 	t.Run("migration-0063-wipes-every-receive-pin", func(t *testing.T) {
 		if n := count(t, `SELECT count(*) FROM users WHERE receive_pin_hash IS NOT NULL`); n == 0 {
 			t.Fatal("fixture should still hold PINs")
