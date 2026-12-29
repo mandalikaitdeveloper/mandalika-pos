@@ -140,6 +140,8 @@ happened. The server verifies it against the authenticated caller and the stored
   attached later when the sender's pending `shift_open` lands (`pending_shift_open_key`, migration 0098).
 - An item with no envelope is a legacy item. Until `SYNC_LEGACY_ENVELOPE_UNTIL` is reached it is accepted with a
   warning; after that date it is refused with a "version too old" message. Its current value: private supplement (ask the SA).
+  Like any item, it never enters another outlet's shift: a shift id of another outlet, or an unknown one, is stored as
+  no shift.
 
 A refused item has no effect and stores no receipt; the tablet shows it on its review screen and head office sees it
 in `sync_review_items`.

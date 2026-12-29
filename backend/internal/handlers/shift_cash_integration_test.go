@@ -409,6 +409,65 @@ func TestShiftCashPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("an item without an envelope never enters another outlet's shift", func(t *testing.T) {
+		mine, theirs := openShift(outletA), openShift(outletB)
+		saleItem := func(key, shift string) map[string]any {
+			return map[string]any{"type": "order", "idempotencyKey": device + ":" + key,
+				"payload": map[string]any{"orderUuid": newID(), "paymentMethod": "cash", "amountPaid": 100000, "shiftId": shift,
+					"items": []map[string]any{{"productId": product, "productName": "SHC product", "variantSize": size,
+						"price": 100000, "quantity": 1, "subtotal": 100000}}}}
+		}
+		cashItem := func(key, shift string) map[string]any {
+			return map[string]any{"type": "cash_flow", "idempotencyKey": device + ":" + key,
+				"payload": map[string]any{"shiftId": shift, "type": "in", "amount": 5000, "description": key}}
+		}
+		stored := func(key string) string {
+			return str(`SELECT outlet_id::text||'|'||COALESCE(shift_id::text,'none') FROM orders WHERE idempotency_key=$1`, device+":"+key)
+		}
+		for key, shift := range map[string]string{"other": theirs, "unknown": newID(), "malformed": "nope"} {
+			item := saleItem("sale-"+key, shift)
+			if r := send(item); r.Status != "ok" {
+				t.Fatalf("sale with %s shift: %+v", key, r)
+			}
+			if got := stored("sale-" + key); got != outletA+"|none" {
+				t.Fatalf("sale with %s shift stored as %s", key, got)
+			}
+			if r := send(item); r.Status != "duplicate" {
+				t.Fatalf("sale with %s shift sent again: %+v", key, r)
+			}
+			if got := str(`SELECT count(*)::text FROM orders WHERE idempotency_key=$1`, device+":sale-"+key); got != "1" {
+				t.Fatalf("sale with %s shift: %s rows", key, got)
+			}
+			if r := send(cashItem("cash-"+key, shift)); r.Status != "ok" {
+				t.Fatalf("cash with %s shift: %+v", key, r)
+			}
+			if got := str(`SELECT outlet_id::text||'|'||COALESCE(shift_id::text,'none') FROM cash_flows WHERE description=$1`,
+				"cash-"+key); got != outletA+"|none" {
+				t.Fatalf("cash with %s shift stored as %s", key, got)
+			}
+		}
+		if r := send(saleItem("own", mine)); r.Status != "ok" || stored("own") != outletA+"|"+mine {
+			t.Fatalf("own shift: %+v stored %s", r, stored("own"))
+		}
+		enveloped := saleItem("enveloped", theirs)
+		enveloped["envelope"] = map[string]any{"v": 1, "outletId": outletA, "userId": cashier, "deviceId": device,
+			"capturedAt": time.Now().UTC().Format(time.RFC3339)}
+		if r := send(enveloped); r.Code != "actor_mismatch" {
+			t.Fatalf("enveloped item with another outlet's shift: %+v", r)
+		}
+		if got := str(`SELECT count(*)::text FROM orders WHERE idempotency_key=$1`, device+":enveloped"); got != "0" {
+			t.Fatalf("refused item wrote %s rows", got)
+		}
+		closing := begin(t)
+		if err := svc.CloseShiftTx(ctx, closing, outletB, theirs, 0, nil); err != nil {
+			t.Fatal(err)
+		}
+		commit(closing)
+		if got := snapshot(theirs); !strings.HasPrefix(got, "0|0|0|0|") {
+			t.Fatalf("the other outlet's recap holds foreign money: %s", got)
+		}
+	})
+
 	t.Run("a late sale on a closed shift is accepted and leaves the recap alone", func(t *testing.T) {
 		shift := openShift(outletA)
 		sell(shift)

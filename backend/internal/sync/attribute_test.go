@@ -211,15 +211,18 @@ func TestPayloadShift(t *testing.T) {
 		{"unknown is dropped", "ghost", "", enveloped, false},
 		{"other outlet refused", "other", "", enveloped, true},
 		{"empty stays empty", "", "", enveloped, false},
-		{"legacy is untouched", "other", "other", BatchItem{}, false},
+		{"without envelope: open keeps", "open", "open", BatchItem{}, false},
+		{"without envelope: closed keeps", "closed", "closed", BatchItem{}, false},
+		{"without envelope: unknown is dropped", "ghost", "", BatchItem{}, false},
+		{"without envelope: other outlet dropped", "other", "", BatchItem{}, false},
 	} {
 		got, err := e.payloadShift(context.Background(), c, tc.it, tc.in)
 		if (err != nil) != tc.refused || got != tc.want {
 			t.Errorf("%s: got %q err %v", tc.name, got, err)
 		}
 	}
-	if lk.shiftQs != 4 {
-		t.Errorf("legacy and empty ids must not query, queries=%d", lk.shiftQs)
+	if lk.shiftQs != 8 {
+		t.Errorf("only empty ids must not query, queries=%d", lk.shiftQs)
 	}
 }
 
@@ -575,8 +578,8 @@ func TestAttributeKeepsAnUnparseableEnvelopeShiftAsSent(t *testing.T) {
 	}
 }
 
-// A payload shift (order, cash_flow) is canonicalised like the envelope one; legacy items stay
-// untouched and an unparseable id reaches the lookup as sent (missing: dropped to no shift).
+// A payload shift (order, cash_flow) is canonicalised like the envelope one, with or without an
+// envelope; an unparseable id reaches the lookup as sent (missing: dropped to no shift).
 func TestPayloadShiftCanonicalises(t *testing.T) {
 	enveloped := BatchItem{Envelope: env(nil)}
 	for name, spelled := range spellings(shA) {
@@ -586,8 +589,8 @@ func TestPayloadShiftCanonicalises(t *testing.T) {
 			t.Fatalf("%s: got %q err %v, want %q", name, got, err, shA)
 		}
 		onlyShift(t, lk, shA)
-		if got, err := e.payloadShift(context.Background(), cashier(), BatchItem{}, spelled); err != nil || got != spelled {
-			t.Fatalf("%s legacy: got %q err %v, want it untouched", name, got, err)
+		if got, err := e.payloadShift(context.Background(), cashier(), BatchItem{}, spelled); err != nil || got != shA {
+			t.Fatalf("%s without envelope: got %q err %v, want %q", name, got, err, shA)
 		}
 	}
 	lk := &fakeLookup{shifts: map[string]shiftState{shA: shiftOpen}}

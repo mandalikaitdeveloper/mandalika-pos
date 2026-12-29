@@ -431,9 +431,9 @@ func TestOperationReceiptsPostgres(t *testing.T) {
 			wantCode(t, one(t, tokenA, "cash_flow", "or-dev:ec-badjson", `{"amount":"not a number"}`), "rejected", false)
 		})
 		t.Run("database-data-error-is-rejected-without-leaking-database-text", func(t *testing.T) {
-			r := one(t, tokenA, "cash_flow", "or-dev:ec-baduuid", `{"shiftId":"not-a-uuid","type":"in","amount":1,"description":"x"}`)
+			r := one(t, tokenA, "cash_flow", "or-dev:ec-baduuid", `{"type":"in","amount":1,"description":"x\u0000"}`)
 			wantCode(t, r, "rejected", false)
-			if strings.Contains(r.Error, "uuid") || strings.Contains(r.Error, "SQLSTATE") {
+			if strings.Contains(r.Error, "UTF8") || strings.Contains(r.Error, "SQLSTATE") {
 				t.Fatalf("database text leaked: %q", r.Error)
 			}
 		})
