@@ -66,6 +66,7 @@ func TestShiftCashPostgres(t *testing.T) {
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: secret}))
 	router.Post("/sync/batch", h.SyncBatch)
 	router.Post("/cash-flows", h.CreateCashFlow)
+	router.Get("/cash-flows", h.CashFlows)
 
 	type result struct {
 		Status    string `json:"status"`
@@ -641,6 +642,67 @@ func TestShiftCashPostgres(t *testing.T) {
 		}
 		if r := send(item); r.Status != "ok" || r.OrderID != id || flows("shc-old-zero") != "1" {
 			t.Fatalf("resend: %+v rows=%s", r, flows("shc-old-zero"))
+		}
+	})
+
+	t.Run("entries without a shift can be listed by outlet and day", func(t *testing.T) {
+		exec(`UPDATE outlets SET timezone='Asia/Makassar' WHERE id=$1`, outletA)
+		shift := openShift(outletA)
+		exec(`DELETE FROM cash_flows`)
+		add := func(outlet, shiftID, note, at string) {
+			exec(`INSERT INTO cash_flows(outlet_id,shift_id,type,amount,description,created_at) VALUES($1,NULLIF($2,'')::uuid,'in',5,$3,$4)`,
+				outlet, shiftID, note, at)
+		}
+		// 23:30 on the 10th and 00:30 on the 11th in Makassar (UTC+8); both are the 10th in Jakarta.
+		add(outletA, "", "shc-late", "2026-03-10T15:30:00Z")
+		add(outletA, "", "shc-early", "2026-03-10T16:30:00Z")
+		add(outletA, shift, "shc-shift", "2026-03-10T15:00:00Z")
+		add(outletB, "", "shc-other", "2026-03-10T15:00:00Z")
+		list := func(query string) (int, string) {
+			t.Helper()
+			r := httptest.NewRequest("GET", "/cash-flows?"+query, nil)
+			r.Header.Set("Authorization", "Bearer "+tok)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			var out struct {
+				Data []struct {
+					Description string `json:"description"`
+				} `json:"data"`
+				Meta struct {
+					Total int `json:"total"`
+				} `json:"meta"`
+			}
+			if w.Code == 200 {
+				if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+					t.Fatal(err)
+				}
+			}
+			notes := []string{}
+			for _, row := range out.Data {
+				notes = append(notes, row.Description)
+			}
+			if out.Meta.Total != len(notes) {
+				t.Fatalf("%s: total %d, rows %v", query, out.Meta.Total, notes)
+			}
+			return w.Code, strings.Join(notes, ",")
+		}
+		for query, want := range map[string]string{
+			"":                   "shc-early,shc-late,shc-shift",
+			"withoutShift=false": "shc-early,shc-late,shc-shift",
+			"withoutShift=true":  "shc-early,shc-late",
+			"withoutShift=true&dateFrom=2026-03-10&dateTo=2026-03-10": "shc-late",
+			"withoutShift=true&dateFrom=2026-03-11":                   "shc-early",
+			"dateTo=2026-03-10":                                       "shc-late,shc-shift",
+			"shiftId=" + shift:                                        "shc-shift",
+		} {
+			if code, got := list(query); code != 200 || got != want {
+				t.Errorf("%q: %d %q, want %q", query, code, got, want)
+			}
+		}
+		for _, bad := range []string{"dateFrom=10-03-2026", "dateTo=2026-02-30", "withoutShift=1"} {
+			if code, _ := list(bad); code != 400 {
+				t.Errorf("%q: %d, want 400", bad, code)
+			}
 		}
 	})
 

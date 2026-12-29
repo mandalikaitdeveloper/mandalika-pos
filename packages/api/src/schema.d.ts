@@ -2247,7 +2247,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List cash flows (outlet-scoped) */
+        /**
+         * List cash flows (outlet-scoped)
+         * @description dateFrom and dateTo compare the day the server received the entry, in the outlet's timezone.
+         */
         get: operations["listCashFlows"];
         put?: never;
         /** Record a cash in/out movement */
@@ -7734,9 +7737,14 @@ export interface components {
             } | null;
         };
         CashFlowRequest: {
+            /** @description the open shift of the outlet */
             shiftId?: string | null;
+            /** @description in or out */
             type: string;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description above 0
+             */
             amount: number;
             description: string;
         };
@@ -14512,6 +14520,12 @@ export interface operations {
                 page?: components["parameters"]["Page"];
                 limit?: components["parameters"]["Limit"];
                 shiftId?: string;
+                /** @description Only entries that belong to no shift. */
+                withoutShift?: boolean;
+                /** @description Inclusive lower bound, a YYYY-MM-DD business day (the day in the outlet's timezone; a shift's sales take the shift's opening date). 400 when unparseable. */
+                dateFrom?: components["parameters"]["WIBDateFrom"];
+                /** @description Inclusive upper bound, a YYYY-MM-DD business day (the day in the outlet's timezone; a shift's sales take the shift's opening date). 400 when unparseable. */
+                dateTo?: components["parameters"]["WIBDateTo"];
             };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */
@@ -14530,6 +14544,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CashFlowListResponse"];
                 };
+            };
+            /** @description invalid date or withoutShift filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -14559,6 +14580,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IdResponse"];
                 };
+            };
+            /** @description amount not above 0 or too large, unknown type, or no open shift of this outlet */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Idempotency-Key reused with a different request, or a conflicting state */
             409: {

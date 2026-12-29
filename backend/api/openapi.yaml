@@ -3676,9 +3676,9 @@ components:
       type: object
       required: [type, amount, description]
       properties:
-        shiftId: { type: string, nullable: true }
-        type: { type: string }
-        amount: { type: number, format: double }
+        shiftId: { type: string, nullable: true, description: the open shift of the outlet }
+        type: { type: string, description: in or out }
+        amount: { type: number, format: double, description: above 0 }
         description: { type: string }
     SyncVersion:
       type: object
@@ -8094,11 +8094,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdResponse' }
+        '400': { description: "amount not above 0 or too large, unknown type, or no open shift of this outlet" }
         '409': { description: "Idempotency-Key reused with a different request, or a conflicting state" }
     get:
       operationId: listCashFlows
       tags: [sales]
       summary: List cash flows (outlet-scoped)
+      description: dateFrom and dateTo compare the day the server received the entry, in the outlet's timezone.
       parameters:
         - $ref: '#/components/parameters/OutletHeader'
         - $ref: '#/components/parameters/Page'
@@ -8106,12 +8108,19 @@ paths:
         - name: shiftId
           in: query
           schema: { type: string, format: uuid }
+        - name: withoutShift
+          in: query
+          description: Only entries that belong to no shift.
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/WIBDateFrom'
+        - $ref: '#/components/parameters/WIBDateTo'
       responses:
         '200':
           description: cash flows
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashFlowListResponse' }
+        '400': { description: invalid date or withoutShift filter }
   /api/v1/settings/app:
     put:
       operationId: updateAppSettings

@@ -531,10 +531,19 @@ func (h *Handlers) StockCount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) CashFlows(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := read.CashFlowFilter{ShiftID: q.Get("shiftId"), DateFrom: q.Get("dateFrom"), DateTo: q.Get("dateTo"),
+		WithoutShift: q.Get("withoutShift") == "true"}
+	if !dayRange(w, f.DateFrom, f.DateTo) {
+		return
+	}
+	if v := q.Get("withoutShift"); v != "" && v != "true" && v != "false" {
+		httpx.Err(w, http.StatusBadRequest, "withoutShift tidak valid")
+		return
+	}
 	h.cached(w, r, ckey(r), func() (any, int, error) {
 		p, l := pageLimit(r)
-		rows, total, err := h.Repo.CashFlows(r.Context(), scope(r),
-			r.URL.Query().Get("shiftId"), p, l)
+		rows, total, err := h.Repo.CashFlows(r.Context(), scope(r), f, p, l)
 		if err != nil {
 			return nil, 500, err
 		}

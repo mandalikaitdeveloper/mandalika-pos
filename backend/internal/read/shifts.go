@@ -167,16 +167,36 @@ func (r *Repo) fillPendingVoidReviews(ctx context.Context, s *api.Shift) error {
 	return nil
 }
 
-func (r *Repo) CashFlows(ctx context.Context, s Scope, shiftID string, page, limit int) ([]api.CashFlow, int, error) {
+// CashFlowFilter narrows the cash entry list; an empty field does not filter.
+type CashFlowFilter struct {
+	ShiftID, DateFrom, DateTo string
+	// WithoutShift keeps only the entries that belong to no shift.
+	WithoutShift bool
+}
+
+func (r *Repo) CashFlows(ctx context.Context, s Scope, f CashFlowFilter, page, limit int) ([]api.CashFlow, int, error) {
 	where := "WHERE 1=1"
 	args := []any{}
 	if !s.CrossAll {
 		args = append(args, s.OutletID)
 		where += fmt.Sprintf(" AND cf.outlet_id=$%d", len(args))
 	}
-	if shiftID != "" {
-		args = append(args, shiftID)
+	if f.ShiftID != "" {
+		args = append(args, f.ShiftID)
 		where += fmt.Sprintf(" AND cf.shift_id=$%d", len(args))
+	}
+	if f.WithoutShift {
+		where += " AND cf.shift_id IS NULL"
+	}
+	// The day the entry was received, in the timezone of its outlet.
+	const day = "(cf.created_at AT TIME ZONE COALESCE((SELECT o.timezone FROM outlets o WHERE o.id=cf.outlet_id),'Asia/Jakarta'))::date"
+	if f.DateFrom != "" {
+		args = append(args, f.DateFrom)
+		where += fmt.Sprintf(" AND %s >= $%d::text::date", day, len(args))
+	}
+	if f.DateTo != "" {
+		args = append(args, f.DateTo)
+		where += fmt.Sprintf(" AND %s <= $%d::text::date", day, len(args))
 	}
 	args = append(args, limit, off(page, limit))
 	sql := fmt.Sprintf(`SELECT json_build_object('id',cf.id,'outletId',cf.outlet_id,
