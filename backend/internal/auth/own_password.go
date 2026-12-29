@@ -50,6 +50,13 @@ func (h *Handler) ownPasswordStore() ownPasswordStore {
 	return h.Store
 }
 
+func (h *Handler) hashNewPassword(password string) (string, error) {
+	if h.hashNewPW != nil {
+		return h.hashNewPW(password)
+	}
+	return rules.HashPassword(password)
+}
+
 // sessionNotRecognized is the 409 text: the session to keep cannot be told apart, so nothing changed.
 const sessionNotRecognized = "session not recognized, sign in again"
 
@@ -119,7 +126,7 @@ func (h *Handler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusUnprocessableEntity, "current password is wrong")
 		return
 	}
-	hash, err := rules.HashPassword(req.NewPassword)
+	hash, err := h.hashNewPassword(req.NewPassword)
 	if errors.Is(err, rules.ErrPasswordBusy) {
 		PasswordBusy(w)
 		return

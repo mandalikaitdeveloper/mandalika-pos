@@ -135,3 +135,14 @@ func TestPasswordWorkGivesUpWhenNoSlotFrees(t *testing.T) {
 		t.Errorf("verify after release: ok=%v err=%v", ok, err)
 	}
 }
+
+// A request can wait twice (the old password, then the new one), and both waits must end well
+// before the server gives up on the request (25 s) and on writing the answer (30 s).
+func TestPasswordSlotWaitFitsARequest(t *testing.T) {
+	if hashSlotWait != passwordSlotWait {
+		t.Errorf("wait = %v, want %v", hashSlotWait, passwordSlotWait)
+	}
+	if passwordSlotWait <= 0 || passwordSlotWait > 5*time.Second {
+		t.Errorf("wait for a password slot = %v, want at most 5s", passwordSlotWait)
+	}
+}

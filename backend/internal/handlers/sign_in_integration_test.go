@@ -51,6 +51,9 @@ func (g *auGate) passwordBusy(t *testing.T) {
 	_, adminEmail := g.newUser("admin")
 	admin := g.mustLogin(srv, adminEmail).Access
 	target, email := g.newUser("cashier")
+	// A stored value that is no password hash.
+	unreadable, noHash := g.newUser("cashier")
+	g.exec(`UPDATE users SET password_hash = 'not-a-hash' WHERE id = $1`, unreadable)
 
 	release := rules.HoldPasswordSlots(50 * time.Millisecond)
 	defer release()
@@ -62,7 +65,7 @@ func (g *auGate) passwordBusy(t *testing.T) {
 			t.Errorf("%s %s: %d %s Retry-After=%q, want 503", method, path, w.Code, w.Body.String(), w.Header().Get("Retry-After"))
 		}
 	}
-	for _, typed := range []string{email, "si.nobody@example.invalid"} {
+	for _, typed := range []string{email, noHash, "si.nobody@example.invalid"} {
 		body, _ := json.Marshal(map[string]string{"email": typed, "password": "wrong-password"})
 		refused("POST", "/api/v1/auth/login", string(body), "")
 	}
@@ -77,6 +80,19 @@ func (g *auGate) passwordBusy(t *testing.T) {
 	refused("PUT", "/api/v1/users/"+target+"/receive-pin", `{"pin":"4321"}`, admin)
 
 	release()
+
+	// A check that got no slot is not followed by a second wait.
+	const wait = time.Second
+	again := rules.HoldPasswordSlots(wait)
+	defer again()
+	start := time.Now()
+	if _, _, err := g.store.Authenticate(g.ctx, email, auPW); !errors.Is(err, rules.ErrPasswordBusy) {
+		t.Errorf("sign-in while busy: err = %v, want ErrPasswordBusy", err)
+	}
+	if took := time.Since(start); took >= 2*wait {
+		t.Errorf("sign-in while busy took %v, want one wait of %v", took, wait)
+	}
+	again()
 	if _, code := g.login(srv, email, auPW); code != http.StatusOK {
 		t.Errorf("sign-in after the slots are free: %d, want 200", code)
 	}

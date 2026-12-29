@@ -47,6 +47,22 @@ func TestChangeOwnPasswordWhenPasswordWorkIsBusy(t *testing.T) {
 	}
 }
 
+// The old password was checked, and no slot is free for the hash of the new one.
+func TestChangeOwnPasswordWhenTheNewHashIsBusy(t *testing.T) {
+	st := newOwnStore(t)
+	c, _ := miniCache(t)
+	h := ownHandler(t, st, c)
+	h.hashNewPW = func(string) (string, error) { return "", rules.ErrPasswordBusy }
+	rec := changeOwn(h, "198.51.100.22", ownBody(oldPW, "S3cret-new-pass", ownRefresh(t, h, targetID)))
+	wantBusy(t, rec.Code, rec.Header(), rec.Body.String())
+	if len(st.changes) != 0 {
+		t.Errorf("store writes = %d, want 0", len(st.changes))
+	}
+	if n := c.Count(t.Context(), loginEmailKey("Kasir@Outlet.ID")); n != 0 {
+		t.Errorf("failed sign-ins counted = %d, want 0", n)
+	}
+}
+
 func TestAdminResetPasswordWhenPasswordWorkIsBusy(t *testing.T) {
 	st := &fakeResetStore{}
 	_, _, router := newResetHarness(t, st)
