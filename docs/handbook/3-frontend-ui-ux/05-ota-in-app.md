@@ -45,7 +45,7 @@ outlet, else the outlet the terminal is bound to, and then asks for a check. An 
 
 A new bundle must tell the updater that it started. `otaNotifyReady()` in `src/native.ts` calls `CapacitorUpdater.notifyAppReady()`. It is called from the first effect of `App` in `apps/pos/src/App.tsx`.
 
-If a bundle never confirms, the plugin rolls back to the previous good bundle (or the app's built-in one) after a short timeout (about 30 seconds on the first launch of an unconfirmed bundle, per `RUNBOOK.md`). A rolled-back version is never retried on that tablet. Publish a higher version number to fix it.
+If a bundle never confirms, the plugin rolls back to the previous good bundle (or the app's built-in one) after a short timeout (about 30 seconds on the first launch of an unconfirmed bundle, per `RUNBOOK.md`). A rolled-back version is never retried on that tablet. To fix it, withdraw that release, publish a higher version number and open it for every tablet.
 
 Rules for this call:
 
