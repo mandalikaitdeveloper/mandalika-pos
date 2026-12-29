@@ -117,6 +117,7 @@ import { localVoidSale } from './void/localVoidSale'
 import { VOID_BLOCKED_DRAFT, type VoidAvailabilityInput } from './void/voidRules'
 import { useSplitDraft } from './useSplitDraft'
 import { useOpenCartDraft } from './useOpenCartDraft'
+import { useLastSaleNotice } from './useLastSaleNotice'
 import { autoReconcileFingerprint, autoRunAllowed, autoSetWouldChange, hasAutoPromotions } from './autoPromoRun'
 import { spinAutoOpenReady } from './spinAutoOpen'
 import { draftChargedSummary } from './splitDraft'
@@ -535,6 +536,9 @@ export default function CashierScreen() {
       ...engine.localReceipts().map((r) => r.orderUuid),
     ]),
   })
+
+  // After a sudden stop: say once that the last sale was saved.
+  useLastSaleNotice({ outletId: authStore.outletId ?? '', receipts: () => engine.localReceipts(), shownOrderId: state.isSuccessOpen ? state.lastOrderId : null })
 
   // A44 owner decision 2026-10-16: an out-of-stock item is never blocked. The line is
   // added and the cashier is warned; the server records the oversell. Returns true when
