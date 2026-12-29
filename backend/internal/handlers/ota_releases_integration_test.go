@@ -1,0 +1,413 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/mandalika/pos-backend/internal/api"
+	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/auth"
+	"github.com/mandalika/pos-backend/internal/coverage"
+	"github.com/mandalika/pos-backend/internal/ota"
+	"github.com/mandalika/pos-backend/internal/read"
+	"github.com/mandalika/pos-backend/internal/write"
+)
+
+// TestOtaReleasesPostgres: a published tablet update reaches only the pilot outlet until an admin
+// opens it, a server from before the pilot stage never offers it, and a withdrawn one stops being
+// offered without blocking later releases.
+func TestOtaReleasesPostgres(t *testing.T) {
+	pool, ctx := gatePool(t, "OTR", 26506)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(sql string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, sql, args...).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return n
+	}
+
+	const (
+		admin   = "00000000-0000-4000-8000-000000000a01"
+		pilot   = "00000000-0000-4000-8000-000000000b01"
+		other   = "00000000-0000-4000-8000-000000000b02"
+		closed  = "00000000-0000-4000-8000-000000000b03"
+		unknown = "00000000-0000-4000-8000-000000000bff"
+	)
+	exec(`INSERT INTO outlets(id,name) VALUES($1,'Outlet Uji'),($2,'Outlet Lain')`, pilot, other)
+	exec(`INSERT INTO outlets(id,name,is_active) VALUES($1,'Outlet Tutup',false)`, closed)
+	exec(`INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,'ota@example.invalid','not-a-login-hash','Admin Rilis','admin')`, admin)
+
+	wr, rd := write.New(pool), read.New(pool)
+	h := New(rd, nil, nil, wr, nil, nil, nil)
+
+	reset := func() {
+		t.Helper()
+		exec(`DELETE FROM ota_releases`)
+		if err := wr.SetOtaPilotOutlet(ctx, pilot, admin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := func(version string, build int) ota.Release {
+		return ota.Release{Platform: "android", Version: version, URL: "https://example.invalid/" + version + ".zip",
+			Checksum: strings.Repeat("a", 64), Size: 10, NativeVersionCode: build,
+			CommitSHA: strings.Repeat("b", 40), ReleaseType: "test"}
+	}
+	publish := func(version string, build int) string {
+		t.Helper()
+		id, err := wr.PublishOtaRelease(ctx, release(version, build), admin)
+		if err != nil {
+			t.Fatalf("publish %s: %v", version, err)
+		}
+		return id
+	}
+	open := func(id string) {
+		t.Helper()
+		if err := wr.OpenOtaRelease(ctx, id, admin); err != nil {
+			t.Fatalf("open: %v", err)
+		}
+	}
+	withdraw := func(id string) {
+		t.Helper()
+		if err := wr.WithdrawOtaRelease(ctx, id, admin); err != nil {
+			t.Fatalf("withdraw: %v", err)
+		}
+	}
+	// check is the public update check of a tablet on the APK's own bundle, or on a named version.
+	checkFrom := func(customID, version string) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"platform": "android", "version_name": version,
+			"version_build": "2.1", "version_code": "14", "custom_id": customID})
+		rec := httptest.NewRecorder()
+		h.OtaCheck(rec, httptest.NewRequest(http.MethodPost, "/api/v1/ota/check", strings.NewReader(string(body))))
+		var out ota.CheckResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("check %q: %d %s", customID, rec.Code, rec.Body.String())
+		}
+		if out.URL == "" {
+			return ""
+		}
+		return out.Version
+	}
+	check := func(customID string) string { t.Helper(); return checkFrom(customID, "builtin") }
+	expect := func(label, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: offered %q, want %q", label, got, want)
+		}
+	}
+	statuses := func() (out []string) {
+		t.Helper()
+		rows, err := rd.OtaReleaseList(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stages := make([]ota.StageRow, len(rows))
+		for i, r := range rows {
+			stages[i] = r.Stage()
+		}
+		for i, s := range ota.ReleaseStatuses(stages) {
+			out = append(out, rows[i].Version+":"+s)
+		}
+		return out
+	}
+	code := func(err error) apperr.Code {
+		var c apperr.Coded
+		if errors.As(err, &c) {
+			return c.ErrorCode()
+		}
+		return ""
+	}
+
+	t.Run("pilot_reaches_only_the_pilot_outlet", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		publish("2.31.0", 14)
+		expect("pilot outlet", check(pilot), "2.31.0")
+		expect("pilot outlet, upper case", check(strings.ToUpper(pilot)), "2.31.0")
+		expect("another outlet", check(other), "2.30.0")
+		expect("no outlet", check(""), "2.30.0")
+		expect("not an id", check("abc"), "2.30.0")
+		exec(`UPDATE ota_settings SET pilot_outlet_id = NULL`)
+		expect("no pilot outlet chosen", check(pilot), "2.30.0")
+		expect("no pilot outlet chosen, no outlet sent", check(""), "2.30.0")
+	})
+
+	t.Run("previous_server_never_offers_pilot_or_withdrawn", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		publish("2.31.0", 14)
+		bad := publish("2.32.0", 14)
+		open(bad)
+		withdraw(bad)
+		publish("2.33.0", 14)
+		// The read of the server before the pilot stage, word for word.
+		var rel ota.Release
+		err := pool.QueryRow(ctx,
+			`SELECT platform, version, url, checksum, size, native_version_code
+		   FROM ota_releases WHERE platform=$1 AND native_version_code=$2
+		  ORDER BY created_at DESC LIMIT 1`, "android", 14).
+			Scan(&rel.Platform, &rel.Version, &rel.URL, &rel.Checksum, &rel.Size, &rel.NativeVersionCode)
+		if err != nil || rel.Version != "2.30.0" {
+			t.Fatalf("the previous server offers %q, %v; want 2.30.0", rel.Version, err)
+		}
+	})
+
+	t.Run("open_reaches_everyone", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		id := publish("2.31.0", 14)
+		open(id)
+		for _, customID := range []string{pilot, other, ""} {
+			expect("after opening "+customID, check(customID), "2.31.0")
+		}
+		var before, after string
+		const stamp = `SELECT native_version_code::text || ' ' || opened_at::text || ' ' || opened_by::text FROM ota_releases WHERE id=$1`
+		if err := pool.QueryRow(ctx, stamp, id).Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+		open(id)
+		if err := pool.QueryRow(ctx, stamp, id).Scan(&after); err != nil || after != before {
+			t.Errorf("a second open changed %q to %q (%v)", before, after, err)
+		}
+	})
+
+	t.Run("withdraw_restores_the_previous_release", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		bad := publish("99.0.0", 14)
+		open(bad)
+		withdraw(bad)
+		withdraw(bad) // already withdrawn: no change, no error
+		expect("after withdrawing", check(other), "2.30.0")
+		if _, err := wr.PublishOtaRelease(ctx, release("99.0.0", 14), admin); !errors.Is(err, ota.ErrVersionUsed) {
+			t.Errorf("publishing the withdrawn number again: %v", err)
+		}
+		if _, err := wr.PublishOtaRelease(ctx, release("2.29.0", 14), admin); !errors.Is(err, ota.ErrVersionNotHigher) {
+			t.Errorf("publishing a number below the live one: %v", err)
+		}
+		open(publish("2.31.0", 14))
+		expect("a tablet on the withdrawn version", checkFrom(other, "99.0.0"), "2.31.0")
+		expect("a tablet on a version nobody withdrew", checkFrom(other, "98.0.0"), "")
+		if err := wr.OpenOtaRelease(ctx, bad, admin); code(err) != apperr.Conflict {
+			t.Errorf("opening a withdrawn release: %v", err)
+		}
+	})
+
+	t.Run("withdraw_covers_old_duplicates", func(t *testing.T) {
+		reset()
+		var first string
+		if err := pool.QueryRow(ctx, `INSERT INTO ota_releases(platform,version,url,checksum,native_version_code,created_at)
+			VALUES('android','2.20.0','u','c',14, now() - interval '2 days') RETURNING id::text`).Scan(&first); err != nil {
+			t.Fatal(err)
+		}
+		exec(`INSERT INTO ota_releases(platform,version,url,checksum,native_version_code,created_at)
+			VALUES('android','2.20.0','u','c',14, now() - interval '1 day')`)
+		withdraw(first)
+		expect("after withdrawing one of two", check(other), "")
+		if n := count(`SELECT count(*) FROM ota_releases WHERE withdrawn_at IS NOT NULL AND native_version_code IS NULL AND target_version_code = 14`); n != 2 {
+			t.Errorf("withdrawn rows %d, want 2", n)
+		}
+	})
+
+	t.Run("concurrent_publish_same_version", func(t *testing.T) {
+		reset()
+		errs := make([]error, 8)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, errs[i] = wr.PublishOtaRelease(context.Background(), release("2.40.0", 14), admin)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		ok := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				ok++
+			case !errors.Is(err, ota.ErrVersionUsed):
+				t.Errorf("publish: %v", err)
+			}
+		}
+		if n := count(`SELECT count(*) FROM ota_releases`); ok != 1 || n != 1 {
+			t.Errorf("published %d times, %d rows", ok, n)
+		}
+	})
+
+	t.Run("rows_from_before", func(t *testing.T) {
+		reset()
+		exec(`INSERT INTO ota_releases(platform,version,url,checksum,native_version_code) VALUES('android','2.10.0','u','c',14)`)
+		expect("old row, no outlet", check(""), "2.10.0")
+		expect("old row, pilot outlet", check(pilot), "2.10.0")
+		if got := statuses(); !slices.Equal(got, []string{"2.10.0:open"}) {
+			t.Errorf("list %v", got)
+		}
+		rows, err := rd.OtaReleaseList(ctx)
+		if err != nil || len(rows) != 1 || rows[0].ReleaseType != nil || rows[0].CommitSHA != nil || rows[0].CreatedByName != nil {
+			t.Errorf("an old row's unknown values must stay null: %+v %v", rows, err)
+		}
+	})
+
+	t.Run("newest_pilot_only_can_be_opened", func(t *testing.T) {
+		reset()
+		older := publish("2.30.0", 14)
+		newer := publish("2.31.0", 14)
+		if err := wr.OpenOtaRelease(ctx, older, admin); code(err) != apperr.Conflict {
+			t.Errorf("opening the older pilot: %v", err)
+		}
+		open(newer)
+		if got := statuses(); !slices.Equal(got, []string{"2.31.0:open", "2.30.0:replaced"}) {
+			t.Errorf("list %v", got)
+		}
+		for _, id := range []string{unknown, "not-an-id"} {
+			if err := wr.OpenOtaRelease(ctx, id, admin); code(err) != apperr.NotFound {
+				t.Errorf("open %q: %v", id, err)
+			}
+			if err := wr.WithdrawOtaRelease(ctx, id, admin); code(err) != apperr.NotFound {
+				t.Errorf("withdraw %q: %v", id, err)
+			}
+		}
+		rows, err := rd.OtaReleaseList(ctx)
+		if err != nil || len(rows) != 2 || rows[0].OpenedByName == nil || *rows[0].OpenedByName != "Admin Rilis" ||
+			rows[0].CreatedByName == nil || rows[0].ReleaseType == nil || *rows[0].ReleaseType != "test" {
+			t.Errorf("list rows: %+v %v", rows, err)
+		}
+	})
+
+	t.Run("pilot_outlet_choice", func(t *testing.T) {
+		reset()
+		for id, want := range map[string]apperr.Code{unknown: apperr.NotFound, "not-an-id": apperr.NotFound, closed: apperr.Conflict} {
+			if err := wr.SetOtaPilotOutlet(ctx, id, admin); code(err) != want {
+				t.Errorf("pilot outlet %q: %v", id, err)
+			}
+		}
+		if err := wr.SetOtaPilotOutlet(ctx, other, admin); err != nil {
+			t.Fatal(err)
+		}
+		id, name, err := rd.OtaPilotOutlet(ctx)
+		if err != nil || id == nil || *id != other || name == nil || *name != "Outlet Lain" {
+			t.Errorf("pilot outlet read back: %v %v %v", id, name, err)
+		}
+	})
+
+	t.Run("pilot_outlet_default", func(t *testing.T) {
+		sql, err := os.ReadFile("../db/migrations/0124_ota_pilot_releases.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, insert, found := strings.Cut(string(sql), "INSERT INTO ota_settings")
+		if !found {
+			t.Fatal("the migration's pilot outlet INSERT is gone")
+		}
+		insert = "INSERT INTO ota_settings" + insert
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		picked := func() string {
+			t.Helper()
+			if _, err := tx.Exec(ctx, `DELETE FROM ota_settings`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, insert); err != nil {
+				t.Fatal(err)
+			}
+			var id *string
+			if err := tx.QueryRow(ctx, `SELECT pilot_outlet_id::text FROM ota_settings`).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if id == nil {
+				return ""
+			}
+			return *id
+		}
+		addOutlet := func(n int, name string, code, slug any, active bool) string {
+			t.Helper()
+			id := fmt.Sprintf("00000000-0000-4000-8000-0000000c%04d", n)
+			if _, err := tx.Exec(ctx, `INSERT INTO outlets(id,name,code,erp_slug,is_active) VALUES($1,$2,$3,$4,$5)`, id, name, code, slug, active); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		// Neither a closed outlet nor a name that only contains the letters counts.
+		addOutlet(1, "Gerai BSD lama", nil, nil, false)
+		addOutlet(2, "Gerai BSDX", nil, nil, true)
+		if got := picked(); got != "" {
+			t.Errorf("no matching outlet: picked %s", got)
+		}
+		for n, o := range []struct {
+			name       string
+			code, slug any
+		}{{"Gerai Satu", " bsd ", nil}, {"Gerai Dua", nil, "BSD"}, {"Mandalika Bsd City", nil, nil}} {
+			id := addOutlet(10+n, o.name, o.code, o.slug, true)
+			if got := picked(); got != id {
+				t.Errorf("one match by %v/%v/%q: picked %q, want %s", o.code, o.slug, o.name, got, id)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE outlets SET is_active=false WHERE id=$1`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		addOutlet(20, "BSD Timur", nil, nil, true)
+		addOutlet(21, "BSD Barat", nil, nil, true)
+		if got := picked(); got != "" {
+			t.Errorf("two matching outlets: picked %s", got)
+		}
+	})
+
+	t.Run("tablet_list_per_outlet", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		publish("2.31.0", 14)
+		exec(`DELETE FROM pos_devices`)
+		exec(`INSERT INTO pos_devices(device_id,outlet_id,code,last_seen_at,app_version,native_version_code,version_seen_at) VALUES
+			('00000000-0000-4000-8000-0000000000d1',$1,'P1',now(),'2.30.0',14,now()),
+			('00000000-0000-4000-8000-0000000000d2',$2,'L1',now(),'2.30.0',14,now())`, pilot, other)
+		list := func() map[string]string {
+			t.Helper()
+			c := context.WithValue(ctx, auth.CtxRole, "admin")
+			c = context.WithValue(c, auth.CtxCoverage, coverage.Coverage{All: true})
+			rec := httptest.NewRecorder()
+			h.ListPOSDevices(rec, httptest.NewRequest(http.MethodGet, "/pos/devices", nil).WithContext(c))
+			var out api.PosDeviceListResponse
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+				t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+			}
+			got := map[string]string{}
+			for _, d := range out.Data.Devices {
+				got[d.Code] = string(d.Status)
+			}
+			if r := out.Data.Summary.Releases; len(r) != 1 || r[0].Version != "2.30.0" || r[0].NativeVersionCode != 14 {
+				t.Errorf("summary names %+v, want the release open for everyone", r)
+			}
+			return got
+		}
+		if got := list(); got["P1"] != "behind" || got["L1"] != "up_to_date" {
+			t.Errorf("same version on two tablets: %v", got)
+		}
+		publish("3.0.0", 15)
+		if got := list(); got["P1"] != "needs_apk" || got["L1"] != "up_to_date" {
+			t.Errorf("a pilot for a new APK: %v", got)
+		}
+	})
+}

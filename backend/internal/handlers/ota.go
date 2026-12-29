@@ -48,7 +48,8 @@ func (h *Handlers) OtaCheck(w http.ResponseWriter, r *http.Request) {
 		VersionBuild string          `json:"version_build"`
 		VersionCode  json.RawMessage `json:"version_code"`
 		// Capgo's persisted random install id and the app-set custom id (the bound outlet id
-		// once the POS sets it). Opaque, client-asserted, logged only; never trusted or echoed.
+		// once the POS sets it). Opaque and claimed by the tablet, never echoed. The custom id
+		// picks the pilot releases; that is not an access check (the files are public).
 		DeviceID string `json:"device_id"`
 		CustomID string `json:"custom_id"`
 	}
@@ -71,7 +72,7 @@ func (h *Handlers) OtaCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, ota.Decide(nil, body.VersionName, body.VersionBuild))
 		return
 	}
-	latest, err := h.Repo.LatestOtaRelease(r.Context(), platform, code)
+	latest, err := h.Repo.LatestOtaRelease(r.Context(), platform, code, strings.ToLower(customID))
 	if err != nil {
 		// Public endpoint: writeErr logs the real error once and echoes only a generic message.
 		writeErr(w, r, http.StatusInternalServerError, fmt.Errorf("ota check: latest release (%s): %w", platform, err))

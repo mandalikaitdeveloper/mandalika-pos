@@ -1,6 +1,6 @@
 # 4. Data model and migrations
 
-In short: 111 tables in PostgreSQL, created by 123 forward-only SQL files that the server applies at every
+In short: 112 tables in PostgreSQL, created by 124 forward-only SQL files that the server applies at every
 boot. Three ideas hold the model together: an append-only stock ledger with an ERP queue written in the same
 transaction, durable idempotency records so a retried write has one effect, and a per-outlet content version that
 tells tablets when reference data changed. This chapter lists the table families, their key invariants, and the
@@ -36,7 +36,7 @@ procedure for adding a migration. It is not an ERD; read the migration files for
 | Recipes and ingredients | `recipes`, `recipe_versions`, `recipe_ingredients`, `ingredients`, `ingredient_*` tables | A separate module, switched on in settings; routes return 404 when off. Ingredients have their own stock, receipts, transfers and counts. |
 | Targets | `outlet_bottle_targets`, `bottle_sizes` | Weekly achievement report: daily bottle targets per outlet and month. |
 | ERP integration | `erp_outbox`, `erp_sync_runs`, `integration_watermarks` | See chapter 7. |
-| OTA | `ota_releases` | Release metadata: platform, version, URL, checksum, size, target `native_version_code`, `commit_sha`. |
+| OTA | `ota_releases`, `ota_settings` | Release metadata: platform, version, URL, checksum, size, APK build (`target_version_code`; `native_version_code` only while offered to every tablet), `commit_sha`, stage times. `ota_settings` is one row: the pilot outlet. |
 | Sync review and ops | `sync_logs`, `sync_review_items`, `error_logs` | Refused tablet items wait in `sync_review_items` for head-office review. `error_logs` keeps 60 days. |
 
 ## 4.3 Sales, payments and refunds: invariants
@@ -100,7 +100,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 123 files from `0001_init.sql` to `0125_user_email_lowercase.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 124 files from `0001_init.sql` to `0125_user_email_lowercase.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that

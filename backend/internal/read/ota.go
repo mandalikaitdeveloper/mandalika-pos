@@ -3,22 +3,40 @@ package read
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/ota"
 )
 
-// LatestOtaRelease returns the most recently published release for platform
-// that targets exactly the given APK versionCode, or (nil, nil) when none
-// exists. Legacy rows (NULL native_version_code) never match.
-func (r *Repo) LatestOtaRelease(ctx context.Context, platform string, nativeVersionCode int) (*ota.Release, error) {
-	var rel ota.Release
-	err := r.Pool.QueryRow(ctx,
-		`SELECT platform, version, url, checksum, size, native_version_code
-		   FROM ota_releases WHERE platform=$1 AND native_version_code=$2
-		  ORDER BY created_at DESC LIMIT 1`, platform, nativeVersionCode).
-		Scan(&rel.Platform, &rel.Version, &rel.URL, &rel.Checksum, &rel.Size, &rel.NativeVersionCode)
+// otaReleaseColumns is the select list both release readers share. The last column names the
+// versions of the same build that were withdrawn after being published before this release.
+const otaReleaseColumns = `r.platform, r.version, r.url, r.checksum, r.size,
+	COALESCE(r.target_version_code, r.native_version_code),
+	ARRAY(SELECT w.version FROM ota_releases w
+	       WHERE w.platform = r.platform AND w.withdrawn_at IS NOT NULL
+	         AND COALESCE(w.target_version_code, w.native_version_code) = COALESCE(r.target_version_code, r.native_version_code)
+	         AND w.created_at < r.created_at)`
+
+func scanOtaRelease(row pgx.Row) (rel ota.Release, err error) {
+	err = row.Scan(&rel.Platform, &rel.Version, &rel.URL, &rel.Checksum, &rel.Size, &rel.NativeVersionCode, &rel.Withdrawn)
+	return rel, err
+}
+
+// LatestOtaRelease returns the most recently published release that a tablet of this APK build at
+// this outlet may get, or (nil, nil) when there is none: one that is open for every tablet, or, at
+// the pilot outlet, one still in the pilot. Withdrawn releases and legacy rows without a build
+// never match. outletID is compared as text, so any value is safe.
+func (r *Repo) LatestOtaRelease(ctx context.Context, platform string, nativeVersionCode int, outletID string) (*ota.Release, error) {
+	rel, err := scanOtaRelease(r.Pool.QueryRow(ctx,
+		`SELECT `+otaReleaseColumns+`
+		   FROM ota_releases r
+		  WHERE r.platform = $1 AND r.withdrawn_at IS NULL
+		    AND (r.native_version_code = $2
+		         OR (r.target_version_code = $2
+		             AND EXISTS (SELECT 1 FROM ota_settings s WHERE s.pilot_outlet_id::text = $3)))
+		  ORDER BY r.created_at DESC LIMIT 1`, platform, nativeVersionCode, outletID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -28,24 +46,85 @@ func (r *Repo) LatestOtaRelease(ctx context.Context, platform string, nativeVers
 	return &rel, nil
 }
 
-// LatestOtaReleases returns, per native version code, the most recently published release for
-// platform (same "newest by created_at" as LatestOtaRelease). Legacy rows (NULL code) are left out.
-func (r *Repo) LatestOtaReleases(ctx context.Context, platform string) (map[int]ota.Release, error) {
+// LatestOtaReleases returns, per native version code, the release LatestOtaRelease would pick for
+// platform: at the pilot outlet when pilot is true, everywhere else when it is false.
+func (r *Repo) LatestOtaReleases(ctx context.Context, platform string, pilot bool) (map[int]ota.Release, error) {
 	rows, err := r.Pool.Query(ctx,
-		`SELECT DISTINCT ON (native_version_code) platform, version, url, checksum, size, native_version_code
-		   FROM ota_releases WHERE platform=$1 AND native_version_code IS NOT NULL
-		  ORDER BY native_version_code, created_at DESC`, platform)
+		`SELECT DISTINCT ON (COALESCE(r.target_version_code, r.native_version_code)) `+otaReleaseColumns+`
+		   FROM ota_releases r
+		  WHERE r.platform = $1 AND r.withdrawn_at IS NULL
+		    AND (r.native_version_code IS NOT NULL OR ($2::bool AND r.target_version_code IS NOT NULL))
+		  ORDER BY COALESCE(r.target_version_code, r.native_version_code), r.created_at DESC`, platform, pilot)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[int]ota.Release{}
 	for rows.Next() {
-		var rel ota.Release
-		if err := rows.Scan(&rel.Platform, &rel.Version, &rel.URL, &rel.Checksum, &rel.Size, &rel.NativeVersionCode); err != nil {
+		rel, err := scanOtaRelease(rows)
+		if err != nil {
 			return nil, err
 		}
 		out[rel.NativeVersionCode] = rel
+	}
+	return out, rows.Err()
+}
+
+// OtaPilotOutlet returns the outlet whose tablets get a new release first; both nil when none is
+// chosen.
+func (r *Repo) OtaPilotOutlet(ctx context.Context) (id, name *string, err error) {
+	err = r.Pool.QueryRow(ctx,
+		`SELECT o.id::text, o.name FROM ota_settings s JOIN outlets o ON o.id = s.pilot_outlet_id`).Scan(&id, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, nil
+	}
+	return id, name, err
+}
+
+// OtaReleaseRow is one release as the admin list shows it. A nil value is not known.
+type OtaReleaseRow struct {
+	ID, Version, Checksum  string
+	TargetCode, NativeCode *int
+	ReleaseType, CommitSHA *string
+	Size                   int64
+	CreatedAt              time.Time
+	CreatedByName          *string
+	OpenedAt               *time.Time
+	OpenedByName           *string
+	WithdrawnAt            *time.Time
+	WithdrawnByName        *string
+}
+
+// Stage is what ota.ReleaseStatuses needs of the row.
+func (o OtaReleaseRow) Stage() ota.StageRow {
+	return ota.StageRow{TargetCode: o.TargetCode, NativeCode: o.NativeCode, Withdrawn: o.WithdrawnAt != nil}
+}
+
+// OtaReleaseList returns the newest 50 tablet releases, newest first.
+func (r *Repo) OtaReleaseList(ctx context.Context) ([]OtaReleaseRow, error) {
+	rows, err := r.Pool.Query(ctx,
+		`SELECT r.id::text, r.version, r.checksum, r.target_version_code, r.native_version_code,
+		        r.release_type, r.commit_sha, r.size, r.created_at, c.display_name,
+		        r.opened_at, op.display_name, r.withdrawn_at, w.display_name
+		   FROM ota_releases r
+		   LEFT JOIN users c ON c.id = r.created_by
+		   LEFT JOIN users op ON op.id = r.opened_by
+		   LEFT JOIN users w ON w.id = r.withdrawn_by
+		  WHERE r.platform = 'android'
+		  ORDER BY r.created_at DESC, r.id LIMIT 50`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OtaReleaseRow{}
+	for rows.Next() {
+		var o OtaReleaseRow
+		if err := rows.Scan(&o.ID, &o.Version, &o.Checksum, &o.TargetCode, &o.NativeCode,
+			&o.ReleaseType, &o.CommitSHA, &o.Size, &o.CreatedAt, &o.CreatedByName,
+			&o.OpenedAt, &o.OpenedByName, &o.WithdrawnAt, &o.WithdrawnByName); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
 	}
 	return out, rows.Err()
 }
