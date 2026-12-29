@@ -39,6 +39,11 @@ func (h *Handlers) ListPOSDevices(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return
 	}
+	withdrawn, err := h.Repo.WithdrawnOtaVersions(r.Context(), posDevicePlatform)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
 	pilotOutlet, _, err := h.Repo.OtaPilotOutlet(r.Context())
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
@@ -48,7 +53,7 @@ func (h *Handlers) ListPOSDevices(w http.ResponseWriter, r *http.Request) {
 	if pilotOutlet != nil {
 		pilotID = *pilotOutlet
 	}
-	writeJSON(w, http.StatusOK, api.PosDeviceListResponse{Data: buildPOSDeviceList(rows, open, pilot, pilotID, time.Now())})
+	writeJSON(w, http.StatusOK, api.PosDeviceListResponse{Data: buildPOSDeviceList(rows, open, pilot, withdrawn, pilotID, time.Now())})
 }
 
 // posDeviceStatusRank orders the list (R6): tablets needing attention first.
@@ -60,7 +65,7 @@ var posDeviceStatusRank = map[api.PosDeviceStatus]int{
 // summary over active tablets. A tablet is measured against what its outlet can receive: pilot
 // at pilotOutletID, open (the releases for every tablet) elsewhere; the summary names the open
 // one. now is the single clock for the 7-day and 15-minute rules.
-func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Release, pilotOutletID string, now time.Time) api.PosDeviceList {
+func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Release, withdrawn map[int][]string, pilotOutletID string, now time.Time) api.PosDeviceList {
 	devices := make([]api.PosDevice, 0, len(rows))
 	for _, row := range rows {
 		deviceID, err1 := uuid.Parse(row.DeviceID)
@@ -72,7 +77,7 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Releas
 		if row.OutletID == pilotOutletID {
 			latest = pilot
 		}
-		status, latestVersion := ota.DeviceStatus(ota.ReportedVersion{AppVersion: row.AppVersion, NativeVersionCode: row.NativeVersionCode}, latest)
+		status, latestVersion := ota.DeviceStatus(ota.ReportedVersion{AppVersion: row.AppVersion, NativeVersionCode: row.NativeVersionCode}, latest, withdrawn)
 		// R1: stale overrides needs_apk on purpose (a stale version means the stored code may be stale too).
 		if row.LastSeenAt != nil && row.VersionSeenAt != nil && row.LastSeenAt.Sub(*row.VersionSeenAt) > posDeviceStaleVersion {
 			status = ota.StatusUnreported

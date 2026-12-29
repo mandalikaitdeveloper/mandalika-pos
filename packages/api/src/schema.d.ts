@@ -15190,7 +15190,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description the newest 50 releases */
+            /** @description the newest 50 releases, and each APK build's newest open and pilot release however old */
             200: {
                 headers: {
                     [name: string]: unknown;

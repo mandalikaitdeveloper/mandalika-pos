@@ -2,10 +2,12 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mandalika/pos-backend/internal/auth"
+	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/coverage"
 )
 
@@ -46,5 +48,16 @@ func TestOtaAdminRoutes(t *testing.T) {
 		if code == http.StatusForbidden || code == http.StatusNotFound || code == http.StatusMethodNotAllowed {
 			t.Errorf("%s %s as admin = %d, must reach its handler", route.method, route.path, code)
 		}
+	}
+}
+
+// The bucket from the config is the one the publish handler accepts addresses of.
+func TestOtaPublishUsesConfiguredBucket(t *testing.T) {
+	router, issue := newRouteHarnessCfg(t, func(cfg *config.Config) { cfg.OTABucket = "harness-ota-bucket" })
+	body := `{"version":"2.31.0","url":"https://example.invalid/a.zip","checksum":"c","nativeVersionCode":14}`
+	rec := send(router, http.MethodPost, "/api/v1/ota/publish", issue("admin", adminUID), body)
+	const want = "https://storage.googleapis.com/harness-ota-bucket/pos/android/14/2.31.0.zip"
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("publish = %d %s, want 400 naming %s", rec.Code, rec.Body.String(), want)
 	}
 }

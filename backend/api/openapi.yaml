@@ -8495,7 +8495,7 @@ paths:
       summary: Tablet update releases, newest first, and the pilot outlet (admin)
       responses:
         '200':
-          description: the newest 50 releases
+          description: the newest 50 releases, and each APK build's newest open and pilot release however old
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OtaReleaseListResponse' }

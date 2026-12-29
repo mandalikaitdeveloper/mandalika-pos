@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -92,10 +93,10 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		}
 	}
 	// check is the public update check of a tablet on the APK's own bundle, or on a named version.
-	checkFrom := func(customID, version string) string {
+	checkBuild := func(customID, version string, build int) string {
 		t.Helper()
 		body, _ := json.Marshal(map[string]any{"platform": "android", "version_name": version,
-			"version_build": "2.1", "version_code": "14", "custom_id": customID})
+			"version_build": "2.1", "version_code": strconv.Itoa(build), "custom_id": customID})
 		rec := httptest.NewRecorder()
 		h.OtaCheck(rec, httptest.NewRequest(http.MethodPost, "/api/v1/ota/check", strings.NewReader(string(body))))
 		var out ota.CheckResponse
@@ -107,6 +108,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		}
 		return out.Version
 	}
+	checkFrom := func(customID, version string) string { t.Helper(); return checkBuild(customID, version, 14) }
 	check := func(customID string) string { t.Helper(); return checkFrom(customID, "builtin") }
 	expect := func(label, got, want string) {
 		t.Helper()
@@ -198,6 +200,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		withdraw(bad)
 		withdraw(bad) // already withdrawn: no change, no error
 		expect("after withdrawing", check(other), "2.30.0")
+		expect("a tablet on the withdrawn version, only an older release open", checkFrom(other, "99.0.0"), "")
 		if _, err := wr.PublishOtaRelease(ctx, release("99.0.0", 14), admin); !errors.Is(err, ota.ErrVersionUsed) {
 			t.Errorf("publishing the withdrawn number again: %v", err)
 		}
@@ -209,6 +212,91 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		expect("a tablet on a version nobody withdrew", checkFrom(other, "98.0.0"), "")
 		if err := wr.OpenOtaRelease(ctx, bad, admin); code(err) != apperr.Conflict {
 			t.Errorf("opening a withdrawn release: %v", err)
+		}
+	})
+
+	t.Run("withdrawn_pilot_is_not_offered", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		withdraw(publish("2.31.0", 14))
+		expect("pilot outlet", check(pilot), "2.30.0")
+	})
+
+	t.Run("builds_are_apart", func(t *testing.T) {
+		reset()
+		on14 := publish("2.30.0", 14)
+		on15 := publish("2.30.0", 15) // the same number for another APK build
+		publish("2.31.0", 15)         // a newer release of another build
+		open(on14)
+		expect("opened build", checkBuild(other, "builtin", 14), "2.30.0")
+		expect("the same number on the other build stays in the pilot", checkBuild(other, "builtin", 15), "")
+		withdraw(on14)
+		expect("withdrawn build", checkBuild(pilot, "builtin", 14), "")
+		if n := count(`SELECT count(*) FROM ota_releases WHERE withdrawn_at IS NOT NULL AND id <> $1`, on14); n != 0 {
+			t.Errorf("withdrawing on build 14 also withdrew %d rows of another build (%s)", n, on15)
+		}
+
+		reset()
+		withdraw(publish("50.0.0", 15))
+		open(publish("2.31.0", 14))
+		expect("a number withdrawn for another build only", checkBuild(other, "50.0.0", 14), "")
+	})
+
+	t.Run("older_pilot_opens_once_the_newer_is_withdrawn", func(t *testing.T) {
+		reset()
+		older := publish("2.30.0", 14)
+		withdraw(publish("2.31.0", 14))
+		open(older)
+		expect("another outlet", check(other), "2.30.0")
+	})
+
+	t.Run("newest_is_the_last_to_get_the_lock", func(t *testing.T) {
+		reset()
+		hold, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer hold.Rollback(ctx)
+		// The release lock of the write repo.
+		if _, err := hold.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(0x6f746152454c5331)); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := wr.PublishOtaRelease(context.Background(), release("2.31.0", 14), admin)
+			done <- err
+		}()
+		for deadline := time.Now().Add(10 * time.Second); count(`SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted`) == 0; {
+			if time.Now().After(deadline) {
+				t.Fatal("the publish never waited for the release lock")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		// Stored while the publish is already waiting, so it is the older of the two.
+		if _, err := hold.Exec(ctx, `INSERT INTO ota_releases(platform,version,url,checksum,target_version_code,created_at)
+			VALUES('android','2.30.0','u','c',14,clock_timestamp())`); err != nil {
+			t.Fatal(err)
+		}
+		if err := hold.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if got := statuses(); !slices.Equal(got, []string{"2.31.0:pilot", "2.30.0:replaced"}) {
+			t.Errorf("list %v", got)
+		}
+	})
+
+	t.Run("list_keeps_releases_still_offered", func(t *testing.T) {
+		reset()
+		open(publish("2.30.0", 14))
+		publish("2.31.0", 14)
+		exec(`INSERT INTO ota_releases(platform,version,url,checksum,target_version_code,created_at)
+			SELECT 'android', '3.0.'||n, 'u', 'c', 15, clock_timestamp() + n * interval '1 millisecond' FROM generate_series(1,55) n`)
+		got := statuses()
+		if len(got) != 52 || got[0] != "3.0.55:pilot" || !slices.Equal(got[50:], []string{"2.31.0:pilot", "2.30.0:open"}) {
+			t.Errorf("list of %d rows: %v", len(got), got)
 		}
 	})
 
@@ -303,8 +391,14 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		}
 		rows, err := rd.OtaReleaseList(ctx)
 		if err != nil || len(rows) != 2 || rows[0].OpenedByName == nil || *rows[0].OpenedByName != "Admin Rilis" ||
-			rows[0].CreatedByName == nil || rows[0].ReleaseType == nil || *rows[0].ReleaseType != "test" {
+			rows[0].CreatedByName == nil || rows[0].ReleaseType == nil || *rows[0].ReleaseType != "test" ||
+			rows[0].CommitSHA == nil || *rows[0].CommitSHA != strings.Repeat("b", 40) {
 			t.Errorf("list rows: %+v %v", rows, err)
+		}
+		withdraw(newer)
+		rows, err = rd.OtaReleaseList(ctx)
+		if err != nil || rows[0].WithdrawnByName == nil || *rows[0].WithdrawnByName != "Admin Rilis" {
+			t.Errorf("who withdrew: %+v %v", rows, err)
 		}
 	})
 
@@ -419,8 +513,25 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		if got := list(); got["P1"] != "behind" || got["L1"] != "up_to_date" {
 			t.Errorf("same version on two tablets: %v", got)
 		}
+		withdraw(publish("2.32.0", 14))
+		publish("2.33.0", 14)
+		if got := list(); got["P1"] != "behind" || got["L1"] != "up_to_date" {
+			t.Errorf("a replacement pilot: %v", got)
+		}
+		exec(`DELETE FROM ota_releases WHERE version <> '2.30.0'`)
+		withdraw(publish("2.31.0", 14))
+		if got := list(); got["P1"] != "up_to_date" || got["L1"] != "up_to_date" {
+			t.Errorf("a withdrawn pilot: %v", got)
+		}
+		bad := publish("99.0.0", 14)
+		open(bad)
+		withdraw(bad)
+		exec(`UPDATE pos_devices SET app_version='99.0.0' WHERE code='L1'`)
+		if got := list(); got["P1"] != "up_to_date" || got["L1"] != "behind" {
+			t.Errorf("a tablet on a withdrawn release: %v", got)
+		}
 		publish("3.0.0", 15)
-		if got := list(); got["P1"] != "needs_apk" || got["L1"] != "up_to_date" {
+		if got := list(); got["P1"] != "needs_apk" || got["L1"] != "behind" {
 			t.Errorf("a pilot for a new APK: %v", got)
 		}
 	})

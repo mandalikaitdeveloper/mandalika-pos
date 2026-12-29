@@ -70,6 +70,30 @@ func (r *Repo) LatestOtaReleases(ctx context.Context, platform string, pilot boo
 	return out, rows.Err()
 }
 
+// WithdrawnOtaVersions returns every withdrawn version of platform, per native version code.
+func (r *Repo) WithdrawnOtaVersions(ctx context.Context, platform string) (map[int][]string, error) {
+	rows, err := r.Pool.Query(ctx,
+		`SELECT COALESCE(target_version_code, native_version_code), array_agg(version)
+		   FROM ota_releases
+		  WHERE platform = $1 AND withdrawn_at IS NOT NULL
+		    AND COALESCE(target_version_code, native_version_code) IS NOT NULL
+		  GROUP BY 1`, platform)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int][]string{}
+	for rows.Next() {
+		var code int
+		var versions []string
+		if err := rows.Scan(&code, &versions); err != nil {
+			return nil, err
+		}
+		out[code] = versions
+	}
+	return out, rows.Err()
+}
+
 // OtaPilotOutlet returns the outlet whose tablets get a new release first; both nil when none is
 // chosen.
 func (r *Repo) OtaPilotOutlet(ctx context.Context) (id, name *string, err error) {
@@ -100,7 +124,9 @@ func (o OtaReleaseRow) Stage() ota.StageRow {
 	return ota.StageRow{TargetCode: o.TargetCode, NativeCode: o.NativeCode, Withdrawn: o.WithdrawnAt != nil}
 }
 
-// OtaReleaseList returns the newest 50 tablet releases, newest first.
+// OtaReleaseList returns the newest 50 tablet releases, newest first, and for each APK build its
+// newest open and newest pilot release that is not withdrawn, however old: a release that is still
+// offered must stay in the list, where it can be withdrawn.
 func (r *Repo) OtaReleaseList(ctx context.Context) ([]OtaReleaseRow, error) {
 	rows, err := r.Pool.Query(ctx,
 		`SELECT r.id::text, r.version, r.checksum, r.target_version_code, r.native_version_code,
@@ -110,8 +136,14 @@ func (r *Repo) OtaReleaseList(ctx context.Context) ([]OtaReleaseRow, error) {
 		   LEFT JOIN users c ON c.id = r.created_by
 		   LEFT JOIN users op ON op.id = r.opened_by
 		   LEFT JOIN users w ON w.id = r.withdrawn_by
-		  WHERE r.platform = 'android'
-		  ORDER BY r.created_at DESC, r.id LIMIT 50`)
+		  WHERE r.id IN (
+		        (SELECT id FROM ota_releases WHERE platform = 'android'
+		          ORDER BY created_at DESC, id LIMIT 50)
+		        UNION
+		        (SELECT DISTINCT ON (COALESCE(target_version_code, native_version_code), native_version_code IS NULL) id
+		           FROM ota_releases WHERE platform = 'android' AND withdrawn_at IS NULL
+		          ORDER BY COALESCE(target_version_code, native_version_code), native_version_code IS NULL, created_at DESC, id))
+		  ORDER BY r.created_at DESC, r.id`)
 	if err != nil {
 		return nil, err
 	}
