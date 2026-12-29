@@ -31,6 +31,8 @@ export function resetPasswordErrorMessage(status: number | undefined): string {
       return 'Anda tidak dapat mereset kata sandi akun ini.'
     case 404:
       return 'Pengguna tidak ditemukan. Mungkin sudah dihapus; muat ulang daftar.'
+    case 503:
+      return 'Server sedang sibuk. Coba lagi sebentar.'
     default:
       return 'Gagal mereset kata sandi. Periksa koneksi lalu coba lagi.'
   }

@@ -47,6 +47,7 @@ describe('resetPasswordErrorMessage', () => {
     expect(resetPasswordErrorMessage(400)).toMatch(/ditolak/)
     expect(resetPasswordErrorMessage(403)).toMatch(/tidak dapat/)
     expect(resetPasswordErrorMessage(404)).toMatch(/tidak ditemukan/)
+    expect(resetPasswordErrorMessage(503)).toBe('Server sedang sibuk. Coba lagi sebentar.')
     expect(resetPasswordErrorMessage(500)).toMatch(/Gagal/)
     expect(resetPasswordErrorMessage(undefined)).toMatch(/Gagal/)
   })
