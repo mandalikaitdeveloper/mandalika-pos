@@ -4306,6 +4306,13 @@ components:
       required: [password]
       properties:
         password: { type: string, format: password, minLength: 8, maxLength: 128 }
+    ChangeOwnPasswordRequest:
+      type: object
+      required: [currentPassword, newPassword, refresh]
+      properties:
+        currentPassword: { type: string, format: password }
+        newPassword: { type: string, format: password, minLength: 8, maxLength: 128 }
+        refresh: { type: string, description: 'refresh token of the session that stays signed in' }
     SetReceivePinRequest:
       type: object
       properties:
@@ -5372,6 +5379,26 @@ paths:
       responses:
         '200': { description: ok }
         '400': { description: 'request body over the 16 KiB cap (a malformed body is ignored and still returns 200)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/account/password:
+    post:
+      operationId: changeOwnPassword
+      tags: [auth]
+      summary: Change the caller's own password and end the caller's other sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeOwnPasswordRequest' }
+      responses:
+        '204': { description: password changed and the other sessions ended }
+        '400': { description: 'weak password | same as the old one | invalid body', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'the sent refresh token is no session of the caller, or the password changed meanwhile: nothing changed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: 'request body over the 8 KiB cap', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'current password is wrong', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: 'rate limited, the sign-in limits', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '500': { description: password change failed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/auth/me:
     get:
       operationId: me

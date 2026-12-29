@@ -183,6 +183,7 @@ export type ReceiveApprover = S['ReceiveApprover']
 export type TransferReceiveApprovalRequest = S['TransferReceiveApprovalRequest']
 export type TransferReceiveApproval = S['TransferReceiveApproval']
 export type ResetUserPasswordRequest = S['ResetUserPasswordRequest']
+export type ChangeOwnPasswordRequest = S['ChangeOwnPasswordRequest']
 export type UploadSignature = S['UploadSignature']
 export type WarehouseInput = S['WarehouseInput']
 export type GoodsReceiptInput = S['GoodsReceiptInput']
@@ -819,6 +820,8 @@ export interface Api {
   deleteUser: (id: string) => Promise<void>
   /** Admin-only: set a new password for the user and revoke their sessions. */
   resetUserPassword: (id: string, input: ResetUserPasswordRequest) => Promise<void>
+  /** The signed-in user's own password; the other sessions end. The path has no /auth/, so an expired token is refreshed. */
+  changeOwnPassword: (input: ChangeOwnPasswordRequest) => Promise<void>
   listCustomRoles: () => Promise<CustomRole[]>
   createCustomRole: (input: { name: string; permissions: string[] }) => Promise<CustomRole>
   updateCustomRole: (id: string, input: { name: string; permissions: string[] }) => Promise<CustomRole>
@@ -1656,6 +1659,9 @@ export function createClient(opts: ClientOptions): Api {
     },
     resetUserPassword: async (id, input) => {
       await request('POST', `${API}/users/${id}/reset-password`, input)
+    },
+    changeOwnPassword: async (input) => {
+      await request('POST', `${API}/account/password`, input)
     },
     listCustomRoles: () => data<CustomRole[]>('GET', `${API}/custom-roles`),
     createCustomRole: (input) => data<CustomRole>('POST', `${API}/custom-roles`, input),
