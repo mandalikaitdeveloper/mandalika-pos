@@ -2,7 +2,7 @@
 // subject because it is a DataTable page with a tab strip. Synthetic API, no real backend.
 import type { ScenarioPage } from './fixture'
 import { openBackoffice, navTo } from './fixture'
-import { BO_SHOT_VIEWPORTS, captureShot } from './shots'
+import { BO_SHOT_VIEWPORTS, SHOT_VIEWPORTS, captureShot } from './shots'
 
 const OUTLET = '00000000-0000-4000-8f6d-0000000000e1'
 const TOTAL = 60
@@ -49,6 +49,63 @@ const scrollBoxes = (page: ScenarioPage) =>
     }
     return found
   })
+
+/** "Ganti kata sandi" from the account menu: the dialog fits, names each refusal, and gives focus back. */
+const ownPasswordDialog = async (page: ScenarioPage) => {
+  let status = 404 // a server without the route
+  await page.route('http://127.0.0.1:59999/api/v1/account/password', (route) =>
+    status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { error: 'SYNTHETIC' } }))
+  const account = page.locator('header button[aria-label="MV Admin · Admin"]')
+  const dialog = page.getByRole('dialog', { name: 'Ganti Kata Sandi' })
+  const open = async () => {
+    await account.click()
+    await page.getByRole('button', { name: 'Ganti kata sandi' }).click()
+    await dialog.waitFor()
+  }
+  const fits = () => dialog.evaluate((el) => {
+    const boxes = Array.from(el.querySelectorAll('.surface-solid, input, button.flex-1')).map((n) => n.getBoundingClientRect())
+    return boxes.every((b) => b.left >= 0 && b.top >= 0 && b.right <= window.innerWidth && b.bottom <= window.innerHeight)
+  })
+  for (const viewport of ['bo-phone', 'bo-1024', 'bo-desktop'] as const) {
+    await page.setViewportSize(SHOT_VIEWPORTS[viewport])
+    await account.click()
+    if (process.env.A34C_RUN_DIR) await captureShot(page, 'account-menu', [viewport])
+    await page.keyboard.press('Escape')
+    await open()
+    check(await fits(), `the password dialog fits at ${viewport}`)
+    if (process.env.A34C_RUN_DIR) await captureShot(page, 'password-dialog', [viewport])
+    await dialog.getByRole('button', { name: 'Batal' }).click()
+    check(await account.evaluate((el) => el === document.activeElement), `focus returns to the account button at ${viewport}`)
+  }
+  await page.setViewportSize(SHOT_VIEWPORTS['bo-phone'])
+  await open()
+  await dialog.getByLabel('Kata sandi lama').fill('lama-sandi-1')
+  await dialog.getByLabel('Kata sandi baru', { exact: true }).fill('baru-sandi-1')
+  await dialog.getByLabel('Ulangi kata sandi baru').fill('baru-sandi-1')
+  const send = dialog.getByRole('button', { name: 'Ganti Kata Sandi' })
+  await send.click()
+  await dialog.getByText('Gagal mengganti kata sandi. Coba lagi.').waitFor()
+  status = 503
+  await send.click()
+  await dialog.getByText('Server sedang sibuk. Coba lagi sebentar.').waitFor()
+  status = 422
+  await send.click()
+  await dialog.getByText('Kata sandi lama salah.').waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'password-dialog-wrong', ['bo-phone'])
+  status = 204
+  await send.click()
+  await page.getByText('Kata sandi diganti. Sesi lain sudah diakhiri.').waitFor()
+  check(!await dialog.isVisible(), 'a change closes the dialog')
+  // The phone menu has the same entry: the drawer closes and only the dialog stays.
+  await page.getByRole('button', { name: 'Buka menu' }).click()
+  await page.locator('#menu-utama').getByRole('button', { name: 'Akun MV Admin' }).click()
+  await page.getByRole('button', { name: 'Ganti kata sandi' }).click()
+  await dialog.waitFor()
+  check(!await page.locator('#menu-utama').isVisible(), 'the phone menu closes when the dialog opens')
+  check(await dialog.evaluate((el) => el.contains(document.activeElement)), 'focus is inside the dialog')
+  await page.keyboard.press('Escape')
+  check(!await dialog.isVisible(), 'Escape closes the dialog')
+}
 
 export const kitShellFlow = async (page: ScenarioPage) => {
   const results: object[] = []
@@ -211,5 +268,6 @@ export const kitShellFlow = async (page: ScenarioPage) => {
     await captureShot(page, 'k2-produk-flamboyan', BO_SHOT_VIEWPORTS)
     await page.evaluate(() => { document.documentElement.dataset.brand = 'mandalika' })
   }
+  await ownPasswordDialog(page)
   return results
 }

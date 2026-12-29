@@ -14,9 +14,10 @@ interface HeaderProps {
   onToggle: () => void
   onOpenMenu: () => void
   onLogout: () => void | Promise<void>
+  onChangePassword: () => void
 }
 
-export function Header({ route, user, compact, onToggle, onOpenMenu, onLogout }: HeaderProps) {
+export function Header({ route, user, compact, onToggle, onOpenMenu, onLogout, onChangePassword }: HeaderProps) {
   const { path } = useRoute()
   // Screens with tabs add the tab on show: a bare path means the first tab this user may open.
   const tabRaw = route ? tabForPath(route, path, user) : undefined
@@ -72,7 +73,7 @@ export function Header({ route, user, compact, onToggle, onOpenMenu, onLogout }:
         <OutletSwitcher />
         <LegendPopover />
         <span className="mx-2 hidden h-5 border-l border-paper-2 sm:block" />
-        <UserMenu user={user} onLogout={onLogout} />
+        <UserMenu user={user} onLogout={onLogout} onChangePassword={onChangePassword} />
       </div>
     </header>
   )

@@ -16,6 +16,7 @@ interface SidebarProps {
   badgeOf: (id: NavId) => NavBadge | null
   user: User
   onLogout: () => Promise<void>
+  onChangePassword: () => void
   /** The slide-in drawer below the lg breakpoint. */
   compact: boolean
   open: boolean
@@ -36,7 +37,7 @@ function CountBadge({ badge }: { badge: NavBadge }) {
   )
 }
 
-export function Sidebar({ groups, activeId, badgeOf, user, onLogout, compact, open, onClose }: SidebarProps) {
+export function Sidebar({ groups, activeId, badgeOf, user, onLogout, onChangePassword, compact, open, onClose }: SidebarProps) {
   const [search, setSearch] = useState('')
   const root = useRef<HTMLElement>(null)
   useFocusTrap(open, root)
@@ -122,7 +123,7 @@ export function Sidebar({ groups, activeId, badgeOf, user, onLogout, compact, op
             </div>
           ))}
         </nav>
-        <UserMenu user={user} sidebar compact={compact} onLogout={onLogout} />
+        <UserMenu user={user} sidebar compact={compact} onLogout={onLogout} onChangePassword={onChangePassword} />
       </Shell>
     </>
   )

@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { Avatar } from '../ui/Avatar'
 import { cn } from '../ui/cn'
-import { ChevronsUpDown, LogOut } from 'lucide-react'
+import { ChevronsUpDown, KeyRound, LogOut } from 'lucide-react'
 import type { User } from '@mandalika/api'
 import { labelOf } from '../lib/labels/types'
 import { matchingProfile } from '../screens/users/accessProfiles'
@@ -14,12 +14,15 @@ interface UserMenuProps {
   compact?: boolean
   /** Asks the leave guard first; signs out only when it allows. */
   onLogout: () => void | Promise<void>
+  /** Opens "Ganti Kata Sandi". */
+  onChangePassword: () => void
 }
 
-/** Who is signed in, and "Keluar" (D-72: moved here from the sidebar footer). */
-export function UserMenu({ user, onLogout, sidebar, compact }: UserMenuProps) {
+/** Who is signed in, "Ganti kata sandi" and "Keluar" (D-72: moved here from the sidebar footer). */
+export function UserMenu({ user, onLogout, onChangePassword, sidebar, compact }: UserMenuProps) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const account = useRef<HTMLButtonElement>(null)
   const panelId = useId()
   useDismiss(open, () => setOpen(false), root)
   const role = matchingProfile(user)?.label ?? labelOf(ROLE, user.role).label
@@ -27,6 +30,7 @@ export function UserMenu({ user, onLogout, sidebar, compact }: UserMenuProps) {
   return (
     <div ref={root} className={cn('relative', sidebar && 'border-t border-sidebar-foreground/15')}>
       <button
+        ref={account}
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
@@ -59,6 +63,18 @@ export function UserMenu({ user, onLogout, sidebar, compact }: UserMenuProps) {
           <p className="px-3 py-2 text-xs text-ink-500">
             Masuk sebagai <b className="text-ink-900">{user.displayName}</b> · {role}
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              // The dialog gives focus back to where it was on opening; this menu item is about to be gone.
+              account.current?.focus()
+              onChangePassword()
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold text-ink-700 hover:bg-paper-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong"
+          >
+            <KeyRound className="h-4 w-4" aria-hidden="true" /> Ganti kata sandi
+          </button>
           <button
             type="button"
             onClick={() => {
