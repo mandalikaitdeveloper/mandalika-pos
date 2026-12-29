@@ -111,6 +111,7 @@ const ownPasswordDialog = async (page: ScenarioPage) => {
   answer = new Promise<void>((resolve) => { release = resolve })
   await send.click()
   await dialog.getByRole('button', { name: 'Mengganti...' }).waitFor()
+  check(await dialog.getByRole('button', { name: 'Batal' }).isDisabled(), 'Batal is off while the change is being sent')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Buang', exact: true }).click()
   check(await dialog.isVisible(), 'the dialog stays while the change is being sent')
