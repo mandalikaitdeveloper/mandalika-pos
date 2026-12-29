@@ -40,7 +40,7 @@ describe('sale/refund/shift submit gate over a real SyncEngine', () => {
     expect(engine.outbox.all()).toEqual([])
     expect(engine.pendingCount()).toBe(0)
     expect(request).not.toHaveBeenCalled()
-    expect(notSavedMessage('Transaksi', outcome.status === 'failed' ? outcome.error : null)).toBe('Transaksi BELUM tersimpan di perangkat. Coba lagi.')
+    expect(notSavedMessage('Transaksi', outcome.status === 'failed' ? outcome.error : null)).toBe('Penyimpanan tablet penuh. Hapus foto atau video, lalu coba lagi. Transaksi ini belum tersimpan.')
     // The gate is released after a failure so the cashier can retry.
     ctl.failWrites = false
     const retry = gate.run(() => engine.enqueue('order', { total: 100000 }))
