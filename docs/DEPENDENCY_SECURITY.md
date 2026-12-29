@@ -165,6 +165,14 @@ conversion from changing reviewed identities. No signature or general safety cla
 
 ## Tar consumer regression
 
+**2026-12-30 update:** GHSA-q6pp-gp3x-fc7h and GHSA-qxp6-2fh7-hvwj (high, fixed in 8.1.4 and 8.1.5) made
+dependency-security fail for every branch, so the override now pins tar **8.1.12**: the last 8.1 release, with
+no high or critical advisory. 8.2 was not taken: 8.2.0 and 8.2.1 follow symbolic links on Windows
+(GHSA-h4px-73qx-fmc4) and 8.2.2 was three days old. Capacitor uses `extract` with a file and a folder only.
+Since tar 8 there is no `sync` option, so three guard cases ended before the archive was read. They now wait, a
+case counts only when it reports its result, and a header with a negative size must be refused
+(`TAR_BAD_ARCHIVE`; 8.0.2 accepted it).
+
 **2026-12-02 update (owner: "Update guard in #188"):** 13 high advisories on tar 7.5.21 (12 of them fixed only in
 8.0.x), so the Capacitor override now pins tar **8.0.2**, outside the parent's `^7.5.3` range. The guard
 accepts that only for the exact reviewed parent range `^7.5.3` (a Capacitor range change fails it until
