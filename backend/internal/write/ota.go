@@ -3,6 +3,7 @@ package write
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,6 +22,7 @@ var (
 	errOtaReleaseWithdrawn = apperr.New(apperr.Conflict, "Rilis ini sudah ditarik.")
 	errOtaReleaseNotNewest = apperr.New(apperr.Conflict, "Sudah ada rilis yang lebih baru untuk APK ini.")
 	errOtaReleaseNoBuild   = apperr.New(apperr.Conflict, "Rilis ini tidak bisa dibuka.")
+	errOtaReleaseOutside   = apperr.New(apperr.Conflict, "Berkas rilis ini berada di luar penyimpanan server, jadi tidak bisa dibuka.")
 	errOtaOutletNotFound   = apperr.New(apperr.NotFound, "Outlet tidak ditemukan.")
 	errOtaOutletInactive   = apperr.New(apperr.Conflict, "Outlet ini tidak aktif.")
 )
@@ -72,19 +74,20 @@ func (r *Repo) PublishOtaRelease(ctx context.Context, in ota.Release, createdBy 
 }
 
 // OpenOtaRelease offers a release to every tablet of its APK build. Only the newest release of a
-// build that is not withdrawn can be opened; opening an open one changes nothing.
-func (r *Repo) OpenOtaRelease(ctx context.Context, id, userID string) error {
+// build that tablets can get can be opened: a withdrawn one and one with a file outside bucket do not
+// count. Opening an open one changes nothing.
+func (r *Repo) OpenOtaRelease(ctx context.Context, id, userID, bucket string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return errOtaReleaseNotFound
 	}
 	return r.otaTx(ctx, func(t pgx.Tx) error {
-		var platform string
+		var platform, url string
 		var target, native *int
 		var withdrawnAt *time.Time
 		var createdAt time.Time
 		err := t.QueryRow(ctx,
-			`SELECT platform, target_version_code, native_version_code, withdrawn_at, created_at
-			   FROM ota_releases WHERE id = $1`, id).Scan(&platform, &target, &native, &withdrawnAt, &createdAt)
+			`SELECT platform, url, target_version_code, native_version_code, withdrawn_at, created_at
+			   FROM ota_releases WHERE id = $1`, id).Scan(&platform, &url, &target, &native, &withdrawnAt, &createdAt)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return errOtaReleaseNotFound
@@ -92,19 +95,25 @@ func (r *Repo) OpenOtaRelease(ctx context.Context, id, userID string) error {
 			return err
 		case withdrawnAt != nil:
 			return errOtaReleaseWithdrawn
+		case !ota.InBucket(url, bucket):
+			return errOtaReleaseOutside
 		case native != nil:
 			return nil
 		case target == nil:
 			return errOtaReleaseNoBuild
 		}
-		var newer bool
-		if err := t.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM ota_releases
+		rows, err := t.Query(ctx,
+			`SELECT url FROM ota_releases
 			  WHERE platform = $1 AND COALESCE(target_version_code, native_version_code) = $2
-			    AND withdrawn_at IS NULL AND created_at > $3)`, platform, *target, createdAt).Scan(&newer); err != nil {
+			    AND withdrawn_at IS NULL AND created_at > $3`, platform, *target, createdAt)
+		if err != nil {
 			return err
 		}
-		if newer {
+		newer, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(newer, func(u string) bool { return ota.InBucket(u, bucket) }) {
 			return errOtaReleaseNotNewest
 		}
 		_, err = t.Exec(ctx,

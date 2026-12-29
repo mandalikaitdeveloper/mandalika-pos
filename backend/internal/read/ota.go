@@ -37,7 +37,7 @@ func (r *Repo) LatestOtaRelease(ctx context.Context, platform string, nativeVers
 		    AND (r.native_version_code = $2
 		         OR (r.target_version_code = $2
 		             AND EXISTS (SELECT 1 FROM ota_settings s WHERE s.pilot_outlet_id::text = $3)))
-		  ORDER BY r.created_at DESC`, platform, nativeVersionCode, outletID)
+		  ORDER BY r.created_at DESC, r.id`, platform, nativeVersionCode, outletID)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (r *Repo) LatestOtaReleases(ctx context.Context, platform string, pilot boo
 		   FROM ota_releases r
 		  WHERE r.platform = $1 AND r.withdrawn_at IS NULL
 		    AND (r.native_version_code IS NOT NULL OR ($2::bool AND r.target_version_code IS NOT NULL))
-		  ORDER BY r.created_at DESC`, platform, pilot)
+		  ORDER BY r.created_at DESC, r.id`, platform, pilot)
 	if err != nil {
 		return nil, err
 	}

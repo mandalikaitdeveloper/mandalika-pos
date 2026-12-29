@@ -84,7 +84,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 	}
 	open := func(id string) {
 		t.Helper()
-		if err := wr.OpenOtaRelease(ctx, id, admin); err != nil {
+		if err := wr.OpenOtaRelease(ctx, id, admin, ""); err != nil {
 			t.Fatalf("open: %v", err)
 		}
 	}
@@ -212,7 +212,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		open(publish("2.31.0", 14))
 		expect("a tablet on the withdrawn version", checkFrom(other, "99.0.0"), "2.31.0")
 		expect("a tablet on a version nobody withdrew", checkFrom(other, "98.0.0"), "")
-		if err := wr.OpenOtaRelease(ctx, bad, admin); code(err) != apperr.Conflict {
+		if err := wr.OpenOtaRelease(ctx, bad, admin, ""); code(err) != apperr.Conflict {
 			t.Errorf("opening a withdrawn release: %v", err)
 		}
 	})
@@ -376,7 +376,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		reset()
 		older := publish("2.30.0", 14)
 		newer := publish("2.31.0", 14)
-		if err := wr.OpenOtaRelease(ctx, older, admin); code(err) != apperr.Conflict {
+		if err := wr.OpenOtaRelease(ctx, older, admin, ""); code(err) != apperr.Conflict {
 			t.Errorf("opening the older pilot: %v", err)
 		}
 		open(newer)
@@ -384,7 +384,7 @@ func TestOtaReleasesPostgres(t *testing.T) {
 			t.Errorf("list %v", got)
 		}
 		for _, id := range []string{unknown, "not-an-id"} {
-			if err := wr.OpenOtaRelease(ctx, id, admin); code(err) != apperr.NotFound {
+			if err := wr.OpenOtaRelease(ctx, id, admin, ""); code(err) != apperr.NotFound {
 				t.Errorf("open %q: %v", id, err)
 			}
 			if err := wr.WithdrawOtaRelease(ctx, id, admin); code(err) != apperr.NotFound {
@@ -716,6 +716,25 @@ func TestOtaReleasesPostgres(t *testing.T) {
 		}
 		if row["nativeVersionCode"] != float64(14) || row["createdByName"] != "Admin Rilis" || row["size"] != float64(10) {
 			t.Errorf("row %v", row)
+		}
+
+		// A newer file outside the bucket reaches no tablet: the list says so, it cannot be opened, and
+		// it does not keep the release before it from being opened. Another platform is not listed.
+		outside := publish("2.32.0", 14)
+		exec(`INSERT INTO ota_releases(platform,version,url,checksum,native_version_code) VALUES('ios','9.0.0','https://storage.googleapis.com/test-ota-bucket/a.zip','x',14)`)
+		shown := func(l api.OtaReleaseList) (out []string) {
+			for _, r := range l.Releases {
+				out = append(out, r.Version+":"+string(r.Status))
+			}
+			return out
+		}
+		if got := shown(list(call(http.MethodGet, "/ota/releases", nil))); !slices.Equal(got, []string{"2.32.0:unavailable", "2.31.0:withdrawn", "2.30.0:pilot"}) {
+			t.Errorf("a newer file outside the bucket: %v", got)
+		}
+		code, body = call(http.MethodPost, "/ota/releases/"+outside+"/open", nil)
+		refused("open a file outside the bucket", http.StatusConflict, "Berkas rilis ini berada di luar penyimpanan server, jadi tidak bisa dibuka.", code, body)
+		if got := shown(list(call(http.MethodPost, "/ota/releases/"+older+"/open", nil))); !slices.Equal(got, []string{"2.32.0:unavailable", "2.31.0:withdrawn", "2.30.0:open"}) {
+			t.Errorf("after opening the release before it: %v", got)
 		}
 	})
 }

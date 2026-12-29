@@ -51,6 +51,7 @@ describe('OtaReleasesSection', () => {
     m.list = list({ releases: [
       rel({}), rel({ id: 'r2', version: '2.33.0', status: 'open' }),
       rel({ id: 'r3', version: '2.32.0', status: 'replaced' }), rel({ id: 'r4', version: '2.31.0', status: 'withdrawn' }),
+      rel({ id: 'r5', version: '2.33.0', status: 'replaced' }), // goes with r2, so it has no button
     ] })
     const labels = [...render().matchAll(/aria-label="((?:Buka|Tarik)[^"]*)"/g)].map((x) => x[1])
     expect(labels).toEqual([

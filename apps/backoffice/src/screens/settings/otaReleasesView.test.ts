@@ -37,6 +37,11 @@ describe('otaReleasesView', () => {
     }
   })
 
+  it('has no withdraw on a very old release without an APK build, which can never come back', () => {
+    expect(releaseActions(rel({ status: 'replaced', nativeVersionCode: null }), [])).toEqual([])
+    expect(releaseActions(rel({ status: 'unavailable', nativeVersionCode: null }), [])).toEqual([])
+  })
+
   it('writes the type and the APK build', () => {
     expect([releaseTypeText('test'), releaseTypeText('production'), releaseTypeText(null)]).toEqual(['Uji', 'Produksi', '—'])
     expect([apkText(14), apkText(null)]).toEqual(['14', '—'])
@@ -54,7 +59,7 @@ describe('otaReleasesView', () => {
   it('says what withdrawing does not do', () => {
     expect(withdrawQuestion(rel({ nextPilotVersion: '2.33.0' }), 'BSD')).toEqual({
       title: 'Tarik versi 2.34.0?',
-      consequence: 'Versi ini tidak ditawarkan lagi. Sebagai gantinya, tablet di BSD ditawari versi 2.33.0. Tablet yang sudah mengunduhnya tetap memakainya sampai rilis berikutnya. Nomor versi ini tidak bisa dipakai lagi.',
+      consequence: 'Versi ini tidak ditawarkan lagi. Tablet yang sudah mengunduhnya tetap memakainya sampai rilis berikutnya. Tablet lain di BSD ditawari versi 2.33.0 sebagai gantinya. Nomor versi ini tidak bisa dipakai lagi.',
       confirmLabel: 'Tarik rilis',
     })
   })
@@ -62,17 +67,16 @@ describe('otaReleasesView', () => {
   it('names what tablets are offered in place of the withdrawn release', () => {
     const said = (over: Partial<OtaRelease>, pilot: string | null = 'BSD') => withdrawQuestion(rel(over), pilot).consequence
     const open = { status: 'open' as const, nextOpenVersion: '2.32.0', nextPilotVersion: '2.32.0' }
-    expect(said(open)).toContain('Sebagai gantinya, semua tablet dengan APK 14 ditawari versi 2.32.0.')
+    expect(said(open)).toContain('Tablet lain dengan APK 14 ditawari versi 2.32.0 sebagai gantinya.')
     expect(said(open)).not.toContain('di BSD')
-    expect(said({ ...open, nextPilotVersion: '2.33.0' })).toContain('versi 2.32.0. Tablet di BSD ditawari versi 2.33.0.')
+    expect(said({ ...open, nextPilotVersion: '2.33.0' })).toContain('versi 2.32.0 sebagai gantinya. Tablet lain di BSD ditawari versi 2.33.0.')
     expect(said({ ...open, nextPilotVersion: '2.33.0' }, null)).not.toContain('2.33.0')
-    expect(said({ status: 'open' })).toContain('Tidak ada rilis pengganti untuk semua tablet dengan APK 14.')
-    expect(said({})).toContain('Tidak ada rilis pengganti untuk tablet di BSD.')
+    expect(said({ status: 'open' })).toContain('Tidak ada rilis pengganti untuk tablet lain dengan APK 14.')
+    expect(said({})).toContain('Tidak ada rilis pengganti untuk tablet lain di BSD.')
     expect(said({ nextPilotVersion: '2.33.0' }, null)).toContain('Outlet pilot belum dipilih, jadi tawaran ke tablet tidak berubah.')
     for (const status of ['replaced', 'unavailable'] as const) {
-      const text = said({ status, nextOpenVersion: '2.35.0', nextPilotVersion: '2.35.0' })
-      expect(text).toContain('Versi ini sedang tidak ditawarkan')
-      expect(text).not.toContain('2.35.0')
+      expect(said({ status, nextOpenVersion: '2.35.0', nextPilotVersion: '2.35.0' })).toBe(
+        'Versi ini sedang tidak ditawarkan. Setelah ditarik, versi ini juga tidak bisa kembali sebagai pengganti. Tablet yang sudah mengunduhnya tetap memakainya sampai rilis berikutnya. Nomor versi ini tidak bisa dipakai lagi.')
     }
   })
 

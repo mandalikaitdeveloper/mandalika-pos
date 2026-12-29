@@ -34,7 +34,8 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   const release = (id: string, version: string, status: string, next: string | null = null) => ({ nextOpenVersion: next, nextPilotVersion: next, id, version, nativeVersionCode: 14, status, releaseType: 'test',
     size: 1000, checksum: 'e33990cbfdf31e2826600a32b982739980c305c8ae009aada61eb653b0480c13', commitSha: '1d1896e9f581b92c5c38265dc097cf5d9ef27163',
     createdAt: '2026-12-15T18:00:00Z', createdByName: 'MV Admin', openedAt: null, openedByName: null, withdrawnAt: null, withdrawnByName: null })
-  const releases = [release('r-pilot', '2.30.0', 'pilot', '2.29.0'), release('r-open', '2.29.0', 'open', '2.28.0'),
+  const releases = [release('r-pilot', '2.30.0', 'pilot', '2.29.0'),
+    { ...release('r-open', '2.29.0', 'open', '2.28.0'), nextPilotVersion: '2.28.1' },
     release('r-replaced', '2.28.0', 'replaced'), release('r-withdrawn', '2.27.0', 'withdrawn')]
   const releaseWrites: string[] = []
   let pilotChoice: string | null = OUTLET
@@ -171,7 +172,7 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   await alert.getByRole('button', { name: 'Batal' }).click()
   check(releaseWrites.length === 0 && await page.getByLabel('Outlet pilot', { exact: true }).inputValue() === OUTLET, 'cancel keeps the pilot outlet')
   await releaseTable.getByRole('button', { name: 'Tarik versi 2.29.0, APK 14' }).click()
-  await alert.getByText('Sebagai gantinya, semua tablet dengan APK 14 ditawari versi 2.28.0.').waitFor()
+  await alert.getByText(`Tablet lain dengan APK 14 ditawari versi 2.28.0 sebagai gantinya. Tablet lain di ${outlet.name} ditawari versi 2.28.1.`).waitFor()
   const confirmWithdraw = alert.getByRole('button', { name: 'Tarik rilis' })
   check(/bg-danger-solid/.test(await confirmWithdraw.getAttribute('class') ?? ''), 'withdrawing is shown as a danger action')
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'rilis-tarik', ['bo-1024'])

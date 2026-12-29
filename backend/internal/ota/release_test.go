@@ -94,6 +94,11 @@ func TestReleaseStatusesOfFilesOutsideTheBucket(t *testing.T) {
 	if got := ReleaseStatuses(rows); !slices.Equal(got, want) {
 		t.Errorf("got %v want %v", got, want)
 	}
+	// A file no tablet can get does not take the pilot stage away from the release before it.
+	rows = []StageRow{{TargetCode: &four, Unavailable: true}, {TargetCode: &four}}
+	if got := ReleaseStatuses(rows); !slices.Equal(got, []string{"unavailable", "pilot"}) {
+		t.Errorf("a pilot under a file outside the bucket: %v", got)
+	}
 }
 
 func TestOfferedAfterWithdrawal(t *testing.T) {
@@ -105,16 +110,19 @@ func TestOfferedAfterWithdrawal(t *testing.T) {
 	tests := []struct {
 		name            string
 		rows            []StageRow
+		at              int // the row that is withdrawn
 		everyone, pilot string
 	}{
-		{"the open release before it", []StageRow{open("3", 14), open("2", 14), open("1", 14)}, "2", "2"},
-		{"nothing before it", []StageRow{open("1", 14)}, "", ""},
-		{"a pilot falls back to the open one", []StageRow{pilot("2", 14), open("1", 14)}, "1", "1"},
-		{"the pilot outlet falls back to an older pilot", []StageRow{open("3", 14), pilot("2", 14), open("1", 14)}, "1", "2"},
+		{"the open release before it", []StageRow{open("3", 14), open("2", 14), open("1", 14)}, 0, "2", "2"},
+		{"nothing before it", []StageRow{open("1", 14)}, 0, "", ""},
+		{"a pilot falls back to the open one", []StageRow{pilot("2", 14), open("1", 14)}, 0, "1", "1"},
+		{"the pilot outlet falls back to an older pilot", []StageRow{open("3", 14), pilot("2", 14), open("1", 14)}, 0, "1", "2"},
 		{"withdrawn, outside and other builds are passed over",
-			[]StageRow{open("6", 14), gone("5"), outside("4"), open("3", 15), open("2", 14)}, "2", "2"},
-		{"the same version again goes with it", []StageRow{open("2", 14), pilot("2", 14), open("1", 14)}, "1", "1"},
-		{"a row without a build", []StageRow{{Version: "2"}, open("1", 14)}, "", ""},
+			[]StageRow{open("6", 14), gone("5"), outside("4"), open("3", 15), open("2", 14)}, 0, "2", "2"},
+		{"the same version again goes with it", []StageRow{open("2", 14), pilot("2", 14), open("1", 14)}, 0, "1", "1"},
+		{"a row without a build", []StageRow{{Version: "2"}, open("1", 14)}, 0, "", ""},
+		{"the open release goes and a newer pilot stays", []StageRow{pilot("3", 14), open("2", 14), open("1", 14)}, 1, "1", "3"},
+		{"a row from before the pilot stage comes back", []StageRow{open("2", 14), {Version: "1", NativeCode: code(14)}}, 0, "1", "1"},
 	}
 	str := func(v *string) string {
 		if v == nil {
@@ -123,7 +131,7 @@ func TestOfferedAfterWithdrawal(t *testing.T) {
 		return *v
 	}
 	for _, tt := range tests {
-		everyone, atPilot := OfferedAfterWithdrawal(tt.rows, 0)
+		everyone, atPilot := OfferedAfterWithdrawal(tt.rows, tt.at)
 		if str(everyone) != tt.everyone || str(atPilot) != tt.pilot {
 			t.Errorf("%s: everyone %q pilot %q, want %q %q", tt.name, str(everyone), str(atPilot), tt.everyone, tt.pilot)
 		}

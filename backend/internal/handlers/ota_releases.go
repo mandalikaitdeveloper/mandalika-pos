@@ -67,7 +67,7 @@ func (h *Handlers) ListOtaReleases(w http.ResponseWriter, r *http.Request) {
 // OpenOtaRelease is POST /ota/releases/{id}/open.
 func (h *Handlers) OpenOtaRelease(w http.ResponseWriter, r *http.Request) {
 	uid, _ := r.Context().Value(auth.CtxUserID).(string)
-	h.answerOtaChange(w, r, h.Write.OpenOtaRelease(r.Context(), chi.URLParam(r, "id"), uid))
+	h.answerOtaChange(w, r, h.Write.OpenOtaRelease(r.Context(), chi.URLParam(r, "id"), uid, h.otaBucket))
 }
 
 // WithdrawOtaRelease is POST /ota/releases/{id}/withdraw.

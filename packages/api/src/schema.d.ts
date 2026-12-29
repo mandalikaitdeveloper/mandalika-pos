@@ -15238,7 +15238,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description the release is withdrawn, or a newer one exists for its APK build */
+            /** @description the release is withdrawn, its file is outside the bucket of the server, or a newer one exists for its APK build */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -8518,7 +8518,7 @@ paths:
               schema: { $ref: '#/components/schemas/OtaReleaseListResponse' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: 'release not found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '409': { description: 'the release is withdrawn, or a newer one exists for its APK build', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'the release is withdrawn, its file is outside the bucket of the server, or a newer one exists for its APK build', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/ota/releases/{id}/withdraw:
     post:
       operationId: withdrawOtaRelease
