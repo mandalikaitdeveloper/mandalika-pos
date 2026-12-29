@@ -89,9 +89,11 @@ func (h *Handler) recordLogin(r *http.Request, req loginReq, o loginOutcome) {
 		ev.AppVersion, ev.NativeVersionCode = rv.AppVersion, rv.NativeVersionCode
 	}
 	ev.TerminalStatus, ev.DeviceID, ev.OutletID, ev.TerminalCode = h.loginTerminal(ctx, req, o.user)
-	// The terminal lookup above runs for capped rows too, so capping adds no
-	// timing difference between known and unknown accounts.
-	if !o.success && o.user == nil && !h.failureAllowed(ctx, r, req.Email, o) {
+	// The terminal lookup above runs for capped rows too, and a failure that matched an
+	// account makes the same counter calls, so a known and an unknown account cost the same.
+	if !o.success && o.user != nil {
+		h.countMatchedFailure(ctx, r)
+	} else if !o.success && !h.failureAllowed(ctx, r, req.Email, o) {
 		return
 	}
 	if err := h.ev().RecordLoginEvent(ctx, ev); err != nil {
@@ -104,7 +106,7 @@ func (h *Handler) recordLogin(r *http.Request, req loginReq, o loginOutcome) {
 // per-account lock bounds them.) Each cap logs once per key and window, when its
 // counter first exceeds the cap.
 func (h *Handler) failureAllowed(ctx context.Context, r *http.Request, email string, o loginOutcome) bool {
-	bucket := strconv.FormatInt(h.clock().Unix()/int64(loginFailRowWindow.Seconds()), 10)
+	bucket := h.failureWindow()
 	switch o.reason {
 	case ReasonRateLimited:
 		if o.refusals > loginRefusalRowCap {
@@ -122,6 +124,19 @@ func (h *Handler) failureAllowed(ctx context.Context, r *http.Request, email str
 		return false
 	}
 	return h.underCap(ctx, "lh:fail:all:"+bucket, loginGlobalFailCap, o.reason, "global")
+}
+
+// failureWindow names the current window of the failure counters.
+func (h *Handler) failureWindow() string {
+	return strconv.FormatInt(h.clock().Unix()/int64(loginFailRowWindow.Seconds()), 10)
+}
+
+// countMatchedFailure makes the counter calls of failureAllowed for a failure that matched an
+// account. They have keys of their own and cap nothing.
+func (h *Handler) countMatchedFailure(ctx context.Context, r *http.Request) {
+	bucket := h.failureWindow()
+	h.Cache.IncrWindow(ctx, "lh:known:"+clientip.ClientIPBucket(r)+":"+bucket, loginFailRowWindow)
+	h.Cache.IncrWindow(ctx, "lh:known:all:"+bucket, loginFailRowWindow)
 }
 
 func (h *Handler) underCap(ctx context.Context, key string, limit int64, reason LoginReason, name string) bool {

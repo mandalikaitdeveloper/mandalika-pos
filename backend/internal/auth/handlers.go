@@ -187,9 +187,9 @@ const (
 	maxRefreshBody = 16 << 10
 )
 
-// loginRefusedFloor is the least time between a complete sign-in request and its refusal. The work
-// behind a refusal differs a little between a known and an unknown email (the history row and its
-// caps); a refusal that goes out at a fixed time does not show which one it was. It leaves room for
+// loginRefusedFloor is the least time between a complete sign-in request and its refusal. A known and
+// an unknown email do the same work as far as possible; what is left (past its caps the history row
+// is not written) does not show in a refusal that goes out at a fixed time. It leaves room for
 // several password checks at once: one alone takes about 0.2 s, its database and Redis calls included.
 const loginRefusedFloor = 500 * time.Millisecond
 

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,24 @@ func TestRefusedSignInAnswersAfterAFixedTime(t *testing.T) {
 	}
 	if diff := (took["unknown"] - took["known"]).Abs(); diff > extra/2 {
 		t.Errorf("known %v, unknown %v: the difference shows", took["known"], took["unknown"])
+	}
+}
+
+// Each Redis call takes time on a real server, so both refusals make the same number of them.
+func TestRefusedSignInMakesTheSameRedisCalls(t *testing.T) {
+	calls := map[string][]int{}
+	for name, fb := range map[string]*fakeBackend{"known": wrongPasswordFake(), "unknown": unknownEmailFake()} {
+		c, mr := miniCache(t)
+		h := lhHandler(t, fb, &fakeSink{})
+		h.Cache = c
+		for range 3 { // the first call of a window costs more than the later ones
+			before := mr.CommandCount()
+			lhDo(h, lhReq("203.0.113.45", lhBody("ani@b.com")))
+			calls[name] = append(calls[name], mr.CommandCount()-before)
+		}
+	}
+	if len(calls["known"]) != 3 || !slices.Equal(calls["known"], calls["unknown"]) {
+		t.Errorf("Redis calls of three refusals: known %v, unknown %v, want the same", calls["known"], calls["unknown"])
 	}
 }
 
