@@ -30,7 +30,7 @@ const sale = (uuid: string, total: number, over: Partial<LocalReceipt> = {}): Lo
   ...over,
 })
 const local = (over: Partial<LocalShiftData> = {}): LocalShiftData => ({
-  receipts: [], cashFlows: [], closeWaitingIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
+  receipts: [], cashFlows: [], closeWaitingIds: [], unsentShiftIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
   voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], ...over,
 })
 const copy = (s: Shift | null, orders: Order[] = [], flows: CashFlow[] = [], over: Partial<LoadedRecap> = {}): LoadedRecap =>
@@ -274,11 +274,36 @@ describe('localShiftData', () => {
       syncedRefundOrderIds: () => new Set(['f']),
       partialRefundedAmount: (ids: readonly string[]) => ids.length,
       paidRefunds: () => [],
+      queuedRefunds: () => [],
     })
     expect(data.closeWaitingIds).toEqual(['A'])
     expect([...data.replacements]).toEqual([['r1', 'o1'], ['r2', '']])
     expect([...data.voidedSaleUuids]).toEqual(['u2'])
     expect(data.partialRefunded(['a', 'b'])).toBe(2)
+  })
+})
+
+describe('what still waits to be sent', () => {
+  it('names the shifts of queued sales, refunds, voids and cash entries, not of parked or sent ones', () => {
+    const data = localShiftData({
+      localReceipts: () => [sale('a', 1, { shiftId: 'S' }), sale('b', 1, { shiftId: 'P', state: 'parked' }), sale('c', 1, { shiftId: 'D', state: 'synced' })],
+      queuedCashFlows: () => [flow('k', { shiftId: 'C' }), flow('p', { shiftId: 'P', parked: true })],
+      pendingShiftOps: () => [],
+      queuedRefunds: () => [queuedRefund({ shiftId: 'R' }), queuedRefund({ shiftId: 'P', parked: true }), queuedRefund({ shiftId: null })],
+      queuedVoids: () => [queuedVoid({ originalShiftId: 'V' }), queuedVoid({ originalShiftId: 'P', parked: true })],
+      syncedVoidOrderIds: () => new Set(),
+      syncedRefundOrderIds: () => new Set(),
+      partialRefundedAmount: () => 0,
+      paidRefunds: () => [],
+    })
+    expect([...data.unsentShiftIds].sort()).toEqual(['C', 'R', 'S', 'V'])
+  })
+
+  it('keeps an answer about such a shift as a copy, so this tablet\'s sale stays in the figures', () => {
+    const loaded = loadedAnswer({ shift: shift('A'), orders: [order('o1', 50000)], flows: [] }, { stale: false, waiting: ['A'] })
+    const v = view(shift('A'), loaded, local({ receipts: [sale('s1', 90000)], unsentShiftIds: ['A'] }))
+    expect(v.source).toBe('copy')
+    expect(figures(v).total).toBe(140000)
   })
 })
 

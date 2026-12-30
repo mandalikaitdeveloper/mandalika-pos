@@ -30,7 +30,7 @@ const unsent: LocalReceipt = {
   receiptSnapshot: { v: 2, subtotal: 87654, discountAmount: 0, taxAmount: 0, lines: [] },
 }
 const local = (over: Partial<LocalShiftData> = {}): LocalShiftData => ({
-  receipts: [], cashFlows: [], closeWaitingIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
+  receipts: [], cashFlows: [], closeWaitingIds: [], unsentShiftIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
   voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], ...over,
 })
 const render = (headerShift: Shift | null, data: LocalShiftData = local(), blindCount = false) => renderToStaticMarkup(

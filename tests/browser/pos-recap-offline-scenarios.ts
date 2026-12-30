@@ -109,6 +109,10 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   assert((await page.getByText('Buka Shift Baru').count()) === 0, 'the shift of the header stays')
   await shots('recap-offline-tablet')
   await buttonShots('recap-offline-tablet')
+  // A method without recorded money needs its count too: the figure here may be missing something.
+  await counts.nth(1).fill('100000')
+  await close.click()
+  await page.getByText('Isi Terhitung dulu untuk: Tunai').waitFor()
 
   // Blind count: numbers of items before the counts, money after.
   await page.addInitScript(() => { localStorage.setItem('pos_blindCount', '1') })
@@ -224,4 +228,77 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
   assert((await counts.nth(0).inputValue()) === '' && (await counts.nth(1).inputValue()) === '', 'the counts of the other shift are gone')
   assert((await closings()) === 0, 'neither shift is closed with them')
   return ['closed elsewhere', 'next shift opened elsewhere']
+}
+
+/** A sale made without network is still unsent when the network is back: the recap keeps counting it, as a provisional
+ *  figure, and shows the server's figures once it has been sent. */
+export const posRecapSentLater = async (page: ScenarioPage) => {
+  const assert = (v: unknown, m: string) => { if (!v) throw Error(m) }
+  const now = new Date().toISOString()
+  const shift = { id: SHIFT, outletId: '00000000-0000-4000-8300-000000000090', cashierId: '00000000-0000-4000-8300-000000000091', cashierName: 'Synthetic Cashier', status: 'open', openedAt: now, startingCash: 0, totalSales: 0, totalOrders: 0, totalRefunds: 0, cashSales: 0, cardSales: 0, qrisSales: 0, transferSales: 0 }
+  const item = { productId: 'p', productName: 'Synthetic Scent', variantSize: 'M', quantity: 1, price: 100000, subtotal: 100000 }
+  const orders: Record<string, unknown>[] = [{ id: 'srv-1', orderNumber: 'SYN-ZZ0001', status: 'completed', paymentMethod: 'cash', total: 250000, subtotal: 250000, discountAmount: 0, taxAmount: 0, shiftId: SHIFT, createdAt: now, items: [item] }]
+  const server = { accept: false }
+  await setupPos(page, {
+    extraRoute: async (route, path, method, req) => {
+      if (method === 'POST' && server.accept && path.endsWith('/sync/batch')) {
+        const results = req.postDataJSON().items.map((i: { idempotencyKey: string; type: string; payload: { orderNumber?: string } }) => {
+          if (i.type === 'order') orders.push({ ...orders[0], id: 'srv-2', orderNumber: i.payload.orderNumber, paymentMethod: 'qris', total: 100000, subtotal: 100000 })
+          return { idempotencyKey: i.idempotencyKey, status: 'ok', ...(i.type === 'order' ? { orderId: 'srv-2' } : {}) }
+        })
+        await route.fulfill({ json: { data: { processed: results.length, version: 1, results } } })
+        return true
+      }
+      if (method !== 'GET') return false
+      const rows = path.endsWith('/orders') ? orders : path.endsWith('/cash-flows') ? [] : null
+      if (rows) { await route.fulfill({ json: { data: rows, meta: { total: rows.length, page: 1, limit: 200 } } }); return true }
+      if (!path.endsWith('/shifts/current')) return false
+      await route.fulfill({ json: { data: shift } })
+      return true
+    },
+  })
+  const text = async () => (await page.locator('div.fixed.inset-0.z-50').first().innerText()).replace(/\s+/g, ' ')
+  const openRecap = async () => {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
+  }
+  const closeRecap = () => page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  const network = async (up: boolean) => {
+    page.__a24.netDown = !up
+    await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline')
+  }
+
+  await openRecap()
+  await page.getByText('Total Tercatat', { exact: true }).waitFor()
+  await closeRecap()
+  await network(false)
+  await page.getByRole('searchbox').fill('SYN-M')
+  await page.getByRole('searchbox').press('Enter')
+  await page.getByRole('button', { name: 'Bayar', exact: true }).click()
+  await page.getByRole('button', { name: 'QRIS', exact: true }).click()
+  await page.getByRole('button', { name: /^Konfirmasi Rp/ }).click()
+  await page.getByRole('heading', { name: 'Pembayaran Berhasil' }).waitFor()
+  await page.getByRole('button', { name: /Transaksi Baru/ }).click()
+
+  // Back online, the sale still unsent: a fresh answer of the server does not hold it.
+  await network(true)
+  const answered = page.waitForResponse((r) => r.url().includes('/shifts/current'))
+  await openRecap()
+  await answered
+  await page.getByText(COPY).waitFor()
+  await page.getByText('Termasuk 1 penjualan belum terkirim').waitFor()
+  assert((await text()).includes('Rp 350.000'), 'the unsent sale stays counted')
+  await page.getByLabel('Terhitung').nth(0).fill('250000')
+  await page.getByRole('button', { name: 'Tutup Shift', exact: true }).click()
+  await page.getByText('Isi Terhitung dulu untuk: QRIS').waitFor()
+
+  // Sent: the server's figures, loaded again.
+  server.accept = true
+  await network(false)
+  await network(true)
+  await page.getByTestId('recap-provisional').waitFor({ state: 'detached', timeout: 20000 })
+  await page.getByText('Termasuk 1 penjualan belum terkirim').waitFor({ state: 'detached' })
+  assert((await text()).includes('Rp 350.000'), 'the sent sale is in the server figures')
+  assert((await page.getByLabel('Terhitung').nth(0).inputValue()).replace(/\D/g, '') === '250000', 'the typed count stays')
+  return ['unsent sale counted with a fresh answer', 'server figures after sending']
 }

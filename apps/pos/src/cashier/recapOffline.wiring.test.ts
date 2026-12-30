@@ -32,11 +32,39 @@ describe('Rekapan closes the shift it shows', () => {
   })
 
   it('notes the waiting closings for every attempt of a refresh, not once', () => {
-    expect(between(panel, 'return startRefresh({', 'const ticket = rekapGate.current.issue()')).toContain('const waitingAtStart = waitingRef.current')
+    expect(between(panel, 'return startRefresh({', 'const ticket = rekapGate.current.issue()')).toContain('const waitingAtStart = waitingNow()')
   })
 
   it('reloads after reconnecting only once nothing waits to be sent', () => {
     expect(panel).toContain("const catchUp = view.source !== 'server' && !!queue?.online && queue.pending === 0 && !isLoading")
+    expect(panel).toContain("&& !local?.unsentShiftIds.includes(view.shift?.id ?? '')")
+  })
+
+  it('notes what waits to be sent with every answer, at its start and when it is kept', () => {
+    const keep = between(panel, 'const waitingNow', '// Recorded cash net')
+    expect(keep).toContain('[...waitingRef.current, ...unsentRef.current]')
+    expect(keep).toContain('waiting: [...waitingAtStart, ...waitingNow()]')
+    expect(between(panel, 'const loadRekap', 'const loadHistory')).toContain('const waitingAtStart = waitingNow()')
+  })
+
+  it('holds the figures as not fresh after a refresh gave up and after a saved closing', () => {
+    const stale = 'setLoaded((l) => l && { ...l, stale: true })'
+    expect(between(panel, 'onGiveUp', 'maxAttempts')).toContain(stale)
+    expect(between(panel, 'if (!saved) return', 'const needsCount')).toContain(stale)
+  })
+
+  it('marks the printed slip of provisional figures', () => {
+    expect(panel).toContain("title: view.source === 'server' ? 'Rekap Shift' : 'Rekap Shift (sementara)'")
+  })
+
+  it('takes a count from the sheet, and Kas Akhir, as typed for the shown shift', () => {
+    expect(panel.slice(panel.indexOf('<DenominationSheet'))).toContain('markTyped()')
+    expect(panel).toContain('onRawChange={(raw) => { markTyped(); setClosingCash(raw) }}')
+  })
+
+  it('gives the button back after a refused closing', () => {
+    const refused = between(shiftHook, 'if (r.data?.id !== currentShift.id)', "engine.enqueue('shift_close'")
+    expect(refused).toContain('setIsClosingShift(false)')
   })
 
   it('refuses a closing for a shift the server no longer has open', () => {

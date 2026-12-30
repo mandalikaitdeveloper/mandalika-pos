@@ -88,7 +88,7 @@ interface ShiftRecapPanelProps {
 }
 
 const NO_LOCAL_DATA: LocalShiftData = {
-  receipts: [], cashFlows: [], closeWaitingIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
+  receipts: [], cashFlows: [], closeWaitingIds: [], unsentShiftIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
   voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [],
 }
 
@@ -192,18 +192,21 @@ function ShiftRecapPanelBody({
     () => (liveOrders ? aggregate(liveOrders.filter((o) => inRecapShift(o, currentShift?.id ?? '')), paymentMethods) : null),
     [liveOrders, paymentMethods, currentShift?.id],
   )
-  // Loads finish after later renders: they read the header and the waiting closings from here.
+  // Loads finish after later renders: they read the header and what waits to be sent from here.
   const headerRef = useRef(headerShift)
   const waitingRef = useRef(local?.closeWaitingIds ?? [])
+  const unsentRef = useRef(local?.unsentShiftIds ?? [])
   const loadedRef = useRef(loaded)
   useEffect(() => {
     headerRef.current = headerShift
     waitingRef.current = local?.closeWaitingIds ?? []
+    unsentRef.current = local?.unsentShiftIds ?? []
     loadedRef.current = loaded
   })
+  const waitingNow = useCallback(() => [...waitingRef.current, ...unsentRef.current], [])
   const keep = useCallback((answer: Parameters<typeof loadedAnswer>[0], stale: boolean, waitingAtStart: readonly string[]) => {
-    setLoaded(loadedAnswer(answer, { stale, savedAt: cachedCurrentRecap()?.savedAt, waiting: [...waitingAtStart, ...waitingRef.current] }))
-  }, [])
+    setLoaded(loadedAnswer(answer, { stale, savedAt: cachedCurrentRecap()?.savedAt, waiting: [...waitingAtStart, ...waitingNow()] }))
+  }, [waitingNow])
 
   // Recorded cash net of refunds paid out of this drawer: other shifts' sales (server snapshot + queued)
   // and this shift's own sales whose refund has not synced yet.
@@ -269,7 +272,7 @@ function ShiftRecapPanelBody({
   const loadRekap = useCallback(async () => {
     const gate = rekapGate.current
     const ticket = gate.begin()
-    const waitingAtStart = waitingRef.current
+    const waitingAtStart = waitingNow()
     if (ownsFlags(tabRef.current, 'rekapan')) { // a delayed load while on Riwayat must not touch its flags
       setIsLoading(true)
       setError(null)
@@ -287,7 +290,7 @@ function ShiftRecapPanelBody({
     } finally {
       if (gate.end(ticket) && ownsFlags(tabRef.current, 'rekapan')) setIsLoading(false)
     }
-  }, [keep])
+  }, [keep, waitingNow])
 
   const loadHistory = useCallback(async () => {
     const gate = histGate.current
@@ -336,11 +339,12 @@ function ShiftRecapPanelBody({
   // drop while their sales are on the way.
   const online = queue?.online ?? true
   const catchUp = view.source !== 'server' && !!queue?.online && queue.pending === 0 && !isLoading
+    && !local?.unsentShiftIds.includes(view.shift?.id ?? '')
   useEffect(() => {
     if (tab !== 'rekapan' || (appliedQueueSignature.current === queueSignature && !catchUp)) return
     return startRefresh({
       fetch: async () => {
-        const waitingAtStart = waitingRef.current // per attempt: a retry may be asked after the closing was confirmed
+        const waitingAtStart = waitingNow() // per attempt: a retry may be asked after the closing was confirmed
         const ticket = rekapGate.current.issue()
         const data = await freshCurrentRecap(api) // the cached fallback counts as a failure here
         const outcome = rekapGate.current.resolveRefresh(ticket)
@@ -361,7 +365,7 @@ function ShiftRecapPanelBody({
       maxAttempts: REFRESH_MAX_ATTEMPTS,
       baseMs: REFRESH_BASE_MS,
     })
-  }, [queueSignature, tab, catchUp, keep])
+  }, [queueSignature, tab, catchUp, keep, waitingNow])
 
   // Load the active tab's data on mount (panel open) and on every tab change.
   useEffect(() => {

@@ -32,7 +32,7 @@ import { dashboardAggregateFlow } from './backoffice-dashboard-scenarios'
 import { approvalsErpFlow } from './backoffice-d3c-scenarios'
 import { reportPagerFlow, roleDeleteFlow } from './backoffice-d5a-scenarios'
 import { posRequisition } from './pos-requisition-scenarios'
-import { posRecapOffline, posRecapTwoTablets } from './pos-recap-offline-scenarios'
+import { posRecapOffline, posRecapSentLater, posRecapTwoTablets } from './pos-recap-offline-scenarios'
 import { posOpenCart } from './pos-opencart-scenarios'
 import { posStockPending, posTwoTabs } from './pos-wave-g-scenarios'
 import { posTabTakeover } from './pos-tabguard-scenarios'
@@ -168,6 +168,12 @@ test('POS-RECAP-TWO-TABLETS a shift closed or replaced by another tablet under t
   const p = page as ScenarioPage
   await p.addInitScript(() => { localStorage.setItem('pos_blindCount', '0') })
   await evidence(info, await posRecapTwoTablets(p))
+})
+
+test('POS-RECAP-SENT-LATER a sale still unsent when the network is back stays in the recap until the server holds it', async ({ page }, info) => {
+  const p = page as ScenarioPage
+  await p.addInitScript(() => { localStorage.setItem('pos_blindCount', '0') })
+  await evidence(info, await posRecapSentLater(p))
 })
 
 test('BO-REVIEW-RESOLVE head office resolves a parked tablet item and the badge clears', async ({ page }, info) => {

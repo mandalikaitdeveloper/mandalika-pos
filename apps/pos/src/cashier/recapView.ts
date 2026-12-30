@@ -33,6 +33,9 @@ export interface LocalShiftData {
   cashFlows: readonly QueuedCashFlow[]
   /** Shifts with a closing saved here, not yet confirmed and not parked for review. */
   closeWaitingIds: readonly string[]
+  /** Shifts with a sale, refund, void or cash entry that is still to be sent. Parked ones do not count: they wait for
+   *  a person, not for the network. */
+  unsentShiftIds: readonly string[]
   /** Sale uuid of each queued void's replacement → server id of the sale it replaces, '' while that sale is unsent. */
   replacements: ReadonlyMap<string, string>
   /** Sale uuids of unsent sales that a queued void names. */
@@ -59,8 +62,8 @@ export interface RecapView {
   parkedFlows: number
 }
 
-/** How an answer is kept: an open shift whose closing was waiting when it was asked for, or is waiting now, is not fresh
- *  (the server may have answered before the closing reached it). */
+/** How an answer is kept: an open shift whose closing, or a sale, refund, void or cash entry, was waiting when it was
+ *  asked for or is waiting now is not fresh (the server may have answered before that reached it). */
 export function loadedAnswer(
   answer: { shift: Shift | null; orders: Order[]; flows: CashFlow[] },
   { stale, savedAt, waiting }: { stale: boolean; savedAt?: number; waiting: readonly string[] },
@@ -74,11 +77,20 @@ export function loadedAnswer(
 }
 
 export function localShiftData(engine: Pick<SyncEngine,
-  'localReceipts' | 'queuedCashFlows' | 'paidRefunds' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
+  'localReceipts' | 'queuedCashFlows' | 'paidRefunds' | 'queuedRefunds' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
   const voids = engine.queuedVoids()
+  const receipts = engine.localReceipts()
+  const cashFlows = engine.queuedCashFlows()
+  const unsent = [
+    ...receipts.filter((r) => r.state === 'queued').map((r) => r.shiftId),
+    ...engine.queuedRefunds().filter((r) => !r.parked).map((r) => r.shiftId),
+    ...voids.filter((v) => !v.parked).map((v) => v.originalShiftId),
+    ...cashFlows.filter((f) => !f.parked).map((f) => f.shiftId),
+  ]
   return {
-    receipts: engine.localReceipts(),
-    cashFlows: engine.queuedCashFlows(),
+    receipts,
+    cashFlows,
+    unsentShiftIds: [...new Set(unsent.filter((id): id is string => !!id))],
     closeWaitingIds: engine.pendingShiftOps().flatMap((o) =>
       o.type === 'shift_close' && !o.parked && typeof o.payload.shiftId === 'string' ? [o.payload.shiftId] : []),
     replacements: new Map(voids.flatMap((v) => (v.replacementOrderUuid ? [[v.replacementOrderUuid, v.orderId] as const] : []))),
