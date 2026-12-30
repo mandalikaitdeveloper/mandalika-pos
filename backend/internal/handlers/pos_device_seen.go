@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	// deviceSeenEvery is how often one instance writes the same (device, outlet, version) again.
+	// deviceSeenEvery is how often one instance writes the same (device, outlet, version, queue state) again.
 	deviceSeenEvery = 5 * time.Minute
 	// deviceSeenMaxKeys bounds the throttle map; it is cleared when full (a few extra writes, no growth).
 	deviceSeenMaxKeys = 4096
