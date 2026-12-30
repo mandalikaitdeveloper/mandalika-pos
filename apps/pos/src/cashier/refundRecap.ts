@@ -61,7 +61,8 @@ export function refundRecap(
       parkedTotal += total ?? 0
       continue
     }
-    const loaded = byId.get(r.orderId)
+    // A sale not yet sent is listed under its sale uuid; server orders never carry that as id.
+    const loaded = byId.get(r.orderId) ?? byId.get(String(r.payload.saleOrderUuid ?? ''))
     if (loaded) {
       // Server truth: still completed (or part-refunded) = its unrefunded money is still in byMethod, take this
       // refund out; fully refunded = already out. A whole-order refund takes out the loaded order's total (not a snapshot); a per-line one only what it pays.

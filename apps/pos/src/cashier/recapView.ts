@@ -1,0 +1,161 @@
+import type { components } from '@mandalika/api'
+import type { LocalReceipt, QueuedCashFlow, SyncEngine } from '@mandalika/sync'
+import { isSnapshot, localReceiptOrder } from './localReceipts'
+import type { PaymentMethodCfg } from './recapAggregate'
+
+type Shift = components['schemas']['Shift']
+type Order = components['schemas']['Order']
+type CashFlow = components['schemas']['CashFlow']
+
+// What the Rekapan tab shows. With a fresh answer of the server it is that answer. Without one the shift of the
+// header decides, and the figures are the stored copy of that shift plus what this tablet itself knows.
+
+export const RECAP_WAIT_MS = 1500
+
+const copyTime = (t: number): string => new Date(t).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+export const recapCopyText = (savedAt?: number): string =>
+  `Angka sementara: data server terakhir ${savedAt === undefined ? '' : `${copyTime(savedAt)} `}ditambah transaksi dari tablet ini. Transaksi tablet lain setelah itu belum terhitung.`
+export const RECAP_TABLET = 'Angka sementara: data server untuk shift ini belum ada, jadi hanya transaksi dari tablet ini yang terhitung. Transaksi tablet lain belum terhitung.'
+export const RECAP_CAN_CLOSE = 'Shift tetap bisa ditutup. Isi jumlah yang benar-benar dihitung; angka akhir dihitung server.'
+export const RECAP_REOPEN_LATER = 'Setelah ditutup, shift baru bisa dibuka saat internet kembali.'
+export const RECAP_DIFF_UNSURE = 'Angka di tablet ini masih sementara, jadi selisih ini belum pasti. Jangan ubah hitungan yang sudah benar.'
+export const RECAP_CLOSE_SAVED = 'Tutup Shift sudah tersimpan di tablet dan dikirim otomatis saat terhubung ke server.'
+export const RECAP_SHIFT_CHANGED = 'Data shift baru saja berubah. Periksa lagi, lalu tekan Tutup Shift.'
+export const RECAP_FLOWS_MAY_MISS = 'Kas masuk/keluar yang sudah terkirim mungkin belum tampil.'
+
+/** The last recap answer of this panel: from the server just now, or a stored copy (`stale`). */
+export interface LoadedRecap { shift: Shift | null; orders: Order[]; flows: CashFlow[]; stale: boolean; savedAt?: number }
+
+export interface LocalShiftData {
+  receipts: readonly LocalReceipt[]
+  cashFlows: readonly QueuedCashFlow[]
+  /** Shifts with a closing saved here, not yet confirmed and not parked for review. */
+  closeWaitingIds: readonly string[]
+  /** Sale uuid of each queued void's replacement → server id of the sale it replaces, '' while that sale is unsent. */
+  replacements: ReadonlyMap<string, string>
+  /** Sale uuids of unsent sales that a queued void names. */
+  voidedSaleUuids: ReadonlySet<string>
+  voidedIds: ReadonlySet<string>
+  refundedIds: ReadonlySet<string>
+  partialRefunded: (ids: readonly string[]) => number
+}
+
+type Bucket = { count: number; total: number }
+export interface RecapView {
+  source: 'server' | 'copy' | 'tablet' | 'none'
+  shift: Shift | null
+  orders: Order[] | null
+  flows: CashFlow[]
+  savedAt?: number
+  closeWaiting: boolean
+  unsent: Bucket
+  parked: Bucket
+  notCounted: Bucket
+  unsentFlows: number
+  parkedFlows: number
+}
+
+export function localShiftData(engine: Pick<SyncEngine,
+  'localReceipts' | 'queuedCashFlows' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
+  const voids = engine.queuedVoids()
+  return {
+    receipts: engine.localReceipts(),
+    cashFlows: engine.queuedCashFlows(),
+    closeWaitingIds: engine.pendingShiftOps().flatMap((o) =>
+      o.type === 'shift_close' && !o.parked && typeof o.payload.shiftId === 'string' ? [o.payload.shiftId] : []),
+    replacements: new Map(voids.flatMap((v) => (v.replacementOrderUuid ? [[v.replacementOrderUuid, v.orderId] as const] : []))),
+    voidedSaleUuids: new Set(voids.flatMap((v) => (v.orderId === '' && v.saleOrderUuid ? [v.saleOrderUuid] : []))),
+    voidedIds: engine.syncedVoidOrderIds(),
+    refundedIds: engine.syncedRefundOrderIds(),
+    partialRefunded: (ids) => engine.partialRefundedAmount(ids),
+  }
+}
+
+const none = (): Bucket => ({ count: 0, total: 0 })
+const addTo = (b: Bucket, total: number) => { b.count += 1; b.total += total }
+const emptyView = (over: Pick<RecapView, 'source' | 'shift' | 'orders' | 'flows' | 'closeWaiting'>): RecapView =>
+  ({ ...over, unsent: none(), parked: none(), notCounted: none(), unsentFlows: 0, parkedFlows: 0 })
+
+/** A sale with the refunds the server has acknowledged since its figures were read. */
+function refunded(o: Order, ids: readonly string[], local: LocalShiftData): Order {
+  if (o.status !== 'completed' && o.status !== 'partially_refunded') return o
+  if (ids.some((id) => local.refundedIds.has(id))) return { ...o, status: 'refunded', refundedAmount: o.total }
+  const part = local.partialRefunded(ids)
+  return part > (o.refundedAmount ?? 0) ? { ...o, status: 'partially_refunded', refundedAmount: part } : o
+}
+
+const copiedOrder = (o: Order, local: LocalShiftData): Order =>
+  local.voidedIds.has(o.id) && o.status === 'completed' ? { ...o, status: 'cancelled' } : refunded(o, [o.id], local)
+
+/** Adds this tablet's sales of the shift that the copy does not hold; the others are only named. */
+function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalShiftData, methods: PaymentMethodCfg[]) {
+  const shiftId = view.shift?.id ?? ''
+  const orders = copied.map((o) => copiedOrder(o, local))
+  const ids = new Set(copied.map((o) => o.id))
+  const numbers = new Set(copied.map((o) => o.orderNumber))
+  const isReplacement = (r: LocalReceipt) => !!r.replacesOrderNumber || local.replacements.has(r.orderUuid)
+  // Plain sales first: a replacement is judged by the sale it replaces.
+  for (const r of [...local.receipts].sort((a, b) => Number(isReplacement(a)) - Number(isReplacement(b)))) {
+    if (r.shiftId !== shiftId) {
+      if (!r.shiftId && r.state === 'queued') addTo(view.notCounted, r.quotedTotal ?? 0)
+      continue
+    }
+    // Already in the copy: by id, or by number when the answer to the sale was lost.
+    if ((r.serverOrderId && ids.has(r.serverOrderId)) || numbers.has(r.orderNumber)) continue
+    if (r.state === 'synced' && !r.serverOrderId) { addTo(view.notCounted, r.quotedTotal ?? 0); continue }
+    if (isReplacement(r)) {
+      const replacedId = local.replacements.get(r.orderUuid)
+      if (replacedId) {
+        // The void overlay adds it while its original still counts.
+        if (!orders.some((o) => o.id === replacedId && o.status === 'completed')) addTo(view.notCounted, r.quotedTotal ?? 0)
+        continue
+      }
+      if (!orders.some((o) => o.orderNumber === r.replacesOrderNumber && o.status === 'cancelled')) {
+        addTo(view.notCounted, r.quotedTotal ?? 0)
+        continue
+      }
+    }
+    if (r.state === 'parked') { addTo(view.parked, r.quotedTotal ?? 0); continue }
+    const snap = isSnapshot(r.receiptSnapshot) ? r.receiptSnapshot : null
+    if (!snap || typeof r.quotedTotal !== 'number') { addTo(view.notCounted, r.quotedTotal ?? 0); continue }
+    const base: Order = {
+      ...localReceiptOrder(r, methods), id: r.serverOrderId ?? r.orderUuid,
+      subtotal: snap.subtotal, discountAmount: snap.discountAmount, taxAmount: snap.taxAmount,
+    }
+    const cancelled = r.voided || (r.voidQueued && !r.serverOrderId) || local.voidedSaleUuids.has(r.orderUuid)
+    if (cancelled) { orders.push({ ...base, status: 'cancelled' }); continue }
+    const saleIds = r.serverOrderId ? [r.serverOrderId, r.orderUuid] : [r.orderUuid]
+    orders.push(refunded(r.refunded ? { ...base, status: 'refunded', refundedAmount: base.total } : base, saleIds, local))
+    if (r.state === 'queued') addTo(view.unsent, r.quotedTotal)
+  }
+  view.orders = orders
+}
+
+export function recapView({ header, loaded, local, methods }: {
+  header: Shift | null
+  loaded: LoadedRecap | null
+  local: LocalShiftData
+  methods: PaymentMethodCfg[]
+}): RecapView {
+  const closing = !!loaded?.shift && local.closeWaitingIds.includes(loaded.shift.id)
+  // "No shift" from the server does not end a shift whose opening is still queued here.
+  if (loaded && !loaded.stale && !closing && !(loaded.shift === null && header?.id === '')) {
+    return emptyView({ source: 'server', shift: loaded.shift, orders: loaded.shift ? loaded.orders : null, flows: loaded.flows, closeWaiting: false })
+  }
+  if (!header) return emptyView({ source: 'none', shift: null, orders: null, flows: [], closeWaiting: local.closeWaitingIds.length > 0 })
+  const copy = header.id !== '' && loaded?.shift?.id === header.id ? loaded : null
+  const view = emptyView({ source: copy ? 'copy' : 'tablet', shift: copy?.shift ?? header, orders: [], flows: [...(copy?.flows ?? [])], closeWaiting: false })
+  if (copy?.savedAt !== undefined) view.savedAt = copy.savedAt
+  addLocalSales(view, copy?.orders ?? [], local, methods)
+  for (const f of local.cashFlows) {
+    if (f.shiftId !== view.shift?.id) continue
+    if (f.parked) { view.parkedFlows += 1; continue }
+    view.unsentFlows += 1
+    view.flows.push({ id: f.idempotencyKey, type: f.type, amount: f.amount, description: f.description, createdAt: f.capturedAt } as CashFlow)
+  }
+  return view
+}
+
+/** Grey boxes while loading, unless the tablet can show the shift itself: offline at once, online after RECAP_WAIT_MS. */
+export const showRecapSkeleton = (i: { isLoading: boolean; online: boolean; waitedLong: boolean; hasLocalView: boolean }): boolean =>
+  i.isLoading && !(i.hasLocalView && (!i.online || i.waitedLong))
