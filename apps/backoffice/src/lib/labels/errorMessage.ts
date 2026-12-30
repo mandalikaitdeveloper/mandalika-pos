@@ -13,8 +13,8 @@ const MESSAGE_RULES: ReadonlyArray<{ test: RegExp; text: string }> = [
   { test: /sync gagal|sync failed/i, text: 'Sinkronisasi gagal' },
 ]
 
-/** Client-side crashes: the server rules never apply (a Promise "rejected" or an "Invalid time value" is not the server's doing). */
-const CLIENT_KINDS: ReadonlySet<string> = new Set(['uncaught', 'unhandledrejection'])
+/** Client-side crashes and browser policy reports: the message rules never apply (a Promise "rejected" or a host named "storage" says nothing about the server or the tablet). */
+const CLIENT_KINDS: ReadonlySet<string> = new Set(['uncaught', 'unhandledrejection', 'browser_policy'])
 /** Kinds whose label names an action, so "<label> gagal" reads right. Other labels already describe the failure. */
 const ACTION_KINDS: ReadonlySet<string> = new Set(['order', 'refund', 'shift_open', 'shift_close', 'cash_flow', 'customer_create', 'transfer_receive', 'receipt', 'tanda_terima'])
 

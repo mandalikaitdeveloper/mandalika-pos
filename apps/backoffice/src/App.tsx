@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from './auth'
 import { useOutlet } from './outlet'
 import { confirmLeave } from './lib/navGuard'
+import { policyReports } from './lib/policyReports'
 import { navigate } from './lib/router/navigate'
 import { groupBySection, resolveLocation, visibleRoutes } from './lib/router/routes'
 import { useRoute } from './lib/router/useRoute'
@@ -66,6 +67,11 @@ export default function App() {
   // A sign-out closes the dialog, so it does not open again after the next sign-in.
   useEffect(() => {
     if (!user) setPasswordOpen(false)
+  }, [user])
+
+  // Browser policy reports from before the sign-in, or that could not arrive, go out at sign-in and each session renewal.
+  useEffect(() => {
+    if (user) policyReports.flush()
   }, [user])
 
   // main is the scroll box: a new place starts at the top, Back/Forward restores where the entry was.
