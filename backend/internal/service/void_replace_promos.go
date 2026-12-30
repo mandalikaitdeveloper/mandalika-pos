@@ -244,8 +244,9 @@ func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, li
 }
 
 // applyRecoveredPromotions fills the replacement's promotion ids and reward flags from the stored
-// order. groups is the stored refund_group per line of in.Items. A reward line the sale path would
-// not confirm today stays a plain line at its stored price (the unit was handed over; the total is forced
+// order. groups is the stored refund_group per line of in.Items. A gift that had no reward grant (the
+// sale could not confirm it) comes back as a gift of its promotion, so the sale path marks it again.
+// A reward line with a grant that the sale path would not confirm today stays a plain line at its stored price (the unit was handed over; the total is forced
 // to the original's), and the replacement is flagged promo_not_reproduced, as is any promotion that
 // cannot be matched.
 func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in CreateOrderInput, groups []string) (CreateOrderInput, error) {
@@ -301,9 +302,15 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 			kept = append(kept, id)
 		}
 	}
-	// The lines still flagged had a grant in the replaced sale.
+	granted := map[string]bool{}
+	for _, g := range grants {
+		granted[g.PromotionID] = true
+	}
 	for i := range items {
-		items[i].hadGrant = items[i].IsReward
+		items[i].hadGrant = items[i].IsReward // the lines still flagged had a grant in the replaced sale
+		if p := items[i].storedPromo; p != "" && !granted[p] {
+			items[i].IsReward, items[i].RewardPromotionID = true, p
+		}
 	}
 	in.Items, in.PromotionIDs = items, kept
 	return in, nil

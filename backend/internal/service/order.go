@@ -100,8 +100,10 @@ type OrderItem struct {
 	hadGrant   bool
 
 	// soldAsGift, server-internal: a rebuilt line that was a gift in the original sale. It only
-	// keeps the line out of the promotions that count units.
+	// keeps the line out of the promotions that count units and out of the price list comparison.
 	soldAsGift bool
+	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
+	storedPromo string
 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).
