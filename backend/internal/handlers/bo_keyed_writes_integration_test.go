@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/config"
 	mw "github.com/mandalika/pos-backend/internal/middleware"
+	"github.com/mandalika/pos-backend/internal/service"
 )
 
 // boKeyedWrites covers the optional Idempotency-Key on the remaining backoffice writes:
@@ -202,7 +204,30 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 		wantCode(do(at("warehouse", wh1), "bo-igr-w", strings.Replace(body, `"qty":2`, `"qty":3`, 1)), 409)
 		wantCode(do(at("warehouse", wh2), "bo-igr-w", body), 409)
 		wantCode(do(at("warehouse", wh1), "bo-igr-o", body), 409)
+		// A warehouse that shares the outlet's id: only the kind tells the two requests apart.
+		insert(`INSERT INTO warehouses(id,name) VALUES($1,'BO gudang kembar') RETURNING id`, outlet)
+		wantCode(do(at("warehouse", outlet), "bo-igr-o", body), 409)
 		wantState([4]int{2, 2, 2, 2}, "conflicts")
+
+		// The receipt is written in the key's transaction: when that transaction does not commit, nothing is saved.
+		before := h.receipts
+		h.receipts = func(ctx context.Context, _ service.ReceiptClaim, effect service.ReceiptEffect) (json.RawMessage, bool, error) {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			defer tx.Rollback(ctx)
+			if _, err := effect(tx); err != nil {
+				return nil, false, err
+			}
+			return nil, false, errors.New("commit lost")
+		}
+		cut := do(at("warehouse", wh1), "bo-igr-cut", body)
+		h.receipts = before
+		if !strings.Contains(cut.Body.String(), "commit lost") {
+			t.Fatalf("receipt did not run through the key's transaction: %d %s", cut.Code, cut.Body.String())
+		}
+		wantState([4]int{2, 2, 2, 2}, "key transaction rolled back")
 
 		var wg sync.WaitGroup
 		var parallel [2]*httptest.ResponseRecorder
