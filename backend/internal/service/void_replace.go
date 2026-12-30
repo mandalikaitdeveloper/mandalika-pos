@@ -329,7 +329,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 	// A Rp0 line is a gift unless the product itself sells for Rp0 at this outlet.
 	rows, err := tx.Query(ctx,
 		`SELECT product_id::text, product_name, variant_size, price, quantity, subtotal, is_bundle, bundle_group IS NOT NULL,
-		        COALESCE(refund_group, ''), COALESCE(reward_promotion_id::text, ''),
+		        COALESCE(refund_group, ''), COALESCE(reward_promotion_id::text, ''), list_price::float8,
 		        (reward_promotion_id IS NOT NULL OR (price = 0 AND NOT EXISTS (
 		           SELECT 1 FROM product_variants v
 		             LEFT JOIN outlet_variant_price op
@@ -346,12 +346,13 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		var it OrderItem
 		var inSet bool
 		var group string
-		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.soldAsGift); err != nil {
+		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.storedList, &it.soldAsGift); err != nil {
 			return in, err
 		}
 		if inSet {
 			return in, errReplaceBundleBackoffice
 		}
+		it.rebuilt = true
 		it.SentRefundGroup = group // used only if a gift of the group cannot be confirmed
 		in.Items = append(in.Items, it)
 		groups = append(groups, group)

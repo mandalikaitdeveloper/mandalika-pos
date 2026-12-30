@@ -522,6 +522,29 @@ func TestSaleMarksPostgres(t *testing.T) {
 			"list_price_differs|-|850000.00",
 			"675498.00/1/675498.00/1200000.00 140728.00/1/140728.00/250000.00 33774.00/1/33774.00/60000.00")
 
+		// A Backoffice correction keeps the list price of each line it copies, also at Rp0.
+		setPrice(50000)
+		original = sold(t, line(plain, size, 0, 1))
+		setPrice(60000)
+		check(t, "rp0 line in the backoffice", voidSale(t, original, "replace"), original,
+			"list_price_differs|-|0.00", "0.00/1/0.00/50000.00")
+
+		// A line of a sale that was marked as a gift or as a broken bundle was never compared, so its
+		// price is not taken over.
+		setPrice(50000)
+		for name, mark := range map[string]func(map[string]any){
+			"only claims to be a gift": func(l map[string]any) { l["isReward"] = true },
+			"stray bundle field":       func(l map[string]any) { l["bundleRole"] = "vial" },
+		} {
+			for _, way := range ways[1:] {
+				l := line(plain, size, 12345, 1)
+				mark(l)
+				original = sold(t, l)
+				check(t, way.name+" "+name, way.replace(t, original, line(plain, size, 12345, 1)), original,
+					"list_price_differs|-|12345.00", "12345.00/1/12345.00/50000.00")
+			}
+		}
+
 		// A loyalty gift that the Backoffice copies is not compared.
 		loyal := line(gift, size, 0, 1)
 		loyal["isReward"], loyal["rewardConditionId"] = true, newID()

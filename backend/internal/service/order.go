@@ -104,6 +104,10 @@ type OrderItem struct {
 	soldAsGift bool
 	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
 	storedPromo string
+	// rebuilt marks a line the server copied from a replaced sale; storedList is that line's list
+	// price there. Such a line keeps it and is not compared with the price list again.
+	rebuilt    bool
+	storedList *float64
 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).

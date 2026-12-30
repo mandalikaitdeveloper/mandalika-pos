@@ -27,17 +27,20 @@ const (
 // markListPrices compares each normal line, as captured, with the price list (the outlet price,
 // else the product price) in whole rupiah. A differing line gets listPrice; the returned reason
 // is for the order. It runs on the lines as the sale sent them, before the bundle step can remove
-// bundle fields. Gift lines and bundle pieces are not compared, and neither is a gift the server
-// rebuilt from a replaced sale. In a void replacement, a line with the product, size and
-// whole-rupiah price of a normal line of the replaced sale is not compared again: it takes over that
-// line's list price, if it had one. This covers only as many units as the replaced sale had at
-// that price; a line that is covered only in part is compared.
+// bundle fields. Gift lines and bundle pieces are not compared.
+//
+// A line the server rebuilt from a replaced sale is not compared either: it keeps the list price it
+// has there, if any. A line a tablet sends in a void replacement, with the product, size and
+// whole-rupiah price of a normal line of the replaced sale, takes over that line's list price. A
+// line without one is taken over only if the replaced sale's lines were compared, which is not so
+// for a sale with a gift mark or a broken bundle. This covers only as many units as the replaced
+// sale had at that price; a line that is covered only in part is compared.
 func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (string, error) {
 	var idx []int
 	var pids, sizes []string
 	var prices []float64
 	for i, it := range in.Items {
-		if it.IsReward || it.soldAsGift || it.BundleGroup != 0 || it.BundleRole != "" || it.BundlePrice != 0 || it.BundleBasisPrice != 0 {
+		if (it.IsReward || it.soldAsGift) && it.storedList == nil || it.BundleGroup != 0 || it.BundleRole != "" || it.BundlePrice != 0 || it.BundleBasisPrice != 0 {
 			continue
 		}
 		// A malformed id is left out, so that this read cannot abort the sale's transaction.
@@ -55,11 +58,13 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 	// $5 is the replaced sale, NULL for any other sale.
 	rows, err := tx.Query(ctx, `
 		WITH replaced AS (
-		  SELECT row_number() OVER () AS k, product_id, variant_size, round(price) AS price,
-		         sum(quantity) AS units, max(list_price) AS list_price
-		    FROM order_items
-		   WHERE order_id = $5 AND bundle_group IS NULL AND reward_promotion_id IS NULL AND price > 0
-		   GROUP BY product_id, variant_size, round(price))
+		  SELECT row_number() OVER () AS k, i.product_id, i.variant_size, round(i.price) AS price,
+		         sum(i.quantity) AS units, max(i.list_price) AS list_price
+		    FROM order_items i JOIN orders o ON o.id = i.order_id
+		   WHERE i.order_id = $5 AND i.bundle_group IS NULL AND i.reward_promotion_id IS NULL AND i.price > 0
+		     AND (i.list_price IS NOT NULL OR o.gift_warning_reason IS NULL
+		          AND strpos(COALESCE(o.discount_warning_reason, ''), 'bundle_invalid') = 0)
+		   GROUP BY i.product_id, i.variant_size, round(i.price))
 		SELECT u.n::int, count(v.id) > 0,
 		       max(r.k)::int, max(r.units)::int, max(r.list_price)::float8,
 		       COALESCE(bool_or(round(COALESCE(op.price, v.price)) = round(u.price::numeric)), false),
@@ -90,7 +95,14 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		if !known {
 			missing = true // in a replacement too; a list price it takes over stays with it
 		}
-		qty := in.Items[idx[n-1]].Quantity
+		line := &in.Items[idx[n-1]]
+		if line.rebuilt {
+			if line.storedList != nil {
+				line.listPrice, differs = line.storedList, true
+			}
+			continue
+		}
+		qty := line.Quantity
 		if key != nil && used[*key]+qty <= *units {
 			used[*key] += qty
 			list = takenList
@@ -98,7 +110,7 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 			continue
 		}
 		if list != nil {
-			in.Items[idx[n-1]].listPrice = list
+			line.listPrice = list
 			differs = true
 		}
 	}
