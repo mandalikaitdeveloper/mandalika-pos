@@ -16,6 +16,7 @@ import { StatTiles } from '../../ui/StatTiles'
 import { wrapMoney } from '../../ui/wrapMoney'
 import { ReportDateFilters } from './ReportDateFilters'
 import { ShiftDetailPanel } from './ShiftDetailPanel'
+import { ShiftlessCashPanel } from './ShiftlessCashPanel'
 import { PAGING_SCHEMA, dateRangeError, dayToQuery, enumOf, pageOf, pageSizeOf, pageToClamp, totalPagesOf } from './reportFilters'
 import { REFUND_SHIFT_HINT, REFUND_SHIFT_LABEL, SHIFT_VIEWS, matchesShift, shiftColumns, shiftCsvRow, summarizeShifts } from './shiftReport'
 
@@ -151,6 +152,8 @@ function ShiftResults({ dateFrom, dateTo, outletId, activeOutletId, outlets, met
           ) : undefined}
         />
       </div>
+      {/* The cashier and condition filters describe shifts, so they do not apply here. */}
+      <ShiftlessCashPanel dateFrom={dateFrom} dateTo={dateTo} outletId={outletId} allOutlets={activeOutletId === null} outletName={outletName} />
       {detail && <ShiftDetailPanel shift={detail} outlet={detail.outletName || outletName(detail.outletId)}
         methods={methods} canViewOrders={canViewOrders} onClose={() => setSelected(null)} />}
     </>

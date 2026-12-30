@@ -4,6 +4,7 @@
 // printed sheet (synthetic API, no real backend).
 import type { ScenarioPage } from './fixture'
 import { deepLink, openBackoffice } from './fixture'
+import { SHOT_VIEWPORTS, captureShot } from './shots'
 
 const OUTLET = '00000000-0000-4000-8f6e-0000000000a1'
 const NOW = '2026-01-03T05:00:00Z'
@@ -47,6 +48,11 @@ const oversellRow = {
   soldAt: NOW, recordedAt: NOW, shiftId: null, deviceId: null, acknowledgedAt: null,
 }
 
+const cashEntry = (n: number, type: string, description: string) => ({
+  id: `00000000-0000-4000-8f6e-${String(3000 + n).padStart(12, '0')}`, outletId: OUTLET, shiftId: null, type, amount: 12345678, description,
+  cashierName: 'Kasir Contoh Panjang', createdAt: NOW,
+})
+
 const stub = async (page: ScenarioPage, full = false) => {
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
@@ -58,6 +64,10 @@ const stub = async (page: ScenarioPage, full = false) => {
     if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: { paymentMethods: [{ id: 'cash', label: 'Tunai' }] } } })
     if (path.endsWith('/orders')) return route.fulfill({ json: { data: [order(1), order(2), order(3)], meta: meta(3) } })
     if (path.endsWith('/shifts')) return route.fulfill({ json: { data: [shift(1), shift(2), shift(3)], meta: meta(3) } })
+    if (path.endsWith('/cash-flows')) {
+      const rows = full ? [cashEntry(1, 'in', 'Modal receh dari kantor untuk kembalian akhir pekan'), cashEntry(2, 'expense', 'Beli kantong kertas')] : []
+      return route.fulfill({ json: { data: rows, meta: meta(rows.length) } })
+    }
     if (path.endsWith('/bundle-report')) {
       return route.fulfill({ json: { data: bundleRows, totals: { bundles: 3702, revenue: 370370367, discount: 37036034 } } })
     }
@@ -151,6 +161,22 @@ export const reportColumnsFlow = async (page: ScenarioPage) => {
       check(m.wrapped.length === 0, `${report.name} at ${size.width}: money wraps over two lines ${m.wrapped.join(' | ')}`)
       results.push({ report: report.name, width: size.width, columns: m.heads.length })
     }
+  }
+  // Laporan > Shift also lists the cash entries that belong to no shift, below the shift table.
+  for (const viewport of ['bo-1024', 'bo-desktop'] as const) {
+    await page.setViewportSize(SHOT_VIEWPORTS[viewport])
+    await deepLink(page, '#/laporan/shift')
+    const title = page.getByText('Kas masuk/keluar tanpa shift', { exact: true }).first()
+    await title.waitFor()
+    const cash = page.locator('table', { has: page.locator('caption', { hasText: 'Kas masuk/keluar tanpa shift' }) })
+    await cash.locator('tbody tr').first().waitFor()
+    const fit = await cash.evaluate((t) => ({
+      tableScroll: t.parentElement!.scrollWidth > t.parentElement!.clientWidth + 1,
+      pageScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }))
+    check(!fit.tableScroll && !fit.pageScroll, `Kas tanpa shift at ${viewport}: sideways scroll ${JSON.stringify(fit)}`)
+    await cash.locator('tbody tr').last().scrollIntoViewIfNeeded()
+    await captureShot(page, 'shift-cash-without-shift', [viewport])
   }
   return results
 }

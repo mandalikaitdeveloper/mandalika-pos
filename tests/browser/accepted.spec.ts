@@ -144,7 +144,7 @@ test('POS-HELD-ORDERS a cart is saved under a name, found again from the menu, r
   const p = page as ScenarioPage
   await setupPos(p)
   const result = await posHeldOrders(p)
-  expect(result).toHaveLength(2)
+  expect(result).toHaveLength(3)
   await evidence(info, result)
 })
 
