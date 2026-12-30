@@ -64,9 +64,9 @@ func (r *Repo) OrdersKeyset(ctx context.Context, f OrderFilter, after *OrderCurs
 		prelude = searchPreludeSQL
 		sql = orderPageSQLFromSet(f, setBody, cursorPred, limitOffset, extraCols)
 	} else {
-		// A q or payment-method filter has no index to walk: evaluate it once (MATERIALIZED), as
+		// A q, payment-method or mark filter has no index to walk: evaluate it once (MATERIALIZED), as
 		// the offset path does. The cursor predicate narrows only the page in both forms.
-		materialize := f.Q != "" || f.PaymentMethod != ""
+		materialize := f.Q != "" || f.PaymentMethod != "" || f.Mark != ""
 		sql = orderPageSQL(f, where+asOfBound, cursorPred, limitOffset, extraCols, materialize)
 	}
 

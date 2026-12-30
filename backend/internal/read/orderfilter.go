@@ -30,6 +30,8 @@ type OrderFilter struct {
 	CustomerSearch bool
 	ShiftID        string
 	CustomerID     string
+	// Mark keeps the sales with one mark: "discount", "price" or "gift".
+	Mark string
 	// LegacyFrom/LegacyTo keep the POS /orders contract byte-for-byte: a plain
 	// created_at >= from, and created_at < to::date + 1 day (UTC-day semantics).
 	LegacyFrom, LegacyTo string
@@ -128,6 +130,14 @@ func appendOrderWhere(f OrderFilter, args []any, refundRows bool) (string, []any
 	}
 	if f.Status != "" {
 		where += fmt.Sprintf(" AND o.status=$%d", add(f.Status))
+	}
+	switch f.Mark {
+	case "discount":
+		where += " AND o.discount_warning"
+	case "price":
+		where += " AND o.price_warning_reason IS NOT NULL"
+	case "gift":
+		where += " AND o.gift_warning_reason IS NOT NULL"
 	}
 	if f.PaymentMethod != "" {
 		n := add(f.PaymentMethod)

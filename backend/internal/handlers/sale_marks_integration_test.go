@@ -7,6 +7,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -104,6 +106,8 @@ func TestSaleMarksPostgres(t *testing.T) {
 	router.Post("/orders", h.CreateOrder)
 	router.Post("/orders/{id}/void", h.VoidOrder)
 	router.Post("/orders/{id}/refund", h.RefundOrder)
+	router.Get("/orders", h.Orders)
+	router.Get("/reports/summary", h.ReportSummary)
 	call := func(path, idem string, body any) (int, map[string]any, string) {
 		t.Helper()
 		raw, err := json.Marshal(body)
@@ -1622,5 +1626,129 @@ func TestSaleMarksPostgres(t *testing.T) {
 		ok(t, id, 1)
 		ok(t, id, 0, 2)
 		ok(t, sold(t, false), 0)
+	})
+
+	// The list, its export and the summary filter by mark, and agree on which sales they cover.
+	t.Run("filter_by_mark", func(t *testing.T) {
+		admin, err := auth.IssueAccess(key, time.Hour, cashier, "admin", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		get := func(token, path string) (int, []byte) {
+			r := httptest.NewRequest(http.MethodGet, path, nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			return w.Code, w.Body.Bytes()
+		}
+		ids := func(where string, args ...any) []string {
+			t.Helper()
+			var out []string
+			if err := pool.QueryRow(ctx, `SELECT COALESCE(array_agg(id::text ORDER BY id), '{}') FROM orders WHERE `+where, args...).Scan(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		marked := map[string]string{
+			"discount": "discount_warning",
+			"price":    "price_warning_reason IS NOT NULL",
+			"gift":     "gift_warning_reason IS NOT NULL",
+		}
+		// One sale of each mark belongs to another outlet, which the cashier's scope never reaches.
+		for _, cond := range marked {
+			exec(`UPDATE orders SET outlet_id=$1 WHERE id=(SELECT id FROM orders WHERE outlet_id=$2 AND `+cond+` ORDER BY created_at LIMIT 1)`, other, outlet)
+		}
+		type answer struct {
+			Data []struct {
+				ID, OrderNumber                       string
+				DiscountWarning                       bool
+				PriceWarningReason, GiftWarningReason *string
+				Items                                 []struct{ ListPrice *float64 }
+			}
+			Meta struct{ Total int }
+		}
+		list := func(t *testing.T, token, query string) (answer, []string) {
+			t.Helper()
+			code, raw := get(token, "/orders?"+query)
+			var a answer
+			if err := json.Unmarshal(raw, &a); code != http.StatusOK || err != nil {
+				t.Fatalf("%s: %d %v %s", query, code, err, raw)
+			}
+			got := []string{}
+			for _, o := range a.Data {
+				got = append(got, o.ID)
+			}
+			slices.Sort(got)
+			return a, got
+		}
+		summary := func(t *testing.T, token, query string) int {
+			t.Helper()
+			code, raw := get(token, "/reports/summary?"+query)
+			var a struct {
+				Data struct{ TotalOrders, GrossOrders int }
+			}
+			if err := json.Unmarshal(raw, &a); code != http.StatusOK || err != nil {
+				t.Fatalf("%s: %d %v %s", query, code, err, raw)
+			}
+			return a.Data.GrossOrders
+		}
+		for mark, cond := range marked {
+			t.Run(mark, func(t *testing.T) {
+				number := str(`SELECT order_number FROM orders WHERE outlet_id=$1 AND `+cond+` ORDER BY created_at DESC LIMIT 1`, outlet)
+				for _, c := range []struct {
+					name, token, query, where string
+					args                      []any
+				}{
+					{"outlet", tok, "", "outlet_id=$1", []any{outlet}},
+					{"cashier asks for every outlet", tok, "&outletId=all", "outlet_id=$1", []any{outlet}},
+					{"every outlet", admin, "&outletId=all", "true", nil},
+					{"with q on the cashier", tok, "&q=SM+cashier", "outlet_id=$1", []any{outlet}},
+					{"with q on one sale", tok, "&q=" + url.QueryEscape(number), "outlet_id=$1 AND order_number ILIKE '%'||$2||'%'", []any{outlet, number}},
+				} {
+					want := ids(c.where+" AND "+cond, c.args...)
+					if len(want) == 0 {
+						t.Fatalf("%s: no marked sale to find", c.name)
+					}
+					a, _ := list(t, c.token, "mark="+mark+"&limit=200"+c.query)
+					if a.Meta.Total != len(want) {
+						t.Errorf("%s: list total = %d, want %d", c.name, a.Meta.Total, len(want))
+					}
+					export, got := list(t, c.token, "mark="+mark+"&paging=keyset&limit=1000"+c.query)
+					if export.Meta.Total != len(want) || !slices.Equal(got, want) {
+						t.Errorf("%s: export = %d rows (total %d), want %d", c.name, len(got), export.Meta.Total, len(want))
+					}
+					wantSummary := len(ids(c.where+" AND status <> 'cancelled' AND "+cond, c.args...))
+					if n := summary(t, c.token, "mark="+mark+c.query); n != wantSummary {
+						t.Errorf("%s: summary orders = %d, want %d", c.name, n, wantSummary)
+					}
+				}
+			})
+		}
+		// The reasons and the list price are read back; a sale without a mark carries none of them.
+		a, _ := list(t, tok, "paging=keyset&limit=1000")
+		for _, o := range a.Data {
+			stored := str(`SELECT concat_ws('|', COALESCE(price_warning_reason,'-'), COALESCE(gift_warning_reason,'-'),
+			       (SELECT count(list_price) FROM order_items WHERE order_id=orders.id)::text) FROM orders WHERE id=$1`, o.ID)
+			listed := 0
+			for _, it := range o.Items {
+				if it.ListPrice != nil {
+					listed++
+				}
+			}
+			or := func(p *string) string {
+				if p == nil {
+					return "-"
+				}
+				return *p
+			}
+			if got := fmt.Sprintf("%s|%s|%d", or(o.PriceWarningReason), or(o.GiftWarningReason), listed); got != stored {
+				t.Errorf("sale %s reads %s, stored %s", o.OrderNumber, got, stored)
+			}
+		}
+		for _, path := range []string{"/orders?mark=stock", "/orders?mark=stock&paging=keyset", "/reports/summary?mark=stock"} {
+			if code, raw := get(tok, path); code != http.StatusBadRequest {
+				t.Errorf("%s: %d %s, want 400", path, code, raw)
+			}
+		}
 	})
 }
