@@ -1185,6 +1185,17 @@ func TestSaleMarksPostgres(t *testing.T) {
 		}
 	})
 
+	// Nor does it fill a slot of a bundle: a correction confirms no gift the sale did not.
+	t.Run("correction_of_a_bundle_next_to_a_gift_without_a_reason", func(t *testing.T) {
+		promo := newPromo(t, write.Promotion{Type: "bundle", BundleConfig: &write.BundleConfigInput{BundlePrice: 50000,
+			Slots: []write.BundleSlotInput{{ProductKeys: []string{plain}, Quantity: 1}, {ProductKeys: []string{gift}, Quantity: 1}}}})
+		id := soldInShift(t, synced, giftLine(gift, size, 0, 1, promo), giftLine(plain, size, 0, 1, ""))
+		if got := marks(id) + " " + grants(id); got != "-|gift_promo_mismatch,gift_no_reason|0.00 0/0" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
+	})
+
 	// A normal line at Rp0 was a paid bottle in the sale, and stays one in a correction.
 	t.Run("correction_of_a_gift_earned_by_a_line_at_rp0", func(t *testing.T) {
 		id := soldInShift(t, synced, line(plain, size, 0, 1), giftLine(gift, size, 0, 1, bxgy(t, 100)))
