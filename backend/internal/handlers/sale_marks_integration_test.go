@@ -836,6 +836,36 @@ func TestSaleMarksPostgres(t *testing.T) {
 		}
 	})
 
+	// tabletCorrected sells the lines and corrects the sale both ways a tablet does.
+	tabletCorrected := func(t *testing.T, items func() []map[string]any, wantMarksGrants string) {
+		t.Helper()
+		shift := openShift("open")
+		inShift := func() map[string]any {
+			p := sale(items()...)
+			p["shiftId"] = shift
+			return p
+		}
+		for _, withVoid := range []bool{false, true} {
+			p := inShift()
+			synced(t, p)
+			original, repl := orderID(p), inShift()
+			if withVoid {
+				item := batchItem(repl)
+				item["type"] = "void"
+				item["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
+					"deviceId": device, "orderUuid": newID(), "replacement": repl}
+				send(t, item, "ok")
+			} else {
+				voidSale(t, original, "later")
+				repl["replacesOrderId"] = original
+				synced(t, repl)
+			}
+			id := str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, original)
+			if got := marks(id) + " " + grants(id); got != wantMarksGrants {
+				t.Errorf("correction with the void %v = %s", withVoid, got)
+			}
+		}
+	}
 	t.Run("gift_at_another_price", func(t *testing.T) {
 		for _, route := range routes {
 			for name, change := range map[string]func(promo string){
@@ -920,32 +950,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 				}
 			}
 			// Neither way of a tablet's correction marks the honest sale.
-			shift := openShift("open")
-			inShift := func() map[string]any {
-				p := sale(items(80000)...)
-				p["shiftId"] = shift
-				return p
-			}
-			for _, withVoid := range []bool{false, true} {
-				p := inShift()
-				synced(t, p)
-				original, repl := orderID(p), inShift()
-				if withVoid {
-					item := batchItem(repl)
-					item["type"] = "void"
-					item["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
-						"deviceId": device, "orderUuid": newID(), "replacement": repl}
-					send(t, item, "ok")
-				} else {
-					voidSale(t, original, "later")
-					repl["replacesOrderId"] = original
-					synced(t, repl)
-				}
-				id := str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, original)
-				if got := marks(id) + " " + grants(id); got != "-|-|350000.00 1/80000.00" {
-					t.Errorf("correction with the void %v = %s", withVoid, got)
-				}
-			}
+			tabletCorrected(t, func() []map[string]any { return items(80000) }, "-|-|350000.00 1/80000.00")
 		})
 		// A replacement keeps the price the gift was sold at, without the price mark of a gift.
 		shift := openShift("open")
@@ -1229,6 +1234,65 @@ func TestSaleMarksPostgres(t *testing.T) {
 					t.Errorf("customer and audit rows = %s", got)
 				}
 			})
+		}
+	})
+
+	// The tablet keeps the sets it applied when more bottles go into the cart, so fewer sets than the
+	// bottles would fill are no reason for a mark.
+	t.Run("bundle_with_bottles_added_later", func(t *testing.T) {
+		var ids []string
+		for i, price := range []int{100000, 120000, 150000, 160000, 90000, 95000} {
+			pid := newID()
+			exec(`INSERT INTO products(id,name) VALUES($1,$2)`, pid, "SM added "+pid)
+			exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+			      VALUES($1,$2,$3,0,$4,$4,'OTHER')`, pid, size, price, fmt.Sprintf("sm-added-%d", i))
+			exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,$3,100)`, outlet, pid, size)
+			ids = append(ids, pid)
+		}
+		promo := newPromo(t, write.Promotion{Type: "bundle", BundleConfig: &write.BundleConfigInput{BundlePrice: 200000,
+			Slots: []write.BundleSlotInput{{ProductKeys: ids, Quantity: 2}}}})
+		// The set of 100 and 120, then 150 and 160.
+		dearer := func(share float64) []map[string]any {
+			return append(grouped("bundle", promo, line(ids[1], size, 120000, 1), giftLine(ids[0], size, share, 1, promo)),
+				line(ids[2], size, 150000, 1), line(ids[3], size, 160000, 1))
+		}
+		// The set of 120 and 150, then 90 and 95.
+		cheaper := func() []map[string]any {
+			return append(grouped("bundle", promo, line(ids[2], size, 150000, 1), giftLine(ids[1], size, 50000, 1, promo)),
+				line(ids[4], size, 90000, 1), line(ids[5], size, 95000, 1))
+		}
+		for _, c := range []struct {
+			name, total, grant string
+			items              func() []map[string]any
+		}{
+			{"dearer bottles", "510000.00", "1/80000.00", func() []map[string]any { return dearer(80000) }},
+			{"cheaper bottles", "385000.00", "1/50000.00", cheaper},
+		} {
+			for _, route := range routes {
+				t.Run(c.name+" "+route.name, func(t *testing.T) {
+					p := sale(c.items()...)
+					p["shiftId"] = openShift("open")
+					route.sell(t, p)
+					id := gifted(t, p, "-")
+					if got := grants(id); got != c.grant {
+						t.Errorf("grants = %s, want %s", got, c.grant)
+					}
+					corrected(t, id)
+				})
+			}
+			t.Run(c.name+" corrected by a tablet", func(t *testing.T) {
+				tabletCorrected(t, c.items, "-|-|"+c.total+" "+c.grant)
+			})
+		}
+		// A price that no number of sets gives is still marked.
+		for _, share := range []float64{39999, 80001} {
+			for _, route := range routes {
+				p := sale(dearer(share)...)
+				route.sell(t, p)
+				if got, want := grants(gifted(t, p, "gift_price_differs")), fmt.Sprintf("1/%.2f", share); got != want {
+					t.Errorf("%s %.0f: grants = %s, want %s", route.name, share, got, want)
+				}
+			}
 		}
 	})
 

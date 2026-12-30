@@ -281,8 +281,8 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 // adds, removes or reprices a line (stock conservation: the POS already reduced the paid line qty
 // when it added the reward line). The captured subtotals of one promo's freed lines are compared with
 // the server's nets as a sum, because the tablet may group the units otherwise; when they differ the
-// grants take the captured prices, and the price is marked only when no choice of the other units
-// gives the captured sum (bundleFreedMost). Lines it cannot confirm are marked and get no grant.
+// grants take the captured prices, and the price is marked only when no number of sets the cart
+// allows gives the captured sum (bundleSets). Lines it cannot confirm are marked and get no grant.
 // Partitioned from resolveRewardLines by promo type. Returns grants (OrderID stamped by the
 // caller).
 func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, gc giftContext) ([]write.RewardGrantRow, error) {
@@ -365,8 +365,11 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 		}
 
 		var nets []float64
+		fits := false
 		if valid = valid && (p.holds || hadGrant); valid {
-			nets, valid = bundleFreedNets(cfg, paid, units)
+			var sets int
+			sets, fits = bundleSets(cfg, paid, units, captured)
+			nets, valid = bundleFreedNets(cfg, paid, units, sets)
 		}
 		if !valid {
 			for _, ln := range lines {
@@ -381,10 +384,7 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 		}
 		differs := math.Round(captured) != math.Round(sum)
 		markPrice := false
-		// The server takes the dearest other units, which gives the least sum. A sum up to what
-		// another choice of them gives is a price of the bundle too.
-		most, _ := bundleFreedMost(cfg, paid, units)
-		if math.Round(captured) < math.Round(sum) || math.Round(captured) > math.Round(most) {
+		if !fits {
 			freed := make([]OrderItem, len(lines))
 			for i, ln := range lines {
 				freed[i] = in.Items[ln.idx]

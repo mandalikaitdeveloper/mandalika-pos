@@ -316,8 +316,8 @@ func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, li
 		honored += it.Quantity
 	}
 	if spec.Kind == DiscountBundle {
-		_, ok := bundleFreedNets(spec.Bundle, paid, units)
-		return ok, nil
+		sets, _ := bundleSets(spec.Bundle, paid, units, 0)
+		return sets > 0, nil
 	}
 	return true, nil
 }

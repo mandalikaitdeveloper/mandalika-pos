@@ -23,13 +23,20 @@ func freedUnit(id string, full float64) bundleFreedUnit {
 	return bundleFreedUnit{ProductID: id, FullPrice: full}
 }
 
+// freedNets is the nets of the number of sets the server judges the freed units with, when the
+// captured sum is not known.
+func freedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit) ([]float64, bool) {
+	sets, _ := bundleSets(cfg, paid, freed, 0)
+	return bundleFreedNets(cfg, paid, freed, sets)
+}
+
 // 1. Owner's clean combo: 110ml paid (575000) + atomizer freed (225000) + 2ml freed
 // (1), bundlePrice 575000 → both freed units drop to 0.
 func TestBundleFreedNets_CleanCombo(t *testing.T) {
 	paid := []LineItem{paidLine("p110", 575000, 1)}
 	freed := []bundleFreedUnit{freedUnit("atomA", 225000), freedUnit("p2ml", 1)}
 
-	nets, ok := bundleFreedNets(bundleCfg(575000), paid, freed)
+	nets, ok := freedNets(bundleCfg(575000), paid, freed)
 	if !ok {
 		t.Fatalf("expected ok=true")
 	}
@@ -51,7 +58,7 @@ func TestBundleFreedNets_PartialFreedUnit(t *testing.T) {
 	paid := []LineItem{paidLine("p110", 575000, 1)}
 	freed := []bundleFreedUnit{freedUnit("atomA", 225000), freedUnit("p2ml", 1)}
 
-	nets, ok := bundleFreedNets(bundleCfg(700000), paid, freed)
+	nets, ok := freedNets(bundleCfg(700000), paid, freed)
 	if !ok {
 		t.Fatalf("expected ok=true")
 	}
@@ -70,7 +77,7 @@ func TestBundleFreedNets_AnchorAbsorbsOverflow(t *testing.T) {
 	paid := []LineItem{paidLine("p110", 575000, 1)}
 	freed := []bundleFreedUnit{freedUnit("atomA", 225000), freedUnit("p2ml", 1)}
 
-	nets, ok := bundleFreedNets(bundleCfg(500000), paid, freed)
+	nets, ok := freedNets(bundleCfg(500000), paid, freed)
 	if !ok {
 		t.Fatalf("expected ok=true")
 	}
@@ -84,7 +91,7 @@ func TestBundleFreedNets_FreedNotSlotEligible(t *testing.T) {
 	paid := []LineItem{paidLine("p110", 575000, 1), paidLine("p2ml", 1, 1)}
 	freed := []bundleFreedUnit{freedUnit("atomA", 225000), freedUnit("wrongProduct", 50000)}
 
-	if _, ok := bundleFreedNets(bundleCfg(575000), paid, freed); ok {
+	if _, ok := freedNets(bundleCfg(575000), paid, freed); ok {
 		t.Fatalf("expected ok=false for ineligible freed unit")
 	}
 }
@@ -94,7 +101,7 @@ func TestBundleFreedNets_NoCompleteSet(t *testing.T) {
 	paid := []LineItem{paidLine("p110", 575000, 1)}
 	freed := []bundleFreedUnit{freedUnit("atomA", 225000)} // no 2ml anywhere
 
-	if _, ok := bundleFreedNets(bundleCfg(575000), paid, freed); ok {
+	if _, ok := freedNets(bundleCfg(575000), paid, freed); ok {
 		t.Fatalf("expected ok=false when a slot has no owned unit")
 	}
 }
@@ -115,7 +122,7 @@ func TestBundleFreedNets_FreeExpensiveAnchorRejected(t *testing.T) {
 	paid := []LineItem{paidLine("atomA", 225000, 1)} // cheaper atomizer is a CONSUMED anchor
 	freed := []bundleFreedUnit{freedUnit("atomB", 300000)}
 
-	if _, ok := bundleFreedNets(cfg, paid, freed); ok {
+	if _, ok := freedNets(cfg, paid, freed); ok {
 		t.Fatalf("expected ok=false: cheaper CONSUMED anchor left paid while pricier consumed unit freed")
 	}
 }
@@ -130,7 +137,7 @@ func TestBundleFreedNets_TwoAtomizersChoosesCheapest(t *testing.T) {
 	}
 	freed := []bundleFreedUnit{freedUnit("atomA", 225000), freedUnit("p2ml", 1)}
 
-	nets, ok := bundleFreedNets(bundleCfg(575000), paid, freed)
+	nets, ok := freedNets(bundleCfg(575000), paid, freed)
 	if !ok {
 		t.Fatalf("expected ok=true")
 	}
@@ -152,7 +159,7 @@ func TestBundleFreedNets_PricierFreebieStandaloneExtra(t *testing.T) {
 	}
 	freed := []bundleFreedUnit{freedUnit("atomB", 300000), freedUnit("p2ml", 1)}
 
-	nets, ok := bundleFreedNets(bundleCfg(575000), paid, freed)
+	nets, ok := freedNets(bundleCfg(575000), paid, freed)
 	if !ok {
 		t.Fatalf("expected ok=true: pricier freebie with cheaper standalone extra is legal")
 	}
@@ -177,7 +184,7 @@ func TestBundleFreedNets_MultiUnitPricierAnchorStandaloneExtra(t *testing.T) {
 	paid := []LineItem{paidLine("A", 300, 1), paidLine("C", 100, 1)}
 	freed := []bundleFreedUnit{freedUnit("B", 200)}
 
-	nets, ok := bundleFreedNets(cfg, paid, freed)
+	nets, ok := freedNets(cfg, paid, freed)
 	if !ok {
 		t.Fatalf("expected ok=true: pricier consumed anchor with cheaper standalone extra is legal")
 	}
@@ -188,10 +195,10 @@ func TestBundleFreedNets_MultiUnitPricierAnchorStandaloneExtra(t *testing.T) {
 
 // Guard: nil config or no freed units → ok=false (nothing to resolve).
 func TestBundleFreedNets_Guards(t *testing.T) {
-	if _, ok := bundleFreedNets(nil, nil, []bundleFreedUnit{freedUnit("atomA", 1)}); ok {
+	if _, ok := freedNets(nil, nil, []bundleFreedUnit{freedUnit("atomA", 1)}); ok {
 		t.Fatalf("nil cfg: expected ok=false")
 	}
-	if _, ok := bundleFreedNets(bundleCfg(575000), []LineItem{paidLine("p110", 575000, 1)}, nil); ok {
+	if _, ok := freedNets(bundleCfg(575000), []LineItem{paidLine("p110", 575000, 1)}, nil); ok {
 		t.Fatalf("no freed units: expected ok=false")
 	}
 }
@@ -203,35 +210,78 @@ func TestBundleFreedNets_OverFreedSlotRejected(t *testing.T) {
 	// two 2ml freed but nApp=1 (one 110ml, one atomizer) → 2ml slot needs only 1.
 	freed := []bundleFreedUnit{freedUnit("p2ml", 1), freedUnit("p2ml", 1)}
 
-	if _, ok := bundleFreedNets(bundleCfg(575000), paid, freed); ok {
+	if _, ok := freedNets(bundleCfg(575000), paid, freed); ok {
 		t.Fatalf("expected ok=false when a slot is over-freed")
 	}
 }
 
-// The most the freed units can come to is with the cheapest other units the rule allows, the least
-// (bundleFreedNets) with the dearest.
-func TestBundleFreedMost(t *testing.T) {
-	pair := &BundleConfig{BundlePrice: 200, Slots: []BundleSlot{{ProductKeys: []string{"a", "b", "c", "d"}, Quantity: 2}}}
+// The tablet keeps the sets it applied when more units go into the cart, so any number of sets the
+// cart allows may give the captured sum: at least with the dearest other units, at most with the
+// cheapest that are not cheaper than a freed unit of their slot.
+func TestBundleSets(t *testing.T) {
+	pair := &BundleConfig{BundlePrice: 200, Slots: []BundleSlot{{ProductKeys: []string{"a", "b", "c", "d", "e", "f"}, Quantity: 2}}}
+	once := *pair
+	once.MaxApplications = 1
 	twoSlots := &BundleConfig{BundlePrice: 200, Slots: []BundleSlot{
 		{ProductKeys: []string{"a"}, Quantity: 1}, {ProductKeys: []string{"b"}, Quantity: 1}}}
+	units := func(u ...bundleFreedUnit) []bundleFreedUnit { return u }
+	// 100 freed next to 120, then 150 and 160 added: one set gives 40 to 80, two sets give 0.
+	added := []LineItem{paidLine("b", 120, 1), paidLine("c", 150, 1), paidLine("d", 160, 1)}
+	// 120 freed next to 150, then 90 and 95 added: two sets would need a cheaper partner.
+	cheaper := []LineItem{paidLine("c", 150, 1), paidLine("e", 90, 1), paidLine("f", 95, 1)}
+	spare := []LineItem{paidLine("b", 120, 1), paidLine("c", 150, 1)}
+	ownCheaper := []LineItem{paidLine("a", 100, 1), paidLine("c", 150, 1)}
+	anyOfB := []LineItem{paidLine("b", 90, 1), paidLine("b", 150, 1)}
+	// One set: the freed "a" next to one "b", 50 to 100. Two sets: 130 and both "b", 30.
+	bothSlots := []LineItem{paidLine("a", 130, 1), paidLine("b", 90, 1), paidLine("b", 150, 1)}
+	one := units(freedUnit("a", 100))
+	other := units(freedUnit("b", 120))
 	for _, c := range []struct {
-		name        string
-		cfg         *BundleConfig
-		paid        []LineItem
-		freed       bundleFreedUnit
-		least, most float64
+		name     string
+		cfg      *BundleConfig
+		paid     []LineItem
+		freed    []bundleFreedUnit
+		captured float64
+		sets     int
+		fits     bool
 	}{
-		{"a spare unit", pair, []LineItem{paidLine("b", 120, 1), paidLine("c", 150, 1)}, freedUnit("a", 100), 50, 80},
-		{"a spare unit cheaper than the freed one is no other unit of the set", pair,
-			[]LineItem{paidLine("a", 100, 1), paidLine("c", 150, 1)}, freedUnit("b", 120), 50, 50},
-		{"a slot without a freed unit takes any", twoSlots,
-			[]LineItem{paidLine("b", 90, 1), paidLine("b", 150, 1)}, freedUnit("a", 100), 50, 100},
+		{"spare, below the least", pair, spare, one, 49, 1, false},
+		{"spare, the least", pair, spare, one, 50, 1, true},
+		{"spare, the most", pair, spare, one, 80, 1, true},
+		{"spare, above the most", pair, spare, one, 81, 1, false},
+		{"a unit cheaper than the freed one is no partner", pair, ownCheaper, other, 50, 1, true},
+		{"and below that", pair, ownCheaper, other, 49, 1, false},
+		{"and above that", pair, ownCheaper, other, 51, 1, false},
+		{"a slot without a freed unit takes any, the least", twoSlots, anyOfB, one, 50, 1, true},
+		{"and the most", twoSlots, anyOfB, one, 100, 1, true},
+		{"and below", twoSlots, anyOfB, one, 49, 1, false},
+		{"and above the full price", twoSlots, anyOfB, one, 101, 1, false},
+		{"added dearer, one set, below", pair, added, one, 39, 2, false},
+		{"added dearer, one set, least", pair, added, one, 40, 1, true},
+		{"added dearer, one set, most", pair, added, one, 80, 1, true},
+		{"added dearer, one set, above", pair, added, one, 81, 2, false},
+		{"added dearer, two sets", pair, added, one, 0, 2, true},
+		{"added dearer, above two sets", pair, added, one, 1, 2, false},
+		{"added cheaper", pair, cheaper, other, 50, 1, true},
+		{"added cheaper, below", pair, cheaper, other, 49, 1, false},
+		{"added cheaper, above", pair, cheaper, other, 51, 1, false},
+		{"only the sets the promotion allows", &once, added, one, 80, 1, true},
+		{"not the second set", &once, added, one, 0, 1, false},
+		{"more freed units than one set takes", pair, spare[:1], units(one[0], one[0], one[0]), 280, 2, true},
+		{"below that", pair, spare[:1], units(one[0], one[0], one[0]), 279, 2, false},
+		{"above that", pair, spare[:1], units(one[0], one[0], one[0]), 281, 2, false},
+		{"more freed units than the sets allow", pair, nil, units(one[0], one[0], one[0]), 100, 0, false},
+		{"two slots, one set, least", twoSlots, bothSlots, one, 50, 1, true},
+		{"two slots, one set, most", twoSlots, bothSlots, one, 100, 1, true},
+		{"two slots, one set, above", twoSlots, bothSlots, one, 101, 2, false},
+		{"two slots, two sets", twoSlots, bothSlots, one, 30, 2, true},
+		{"two slots, below two sets", twoSlots, bothSlots, one, 29, 2, false},
+		{"two slots, between", twoSlots, bothSlots, one, 40, 2, false},
+		{"a unit of no slot", pair, spare, units(freedUnit("z", 100)), 50, 0, false},
+		{"no freed unit", pair, spare, nil, 0, 0, false},
 	} {
-		freed := []bundleFreedUnit{c.freed}
-		nets, ok := bundleFreedNets(c.cfg, c.paid, freed)
-		most, okMost := bundleFreedMost(c.cfg, c.paid, freed)
-		if !ok || !okMost || nets[0] != c.least || most != c.most {
-			t.Errorf("%s: least %v %v, most %v %v", c.name, nets, ok, most, okMost)
+		if sets, fits := bundleSets(c.cfg, c.paid, c.freed, c.captured); sets != c.sets || fits != c.fits {
+			t.Errorf("%s: sets %d fits %v, want %d %v", c.name, sets, fits, c.sets, c.fits)
 		}
 	}
 }
