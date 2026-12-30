@@ -53,8 +53,9 @@ Both scripts check the rights of the login role, not its name: use the new proje
 refuses the role for its rights, stop and ask. The `createuser` steps in `backup.md` are only for a trial on your own
 computer.
 Without the counter step, order numbers, document numbers and tablet codes of the lost days would be given out a second
-time. It moves order numbers up by 1,000,000, and document and transfer numbers by 10,000: enough unless more than that
-were given out since the copy. It adds one placeholder tablet with a high code to the list in Pengaturan > Tablet POS;
+time. It moves order numbers up by 1,000,000, transfer numbers by 100,000 and document numbers by 10,000: enough unless
+more than that were given out since the copy. A copy from before migration 0133 cuts transfer numbers to five digits, so
+there they move by 10,000 only. It adds one placeholder tablet with a high code to the list in Pengaturan > Tablet POS;
 leave it there.
 **Do all of this before step 7:** a running server reads the newest version of the secret whenever an instance
 starts.

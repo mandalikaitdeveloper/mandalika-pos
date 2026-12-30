@@ -19,11 +19,16 @@ SELECT kind, extract(year FROM now() AT TIME ZONE 'UTC')::int, 10000
 ON CONFLICT (kind, year) DO UPDATE SET next_seq = doc_sequences.next_seq + 10000;
 
 -- Order and transfer numbers. Unlike setval, ALTER SEQUENCE is undone by a rollback. The oldest copy is 24 months old,
--- so order numbers move by more than two years of sales (1,300 a day). The step of the transfer numbers stays small:
--- they are written with five digits.
-DO $$ DECLARE s text; n bigint; BEGIN
+-- so order numbers move by more than two years of sales (1,300 a day). A copy from before migration 0133 still cuts
+-- transfer numbers to five digits (lpad), so there they move by a small step only.
+DO $$ DECLARE s text; n bigint; step bigint; BEGIN
+  SELECT CASE WHEN pg_catalog.strpos(pg_catalog.pg_get_expr(d.adbin, d.adrelid), 'lpad') > 0 THEN 10000 ELSE 100000 END
+    INTO STRICT step
+    FROM pg_catalog.pg_attrdef d
+    JOIN pg_catalog.pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+   WHERE d.adrelid = 'transfers'::pg_catalog.regclass AND a.attname = 'transfer_no';
   FOREACH s IN ARRAY ARRAY['order_no_seq','transfer_no_seq','ingredient_transfer_no_seq'] LOOP
-    EXECUTE format('SELECT last_value + %s FROM %I', CASE s WHEN 'order_no_seq' THEN 1000000 ELSE 10000 END, s) INTO n;
+    EXECUTE format('SELECT last_value + %s FROM %I', CASE s WHEN 'order_no_seq' THEN 1000000 ELSE step END, s) INTO n;
     EXECUTE format('ALTER SEQUENCE %I RESTART WITH %s', s, n);
   END LOOP;
 END $$;
