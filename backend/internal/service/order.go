@@ -502,15 +502,17 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	// SP-Promo-3b reward fulfillment: judge every gift line against its promotion, in the sale's
 	// own context. A gift line is never removed or repriced; one the server cannot confirm is
 	// marked. The returned grants are written after the order row exists (orderID FK).
-	gc := giftContext{ec: promoEvalCtx, applied: map[string]bool{}}
+	gc := giftContext{ec: promoEvalCtx, applied: map[string]bool{}, copied: in.copiedLines}
 	for _, p := range promos {
 		if p.ID != "" {
 			gc.applied[strings.ToLower(p.ID)] = true
 		}
 	}
 	canonicalRewardPromos(in.Items)
-	if gc.sold, err = loadSoldGifts(ctx, tx, in.ReplacesOrderID, in.Items); err != nil {
-		return "", false, false, err
+	if !gc.copied {
+		if gc.sold, err = loadSoldGifts(ctx, tx, in.ReplacesOrderID, in.Items); err != nil {
+			return "", false, false, err
+		}
 	}
 	if err := markSpinWheelLines(ctx, tx, in.Items); err != nil {
 		return "", false, false, err

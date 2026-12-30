@@ -60,7 +60,15 @@ func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size
 type giftContext struct {
 	ec      PromoEvalContext
 	applied map[string]bool // promotion ids, lower case
-	sold    soldGifts       // a void replacement only
+	sold    soldGifts       // a tablet's void replacement only
+	copied  bool            // the lines of a Backoffice correction
+}
+
+// marksPrice reports whether gift lines sold at another price than the server's get a new mark for
+// it. Copied lines never do (the marks of the replaced sale are copied instead), and neither do units
+// the replaced sale had at that price.
+func (gc giftContext) marksPrice(lines ...OrderItem) bool {
+	return !gc.copied && !gc.sold.take(lines...)
 }
 
 // giftUnit is a gift of a promotion at a price: what a sale's gift lines are counted by.
@@ -69,12 +77,12 @@ type giftUnit struct {
 	price                    int64 // whole rupiah
 }
 
-// soldGifts counts the gift units of a replaced sale that the replacement may carry at their price
-// without a new price mark.
+// soldGifts counts the gift units of a replaced sale that a tablet's replacement may carry at their
+// price without a new price mark.
 type soldGifts map[giftUnit]int
 
 // loadSoldGifts reads them for a replacement with a gift line that names a promotion. A replaced
-// sale whose gift price was marked gives none, so that the line is judged again.
+// sale with any gift mark gives none: a gift marked there may never have had its price judged.
 func loadSoldGifts(ctx context.Context, tx pgx.Tx, replacedID string, items []OrderItem) (soldGifts, error) {
 	named := false
 	for _, it := range items {
@@ -87,8 +95,8 @@ func loadSoldGifts(ctx context.Context, tx pgx.Tx, replacedID string, items []Or
 		SELECT i.reward_promotion_id::text, i.product_id::text, i.variant_size, round(i.price)::bigint, sum(i.quantity)::int
 		  FROM order_items i JOIN orders o ON o.id = i.order_id
 		 WHERE i.order_id = $1 AND i.reward_promotion_id IS NOT NULL
-		   AND strpos(COALESCE(o.gift_warning_reason, ''), $2) = 0
-		 GROUP BY 1, 2, 3, 4`, replacedID, GiftMarkPriceDiffers)
+		   AND o.gift_warning_reason IS NULL
+		 GROUP BY 1, 2, 3, 4`, replacedID)
 	if err != nil {
 		return nil, fmt.Errorf("load replaced gifts: %w", err)
 	}
@@ -251,7 +259,7 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 
 		honored[it.RewardPromotionID] += it.Quantity
 		it.giftProven, it.rewardPromoOK = true, true
-		if math.Round(it.Subtotal) != math.Round(net*float64(it.Quantity)) && !gc.sold.take(*it) {
+		if math.Round(it.Subtotal) != math.Round(net*float64(it.Quantity)) && gc.marksPrice(*it) {
 			it.giftMark = GiftMarkPriceDiffers
 		}
 		it.group = &refundGroupInfo{kind: "bxgy", promoID: it.RewardPromotionID, bxgy: cfg}
@@ -377,7 +385,7 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 			for i, ln := range lines {
 				freed[i] = in.Items[ln.idx]
 			}
-			markPrice = !gc.sold.take(freed...)
+			markPrice = gc.marksPrice(freed...)
 		}
 
 		// One grant per unit. `nets` is aligned to `units` (qty-expanded, lines in order).

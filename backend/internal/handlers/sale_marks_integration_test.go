@@ -1302,13 +1302,37 @@ func TestSaleMarksPostgres(t *testing.T) {
 		want(t, "spin, sold", original, "-")
 		want(t, "spin, priced prize", later(t, original, shift, append(twoBundles(), giftLine(gift, size, 25000, 1, wheel))...), "gift_price_differs")
 		// A priced prize the replaced sale could not confirm, and so did not judge by its price, is
-		// not marked for it either once a replacement can confirm it.
+		// judged by it once a tablet's replacement can confirm it.
 		exec(`UPDATE products SET is_active=false WHERE id=$1`, gift)
 		prize := append(twoBundles(), giftLine(gift, size, 25000, 1, wheel))
 		original, shift = sold(t, prize...)
 		exec(`UPDATE products SET is_active=true WHERE id=$1`, gift)
 		want(t, "spin, unconfirmed", original, "gift_promo_mismatch")
-		want(t, "spin, same priced prize", later(t, original, shift, prize...), "-")
+		want(t, "spin, same priced prize", later(t, original, shift, prize...), "gift_price_differs")
+
+		// The same for a gift of a promotion that was off, at a made-up price.
+		setPrice(40000)
+		off := bxgy(t, 100)
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, off)
+		made := []map[string]any{line(plain, size, 50000, 1), giftLine(gift, size, 12345, 1, off)}
+		original, shift = sold(t, made...)
+		exec(`UPDATE promotions SET is_active=true WHERE id=$1`, off)
+		want(t, "switched off, sold", original, "gift_promo_inactive")
+		repl = later(t, original, shift, made...)
+		want(t, "switched off, sent by the tablet", repl, "gift_price_differs")
+		if got := grants(repl); got != "1/12345.00" {
+			t.Errorf("switched off: grants = %s", got)
+		}
+
+		// A Backoffice correction adds no price mark: a confirmed gift next to a marked one, then the
+		// price list changed.
+		half := bxgy(t, 50)
+		original, _ = sold(t, line(plain, size, 50000, 1), giftLine(gift, size, 20000, 1, half), giftLine(gift, size, 20000, 1, ""))
+		setPrice(44000)
+		want(t, "next to a marked gift, sold", original, "gift_no_reason")
+		repl = voidSale(t, original, "replace")
+		want(t, "next to a marked gift", repl, "gift_no_reason")
+		want(t, "next to a marked gift, again", voidSale(t, repl, "replace"), "gift_no_reason")
 	})
 
 	// The marks about a promotion gift stay through a correction, whatever the promotion says by then.
