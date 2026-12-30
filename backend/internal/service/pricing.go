@@ -261,6 +261,22 @@ func bundleSlotIndex(c *BundleConfig, productID, size string) int {
 // units are placed before anchors of equal price so equal-price ties zero the freed
 // unit (customer-favouring, matches the POS-computed selection).
 func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit) (nets []float64, ok bool) {
+	return bundleNets(cfg, paid, freed, false)
+}
+
+// bundleFreedMost is the most the freed units of a legal bundle can come to together. The cashier
+// chooses which paid units complete the sets: the dearer they are, the more of the saving lands on
+// the freed units. bundleFreedNets takes the dearest and so gives the least; this takes, per slot,
+// the cheapest ones that are not cheaper than a freed unit of that slot.
+func bundleFreedMost(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit) (sum float64, ok bool) {
+	nets, ok := bundleNets(cfg, paid, freed, true)
+	for _, net := range nets {
+		sum += net
+	}
+	return sum, ok
+}
+
+func bundleNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cheapestAnchors bool) (nets []float64, ok bool) {
 	if cfg == nil || len(freed) == 0 || bundleKeysOverlap(cfg) {
 		return nil, false
 	}
@@ -333,18 +349,20 @@ func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit
 		// cheaper than a freed unit: freeing a pricier consumed unit while a cheaper
 		// CONSUMED unit stays paid would underpay the set (the real exploit) → reject.
 		anchors := paidUnits[len(paidUnits)-anchorsNeeded:] // priciest anchorsNeeded; empty when anchorsNeeded==0
+		maxFreed := 0.0
+		for _, f := range freedUnits {
+			maxFreed = max(maxFreed, f.price)
+		}
 		if len(freedUnits) > 0 && anchorsNeeded > 0 {
-			maxFreed := 0.0
-			for _, f := range freedUnits {
-				if f.price > maxFreed {
-					maxFreed = f.price
-				}
-			}
 			for _, p := range anchors {
 				if p.price < maxFreed {
 					return nil, false
 				}
 			}
+		}
+		if cheapestAnchors { // the check above leaves enough units at maxFreed or dearer
+			first := sort.Search(len(paidUnits), func(i int) bool { return paidUnits[i].price >= maxFreed })
+			anchors = paidUnits[first : first+anchorsNeeded]
 		}
 		for _, f := range freedUnits { // freed first → equal-price ties zero the freed unit
 			consumed = append(consumed, f.price)

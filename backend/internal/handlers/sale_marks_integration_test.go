@@ -760,6 +760,13 @@ func TestSaleMarksPostgres(t *testing.T) {
 		return id
 	}
 
+	// grouped gives every line the refund group a tablet sends for one promotion.
+	grouped := func(kind, promo string, items ...map[string]any) []map[string]any {
+		for _, l := range items {
+			l["refundGroup"] = kind + ":" + promo + ":1"
+		}
+		return items
+	}
 	t.Run("gift_kept_after_the_promo_changed", func(t *testing.T) {
 		types := []struct {
 			name, column, path, value string
@@ -876,6 +883,65 @@ func TestSaleMarksPostgres(t *testing.T) {
 				}
 			})
 		}
+		// The cashier chooses which other bottles complete the set, so a free bottle may come to any
+		// share between the one next to the cheapest and the one next to the dearest of them.
+		t.Run("bundle with a spare bottle", func(t *testing.T) {
+			var ids []string
+			for i, price := range []int{100000, 120000, 150000} {
+				pid := newID()
+				exec(`INSERT INTO products(id,name) VALUES($1,$2)`, pid, "SM spare "+pid)
+				exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+				      VALUES($1,$2,$3,0,$4,$4,'OTHER')`, pid, size, price, fmt.Sprintf("sm-spare-%d", i))
+				exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,$3,100)`, outlet, pid, size)
+				ids = append(ids, pid)
+			}
+			promo := newPromo(t, write.Promotion{Type: "bundle", BundleConfig: &write.BundleConfigInput{BundlePrice: 200000,
+				Slots: []write.BundleSlotInput{{ProductKeys: ids, Quantity: 2}}}})
+			items := func(share float64) []map[string]any {
+				return grouped("bundle", promo, line(ids[1], size, 120000, 1), line(ids[2], size, 150000, 1),
+					giftLine(ids[0], size, share, 1, promo))
+			}
+			for _, c := range []struct {
+				share float64
+				mark  string
+			}{{49999, "gift_price_differs"}, {50000, "-"}, {65000, "-"}, {80000, "-"}, {80001, "gift_price_differs"}} {
+				for _, route := range routes {
+					p := sale(items(c.share)...)
+					route.sell(t, p)
+					id := gifted(t, p, c.mark)
+					if got, want := grants(id), fmt.Sprintf("1/%.2f", c.share); got != want {
+						t.Errorf("%s %.0f: grants = %s, want %s", route.name, c.share, got, want)
+					}
+				}
+			}
+			// Neither way of a tablet's correction marks the honest sale.
+			shift := openShift("open")
+			inShift := func() map[string]any {
+				p := sale(items(80000)...)
+				p["shiftId"] = shift
+				return p
+			}
+			for _, withVoid := range []bool{false, true} {
+				p := inShift()
+				synced(t, p)
+				original, repl := orderID(p), inShift()
+				if withVoid {
+					item := batchItem(repl)
+					item["type"] = "void"
+					item["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
+						"deviceId": device, "orderUuid": newID(), "replacement": repl}
+					send(t, item, "ok")
+				} else {
+					voidSale(t, original, "later")
+					repl["replacesOrderId"] = original
+					synced(t, repl)
+				}
+				id := str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, original)
+				if got := marks(id) + " " + grants(id); got != "-|-|350000.00 1/80000.00" {
+					t.Errorf("correction with the void %v = %s", withVoid, got)
+				}
+			}
+		})
 		// A replacement keeps the price the gift was sold at, without the price mark of a gift.
 		shift := openShift("open")
 		promo := bxgy(t, 50)
@@ -977,13 +1043,6 @@ func TestSaleMarksPostgres(t *testing.T) {
 		gifted(t, p, "gift_no_reason,gift_promo_inactive")
 	})
 
-	// grouped gives every line the refund group a tablet sends for one promotion.
-	grouped := func(kind, promo string, items ...map[string]any) []map[string]any {
-		for _, l := range items {
-			l["refundGroup"] = kind + ":" + promo + ":1"
-		}
-		return items
-	}
 	// stored is everything a correction has to keep: marks and total, lines, grants per product,
 	// stamps, refund groups and the discount reason.
 	stored := func(id string) string {

@@ -280,9 +280,10 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 // RewardPromotionID) against its promo's slots and emits one grant per unit it confirms. It never
 // adds, removes or reprices a line (stock conservation: the POS already reduced the paid line qty
 // when it added the reward line). The captured subtotals of one promo's freed lines are compared with
-// the server's nets as a sum, because the tablet may group the units otherwise; a difference is
-// marked and the grants then take the captured prices. Lines it cannot confirm are marked and get no
-// grant. Partitioned from resolveRewardLines by promo type. Returns grants (OrderID stamped by the
+// the server's nets as a sum, because the tablet may group the units otherwise; when they differ the
+// grants take the captured prices, and the price is marked only when no choice of the other units
+// gives the captured sum (bundleFreedMost). Lines it cannot confirm are marked and get no grant.
+// Partitioned from resolveRewardLines by promo type. Returns grants (OrderID stamped by the
 // caller).
 func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, gc giftContext) ([]write.RewardGrantRow, error) {
 	// Discover the bundle promos referenced by reward lines (fast exit if none), in line order.
@@ -380,7 +381,10 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 		}
 		differs := math.Round(captured) != math.Round(sum)
 		markPrice := false
-		if differs {
+		// The server takes the dearest other units, which gives the least sum. A sum up to what
+		// another choice of them gives is a price of the bundle too.
+		most, _ := bundleFreedMost(cfg, paid, units)
+		if math.Round(captured) < math.Round(sum) || math.Round(captured) > math.Round(most) {
 			freed := make([]OrderItem, len(lines))
 			for i, ln := range lines {
 				freed[i] = in.Items[ln.idx]

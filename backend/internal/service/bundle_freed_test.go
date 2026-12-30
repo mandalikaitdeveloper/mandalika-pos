@@ -207,3 +207,31 @@ func TestBundleFreedNets_OverFreedSlotRejected(t *testing.T) {
 		t.Fatalf("expected ok=false when a slot is over-freed")
 	}
 }
+
+// The most the freed units can come to is with the cheapest other units the rule allows, the least
+// (bundleFreedNets) with the dearest.
+func TestBundleFreedMost(t *testing.T) {
+	pair := &BundleConfig{BundlePrice: 200, Slots: []BundleSlot{{ProductKeys: []string{"a", "b", "c", "d"}, Quantity: 2}}}
+	twoSlots := &BundleConfig{BundlePrice: 200, Slots: []BundleSlot{
+		{ProductKeys: []string{"a"}, Quantity: 1}, {ProductKeys: []string{"b"}, Quantity: 1}}}
+	for _, c := range []struct {
+		name        string
+		cfg         *BundleConfig
+		paid        []LineItem
+		freed       bundleFreedUnit
+		least, most float64
+	}{
+		{"a spare unit", pair, []LineItem{paidLine("b", 120, 1), paidLine("c", 150, 1)}, freedUnit("a", 100), 50, 80},
+		{"a spare unit cheaper than the freed one is no other unit of the set", pair,
+			[]LineItem{paidLine("a", 100, 1), paidLine("c", 150, 1)}, freedUnit("b", 120), 50, 50},
+		{"a slot without a freed unit takes any", twoSlots,
+			[]LineItem{paidLine("b", 90, 1), paidLine("b", 150, 1)}, freedUnit("a", 100), 50, 100},
+	} {
+		freed := []bundleFreedUnit{c.freed}
+		nets, ok := bundleFreedNets(c.cfg, c.paid, freed)
+		most, okMost := bundleFreedMost(c.cfg, c.paid, freed)
+		if !ok || !okMost || nets[0] != c.least || most != c.most {
+			t.Errorf("%s: least %v %v, most %v %v", c.name, nets, ok, most, okMost)
+		}
+	}
+}
