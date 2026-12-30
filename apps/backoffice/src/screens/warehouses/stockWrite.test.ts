@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, type WarehouseStockRow } from '@mandalika/api'
-import { AMBIGUOUS_HINT, KEY_CONFLICT_MESSAGE, goodsLineErrors, goodsLineKey, goodsReceiptItems, isAmbiguousFailure, isKeyConflict, stockChangeLine, stockWriteError } from './stockWrite'
+import { AMBIGUOUS_HINT, KEY_CONFLICT_MESSAGE, goodsLineErrors, goodsLineKey, goodsReceiptItems, isAmbiguousFailure, isKeyConflict, stillUnclear, stockChangeLine, stockWriteError } from './stockWrite'
 
 const row = (productId: string, variantSize: string): WarehouseStockRow =>
   ({ productId, productName: productId, variantSize, sku: null, stock: 0 }) as unknown as WarehouseStockRow
@@ -42,6 +42,38 @@ describe('stockWriteError', () => {
     expect(isAmbiguousFailure(new ApiError(409, 'x'))).toBe(false)
     expect(isAmbiguousFailure(new ApiError(500, 'x'))).toBe(true)
     expect(isAmbiguousFailure(new ApiError(0, 'x', 'timeout'))).toBe(true)
+    // An unreadable answer with a success status: the write was very likely applied.
+    expect(isAmbiguousFailure(new ApiError(200, 'x', 'invalid_response'))).toBe(true)
+  })
+})
+
+describe('stillUnclear', () => {
+  // Answers that can be given before the key is looked at: they say nothing about the send before them.
+  const silent = [
+    new ApiError(429, 'rate limit exceeded'),
+    new ApiError(401, 'x'),
+    new ApiError(403, 'outlet not permitted'),
+    new ApiError(409, 'terjadi konflik data, coba lagi'),
+  ]
+
+  it('starts only with an unknown answer', () => {
+    expect(stillUnclear(false, new ApiError(503, 'x'))).toBe(true)
+    for (const e of [...silent, new ApiError(400, 'x'), new ApiError(404, 'x')]) expect(stillUnclear(false, e)).toBe(false)
+  })
+
+  it('stays through an answer that does not settle the earlier send, and keeps the hint in its message', () => {
+    for (const e of silent) {
+      expect(stillUnclear(true, e)).toBe(true)
+      expect(stockWriteError(e, 'x', stillUnclear(true, e))).toContain('tekan simpan lagi')
+    }
+  })
+
+  it('ends with the key conflict or a refusal by the write itself', () => {
+    expect(stillUnclear(true, new ApiError(409, 'kunci idempotensi sudah dipakai untuk operasi lain'))).toBe(false)
+    expect(stillUnclear(true, new ApiError(400, 'x'))).toBe(false)
+    expect(stillUnclear(true, new ApiError(404, 'pelanggan tidak ditemukan'), [400, 404])).toBe(false)
+    // Without 404 in the list it may come from a switch in front of the route, not from the write.
+    expect(stillUnclear(true, new ApiError(404, 'not found'))).toBe(true)
   })
 })
 

@@ -7,10 +7,10 @@ export const BATCH_KEY_CONFLICT_MESSAGE =
 export const BATCH_AMBIGUOUS_HINT = ' Hasil belum pasti: tekan Generate lagi tanpa mengubah isian (jangan tutup lalu buka ulang) agar kode tidak dibuat dua kali.'
 
 /** Message for a failed Buat Massal. A key conflict is never retried: the first attempt may have been applied. */
-export function batchWriteError(e: unknown, fallback: string): string {
+export function batchWriteError(e: unknown, fallback: string, unclear = isAmbiguousFailure(e)): string {
   if (isKeyConflict(e)) return BATCH_KEY_CONFLICT_MESSAGE
   const text = e instanceof Error && e.message ? e.message : fallback
-  return isAmbiguousFailure(e) ? `${text.replace(/\.+$/, '')}.${BATCH_AMBIGUOUS_HINT}` : text
+  return unclear ? `${text.replace(/\.+$/, '')}.${BATCH_AMBIGUOUS_HINT}` : text
 }
 
 /**

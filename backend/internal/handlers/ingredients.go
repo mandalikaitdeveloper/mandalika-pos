@@ -1,12 +1,16 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -82,8 +86,23 @@ func (h *Handlers) CreateIngredientLocationGoodsReceipt(w http.ResponseWriter, r
 		Note:     b.Note,
 		Items:    b.Items,
 	}
-	id, err := h.Write.CreateIngredientGoodsReceipt(r.Context(), c.userID, in)
-	h.created(w, r, id, err)
+	var rid string
+	h.keyedMutated(w, r, keyedWrite{
+		OpType:  "bo.ingredient_goods_receipt",
+		Payload: map[string]any{"kind": kind, "id": locID, "body": b},
+		Status:  http.StatusCreated,
+		Unkeyed: func() (err error) {
+			rid, err = h.Write.CreateIngredientGoodsReceipt(r.Context(), c.userID, in)
+			return err
+		},
+		Effect: func(ctx context.Context, tx pgx.Tx) (err error) {
+			rid, err = h.Write.CreateIngredientGoodsReceiptTx(ctx, tx, c.userID, in)
+			return err
+		},
+		Outcome: func(context.Context, read.RowQuerier) (json.RawMessage, error) {
+			return json.Marshal(map[string]any{"data": map[string]string{"id": rid}})
+		},
+	})
 }
 
 func (h *Handlers) AdjustIngredientLocationStock(w http.ResponseWriter, r *http.Request) {

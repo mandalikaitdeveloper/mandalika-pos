@@ -14,7 +14,7 @@ import { Pagination } from '../../ui/Pagination'
 import { useConfirm } from '../../ui/ConfirmDialog'
 import { useToast } from '../../ui/Toast'
 import { DeleteConfirmDialog } from '../products/DeleteConfirmDialog'
-import { isAmbiguousFailure } from '../warehouses/stockWrite'
+import { stillUnclear } from '../warehouses/stockWrite'
 import { batchWriteError, createBatchKeyHolder } from './batchWrite'
 import { CodeEditorHost } from './CodeEditorHost'
 import { CodesTable } from './CodesTable'
@@ -122,8 +122,8 @@ export function CodesTab({ tabs }: CodesTabProps) {
           toast({ message: `${created.length} kode dibuat. Daftar kode sudah diunduh.`, tone: 'ok' })
         }
       } catch (e: unknown) {
-        batchUnclear.current = isAmbiguousFailure(e)
-        setBatchError(batchWriteError(e, 'Kode massal gagal dibuat.'))
+        batchUnclear.current = stillUnclear(batchUnclear.current, e)
+        setBatchError(batchWriteError(e, 'Kode massal gagal dibuat.', batchUnclear.current))
       } finally {
         setBatchBusy(false)
       }
