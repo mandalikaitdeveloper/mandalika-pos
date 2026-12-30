@@ -1,16 +1,14 @@
 name: dependency-security
 
 on:
-  # Push only on the branches that matter: PR pushes are covered by pull_request (no double runs).
-  # require-green-ci.sh and the merge gates read PUSH runs, so main and gate/<name> keep them.
-  # Docs-only PRs skip (no branch protection exists to require these checks); push runs never skip.
+  # Push runs on main, staging and gate/<name>: the release scripts read PUSH runs.
+  # Pull requests run without path filters, so that every change reports a result, documents too.
   push:
     branches: [main, staging, 'gate/**']
   pull_request:
-    paths-ignore: ['**/*.md']
   workflow_call:
   # Weekly, so a new advisory or a passed review date shows without a push. GitHub starts it on the
-  # default branch only. The release scripts read push runs of other workflows, never this one.
+  # default branch only. The release scripts read push runs only, never the weekly one.
   schedule:
     - cron: '17 1 * * 1'  # Monday 01:17 UTC = 08:17 WIB
 

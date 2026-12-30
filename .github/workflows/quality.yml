@@ -1,14 +1,11 @@
 name: JS/TS Quality
 
-# No path filters on push (all changes run); pull_request skips docs-only (*.md) changes.
 on:
-  # Push only on the branches that matter: PR pushes are covered by pull_request (no double runs).
-  # require-green-ci.sh and the merge gates read PUSH runs, so main and gate/<name> keep them.
-  # Docs-only PRs skip (no branch protection exists to require these checks); push runs never skip.
+  # Push runs on main, staging and gate/<name>: the release scripts read PUSH runs.
+  # Pull requests run without path filters, so that every change reports a result, documents too.
   push:
     branches: [main, staging, 'gate/**']
   pull_request:
-    paths-ignore: ['**/*.md']
   workflow_call:
 
 permissions:
