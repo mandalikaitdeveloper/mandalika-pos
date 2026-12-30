@@ -15,6 +15,7 @@
 | 08 | 2026-12-30 | Releases need five checks, the dependency check included (5e, 6). | IT Dev |
 | 09 | 2026-12-30 | Closing a shift offline and with two tablets, cash in and out needs a shift, automatic opening (cases QA-SYNC-04, 04b, 04c, QA-SALE-14, 14b). | IT Dev |
 | 10 | 2026-12-30 | Backoffice in two tabs: shared session, sign-out in all tabs, reload without a server (case QA-AUTH-14). | IT Dev |
+| 11 | 2026-12-31 | Marks on a sale for an unusual price or an unconfirmed gift: gifts stay in the sale, the "Tanda" filter (cases QA-SALE-09, QA-SALE-17). | IT Dev |
 
 ## Related documents
 

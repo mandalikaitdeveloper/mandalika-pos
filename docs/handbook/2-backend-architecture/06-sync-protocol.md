@@ -163,7 +163,9 @@ and loyalty are evaluated at a bounded time and the skew is logged.
   fail the sale. Stock counts apply the counted difference against a server-held baseline, so sales during a count
   survive. A sale that arrives after a count it was sold before is accepted as always and marks the line for a
   recount.
-- **Totals:** the server prices the sale and applies promotions and points itself. For refunds, a difference between the
+- **Totals:** the server prices the sale and applies promotions and points itself. The captured line and gift prices
+  are kept: a price other than the price list, or a gift the server cannot confirm, only marks the sale (price and
+  gift marks); it is never a reason to refuse it. For refunds, a difference between the
   tablet's claimed amount and the computed amount is flagged (`amount_warning`) and the amount of record is capped. The
   quote-versus-server rules for sales are audit finding A10 (status: private supplement, ask the SA).
 - **Transfers:** a transfer receive is bound to its approval grant, outlet, requesting user and count fingerprint; a

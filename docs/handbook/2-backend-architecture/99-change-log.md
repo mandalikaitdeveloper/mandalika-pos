@@ -16,7 +16,7 @@
 | 09 | 2026-12-30 | Sales saved after a close are marked; checks of cash entries; items without an envelope and the shift (4, 6, 12). | IT Dev |
 | 11 | 2026-12-31 | Server answers are not stored and keep their declared content type (3); header tests and header check in the JS/TS quality gate (10). | IT Dev |
 | 12 | 2026-12-31 | Picture upload permits: four folders, each with its own permission; a permit for one new picture (3, 7.8). | IT Dev |
-| 13 | 2026-12-31 | Price marks on a sale, for a price other than the price list and for an item not in it (migration 0127), and their PostgreSQL fixture; current fixture and migration counts (2, 4.6, 10). | IT Dev |
+| 13 | 2026-12-31 | Marks on a sale for a price other than the price list, an item not in it and an unconfirmed gift (migration 0127), and their PostgreSQL fixture; current fixture and migration counts (2, 4.6, 6.7, 10). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a
