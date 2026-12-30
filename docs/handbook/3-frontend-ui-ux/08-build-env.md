@@ -158,7 +158,7 @@ Making the browser block is a separate, later release with its own approval from
 
 1. After the release to staging, check the headers with `curl -sI`, then run `new Image().src = 'https://example.com/x.png'` in the console of the signed-in Backoffice. One row must appear in Log Kesalahan; without this check, an empty log proves nothing.
 2. Still on staging, open every menu item and use the charts, the CSV and Excel export and import, the picture uploads, "Ambil logo brand", the receipt preview (look at it), PNG, PDF and share of both surat jalan panels, and the print sheet. Repeat the main path in Firefox and Safari if available.
-3. Wait for 14 days on the live site without an unexplained `browser_policy` row. Add or remove hosts as needed.
+3. On the live site, run the line of step 1 once and check that its row appears: it shows that reports arrive there too. Then wait for 14 days without an unexplained `browser_policy` row. Add or remove hosts as needed.
 4. Check the stored picture addresses: they may use only hosts that the policy allows. The logos of outlets, warehouses and documents are also read by the app, so these three must be on `res.cloudinary.com`.
 5. After the owner's approval, set `POLICY_HEADER = 'Content-Security-Policy'` in `pages_headers.mjs`, update the exact text in the test, release to staging, repeat steps 1 and 2 (the row of step 1 still appears), then release to live.
 
