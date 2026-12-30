@@ -271,6 +271,19 @@ export interface QueuedRefund {
   readonly payload: Readonly<Record<string, unknown>>
 }
 
+/** A cash entry not yet acknowledged by the server, for the shift recap. */
+export interface QueuedCashFlow {
+  idempotencyKey: string
+  /** Shift stamped on the item at capture (envelope); null when unknown (offline-opened shift, legacy). */
+  shiftId: string | null
+  /** Parked for review: it will NOT be sent until a person retries it. */
+  parked: boolean
+  type: string
+  amount: number
+  description: string
+  capturedAt: string
+}
+
 /** A void not yet acknowledged by the server (queued, retrying or parked), as the POS gate and shift recap see it.
  *  Display facts come from the payload's tablet-only fields; the payload itself is never altered. */
 export interface QueuedVoid {
@@ -1372,6 +1385,27 @@ export class SyncEngine {
         parked: parked.has(i.idempotencyKey),
         payload: i.payload,
       }))
+  }
+
+  /** Unacknowledged cash entries (queued, retrying or parked for review), oldest first. Read-only. */
+  queuedCashFlows(): QueuedCashFlow[] {
+    const parked = new Set(this.outbox.deadLettered().map((i) => i.idempotencyKey))
+    return this.outbox
+      .all()
+      .filter((i) => i.type === 'cash_flow' && i.status !== 'acked')
+      .sort((a, b) => a.seq - b.seq)
+      .map((i) => {
+        const { type, amount, description } = i.payload
+        return {
+          idempotencyKey: i.idempotencyKey,
+          shiftId: i.envelope?.shiftId ?? null,
+          parked: parked.has(i.idempotencyKey),
+          type: typeof type === 'string' ? type : '',
+          amount: typeof amount === 'number' && Number.isFinite(amount) ? amount : 0,
+          description: typeof description === 'string' ? description : '',
+          capturedAt: i.clientCreatedAt,
+        }
+      })
   }
 
   /** Unacknowledged voids (queued, retrying or parked for review), oldest first. A parked void is NOT settled: the
