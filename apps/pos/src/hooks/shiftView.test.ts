@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
-import type { KV, PendingShiftOp } from '@mandalika/sync'
-import { canOpenShift, isPendingOpen, opsSignature, planOpsUpdate, overlayShift, readShiftCache, shiftCacheKey, createAutoOpenChance, writeShiftCache , type AutoOpenInput } from './shiftView'
+import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
+import { canOpenShift, isPendingOpen, opsSignature, planOpsUpdate, overlayShift, readShiftCache, shiftCacheKey, createAutoOpenChance, savedNewWork, writeShiftCache , type AutoOpenInput } from './shiftView'
 
 type Shift = components['schemas']['Shift']
 
@@ -138,6 +138,21 @@ describe('createAutoOpenChance: one automatic opening per app start or sign-in, 
   it('each sign-in has its own chance', () => {
     expect(run({ hasShift: true }, {})).toEqual([false, false])
     expect(run({})).toEqual([true])
+  })
+})
+
+describe('savedNewWork: the tablet was worked on since the app started', () => {
+  const item = (idempotencyKey: string, type: OutboxType) => ({ idempotencyKey, type })
+  const known = new Set(['yesterday'])
+
+  it('counts a new sale, refund, void or cash entry', () => {
+    for (const type of ['order', 'refund', 'void', 'cash_flow'] as const) expect(savedNewWork([item('new', type)], known)).toBe(true)
+  })
+  it('does not count what was already waiting at the start, so it cannot block the morning opening', () => {
+    expect(savedNewWork([item('yesterday', 'order')], known)).toBe(false)
+  })
+  it('does not count entries that are no work under a shift', () => {
+    expect(savedNewWork([item('a', 'shift_open'), item('b', 'shift_close'), item('c', 'customer_create'), item('d', 'transfer_receive')], known)).toBe(false)
   })
 })
 

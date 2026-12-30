@@ -1,5 +1,5 @@
 import type { components } from '@mandalika/api'
-import type { KV, PendingShiftOp } from '@mandalika/sync'
+import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
 
 type Shift = components['schemas']['Shift']
 
@@ -104,8 +104,17 @@ export interface AutoOpenInput {
   online: boolean
 }
 
+const SHIFT_WORK: ReadonlySet<OutboxType> = new Set<OutboxType>(['order', 'refund', 'void', 'cash_flow'])
+
+/** Whether a sale, refund, void or cash entry was queued that was not yet waiting when the app started. */
+export const savedNewWork = (
+  items: readonly { type: OutboxType; idempotencyKey: string }[],
+  waitingAtStart: ReadonlySet<string>,
+): boolean => items.some((i) => SHIFT_WORK.has(i.type) && !waitingAtStart.has(i.idempotencyKey))
+
 /** The one automatic opening of an app start or sign-in. It is used up by the first decision, whether or not a shift
- *  was opened, and by any close or manual opening: after a close the app never opens a shift by itself. */
+ *  was opened, by any close or manual opening, and by work saved under a shown shift: another tablet may close that
+ *  shift before the server answers, and after a close the app never opens a shift by itself. */
 export function createAutoOpenChance() {
   let spent = false
   return {

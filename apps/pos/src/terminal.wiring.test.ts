@@ -101,6 +101,30 @@ describe('fixed terminal wiring (A04)', () => {
     expect(hook).not.toMatch(/if \(isLoadingShift \|\| currentShift \|\| isOpeningShift\) return/)
   })
 
+  it('the automatic opening is asked with what the header really knows', () => {
+    const hook = read('hooks/useShift.ts')
+    expect(hook).toMatch(/const closeWaiting = ops\.some\(\(o\) => o\.type === 'shift_close' && !o\.parked\)\s*\n/)
+    expect(hook).toMatch(/autoOpen\.current\.take\(\{\s*enabled: autoOpenSetting,\s*fetchedThisSession,\s*hasShift: currentShift !== null,\s*closeWaiting,\s*isOpening: isOpeningShift,\s*online,\s*\}\)/)
+  })
+
+  it('an opening by hand uses up the automatic one, also when it cannot be stored', () => {
+    const hook = read('hooks/useShift.ts')
+    const open = hook.slice(hook.indexOf('const openShift'), hook.indexOf('const autoOpenSetting'))
+    const spent = open.indexOf('autoOpen.current.spend()')
+    expect(spent).toBeGreaterThan(open.indexOf('OFFLINE_OPEN_MESSAGE'))
+    expect(spent).toBeLessThan(open.indexOf('setIsOpeningShift(true)'))
+  })
+
+  it('work saved under a shown shift uses up the automatic opening, before the shift is fetched again', () => {
+    const hook = read('hooks/useShift.ts')
+    expect(hook).toMatch(/useState\(\(\) => new Set\(engine\.outbox\.all\(\)\.map\(\(i\) => i\.idempotencyKey\)\)\)/)
+    expect(hook).toMatch(/shiftShown\.current = currentShift !== null/)
+    const tick = hook.slice(hook.indexOf('setInterval('), hook.indexOf('}, POLL_MS)'))
+    const spent = tick.search(/if \(shiftShown\.current && savedNewWork\(engine\.outbox\.all\(\), keysAtStart\)\) autoOpen\.current\.spend\(\)/)
+    expect(spent).toBeGreaterThan(-1)
+    expect(spent).toBeLessThan(tick.indexOf('refreshShift()'))
+  })
+
   it('a saved close uses up the automatic opening before the header shows no shift', () => {
     const hook = read('hooks/useShift.ts')
     const close = hook.slice(hook.indexOf('const closeShift'))

@@ -12,7 +12,7 @@ describe('cash in/out needs an open shift', () => {
   it('refuses before anything is queued', () => {
     expect(start).toBeGreaterThan(-1)
     expect(beforeSaving).toContain('cashEntryRefusal(')
-    expect(beforeSaving).toMatch(/if \(refusal\) \{[\s\S]*?return/)
+    expect(beforeSaving).toMatch(/if \(refusal\) \{\s*setCashFlowMsg\(refusal\)\s*return\s*\}/)
   })
 
   it('counts a shift whose opening is still queued (its id is empty) as open', () => {

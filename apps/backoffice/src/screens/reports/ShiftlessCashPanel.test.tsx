@@ -65,6 +65,16 @@ describe('ShiftlessCashPanel', () => {
     expect(all).toContain('Outlet Dua')
   })
 
+  it('pages a long list, so entries after the first page can be reached', () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => row({ id: `c${i}` }))
+    polled.data = rows(50)
+    expect(panel()).not.toContain('Menampilkan')
+    polled.data = rows(51)
+    const html = panel()
+    expect(html).toContain('Menampilkan')
+    expect(html).toContain('51')
+  })
+
   it('says that the load failed, with a retry, instead of looking empty', () => {
     polled.data = undefined
     polled.error = 'boom'

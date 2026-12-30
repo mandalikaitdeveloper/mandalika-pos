@@ -25,6 +25,7 @@ import {
   planOpsUpdate,
   readShiftCache,
   createAutoOpenChance,
+  savedNewWork,
   writeShiftCache,
 } from './shiftView'
 
@@ -68,6 +69,10 @@ export function useShift(): ShiftState {
   // One gate for open + close: a ref flips synchronously, unlike the state flags.
   const gate = useRef(createSubmitGate())
   const clearShiftError = useCallback(() => setShiftError(null), [])
+  // One automatic opening per mount, and a mount is one app start or one sign-in.
+  const autoOpen = useRef(createAutoOpenChance())
+  const [keysAtStart] = useState(() => new Set(engine.outbox.all().map((i) => i.idempotencyKey)))
+  const shiftShown = useRef(false)
 
   const refreshShift = useCallback(async (): Promise<boolean> => {
     try {
@@ -100,6 +105,8 @@ export function useShift(): ShiftState {
   const lastOnline = useRef(engine.isReachable())
   useEffect(() => {
     const t = setInterval(() => {
+      // Before any fetch below: work under a shown shift means no automatic opening any more.
+      if (shiftShown.current && savedNewWork(engine.outbox.all(), keysAtStart)) autoOpen.current.spend()
       const nextOps = engine.pendingShiftOps()
       const nextOnline = engine.isReachable()
       if (nextOnline !== lastOnline.current) setOnline(nextOnline)
@@ -115,7 +122,7 @@ export function useShift(): ShiftState {
         .finally(() => { fetching.current = false })
     }, POLL_MS)
     return () => clearInterval(t)
-  }, [engine, refreshShift, applyOps])
+  }, [engine, refreshShift, applyOps, keysAtStart])
 
   const currentShift = useMemo(
     () =>
@@ -129,12 +136,10 @@ export function useShift(): ShiftState {
 
   // Captured items carry the shift id when it is known (a pending open has none yet).
   useEffect(() => {
+    shiftShown.current = currentShift !== null
     authStore.shiftId = currentShift && !isPendingOpen(currentShift) ? currentShift.id : null
     return () => { authStore.shiftId = null }
   }, [currentShift])
-
-  // One automatic opening per mount, and a mount is one app start or one sign-in.
-  const autoOpen = useRef(createAutoOpenChance())
 
   const openShift = useCallback(
     async (startingCash: number, outletName?: string): Promise<boolean> => {

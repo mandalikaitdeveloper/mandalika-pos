@@ -31,7 +31,7 @@ const entry = (description: string, over: Record<string, unknown> = {}) => ({ sh
 describe('queuedCashFlows', () => {
   it('lists queued entries oldest first, with the shift of the capture, and only cash entries', async () => {
     const { engine, setShift } = make()
-    const first = await engine.enqueue('cash_flow', entry('pertama'))
+    const first = await engine.enqueue('cash_flow', entry('pertama', { shiftId: 'typed-in-payload' })) // the capture decides
     await engine.enqueue('order', { total: 1 })
     setShift(null) // a shift opened offline has no id yet
     const second = await engine.enqueue('cash_flow', entry('kedua', { shiftId: null, type: 'out', amount: 'x' }))
