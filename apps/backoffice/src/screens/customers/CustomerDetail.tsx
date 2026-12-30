@@ -30,7 +30,7 @@ import {
   DetailHeader, ProfileCard, CustomerStatsCards, PurchaseHistoryCard, RewardGrantsList,
 } from './CustomerDetailSections'
 import { createBatchKeyHolder } from '../promotions/batchWrite'
-import { isAmbiguousFailure, stockWriteError } from '../warehouses/stockWrite'
+import { stillUnclear, stockWriteError } from '../warehouses/stockWrite'
 import { useStockWriteGuard } from '../warehouses/useStockWriteGuard'
 import { newIdempotencyKey } from '../../lib/inventoryApproval'
 
@@ -150,7 +150,7 @@ export default function CustomerDetail({
   // One key per opened form: a retry meets the server's claim and cannot book the points twice.
   const [adjKey] = useState(() => createBatchKeyHolder(newIdempotencyKey))
   // True after an answer that may hide a saved correction (no answer, 5xx): Batal then only hides the form, and
-  // opening it shows the same content and sends the same key. Cleared by a success or a definite refusal.
+  // opening it shows the same content and sends the same key. Cleared by a success or by stillUnclear.
   const [adjUnclear, setAdjUnclear] = useState(false)
   // Only while the customer is loaded: there is nothing to keep once the customer is gone.
   useStockWriteGuard(adjBusy, !!c && (adjUnclear || (adjOpen && (adjAmount !== '' || adjReason !== ''))))
@@ -176,8 +176,10 @@ export default function CustomerDetail({
     try {
       await api.adjustPoints(customerId, { points: n, reason: adjReason.trim() }, adjKey.current())
     } catch (e) {
-      setAdjUnclear(isAmbiguousFailure(e))
-      setAdjErr(stockWriteError(e, 'Gagal menyesuaikan poin'))
+      // A 404 here comes from the write itself (customer not found), so it settles the result too.
+      const unclear = stillUnclear(adjUnclear, e, [400, 404])
+      setAdjUnclear(unclear)
+      setAdjErr(stockWriteError(e, 'Gagal menyesuaikan poin', unclear))
       return
     } finally {
       // Before the lists reload: after a saved correction the page can be left at once.

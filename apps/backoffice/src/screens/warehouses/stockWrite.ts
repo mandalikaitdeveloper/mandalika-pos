@@ -20,11 +20,21 @@ export function isAmbiguousFailure(e: unknown): boolean {
   return e instanceof ApiError && (e.status === 0 || e.status >= 500 || e.kind === 'invalid_response')
 }
 
+/**
+ * Whether a keyed form's result is still unknown after a failed send; `was` is the state before it. Once unknown,
+ * only the key conflict or a refusal by the write itself (`refusals`) says what became of the earlier send: a 429,
+ * a 401, a 403 or a busy 409 can be answered before the key is looked at.
+ */
+export function stillUnclear(was: boolean, e: unknown, refusals: readonly number[] = [400]): boolean {
+  if (isAmbiguousFailure(e)) return true
+  return was && !isKeyConflict(e) && !(e instanceof ApiError && refusals.includes(e.status))
+}
+
 /** Message for a failed stock write. A key conflict is never retried: the first attempt may have been applied. */
-export function stockWriteError(e: unknown, fallback: string): string {
+export function stockWriteError(e: unknown, fallback: string, unclear = isAmbiguousFailure(e)): string {
   if (isKeyConflict(e)) return KEY_CONFLICT_MESSAGE
   const text = e instanceof Error && e.message ? e.message : fallback
-  return isAmbiguousFailure(e) ? `${text}.${AMBIGUOUS_HINT}`.replace(/\.\./g, '.') : text
+  return unclear ? `${text}.${AMBIGUOUS_HINT}`.replace(/\.\./g, '.') : text
 }
 
 /** One editable goods-in line: the raw text of the two inputs. */

@@ -6,7 +6,7 @@ import { useAuth } from '../../auth'
 import { coveredOutlets, outletCoverageOf } from '../../lib/outletCoverage'
 import { loadAllIngredients } from '../../lib/loadAll'
 import { newIdempotencyKey } from '../../lib/inventoryApproval'
-import { isAmbiguousFailure, stockWriteError } from '../warehouses/stockWrite'
+import { stillUnclear, stockWriteError } from '../warehouses/stockWrite'
 import { useStockWriteGuard } from '../warehouses/useStockWriteGuard'
 import { Button } from '../../ui/Button'
 import { Input, Field, fieldClass } from '../../ui/Field'
@@ -150,8 +150,9 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
       onClose()
       await onDone()
     } catch (e: unknown) {
-      setUnclear(isAmbiguousFailure(e))
-      setErr(stockWriteError(e, 'Gagal mencatat stok masuk.'))
+      const still = stillUnclear(unclear, e)
+      setUnclear(still)
+      setErr(stockWriteError(e, 'Gagal mencatat stok masuk.', still))
     } finally {
       inFlight.current = false
       setBusy(false)
