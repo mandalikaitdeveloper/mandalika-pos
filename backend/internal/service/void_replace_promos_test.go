@@ -137,6 +137,39 @@ func TestMarkRewardLinesByName(t *testing.T) {
 	}
 }
 
+// The price of a grant puts a line first only when the line names the promotion and no more units
+// than were granted at it.
+func TestMarkRewardLinesPriceFirst(t *testing.T) {
+	line := func(named string, qty int, price float64) OrderItem {
+		return OrderItem{ProductID: "X", VariantSize: "std", Quantity: qty, Price: price, storedPromo: named}
+	}
+	for name, c := range map[string]struct {
+		items []OrderItem
+		units int
+		at    map[int64]int
+		want  []bool
+	}{
+		"a line of more units than were granted at its price": {[]OrderItem{line("p1", 2, 0), line("p1", 1, 0), line("p1", 2, 20000)},
+			3, map[int64]int{0: 1, 20000: 2}, []bool{false, true, true}},
+		"a line without the name at the grant's price": {[]OrderItem{line("", 1, 0), line("p1", 1, 20000)},
+			1, map[int64]int{0: 1}, []bool{false, true}},
+	} {
+		groups := make([]string, len(c.items))
+		for i := range groups {
+			groups[i] = "bxgy:p1:1"
+		}
+		got, unrecovered := markRewardLines(c.items, groups,
+			[]rewardGrantUnits{{PromotionID: "p1", ProductID: "X", VariantSize: "std", Units: c.units, Prices: c.at}})
+		var gifts []bool
+		for _, it := range got {
+			gifts = append(gifts, it.IsReward)
+		}
+		if len(unrecovered) != 0 || !reflect.DeepEqual(gifts, c.want) {
+			t.Errorf("%s: gifts = %v (unrecovered %v), want %v", name, gifts, unrecovered, c.want)
+		}
+	}
+}
+
 // Every line that named a promotion is a gift again, except of a promotion whose grant was lost.
 func TestRestoreGiftLines(t *testing.T) {
 	items := []OrderItem{{storedPromo: "p1", IsReward: true, RewardPromotionID: "p1"}, {storedPromo: "p1"},
