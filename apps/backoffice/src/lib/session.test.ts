@@ -836,6 +836,7 @@ describe('what the tab listens to', () => {
     await b.login('u1')
     const c = tab()
     await c.start()
+    await vi.advanceTimersByTimeAsync(1) // a signal of its own: it carries the time
     c.session.logout()
     target[on].dispatchEvent(new Event(name))
     expect(b.seen.user?.id).toBe('u1')
