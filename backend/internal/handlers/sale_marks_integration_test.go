@@ -1079,6 +1079,24 @@ func TestSaleMarksPostgres(t *testing.T) {
 				}
 				corrected(t, id)
 			})
+			// The loyalty bottle is the same as the bundle's, and stays out of its refund group.
+			t.Run("earned next to a bundle of the same bottle "+route.name, func(t *testing.T) {
+				on()
+				duoCond := str(`INSERT INTO loyalty_conditions(name,type,trigger,reward_type,reward_product_ids,minimum_spend)
+					VALUES('SM duo reward','always_on','spending_threshold','product_reward',jsonb_build_array($1::text),1) RETURNING id::text`, duo)
+				defer exec(`UPDATE loyalty_conditions SET is_active=false WHERE id=$1`, duoCond)
+				bundle := bundlePromo(t, duo, 2, 150000)
+				items := append(grouped("bundle", bundle, line(duo, size, 100000, 1), giftLine(duo, size, 50000, 1, bundle)),
+					loyal(duo, 1, duoCond))
+				p := sale(items...)
+				p["customerId"], p["shiftId"] = customer(), openShift("open")
+				route.sell(t, p)
+				id := gifted(t, p, "-")
+				if got := grants(id); got != "1/50000.00" {
+					t.Errorf("grants = %s", got)
+				}
+				corrected(t, id)
+			})
 			t.Run("customer deleted "+route.name, func(t *testing.T) {
 				on()
 				gone := customer()
@@ -1140,6 +1158,36 @@ func TestSaleMarksPostgres(t *testing.T) {
 				corrected(t, id)
 			})
 		}
+	})
+
+	// A copied gift that names no promotion is no paid bottle: it earns nothing again.
+	t.Run("correction_next_to_a_gift_without_a_reason", func(t *testing.T) {
+		promo := bxgy(t, 100)
+		id := soldInShift(t, synced, line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo),
+			giftLine(gift, size, 0, 1, promo), giftLine(plain, size, 0, 1, ""))
+		if got := marks(id) + " " + grants(id); got != "-|gift_promo_mismatch,gift_no_reason|50000.00 1/0.00" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
+
+		// The promotion asks for two bottles since: the one paid bottle no longer reaches it, and the
+		// correction says that it could not repeat the promotion.
+		again := soldInShift(t, synced, line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo),
+			giftLine(plain, size, 0, 1, ""))
+		exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{buyQuantity}','2') WHERE id=$1`, promo)
+		repl := voidSale(t, again, "replace")
+		if got := str(`SELECT discount_warning_reason FROM orders WHERE id=$1`, repl); got != "promo_not_reproduced" {
+			t.Errorf("discount reason = %s", got)
+		}
+	})
+
+	// A normal line at Rp0 was a paid bottle in the sale, and stays one in a correction.
+	t.Run("correction_of_a_gift_earned_by_a_line_at_rp0", func(t *testing.T) {
+		id := soldInShift(t, synced, line(plain, size, 0, 1), giftLine(gift, size, 0, 1, bxgy(t, 100)))
+		if got := marks(id) + " " + grants(id); got != "list_price_differs|-|0.00 1/0.00" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
 	})
 
 	// A promotion that became a bundle since: the gift with the grant keeps it, and the other one

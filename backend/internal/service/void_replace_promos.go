@@ -249,7 +249,7 @@ func restoreGiftLines(items []OrderItem, unrecovered []rewardGrantUnits) []Order
 // confirm now (resolveRewardLines / resolveBundleLines): the promotion is inactive or no longer that kind,
 // the reward product or size is inactive, or the quota no longer holds under today's config. It
 // mirrors those resolvers' entitlement checks without writing anything. Only lines that had a grant
-// are checked; a gift without one is neither checked nor counted as a paid unit.
+// are checked; a gift without one, named or not, is neither checked nor counted as a paid unit.
 func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, items []OrderItem) (map[string]bool, error) {
 	var paid []LineItem
 	byPromo := map[string][]OrderItem{}
@@ -263,6 +263,9 @@ func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, item
 				order = append(order, it.RewardPromotionID)
 			}
 			byPromo[it.RewardPromotionID] = append(byPromo[it.RewardPromotionID], it)
+			continue
+		}
+		if it.copiedGift() {
 			continue
 		}
 		paid = append(paid, LineItem{ProductID: it.ProductID, VariantSize: it.VariantSize, Price: it.Price, Quantity: it.Quantity, Subtotal: it.Subtotal})
