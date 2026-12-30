@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, dirtyMarkers } from './settings/settingsDiff'
 
 const h = vi.hoisted(() => ({
   fail: vi.fn(),
-  upload: vi.fn(async (_file: File, _folder?: string) => 'https://img/logo.png'),
+  upload: vi.fn<(file: File, folder?: string) => Promise<string>>(async () => 'https://img/logo.png'),
   onLogoFile: undefined as ((file: File) => Promise<void>) | undefined,
 }))
 vi.mock('./settings/useSettingsDraft', () => ({

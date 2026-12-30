@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   state: [] as unknown[],
   at: 0,
-  upload: vi.fn(async (_file: File) => 'https://img/new.png'),
+  upload: vi.fn<(file: File) => Promise<string>>(async () => 'https://img/new.png'),
 }))
 vi.mock('react', async (orig) => ({
   ...(await orig<typeof import('react')>()),
@@ -24,6 +24,7 @@ import { useProductEditor } from './useProductEditor'
 
 const editor = () => {
   h.at = 0
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- the stand-in hooks above need no component
   return useProductEditor({ productId: null, recipesEnabled: false, onSaved: () => {} })
 }
 const picture = (type = 'image/png') => new File(['x'], 'photo', { type })

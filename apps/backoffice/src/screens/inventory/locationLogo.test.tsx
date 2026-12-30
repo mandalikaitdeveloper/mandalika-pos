@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   state: [] as unknown[],
   at: 0,
-  upload: vi.fn(async (_file: File, _folder?: string) => 'https://img/logo.png'),
+  upload: vi.fn<(file: File, folder?: string) => Promise<string>>(async () => 'https://img/logo.png'),
 }))
 vi.mock('react', async (orig) => {
   const slot = (init: () => unknown) => {
