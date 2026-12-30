@@ -591,7 +591,7 @@ func calcPromotionDiscount(p *PromoSpec, items []LineItem, sub float64) float64 
 		return 0
 	}
 	if p.Kind == DiscountBundle {
-		// The saving is realized as zeroed reward lines (server resolveBundleLines),
+		// The saving is realized as reward lines priced at their nets (resolveBundleLines),
 		// so the promo itself contributes 0 to the additive discount stack — same
 		// rationale as buy_x_get_y separate-set. Prevents double-discount.
 		return 0
