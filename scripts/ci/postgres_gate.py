@@ -184,6 +184,8 @@ def port_open(port: int) -> bool:
 
 PORT_WAIT_TRIES = 10
 PORT_WAIT_DELAY = 1.0
+# A busy runner has needed more than 30 seconds for one start; a real failure answers at once.
+CONTAINER_STEP_TIMEOUT = 120
 TAIL_LINES = 80
 RETRYABLE_START = ("address already in use", "port is already allocated", "already occupied",
                    "readiness deadline exceeded")
@@ -315,7 +317,7 @@ class Fixture:
             bindings = json.loads(checked(["docker", "inspect", "--format", '{{json .HostConfig.PortBindings}}', self.container]))
             if bindings != {f"{self.pg_port}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(self.port)}]}:
                 raise GateError("unexpected container port bindings")
-            checked(["docker", "start", self.container], timeout=30)
+            checked(["docker", "start", self.container], timeout=CONTAINER_STEP_TIMEOUT)
         else:
             self.directory = Path(tempfile.mkdtemp(prefix="mandalika-pg-ci-")).resolve()
             (self.directory / "owner").write_text(self.nonce, encoding="ascii")
@@ -387,7 +389,7 @@ class Fixture:
                 owner = checked(["docker", "inspect", "--format", '{{index .Config.Labels "mandalika-ci"}}', self.container])
                 if owner != self.nonce:
                     raise GateError("cleanup container ownership uncertain")
-                checked(["docker", "rm", "--force", "--volumes", self.container], timeout=30)
+                checked(["docker", "rm", "--force", "--volumes", self.container], timeout=CONTAINER_STEP_TIMEOUT)
             if checked(["docker", "ps", "-a", "--filter", f"name=^/{self.container}$", "--format", "{{.ID}}"]):
                 raise GateError("fixture container survived removal")
         else:
