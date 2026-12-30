@@ -81,6 +81,7 @@ type OrderItem struct {
 	payloadLine int
 	group       *refundGroupInfo
 	bundle      *setBundleInfo // filled by resolveSetBundles
+	listPrice   *float64       // the list price, only on a line sold at another price (markListPrices)
 
 	// Spin Wheel (migration 0115), server-internal: spinPrize marks a reward line whose
 	// RewardPromotionID names a spin_wheel promo (markSpinWheelLines); rewardPromoOK marks a
@@ -399,6 +400,10 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	in.Items = append([]OrderItem(nil), in.Items...)
 	for i := range in.Items {
 		in.Items[i].payloadLine = i // C4a: order_items.line_no = index in the sale payload
+	}
+	priceWarnReason, err := markListPrices(ctx, tx, &in)
+	if err != nil {
+		return "", false, false, err
 	}
 
 	// SP-Promo-1: validate the applied discount against its stored rules. Subtotal
@@ -835,10 +840,10 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		  stock_warning, points_redeemed, points_redemption_amount, discount_label, discount_breakdown, points_earned, discount_warning, discount_warning_reason, applied_discount_codes, tender_warning, tender_warning_reason,
 		  receipt_snapshot, quote_warning, quote_warning_reason,
 		  replaces_order_id, business_date, correction_amount, pending_shift_open_key, points_debt_settled,
-		  customer_warning_reason, applied_discount_code_rows, arrived_after_close)
+		  customer_warning_reason, applied_discount_code_rows, arrived_after_close, price_warning_reason)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
 		        $19,$20,$21,$22,$23,$24,'completed',$25,$26,$27,$28,$29,$30,$31,$32,$33::jsonb,$34,$35,$36,$37::jsonb,$38,$39,$40::jsonb,$41,$42,
-		        $43,$44::date,$45,$46,$47,$48,$49::jsonb,false)
+		        $43,$44::date,$45,$46,$47,$48,$49::jsonb,false,$50)
 		RETURNING id`,
 		orderNumber, in.OrderUUID, in.IdempotencyKey, nullUUID(in.DeviceID), in.OutletID,
 		in.CashierID, in.CashierName, nullUUID(in.SalesmanID), nullStr(in.SalesmanName),
@@ -853,7 +858,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		tenderWarning, nullStr(tenderReason),
 		nullBytes(snapStored), quoteReason != "", nullStr(quoteReason),
 		nullUUID(in.ReplacesOrderID), nullStr(in.BusinessDate), correction, nullStr(in.PendingShiftOpenKey), debtSettled,
-		nullStr(customerWarnReason), nullBytes(codeRows),
+		nullStr(customerWarnReason), nullBytes(codeRows), nullStr(priceWarnReason),
 	).Scan(&orderID)
 	if err != nil {
 		if isIdempotencyConflict(err) {
@@ -905,12 +910,12 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			  variant_size, price, quantity, subtotal, is_bundle,
 			  line_no, net_amount, refund_group,
 			  bundle_group, bundle_role, bundle_line, bundle_size, bundle_discount, bundle_promotion_id,
-			  reward_promotion_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+			  reward_promotion_id, list_price)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 			itemIDs[i], orderID, it.ProductID, it.ProductName, it.VariantSize,
 			it.Price, it.Quantity, it.Subtotal, it.IsBundle,
 			lineNoArg, netArg, groupArg, bundleCols[0], bundleCols[1], bundleCols[2],
-			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn()); e != nil {
+			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice); e != nil {
 			return "", false, false, fmt.Errorf("insert item: %w", e)
 		}
 	}
