@@ -92,7 +92,7 @@ Script: `scripts/staging/copy-prod-to-staging.sh`, one subcommand per approval:
 |---|---|
 | `inspect` | Read-only look at production (version, size, extensions) |
 | `dump <file>` | Read-only dump of the `public` schema of production to a file |
-| `restore <file>` | **Writes staging.** Needs `TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions` (the schemas production keeps the extensions in; `inspect` shows them). Leaves a `_staging_copy` marker table. |
+| `restore <file>` | **Writes staging.** Needs `TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions` (the schemas production keeps the extensions in; `inspect` shows them). Sets the rights of migration 0132 before it loads anything. Leaves a `_staging_copy` marker table. |
 | `neutralise` | **Writes staging.** Runs `scripts/staging/neutralise.sql`, then reads back. Refuses without the `_staging_copy` marker or if already neutralised. |
 | `reset-admin` | **Writes staging.** Sets the admin password to `SEED_ADMIN_PASSWORD_STAGING` (needs `SEED_ADMIN_EMAIL`; refuses without the marker). It runs `cmd/seed`, which also migrates the staging database, so run it from the commit you are about to deploy. |
 | `counts prod` or `counts staging` | Row counts to compare after a restore |
