@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, createClient } from '@mandalika/api'
 import { BATCH_AMBIGUOUS_HINT, BATCH_KEY_CONFLICT_MESSAGE, batchWriteError, createBatchKeyHolder } from './batchWrite'
@@ -44,6 +46,15 @@ describe('batchWriteError', () => {
   it('tells the user to press Generate again for status 0 and 5xx', () => {
     expect(batchWriteError(new ApiError(0, 'Jaringan terputus', 'network'), 'x')).toBe(`Jaringan terputus.${BATCH_AMBIGUOUS_HINT}`)
     expect(batchWriteError(new ApiError(503, 'Layanan tidak tersedia.'), 'x')).toBe(`Layanan tidak tersedia.${BATCH_AMBIGUOUS_HINT}`)
+  })
+  it('keeps telling it when an answer after an unknown result does not settle that result', () => {
+    expect(batchWriteError(new ApiError(429, 'Terlalu banyak permintaan'), 'x', true)).toBe(`Terlalu banyak permintaan.${BATCH_AMBIGUOUS_HINT}`)
+    expect(batchWriteError(new ApiError(409, 'kunci idempotensi sudah dipakai untuk operasi lain'), 'x', true)).toBe(BATCH_KEY_CONFLICT_MESSAGE)
+  })
+  it('CodesTab keeps an unknown result until an answer settles it', () => {
+    const src = readFileSync(fileURLToPath(new URL('./CodesTab.tsx', import.meta.url)), 'utf8')
+    expect(src).toContain('batchUnclear.current = stillUnclear(batchUnclear.current, e)')
+    expect(src).toContain("batchWriteError(e, 'Kode massal gagal dibuat.', batchUnclear.current)")
   })
   it('keeps the plain server text for a definite refusal and falls back for a non-Error', () => {
     expect(batchWriteError(new ApiError(422, 'Prefix terlalu panjang'), 'x')).toBe('Prefix terlalu panjang')
