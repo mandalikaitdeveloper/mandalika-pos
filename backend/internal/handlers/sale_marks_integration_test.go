@@ -22,13 +22,14 @@ import (
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
-// The price mark of a sale: a normal line sold at a price other than the price list is stored as
-// captured and marked, on the direct and the sync route (opt-in fresh synthetic cluster, port
-// 26510, prefix SM).
+// The price mark of a sale: a normal line sold at a price other than the price list, or one that
+// is not in the price list, is stored as captured and marked, on the direct and the sync route
+// (opt-in fresh synthetic cluster, port 26510, prefix SM).
 func TestSaleMarksPostgres(t *testing.T) {
 	pool, ctx := gatePool(t, "SM", 26510)
 	const (
 		outlet  = "00000000-0000-4000-9900-000000000001"
+		other   = "00000000-0000-4000-9900-000000000002" // has its own price for plain
 		cashier = "00000000-0000-4000-9900-000000000011"
 		device  = "00000000-0000-4000-9900-0000000000d1"
 		// priced: general 100000, this outlet 90000. plain: 50000. twice: one size stored twice.
@@ -41,6 +42,8 @@ func TestSaleMarksPostgres(t *testing.T) {
 		large  = "120ml EXTRAIT DE PARFUM"
 		atom   = "10ml ATOMIZER"
 		vial   = "2ml EXTRAIT DE PARFUM"
+		// priced in the small size: general 30000, this outlet 25000.
+		small = "50ml"
 	)
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -68,7 +71,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 		pid, size, category string
 		price               int
 	}{
-		{priced, size, "OTHER", 100000}, {plain, size, "OTHER", 50000},
+		{priced, size, "OTHER", 100000}, {priced, small, "OTHER", 30000}, {plain, size, "OTHER", 50000},
 		{twice, size, "OTHER", 70000}, {twice, size, "OTHER", 80000}, {gift, size, "OTHER", 40000},
 		{champ, large, "EXT", 1200000}, {champ, atom, "ATOMIZER", 250000}, {champ, vial, "EXT", 60000},
 	} {
@@ -76,6 +79,9 @@ func TestSaleMarksPostgres(t *testing.T) {
 		      VALUES($1,$2,$3,0,$4,$5,$6)`, v.pid, v.size, v.price, fmt.Sprintf("SMSKU%d", i), fmt.Sprintf("sm-%d", i), v.category)
 	}
 	exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,$3,90000)`, outlet, priced, size)
+	exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,$3,25000)`, outlet, priced, small)
+	exec(`INSERT INTO outlets(id,name) VALUES($1,'SM other outlet')`, other)
+	exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,$3,45000)`, other, plain, size)
 	exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock)
 	      SELECT DISTINCT $1::uuid, product_id, size, 100 FROM product_variants`, outlet)
 	exec(`INSERT INTO bundle_prices(line,size,price) VALUES('','120ml',795000),('EXTRAIT DE PARFUM','120ml',850000)`)
@@ -199,15 +205,19 @@ func TestSaleMarksPostgres(t *testing.T) {
 				{"general price", line(plain, size, 50000, 2), "-|-|100000.00", "50000.00/2/100000.00/-"},
 				{"free of charge without being a gift", line(plain, size, 0, 1), "list_price_differs|-|0.00", "0.00/1/0.00/50000.00"},
 				{"under a rupiah off", line(plain, size, 49999.6, 1), "-|-|49999.60", "49999.60/1/49999.60/-"},
-				{"variant no longer there", line(plain, "9ml", 12345, 1), "-|-|12345.00", "12345.00/1/12345.00/-"},
+				{"price of another outlet", line(plain, size, 45000, 1), "list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00"},
+				{"price of the other size", line(priced, size, 25000, 1), "list_price_differs|-|25000.00", "25000.00/1/25000.00/90000.00"},
+				{"size not in the price list", line(plain, "9ml", 12345, 1), "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-"},
+				{"product not in the price list", line(newID(), size, 12345, 1), "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-"},
 			} {
 				p := sale(c.line)
 				before := stock(plain, size) + stock(priced, size)
 				route.sell(t, p)
+				missing := strings.HasPrefix(c.marks, "not_in_price_list")
 				t.Log(c.name)
 				want(t, p, c.marks, c.wantLines)
 				moved := c.line["quantity"].(int)
-				if c.line["variantSize"] != size {
+				if missing {
 					moved = 0
 				}
 				if got := before - stock(plain, size) - stock(priced, size); got != moved {
@@ -216,11 +226,20 @@ func TestSaleMarksPostgres(t *testing.T) {
 				if got := str(`SELECT discount_warning::text FROM orders WHERE id=$1`, orderID(p)); got != "false" {
 					t.Errorf("%s: discount_warning = %s", c.name, got)
 				}
+				// A line that is not in the price list keeps its stock exception as well.
+				if got := str(`SELECT count(*)::text FROM sale_stock_exceptions WHERE order_id=$1 AND kind='unresolved_variant'`, orderID(p)); (got != "0") != missing {
+					t.Errorf("%s: stock exceptions = %s", c.name, got)
+				}
 			}
 			// Only the differing line carries the list price, and the sale is marked once.
 			p := sale(line(plain, size, 50000, 1), line(plain, size, 45000, 1), line(priced, size, 95000, 1))
 			route.sell(t, p)
 			want(t, p, "list_price_differs|-|190000.00", "50000.00/1/50000.00/- 45000.00/1/45000.00/50000.00 95000.00/1/95000.00/90000.00")
+			// Both marks are joined, each once, whatever the order of the lines.
+			p = sale(line(plain, "9ml", 1000, 1), line(plain, "8ml", 1000, 1), line(plain, size, 45000, 1))
+			route.sell(t, p)
+			want(t, p, "list_price_differs,not_in_price_list|-|47000.00",
+				"1000.00/1/1000.00/- 1000.00/1/1000.00/- 45000.00/1/45000.00/50000.00")
 		})
 
 		t.Run("same_size_twice_"+route.name, func(t *testing.T) {
@@ -246,6 +265,30 @@ func TestSaleMarksPostgres(t *testing.T) {
 		p := sale(l)
 		synced(t, p)
 		want(t, p, "list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+		// Such a line has no stock exception when its size is unknown: the mark is its only trace.
+		l = line(plain, "9ml", 12345, 1)
+		l["isBundle"] = true
+		p = sale(l)
+		synced(t, p)
+		want(t, p, "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-")
+	})
+
+	// A bundle field on a line outside a bundle: refused on the direct route, removed and marked as
+	// an invalid bundle on the sync route.
+	t.Run("stray_bundle_field", func(t *testing.T) {
+		for field, value := range map[string]any{"bundleRole": "large", "bundlePrice": 850000.0, "bundleBasisPrice": 1200000.0} {
+			l := line(plain, size, 45000, 1)
+			l[field] = value
+			if code, _, raw := call("/orders", "sm-"+newID(), sale(l)); code < 400 || code >= 500 {
+				t.Errorf("%s direct: %d %s", field, code, raw)
+			}
+			p := sale(l)
+			synced(t, p)
+			want(t, p, "-|-|45000.00", "45000.00/1/45000.00/-")
+			if got := str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, orderID(p)); got != "bundle_invalid" {
+				t.Errorf("%s: discount reason = %s", field, got)
+			}
+		}
 	})
 
 	t.Run("no_price_mark_on_a_gift", func(t *testing.T) {
@@ -261,6 +304,10 @@ func TestSaleMarksPostgres(t *testing.T) {
 			p := sale(line(plain, size, 50000, 1), free)
 			route.sell(t, p)
 			want(t, p, "-|-|50000.00", "50000.00/1/50000.00/- 0.00/1/0.00/-")
+			// A differing line after a gift keeps its own list price.
+			p = sale(line(plain, size, 50000, 1), free, line(plain, size, 45000, 1))
+			route.sell(t, p)
+			want(t, p, "list_price_differs|-|95000.00", "50000.00/1/50000.00/- 0.00/1/0.00/- 45000.00/1/45000.00/50000.00")
 			if got := str(`SELECT count(*)::text FROM promo_reward_grants WHERE order_id=$1`, orderID(p)); got != "1" {
 				t.Errorf("%s: grants = %s, want 1", route.name, got)
 			}
@@ -316,33 +363,107 @@ func TestSaleMarksPostgres(t *testing.T) {
 		return str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, id)
 	}
 
-	t.Run("no_price_mark_on_a_replacement", func(t *testing.T) {
+	// A replacement is judged by the sale it replaces: a line with the same product, size and price
+	// takes over that line's list price, every other line is compared like in any sale.
+	t.Run("price_mark_of_a_replacement", func(t *testing.T) {
 		shift := openShift("open")
-		sold := func() string {
-			t.Helper()
-			p := sale(line(plain, size, 45000, 1))
+		setPrice := func(price int) {
+			exec(`UPDATE product_variants SET price=$1 WHERE product_id=$2 AND size=$3`, price, plain, size)
+		}
+		defer setPrice(50000)
+		inShift := func(lines ...map[string]any) map[string]any {
+			p := sale(lines...)
 			p["shiftId"] = shift
+			return p
+		}
+		sold := func(t *testing.T, lines ...map[string]any) string {
+			t.Helper()
+			p := inShift(lines...)
 			synced(t, p)
-			if got := marks(orderID(p)); got != "list_price_differs|-|45000.00" {
-				t.Fatalf("original marks = %s", got)
-			}
 			return orderID(p)
 		}
-		// "Batalkan & perbaiki" in the Backoffice.
-		repl := voidSale(t, sold(), "replace")
-		if got := marks(repl) + " " + lines(repl); got != "-|-|45000.00 45000.00/1/45000.00/-" {
-			t.Errorf("Backoffice replacement = %s", got)
+		// The three ways: "Batalkan & perbaiki" in the Backoffice; voided for later, then replaced by
+		// the tablet; and the tablet sending the void together with the replacement.
+		ways := []struct {
+			name    string
+			replace func(t *testing.T, original string, lines ...map[string]any) string
+		}{
+			{"backoffice", func(t *testing.T, original string, _ ...map[string]any) string {
+				t.Helper()
+				return voidSale(t, original, "replace")
+			}},
+			{"later", func(t *testing.T, original string, lines ...map[string]any) string {
+				t.Helper()
+				voidSale(t, original, "later")
+				p := inShift(lines...)
+				p["replacesOrderId"] = original
+				synced(t, p)
+				return orderID(p)
+			}},
+			{"with_the_void", func(t *testing.T, original string, lines ...map[string]any) string {
+				t.Helper()
+				p := inShift(lines...)
+				item := batchItem(p)
+				item["type"] = "void"
+				item["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
+					"deviceId": device, "orderUuid": newID(), "replacement": p}
+				send(t, item, "ok")
+				return str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, original)
+			}},
 		}
-		// Voided for later, then replaced by the tablet.
-		original := sold()
-		voidSale(t, original, "later")
-		p := sale(line(plain, size, 45000, 1))
-		p["replacesOrderId"], p["shiftId"] = original, shift
-		synced(t, p)
-		want(t, p, "-|-|45000.00", "45000.00/1/45000.00/-")
-		if got := str(`SELECT replaces_order_id::text FROM orders WHERE id=$1`, orderID(p)); got != original {
-			t.Errorf("replaces_order_id = %s", got)
+		check := func(t *testing.T, name, repl, original, wantMarks, wantLines string) {
+			t.Helper()
+			if got := str(`SELECT replaces_order_id::text FROM orders WHERE id=$1`, repl); got != original {
+				t.Errorf("%s: replaces_order_id = %s", name, got)
+			}
+			if got := marks(repl) + " " + lines(repl); got != wantMarks+" "+wantLines {
+				t.Errorf("%s = %s, want %s %s", name, got, wantMarks, wantLines)
+			}
 		}
+		for _, way := range ways {
+			t.Run(way.name, func(t *testing.T) {
+				// A marked sale stays marked, with the list price it was judged by.
+				setPrice(50000)
+				l := line(plain, size, 45000, 1)
+				original := sold(t, l)
+				setPrice(60000)
+				check(t, "marked", way.replace(t, original, l), original, "list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+
+				// An unmarked sale stays unmarked, though the price list changed since.
+				setPrice(50000)
+				l = line(plain, size, 50000, 1)
+				original = sold(t, l)
+				setPrice(60000)
+				check(t, "unmarked", way.replace(t, original, l), original, "-|-|50000.00", "50000.00/1/50000.00/-")
+
+				// A line that was not in the price list is still not in it.
+				l = line(plain, "9ml", 12345, 1)
+				original = sold(t, l)
+				check(t, "not in the list", way.replace(t, original, l), original, "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-")
+			})
+		}
+		setPrice(50000)
+
+		// Another item at a made-up price that keeps the total is marked. The Backoffice copies the
+		// lines, so only the tablet can do this.
+		for _, way := range ways[1:] {
+			original := sold(t, line(plain, size, 50000, 1))
+			check(t, way.name+" other item", way.replace(t, original, line(priced, size, 50000, 1)), original,
+				"list_price_differs|-|50000.00", "50000.00/1/50000.00/90000.00")
+		}
+
+		// A half-price gift that an older tablet sends back as a normal line at the same price.
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "SM half", Type: "buy_x_get_y", IsActive: true,
+			BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{plain},
+				GetProductIDs: []string{gift}, GetDiscountKind: "percentage", GetDiscountValue: 50}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		free := line(gift, size, 20000, 1)
+		free["isReward"], free["rewardPromotionId"] = true, promo
+		original := sold(t, line(plain, size, 50000, 1), free)
+		check(t, "half-price gift", ways[1].replace(t, original, line(plain, size, 50000, 1), line(gift, size, 20000, 1)), original,
+			"-|-|70000.00", "50000.00/1/50000.00/- 20000.00/1/20000.00/-")
 	})
 
 	t.Run("batch_sent_twice", func(t *testing.T) {

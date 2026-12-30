@@ -1,6 +1,8 @@
--- 0127: marks on a sale. price_warning_reason: a line was sold at a price other than the price list.
+-- 0127: marks on a sale. price_warning_reason: a line was sold at a price other than the price list,
+-- or is not in the price list (comma-joined).
 -- gift_warning_reason: a gift line whose promotion or loyalty reason was not confirmed (comma-joined).
--- order_items.list_price: the list price when the sale arrived, only on a line whose price differs from it.
+-- order_items.list_price: the list price when the sale arrived, only on a line whose price differs from it
+-- (a void replacement keeps that of the replaced sale).
 -- NULL = nothing to report, or a sale from before these columns. Additive.
 SET LOCAL lock_timeout = '5s';
 
