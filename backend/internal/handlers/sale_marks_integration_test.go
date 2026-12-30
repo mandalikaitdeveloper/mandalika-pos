@@ -501,6 +501,26 @@ func TestSaleMarksPostgres(t *testing.T) {
 				"list_price_differs|-|50000.00", "25000.00/2/50000.00/50000.00")
 		}
 
+		// A line that was not in the price list was never compared: once the size is added, a tablet's
+		// replacement compares it, and only the price that was sold then leaves no mark.
+		for i, way := range ways[1:] {
+			for _, added := range []struct {
+				size, mark, list string
+				price            int
+			}{
+				{fmt.Sprintf("8ml-%d", i), "list_price_differs", "50000.00", 50000},
+				{fmt.Sprintf("9ml-%d", i), "-", "-", 12345},
+			} {
+				l := line(plain, added.size, 12345, 1)
+				original := sold(t, l)
+				exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+				      VALUES($1,$2,$3,0,$4,$4,'OTHER')`, plain, added.size, added.price, "sm-"+added.size)
+				check(t, way.name+" added at "+fmt.Sprint(added.price), way.replace(t, original, l), original,
+					added.mark+"|-|12345.00", "12345.00/1/12345.00/"+added.list)
+				exec(`DELETE FROM product_variants WHERE product_id=$1 AND size=$2`, plain, added.size)
+			}
+		}
+
 		// A half-price gift that an older tablet sends back as a normal line at the same price.
 		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "SM half", Type: "buy_x_get_y", IsActive: true,
 			BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{plain},

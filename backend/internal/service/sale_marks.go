@@ -34,7 +34,7 @@ const (
 // A line a tablet sends in a void replacement, with the product, size and
 // whole-rupiah price of a normal line of the replaced sale, takes over that line's list price. A
 // line without one is taken over only if the replaced sale's lines were compared, which is not so
-// for a sale with a gift mark or a broken bundle. This covers only as many units as the replaced
+// for a sale with a gift mark, a broken bundle or a line that was not in the price list. This covers only as many units as the replaced
 // sale had at that price; a line that is covered only in part is compared.
 func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (string, error) {
 	var idx []int
@@ -64,7 +64,8 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		    FROM order_items i JOIN orders o ON o.id = i.order_id
 		   WHERE i.order_id = $5 AND i.bundle_group IS NULL AND i.reward_promotion_id IS NULL AND i.price > 0
 		     AND (i.list_price IS NOT NULL OR o.gift_warning_reason IS NULL
-		          AND strpos(COALESCE(o.discount_warning_reason, ''), 'bundle_invalid') = 0)
+		          AND strpos(COALESCE(o.discount_warning_reason, ''), 'bundle_invalid') = 0
+		          AND strpos(COALESCE(o.price_warning_reason, ''), 'not_in_price_list') = 0)
 		   GROUP BY i.product_id, i.variant_size, round(i.price))
 		SELECT u.n::int, count(v.id) > 0,
 		       max(r.k)::int, max(r.units)::int, max(r.list_price)::float8,
