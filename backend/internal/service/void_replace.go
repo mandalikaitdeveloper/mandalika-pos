@@ -278,7 +278,7 @@ func (s *OrderService) VoidAndReplaceDirect(ctx context.Context, in VoidInput, o
 // the total to the original's for every Backoffice replacement. These reads are unlocked: voidCore
 // re-reads the order under its row lock and decides eligibility.
 func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID string, ov ReplacementOverride, key string) (CreateOrderInput, error) {
-	in := CreateOrderInput{IdempotencyKey: key, OrderUUID: uuid.NewString(), OutletID: outletID, Offline: true}
+	in := CreateOrderInput{IdempotencyKey: key, OrderUUID: uuid.NewString(), OutletID: outletID, Offline: true, copiedLines: true}
 	var cust, custName, discType, surchType, discCode, notes, salesmanID, salesmanName, label *string
 	var discVal, surchVal *float64
 	var codes []string
@@ -290,11 +290,12 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		        discount_code, COALESCE(applied_discount_codes,'[]'::jsonb), points_redeemed, notes,
 		        salesman_id::text, salesman_name, discount_label, discount_breakdown, cashier_id::text, cashier_name,
 		        COALESCE(client_created_at, created_at), COALESCE(gift_warning_reason, ''),
-		        COALESCE(discount_warning_reason, ''), COALESCE(customer_warning_reason, '')
+		        COALESCE(discount_warning_reason, ''), COALESCE(customer_warning_reason, ''),
+		        COALESCE(price_warning_reason, '')
 		   FROM orders WHERE id=$1 AND outlet_id=$2`, orderID, outletID).
 		Scan(&cust, &custName, &discType, &discVal, &surchType, &surchVal, &discCode, &codes, &redeemed, &notes,
 			&salesmanID, &salesmanName, &label, &breakdown, &in.CashierID, &in.CashierName, &soldAt, &in.replacedGiftMarks,
-			&in.replacedDiscountReason, &in.replacedCustomerReason)
+			&in.replacedDiscountReason, &in.replacedCustomerReason, &in.replacedPriceReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return in, ErrVoidNotFound
 	}
@@ -353,13 +354,12 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		var it OrderItem
 		var inSet bool
 		var group string
-		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.storedList, &it.soldAsGift); err != nil {
+		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift); err != nil {
 			return in, err
 		}
 		if inSet {
 			return in, errReplaceBundleBackoffice
 		}
-		it.rebuilt = true
 		it.SentRefundGroup = group // used only if a gift of the group cannot be confirmed
 		in.Items = append(in.Items, it)
 		groups = append(groups, group)

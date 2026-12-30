@@ -453,8 +453,38 @@ func TestSaleMarksPostgres(t *testing.T) {
 				l = line(gone, size, 45000, 1)
 				original = sold(t, l)
 				exec(`DELETE FROM product_variants WHERE product_id=$1`, gone)
-				check(t, "marked, then not in the list", way.replace(t, original, l), original,
-					"list_price_differs,not_in_price_list|-|45000.00", "45000.00/1/45000.00/50000.00")
+				// A Backoffice correction copies the marks; a tablet's replacement is compared again.
+				marked := "list_price_differs,not_in_price_list"
+				if way.name == "backoffice" {
+					marked = "list_price_differs"
+				}
+				repl := way.replace(t, original, l)
+				check(t, "marked, then not in the list", repl, original, marked+"|-|45000.00", "45000.00/1/45000.00/50000.00")
+				if way.name != "backoffice" {
+					return
+				}
+				check(t, "corrected again", voidSale(t, repl, "replace"), repl, marked+"|-|45000.00", "45000.00/1/45000.00/50000.00")
+
+				// An honest sale whose size is deleted afterwards gets no mark.
+				gone = newID()
+				exec(`INSERT INTO products(id,name) VALUES($1,'SM gone later')`, gone)
+				exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+				      VALUES($1,$2,50000,0,'sm-later','sm-later','OTHER')`, gone, size)
+				original = sold(t, line(gone, size, 50000, 1))
+				exec(`DELETE FROM product_variants WHERE product_id=$1`, gone)
+				repl = voidSale(t, original, "replace")
+				check(t, "deleted since", repl, original, "-|-|50000.00", "50000.00/1/50000.00/-")
+				check(t, "deleted since, again", voidSale(t, repl, "replace"), repl, "-|-|50000.00", "50000.00/1/50000.00/-")
+
+				// A size added to the price list since does not clear the mark.
+				l = line(plain, "7ml", 12345, 1)
+				original = sold(t, l)
+				exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+				      VALUES($1,'7ml',50000,0,'sm-7ml','sm-7ml','OTHER')`, plain)
+				defer exec(`DELETE FROM product_variants WHERE product_id=$1 AND size='7ml'`, plain)
+				repl = voidSale(t, original, "replace")
+				check(t, "added since", repl, original, "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-")
+				check(t, "added since, again", voidSale(t, repl, "replace"), repl, "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-")
 			})
 		}
 		setPrice(50000)

@@ -28,10 +28,10 @@ const (
 // markListPrices compares each normal line, as captured, with the price list (the outlet price,
 // else the product price) in whole rupiah. A differing line gets listPrice; the returned reason
 // is for the order. It runs on the lines as the sale sent them, before the bundle step can remove
-// bundle fields. Gift lines and bundle pieces are not compared.
+// bundle fields. Gift lines and bundle pieces are not compared. A Backoffice correction does not
+// run it: the marks of the replaced sale are copied with its lines.
 //
-// A line the server rebuilt from a replaced sale is not compared either: it keeps the list price it
-// has there, if any. A line a tablet sends in a void replacement, with the product, size and
+// A line a tablet sends in a void replacement, with the product, size and
 // whole-rupiah price of a normal line of the replaced sale, takes over that line's list price. A
 // line without one is taken over only if the replaced sale's lines were compared, which is not so
 // for a sale with a gift mark or a broken bundle. This covers only as many units as the replaced
@@ -41,7 +41,7 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 	var pids, sizes []string
 	var prices []float64
 	for i, it := range in.Items {
-		if (it.IsReward || it.soldAsGift) && it.storedList == nil || it.BundleGroup != 0 || it.BundleRole != "" || it.BundlePrice != 0 || it.BundleBasisPrice != 0 {
+		if it.IsReward || it.BundleGroup != 0 || it.BundleRole != "" || it.BundlePrice != 0 || it.BundleBasisPrice != 0 {
 			continue
 		}
 		// A malformed id is left out, so that this read cannot abort the sale's transaction.
@@ -97,12 +97,6 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 			missing = true // in a replacement too; a list price it takes over stays with it
 		}
 		line := &in.Items[idx[n-1]]
-		if line.rebuilt {
-			if line.storedList != nil {
-				line.listPrice, differs = line.storedList, true
-			}
-			continue
-		}
 		qty := line.Quantity
 		if key != nil && used[*key]+qty <= *units {
 			used[*key] += qty

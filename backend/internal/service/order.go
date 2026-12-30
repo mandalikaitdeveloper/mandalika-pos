@@ -100,14 +100,10 @@ type OrderItem struct {
 	hadGrant   bool
 
 	// soldAsGift, server-internal: a rebuilt line that was a gift in the original sale. It only
-	// keeps the line out of the promotions that count units and out of the price list comparison.
+	// keeps the line out of the promotions that count units.
 	soldAsGift bool
 	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
 	storedPromo string
-	// rebuilt marks a line the server copied from a replaced sale; storedList is that line's list
-	// price there. Such a line keeps it and is not compared with the price list again.
-	rebuilt    bool
-	storedList *float64
 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).
@@ -174,9 +170,12 @@ type CreateOrderInput struct {
 	pointsReuse int
 	// warnReason (void replacement only, never taken from the caller) is added to the discount warning.
 	warnReason string
-	// replacedGiftMarks (Backoffice correction only, never taken from the caller) is the gift reason of
-	// the replaced sale, whose lines the server copied.
-	replacedGiftMarks string
+	// copiedLines (Backoffice correction only, never taken from the caller) says that the server copied
+	// the lines, with their list prices, from the replaced sale: they get no new price mark.
+	// replacedPriceReason and replacedGiftMarks are that sale's price and gift reasons.
+	copiedLines         bool
+	replacedPriceReason string
+	replacedGiftMarks   string
 	// replacedDiscountReason and replacedCustomerReason (Backoffice correction only, never taken from
 	// the caller) are those reasons of the replaced sale, as far as they still apply to this one.
 	replacedDiscountReason string
@@ -424,9 +423,11 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	for i := range in.Items {
 		in.Items[i].payloadLine = i // C4a: order_items.line_no = index in the sale payload
 	}
-	priceWarnReason, err := markListPrices(ctx, tx, &in)
-	if err != nil {
-		return "", false, false, err
+	priceWarnReason := in.replacedPriceReason
+	if !in.copiedLines {
+		if priceWarnReason, err = markListPrices(ctx, tx, &in); err != nil {
+			return "", false, false, err
+		}
 	}
 
 	// SP-Promo-1: validate the applied discount against its stored rules. Subtotal
