@@ -501,6 +501,18 @@ describe('page load', () => {
     expect(t.seen.user).toBeNull()
   })
 
+  it("an old record does not hide today's session in the old keys", async () => {
+    const yesterday = stored('2026-03-09')
+    const todays = server.signIn('u1')
+    shared.setItem(OLD_REFRESH, todays)
+    shared.setItem(OLD_DATE, day)
+    const t = tab()
+    await t.start()
+    expect(t.seen.user?.id).toBe('u1')
+    expect(server.of(LOGOUT_PATH).map((c) => c.refresh)).toEqual([yesterday])
+    expect(server.of(REFRESH_PATH).map((c) => c.refresh)).toEqual([todays])
+  })
+
   it('ending a session is tried again after 429, three times at most', async () => {
     stored('2026-03-09')
     server.logoutTrouble = [429, 429, 429, 429]

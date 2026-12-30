@@ -14,8 +14,8 @@ async function sessionApi(page: Page) {
     keys: ['SYNTHETIC-NON-TOKEN'],
     /** Live access tokens, each with the tab it was issued to: one tab's token can expire alone. */
     access: new Map<string, Page>(),
-    /** Every refresh call, in order: the refresh token sent and the tab that sent it. */
-    renewals: [] as { key: string; tab: Page }[],
+    /** Every refresh call, in order: who sent it, and whether it carried the newest key at that moment. */
+    renewals: [] as { tab: Page; wasNewest: boolean }[],
     /** The newest refresh token each tab was given. */
     held: new Map<Page, string>(),
     logouts: 0,
@@ -37,7 +37,7 @@ async function sessionApi(page: Page) {
     }
     if (path.endsWith('/auth/refresh')) {
       const key = (request.postDataJSON() as { refresh: string }).refresh
-      api.renewals.push({ key, tab })
+      api.renewals.push({ tab, wasNewest: key === api.keys.at(-1) })
       if (api.down) return route.fulfill({ status: 503, json: { error: 'synthetic outage' } })
       const at = api.keys.indexOf(key)
       if (api.ended || at < 0 || at < api.keys.length - 2) return route.fulfill({ status: 401, json: { error: 'refresh rejected' } })
@@ -56,6 +56,8 @@ async function sessionApi(page: Page) {
 
 const signedIn = (page: Page) => navItem(page, 'dashboard').waitFor()
 const storedKey = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null')?.refresh ?? null, RECORD)
+/** Both sides are read at each try: a late answer may still move the key on. */
+const storesNewest = (page: Page, keys: string[]) => expect.poll(async () => (await storedKey(page)) === keys.at(-1)).toBe(true)
 const setHidden = (page: Page, hidden: boolean) =>
   page.evaluate((value) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (value ? 'hidden' : 'visible') })
@@ -85,20 +87,19 @@ export const sessionTabsFlow = async (page: ScenarioPage) => {
     api.expireAccess(page)
     await navTo(page, screen)
     await expect.poll(() => api.keys.length).toBeGreaterThan(before)
-    await expect.poll(() => storedKey(page)).toBe(api.keys.at(-1))
+    await storesNewest(page, api.keys)
   }
   const behind = api.keys.length - 1 - api.keys.indexOf(api.held.get(other)!)
   expect(behind, 'tab B must hold a key the server would refuse').toBeGreaterThanOrEqual(2)
   results.push({ step: 'tab-a-renewed', behind })
 
-  const newest = api.keys.at(-1)
   const sent = api.renewals.length
   api.expireAccess(other)
   await setHidden(other, false)
   await navTo(other, 'products')
   await expect.poll(() => api.renewals.slice(sent).filter((r) => r.tab === other).length).toBeGreaterThan(0)
-  expect(api.renewals.slice(sent).find((r) => r.tab === other)!.key).toBe(newest)
-  await expect.poll(() => storedKey(other)).toBe(api.keys.at(-1))
+  expect(api.renewals.slice(sent).find((r) => r.tab === other)!.wasNewest).toBe(true)
+  await storesNewest(other, api.keys)
   await signedIn(other)
   await expect(other.getByLabel('Kata sandi')).toHaveCount(0)
   await page.reload()
@@ -126,7 +127,7 @@ export const sessionRetryFlow = async (page: ScenarioPage) => {
   api.down = true
   await page.reload()
   await page.getByRole('heading', { name: 'Belum tersambung ke server', exact: true }).waitFor()
-  expect(await storedKey(page)).toBe(api.keys.at(-1))
+  await storesNewest(page, api.keys)
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'belum-tersambung', BO_SHOT_VIEWPORTS)
   results.push({ step: 'waiting-keeps-the-session' })
 
