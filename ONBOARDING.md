@@ -642,7 +642,10 @@ Logs: `gcloud run services logs read mandalika-pos --region asia-southeast2`
 
 ### 8.2 Deploy the backoffice
 
-Just `git push` to `main`. Cloudflare Pages picks it up. Then **check the
+Cloudflare Pages builds on every push to `main`, so only a tested commit goes
+there: a pull request with green checks, or a gate branch and then a
+fast-forward ([docs/runbooks/staging.md](docs/runbooks/staging.md), "Release
+flow"). Then **check the
 Cloudflare dashboard that the build went green** — see [7.4](#74-touching-any-packagejson).
 
 ### 8.3 Build a new POS APK
@@ -920,7 +923,7 @@ being asked** — the deployed test environment is the verification surface, not
 local diff.
 
 1. Commit per logical cluster (both apps `tsc -b` + `pnpm -r build` green first).
-2. `git push origin main` → auto-deploys the backoffice.
+2. Move `main` as in [8.2](#82-deploy-the-backoffice), with a tested commit only → auto-deploys the backoffice.
 3. If `apps/pos` changed → `gh workflow run android-release.yml --ref main`.
    Monitor to success, report the run id and the `gh run download <id>` command (it unpacks into `mandalika-pos-<versionName>-build<versionCode>-<release_type>-<sha7>/` with the APK and `release-manifest.json`).
 4. If `backend/**` changed → `scripts/deploy-backend.sh`, smoke, `scripts/promote-backend.sh` (staging first for server, database and POS changes).
