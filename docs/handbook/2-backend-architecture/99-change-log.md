@@ -10,6 +10,7 @@
 | 03 | 2026-12-28 | Stock counts: time of sale, marks for late sales, moved-line question, recount (4.4, 5.2, 5.3, 6.7). | IT Dev |
 | 04 | 2026-12-28 | Outlet coverage of stock routes, transfer counts that wait for approval, waiting receipts in count readiness (4.4, 5.2, 6.3). | IT Dev |
 | 05 | 2026-12-29 | The receipt number is a label and can repeat; the unique keys of an order (4.3, 6.4). | IT Dev |
+| 06 | 2026-12-30 | Price mark on a sale (migration 0127) and its PostgreSQL fixture; current fixture and migration counts (2, 4.6, 10). | IT Dev |
 | 06 | 2026-12-29 | Own password route, emails in lower case, limit on password work (4.6, 5.1, 5.2, 5.3). | IT Dev |
 | 07 | 2026-12-30 | Tablet updates: admin-only publishing, server bucket, pilot and withdrawn stages, release list (4, 5, 7.6, 8, 9, 12.1, 12.5, 12.6, 13.4). | IT Dev |
 | 08 | 2026-12-30 | Five release gates, every change tested, release with a tested marker and publish commit, actions fixed to a commit (2, 7, 9, 10, 12.2). | IT Dev |
