@@ -92,7 +92,8 @@ async function mockApi(page: ScenarioPage, relayMode: () => RelayMode) {
       return route.fulfill({
         json: {
           data: ERP_ITEMS, meta: { total: ERP_ITEMS.length, page: 1, limit: 50 },
-          counts: { pending: 0, held: 2, sending: 0, delivered: 5, replayed: 0, dead: 2 },
+          counts: { pending: 3, held: 2, sending: 0, delivered: 5, replayed: 0, dead: 2 },
+          waiting: { oldestAt: now, overdue: true, keyRefused: true, lateCount: 3, relay: 'on' },
         },
       })
     }
@@ -193,6 +194,19 @@ async function erpPart(page: ScenarioPage, calls: Calls, results: object[], setR
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'b4b-erp', BO_SHOT_VIEWPORTS)
   check((await page.locator('main').innerText()).includes('D3 Outlet A'), 'the location shows its name')
   check(!(await page.locator('main').innerText()).includes('ERP_'), 'no setting names in the visible page')
+
+  // What waits: the badge, the notice, the line about the oldest one and the button to the waiting list
+  await page.getByLabel('ERP menolak kunci akses. Dokumen ERP: 2 gagal, 2 ditahan, 3 menunggu').waitFor({ state: 'attached' })
+  const notice = page.getByRole('note').filter({ hasText: 'ERP menolak kunci akses' })
+  check((await notice.innerText()).includes('5 dokumen menunggu.'), 'the notice says how many documents wait')
+  await page.getByText(/^Dokumen tertua menunggu sejak /).waitFor()
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'erp-menunggu', ['bo-1024', 'bo-desktop'])
+  await notice.getByRole('button', { name: 'Lihat yang menunggu' }).click()
+  await page.waitForFunction(() => location.hash.includes('status=pending'))
+  await page.getByRole('button', { name: 'ADJ-9' }).waitFor()
+  check(calls.erpLists.some((p) => p.get('status') === 'pending' && p.get('limit') !== '1'), 'the button asks for the waiting documents')
+  results.push({ step: 'waiting-badge-and-notice' })
+
   await page.getByRole('tab', { name: 'Semua', exact: true }).click()
   await page.waitForFunction(() => location.hash.includes('status=semua'))
   check(calls.erpLists.some((p) => !p.has('status')), '"Semua" asks for every status')
