@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +37,7 @@ var ErrVoidReplacementPromoChanged = apperr.New(apperr.Conflict,
 type rewardGrantUnits struct {
 	PromotionID, ProductID, VariantSize string
 	Units                               int
+	Prices                              map[int64]int // units granted at each price, in whole rupiah
 }
 
 // markRewardLines flags, in a copy of items, the lines that carried a reward grant (a BXGY free or
@@ -42,9 +45,10 @@ type rewardGrantUnits struct {
 // is the stored refund_group per line. A grant's lines are, for the same product and size, the ones
 // that name that promotion, under whatever group they are stored (promotions that share a paid line
 // share one), and the ones without a name in the promotion's group ("bxgy:<promo>:n" /
-// "bundle:<promo>:n"): first the lines that name it, those in its own group before the others, then
-// the cheapest (the reward is priced below its paid anchors), until the grant's units are covered
-// exactly. A grant that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
+// "bundle:<promo>:n"): first the lines that name it, among them those sold at a price the grants
+// have (for as many units as were granted at it), then those in its own group, then the cheapest
+// (the reward is priced below its paid anchors), until the grant's units are covered exactly. The
+// price only orders the lines: a grant's price can differ from its line's, as in a bundle. A grant that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
 // prices still count, but no grant row or reward group is written for them).
 func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUnits) ([]OrderItem, []rewardGrantUnits) {
 	out := append([]OrderItem(nil), items...)
@@ -70,6 +74,16 @@ func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUni
 			}
 			return x.Price < y.Price
 		})
+		left := maps.Clone(g.Prices)
+		atPrice := map[int]bool{}
+		for _, i := range cand {
+			price := int64(math.Round(out[i].Price))
+			if out[i].storedPromo == g.PromotionID && out[i].Quantity <= left[price] {
+				atPrice[i] = true
+				left[price] -= out[i].Quantity
+			}
+		}
+		sort.SliceStable(cand, func(a, b int) bool { return atPrice[cand[a]] && !atPrice[cand[b]] })
 		remaining := g.Units
 		var chosen []int
 		for _, i := range cand {
@@ -115,8 +129,8 @@ func breakdownLabels(breakdown []byte, codes []string) []string {
 // loadRewardGrantUnits reads the order's reward grants, one row per unit, grouped.
 func loadRewardGrantUnits(ctx context.Context, tx pgx.Tx, orderID string) ([]rewardGrantUnits, error) {
 	rows, err := tx.Query(ctx,
-		`SELECT promotion_id::text, product_id::text, variant_size, count(*)::int
-		   FROM promo_reward_grants WHERE order_id=$1 GROUP BY 1,2,3 ORDER BY 1,2,3`, orderID)
+		`SELECT promotion_id::text, product_id::text, variant_size, round(reward_price)::bigint, count(*)::int
+		   FROM promo_reward_grants WHERE order_id=$1 GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`, orderID)
 	if err != nil {
 		return nil, fmt.Errorf("load reward grants: %w", err)
 	}
@@ -124,10 +138,19 @@ func loadRewardGrantUnits(ctx context.Context, tx pgx.Tx, orderID string) ([]rew
 	var out []rewardGrantUnits
 	for rows.Next() {
 		var g rewardGrantUnits
-		if err := rows.Scan(&g.PromotionID, &g.ProductID, &g.VariantSize, &g.Units); err != nil {
+		var price int64
+		var units int
+		if err := rows.Scan(&g.PromotionID, &g.ProductID, &g.VariantSize, &price, &units); err != nil {
 			return nil, err
 		}
-		out = append(out, g)
+		last := len(out) - 1
+		if last < 0 || out[last].PromotionID != g.PromotionID || out[last].ProductID != g.ProductID || out[last].VariantSize != g.VariantSize {
+			g.Prices = map[int64]int{}
+			out = append(out, g)
+			last++
+		}
+		out[last].Units += units
+		out[last].Prices[price] += units
 	}
 	return out, rows.Err()
 }

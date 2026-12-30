@@ -65,6 +65,47 @@ func TestMarkRewardLines(t *testing.T) {
 	})
 }
 
+// Without a price to go by, the cheapest line takes the grant: the reward is priced below its anchor.
+func TestMarkRewardLinesCheapestFirst(t *testing.T) {
+	line := func(named string, price float64) OrderItem {
+		return OrderItem{ProductID: "X", VariantSize: "std", Quantity: 1, Price: price, Subtotal: price, storedPromo: named}
+	}
+	for name, named := range map[string]string{"lines without a name": "", "named lines at another price than the grant's": "p1"} {
+		got, _ := markRewardLines([]OrderItem{line(named, 100000), line(named, 40000)}, []string{"bundle:p1:1", "bundle:p1:1"},
+			[]rewardGrantUnits{{PromotionID: "p1", ProductID: "X", VariantSize: "std", Units: 1, Prices: map[int64]int{50000: 1}}})
+		if got[0].IsReward || !got[1].IsReward {
+			t.Errorf("%s: gifts = %v %v", name, got[0].IsReward, got[1].IsReward)
+		}
+	}
+}
+
+// A grant goes to a named line at its price, for as many units as were granted at that price.
+func TestMarkRewardLinesByGrantPrice(t *testing.T) {
+	line := func(price float64, qty int) OrderItem {
+		return OrderItem{ProductID: "X", VariantSize: "std", Quantity: qty, Price: price, Subtotal: price * float64(qty), storedPromo: "p1"}
+	}
+	for name, c := range map[string]struct {
+		items  []OrderItem
+		prices map[int64]int
+		units  int
+		want   []bool
+	}{
+		"before a cheaper line":        {[]OrderItem{line(20000, 2), line(0, 1)}, map[int64]int{20000: 2}, 2, []bool{true, false}},
+		"the line keeps its price":     {[]OrderItem{line(20000, 1), line(0, 1)}, map[int64]int{20000: 1}, 1, []bool{true, false}},
+		"each price for its own units": {[]OrderItem{line(0, 1), line(0, 1), line(20000, 1)}, map[int64]int{0: 1, 20000: 1}, 2, []bool{true, false, true}},
+	} {
+		got, unrecovered := markRewardLines(c.items, make([]string, len(c.items)),
+			[]rewardGrantUnits{{PromotionID: "p1", ProductID: "X", VariantSize: "std", Units: c.units, Prices: c.prices}})
+		var gifts []bool
+		for _, it := range got {
+			gifts = append(gifts, it.IsReward)
+		}
+		if len(unrecovered) != 0 || !reflect.DeepEqual(gifts, c.want) {
+			t.Errorf("%s: gifts = %v (unrecovered %v), want %v", name, gifts, unrecovered, c.want)
+		}
+	}
+}
+
 // A line that names its promotion belongs to that one, whatever group it is stored under.
 func TestMarkRewardLinesByName(t *testing.T) {
 	line := func(named string, price float64) OrderItem {
@@ -148,7 +189,7 @@ func TestMarkRewardLinesIgnoresSpinGroup(t *testing.T) {
 	if got[0].IsReward || got[0].RewardPromotionID != "" {
 		t.Fatalf("spin line flagged as reward: %+v", got[0])
 	}
-	if len(unrecovered) != 1 || unrecovered[0] != grant {
+	if len(unrecovered) != 1 || !reflect.DeepEqual(unrecovered[0], grant) {
 		t.Fatalf("unrecovered = %v, want the grant", unrecovered)
 	}
 }

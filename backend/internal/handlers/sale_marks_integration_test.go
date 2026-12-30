@@ -1121,6 +1121,27 @@ func TestSaleMarksPostgres(t *testing.T) {
 		corrected(t, id)
 	})
 
+	// One promotion can give gifts at two prices: each grant goes back to the line that had it.
+	t.Run("correction_of_gifts_at_two_prices", func(t *testing.T) {
+		for _, c := range []struct {
+			name, want      string
+			bottles, gifted int
+		}{
+			{"two confirmed and one too many", "-|gift_promo_mismatch|140000.00 2/40000.00", 2, 2},
+			{"one confirmed and one too many", "-|gift_promo_mismatch|70000.00 1/20000.00", 1, 1},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				half := bxgy(t, 50)
+				id := soldInShift(t, synced, grouped("bxgy", half, line(plain, size, 50000, c.bottles),
+					giftLine(gift, size, 20000, c.gifted, half), giftLine(gift, size, 0, 1, half))...)
+				if got := marks(id) + " " + grants(id); got != c.want {
+					t.Fatalf("original = %s", got)
+				}
+				corrected(t, id)
+			})
+		}
+	})
+
 	// A promotion that became a bundle since: the gift with the grant keeps it, and the other one
 	// does not count against it.
 	t.Run("correction_after_a_promotion_became_a_bundle", func(t *testing.T) {
