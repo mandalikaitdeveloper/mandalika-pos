@@ -1162,17 +1162,37 @@ func TestSaleMarksPostgres(t *testing.T) {
 			})
 			// A gift that a correction copies is no bought product for a loyalty rule either.
 			t.Run("correction earns no points for a copied gift "+route.name, func(t *testing.T) {
-				for _, c := range []struct{ name, condition string }{{"earned", cond}, {"without a reason", ""}} {
+				bogo := bxgy(t, 100)
+				for _, c := range []struct {
+					name, condition, promo string
+					unstamped              bool // a sale from before the gift lines named their promotion
+				}{
+					{name: "earned", condition: cond},
+					{name: "without a reason"},
+					{name: "of a promotion id that is no uuid", promo: "x"},
+					{name: "of a sale with a grant and no stamp whose promotion changed", promo: bogo, unstamped: true},
+				} {
 					on()
 					fivefold := str(`INSERT INTO loyalty_conditions(name,type,trigger,reward_type,reward_value,applicable_product_ids)
 						VALUES('SM fivefold','always_on','product_purchase','multiply_points',5,jsonb_build_array($1::text)) RETURNING id::text`, gift)
-					p := sale(line(plain, size, 50000, 1), loyal(gift, 1, c.condition))
+					free := loyal(gift, 1, c.condition)
+					if c.promo != "" {
+						free["rewardPromotionId"] = c.promo
+					}
+					p := sale(line(plain, size, 50000, 1), free)
 					p["customerId"], p["shiftId"] = customer(), openShift("open")
 					route.sell(t, p)
 					points := func(id string) string { return str(`SELECT points_earned::text FROM orders WHERE id=$1`, id) }
 					id := orderID(p)
 					if got := points(id); got != "50" {
 						t.Fatalf("%s: points = %s", c.name, got)
+					}
+					if c.unstamped {
+						if got := grants(id); got != "1/0.00" {
+							t.Fatalf("%s: grants = %s", c.name, got)
+						}
+						exec(`UPDATE order_items SET reward_promotion_id=NULL WHERE order_id=$1`, id)
+						exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{buyQuantity}','2') WHERE id=$1`, bogo)
 					}
 					for n := 1; n <= 2; n++ {
 						id = voidSale(t, id, "replace")

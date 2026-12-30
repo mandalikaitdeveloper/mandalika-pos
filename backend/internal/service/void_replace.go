@@ -400,10 +400,14 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 // markPlainRp0Lines flags the rebuilt Rp0 lines that name no promotion and that the replaced sale
 // shows no gift for. A Rp0 line is otherwise taken for a gift when the product has a price today,
 // which may have been Rp0 at the time of the sale. A gift shows as a gift mark of the sale, or as the
-// audit row of a loyalty reward, which stays on the sale of the chain that earned it.
+// audit row of a loyalty reward, which stays on the sale of the chain that earned it. In a sale whose
+// lines name no promotion, a gift may also show as the mark of an inactive one (its id was no uuid)
+// or as a reward grant (the sale is older than the names on the lines).
 func markPlainRp0Lines(ctx context.Context, tx pgx.Tx, orderID, giftMarks string, items []OrderItem) error {
+	named := slices.ContainsFunc(items, func(it OrderItem) bool { return it.storedPromo != "" })
 	for _, mark := range strings.Split(giftMarks, ",") {
-		if mark == GiftMarkNoReason || mark == GiftMarkLoyalty || mark == GiftMarkCustomerGone {
+		if mark == GiftMarkNoReason || mark == GiftMarkLoyalty || mark == GiftMarkCustomerGone ||
+			mark == GiftMarkPromoInactive && !named {
 			return nil
 		}
 	}
@@ -414,13 +418,17 @@ func markPlainRp0Lines(ctx context.Context, tx pgx.Tx, orderID, giftMarks string
 		  SELECT o.id, o.replaces_order_id FROM orders o JOIN chain c ON o.id = c.replaces_order_id)
 		SELECT jsonb_array_elements_text(a.reward_product_ids)
 		  FROM loyalty_condition_applications a JOIN chain c ON c.id = a.order_id
-		 WHERE a.reward_type = 'product_reward'`, orderID)
+		 WHERE a.reward_type = 'product_reward'
+		 UNION ALL
+		SELECT g.product_id::text || '|' || g.variant_size
+		  FROM promo_reward_grants g JOIN chain c ON c.id = g.order_id
+		 WHERE NOT $2`, orderID, named)
 	if err != nil {
-		return fmt.Errorf("load replaced loyalty gifts: %w", err)
+		return fmt.Errorf("load replaced gift rows: %w", err)
 	}
 	rewarded, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return fmt.Errorf("load replaced loyalty gifts: %w", err)
+		return fmt.Errorf("load replaced gift rows: %w", err)
 	}
 	for i := range items {
 		it := &items[i]
