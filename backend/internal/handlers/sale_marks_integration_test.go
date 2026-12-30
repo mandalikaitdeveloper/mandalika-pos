@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -356,6 +357,27 @@ func TestSaleMarksPostgres(t *testing.T) {
 		send(t, item, "duplicate")
 		if got := row(); got != first {
 			t.Errorf("after the resend = %s, was %s", got, first)
+		}
+	})
+
+	// A sale without its number, or with one that is no uuid, is wrong data and leaves nothing.
+	t.Run("direct_sale_without_its_number", func(t *testing.T) {
+		counts := func() string {
+			return fmt.Sprintf("%s %d", str(`SELECT (SELECT count(*) FROM orders)::text||'/'||(SELECT count(*) FROM processed_keys)::text`), stock(plain, size))
+		}
+		before := counts()
+		for name, number := range map[string]any{"missing": nil, "empty": "", "malformed": "not-a-number"} {
+			p := sale(line(plain, size, 50000, 1))
+			if delete(p, "orderUuid"); number != nil {
+				p["orderUuid"] = number
+			}
+			code, out, raw := call("/orders", "sm-"+newID(), p)
+			if msg, _ := out["error"].(string); code != http.StatusBadRequest || !strings.HasPrefix(msg, "Data penjualan tidak valid") {
+				t.Errorf("%s: %d %s", name, code, raw)
+			}
+		}
+		if got := counts(); got != before {
+			t.Errorf("after the refused sales = %s, was %s", got, before)
 		}
 	})
 
