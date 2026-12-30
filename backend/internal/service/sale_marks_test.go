@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -111,10 +112,33 @@ func TestWithSentGiftGroups(t *testing.T) {
 	}
 }
 
+// Every gift mark the server can write is carried over by a Backoffice correction, so a new one has
+// to be listed there.
 func TestWithCopiedGiftMarks(t *testing.T) {
+	declared := []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, GiftMarkPriceDiffers, GiftMarkNoReason,
+		GiftMarkLoyalty, GiftMarkCustomerGone}
+	for _, mark := range declared {
+		if got := withCopiedGiftMarks("", mark); got != mark {
+			t.Errorf("%s is left behind", mark)
+		}
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), "sale_marks.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		if spec, ok := n.(*ast.ValueSpec); ok && strings.HasPrefix(spec.Names[0].Name, "GiftMark") {
+			found++
+		}
+		return true
+	})
+	if found != len(declared) {
+		t.Errorf("%d gift marks declared, %d tested", found, len(declared))
+	}
 	for _, c := range []struct{ judged, replaced, want string }{
 		{"", "", ""},
-		{"", "gift_no_reason,gift_promo_inactive,gift_customer_gone", "gift_no_reason,gift_customer_gone"},
+		{"", "gift_no_reason,something_else,gift_customer_gone", "gift_no_reason,gift_customer_gone"},
 		{"gift_price_differs", "gift_loyalty_unproven,gift_price_differs", "gift_price_differs,gift_loyalty_unproven"},
 		{"gift_promo_mismatch", "gift_promo_mismatch", "gift_promo_mismatch"},
 	} {

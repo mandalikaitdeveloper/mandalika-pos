@@ -1281,6 +1281,42 @@ func TestSaleMarksPostgres(t *testing.T) {
 		want(t, "spin, same priced prize", later(t, original, shift, prize...), "-")
 	})
 
+	// The marks about a promotion gift stay through a correction, whatever the promotion says by then.
+	t.Run("correction_keeps_the_marks_of_promotion_gifts", func(t *testing.T) {
+		both := func(id string) string { return marks(id) + " " + lines(id) }
+		twiceKeeps := func(t *testing.T, id string) {
+			t.Helper()
+			before := both(id)
+			for n := 1; n <= 2; n++ {
+				id = voidSale(t, id, "replace")
+				if got := both(id); got != before {
+					t.Errorf("correction %d = %s, want %s", n, got, before)
+				}
+			}
+		}
+		for name, price := range map[string]float64{"switched off, then on": 0, "made-up price, then on": 12345} {
+			t.Run(name, func(t *testing.T) {
+				promo := bxgy(t, 100)
+				exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+				id := soldInShift(t, synced, line(plain, size, 50000, 1), giftLine(gift, size, price, 1, promo))
+				exec(`UPDATE promotions SET is_active=true WHERE id=$1`, promo)
+				twiceKeeps(t, id)
+			})
+		}
+		t.Run("edited to give what was sold", func(t *testing.T) {
+			promo := bxgy(t, 100)
+			id := soldInShift(t, synced, line(plain, size, 50000, 1), giftLine(gift, size, 0, 2, promo))
+			exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{getQuantity}','2') WHERE id=$1`, promo)
+			twiceKeeps(t, id)
+		})
+		t.Run("one too many, then switched off", func(t *testing.T) {
+			promo := bxgy(t, 100)
+			id := soldInShift(t, synced, line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo), giftLine(gift, size, 0, 1, promo))
+			exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+			twiceKeeps(t, id)
+		})
+	})
+
 	// The quota counts units: one line with more than the promotion gives is not confirmed.
 	t.Run("gift_line_with_more_units_than_due", func(t *testing.T) {
 		for _, route := range routes {

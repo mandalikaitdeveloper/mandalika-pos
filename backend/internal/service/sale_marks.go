@@ -177,10 +177,10 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 	return strings.Join(reasons, ","), earned
 }
 
-// copiedGiftMarks are the gift marks a Backoffice correction takes over from the replaced sale:
-// nothing on a copied line says that it was a gift of a loyalty condition or without a reason, and
-// the lines keep the price they had.
-var copiedGiftMarks = []string{GiftMarkLoyalty, GiftMarkNoReason, GiftMarkCustomerGone, GiftMarkPriceDiffers}
+// copiedGiftMarks are the gift marks a Backoffice correction takes over from the replaced sale: all
+// of them. The lines are copied, so they are still true, whatever the promotions say today.
+var copiedGiftMarks = []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, GiftMarkPriceDiffers,
+	GiftMarkNoReason, GiftMarkLoyalty, GiftMarkCustomerGone}
 
 // customerDiscountMarks are the discount reasons about the sale's customer.
 var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached)}
