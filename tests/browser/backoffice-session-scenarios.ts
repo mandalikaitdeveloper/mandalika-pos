@@ -135,5 +135,15 @@ export const sessionRetryFlow = async (page: ScenarioPage) => {
   await signedIn(page)
   expect(api.logouts).toBe(0)
   results.push({ step: 'opens-by-itself' })
+
+  // A session from yesterday is ended on the server at a reload. The page that is left must not start that itself:
+  // the reload would cancel its request, and nothing would be left for the new page to end.
+  await page.evaluate((k) => {
+    const day = new Date(Date.now() - 86_400_000).toLocaleDateString('sv-SE')
+    localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), loginDate: day }))
+  }, RECORD)
+  await page.reload()
+  await expect.poll(() => api.logouts).toBe(1)
+  results.push({ step: 'yesterday-ended-on-the-server' })
   return results
 }

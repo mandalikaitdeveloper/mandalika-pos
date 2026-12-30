@@ -790,6 +790,6 @@ test('BO-SESSION-TABS an idle second tab renews with the newest key and stays si
 
 test('BO-SESSION-RETRY a reload during a server outage keeps the stored session on a waiting screen and opens by itself afterwards', async ({ page }, info) => {
   const result = await sessionRetryFlow(page as ScenarioPage)
-  expect(result).toHaveLength(2)
+  expect(result).toHaveLength(3)
   await evidence(info, result)
 })
