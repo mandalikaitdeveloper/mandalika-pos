@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, ListFilter, RotateCcw } from 'lucide-react'
 import { Button } from '../../ui/Button'
 import { Input, ListSearch, Select } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { SALE_MARKS } from '../../lib/saleMarks'
 import { reportRangeLabel } from '../reports/chooserGroups'
 import { dateRangeError } from '../reports/reportFilters'
 
@@ -10,6 +11,7 @@ interface Values {
   q: string
   status: string
   bayar: string
+  tanda: string
   dateFrom: string
   dateTo: string
   semua: boolean
@@ -33,7 +35,7 @@ function fieldsSummary(v: Values, payments: Props['payments']) {
     : a && b ? reportRangeLabel(a, b)
     : a ? 'Sejak ' + reportRangeLabel(a, a) : 'Sampai ' + reportRangeLabel(b, b)
   return [dates, q.trim(), statuses.find(([code]) => code === v.status)?.[1],
-    payments.find(p => p.id === v.bayar)?.label].filter(Boolean)
+    payments.find(p => p.id === v.bayar)?.label, SALE_MARKS.find(([code]) => code === v.tanda)?.[1]].filter(Boolean)
 }
 
 function Fields({ value: v, payments, onChange, children }: Omit<Props, 'today'> & { children?: ReactNode }) {
@@ -57,6 +59,11 @@ function Fields({ value: v, payments, onChange, children }: Omit<Props, 'today'>
           <option value="">Semua pembayaran</option>
           {payments.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
         </Select>
+        <Select label="Tanda" id="orders-tanda" aria-label="Filter tanda" value={v.tanda}
+          onChange={e => onChange({ tanda: e.target.value })}>
+          <option value="">Semua tanda</option>
+          {SALE_MARKS.map(([code, name]) => <option value={code} key={code}>{name}</option>)}
+        </Select>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 text-sm text-ink-700">
         <label className="flex items-center gap-2 min-h-11 cursor-pointer">
@@ -75,7 +82,7 @@ function Fields({ value: v, payments, onChange, children }: Omit<Props, 'today'>
 export function TransactionFilters({ value, today, payments, onChange }: Props) {
   const [draft, setDraft] = useState<Values | null>(null)
   const [collapsed, setCollapsed] = useState(false)
-  const reset = { q: '', dateFrom: today, dateTo: today, semua: false, status: '', bayar: '' }
+  const reset = { q: '', dateFrom: today, dateTo: today, semua: false, status: '', bayar: '', tanda: '' }
   const summary = fieldsSummary(value, payments)
   const invalid = draft && !draft.semua && !draft.q.trim() ? dateRangeError(draft.dateFrom, draft.dateTo) : null
   const icon = <ListFilter className="size-4" aria-hidden="true" />

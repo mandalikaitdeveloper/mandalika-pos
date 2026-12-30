@@ -9,6 +9,8 @@ export interface OrderFilters {
   status: string
   payment: string
   q: string
+  /** Keeps the sales with one mark (discount, price or gift); '' or absent = all. */
+  mark?: string
 }
 
 /** Query params for /orders and /reports/summary; empty filters are omitted. */
@@ -20,6 +22,7 @@ export function orderFilterParams(f: OrderFilters): ListOrdersParams & ReportSum
   if (f.status) p.status = f.status as ListOrdersParams['status']
   if (f.payment.trim()) p.paymentMethod = f.payment.trim()
   if (f.q.trim()) p.q = f.q.trim()
+  if (f.mark) p.mark = f.mark as ListOrdersParams['mark']
   return p
 }
 
@@ -55,7 +58,7 @@ export function canViewSummary(isAdmin: boolean, permissions: readonly string[])
 export function transaksiFilters(
   range: { dateFrom: string; dateTo: string },
   allDates: boolean,
-  f: { status: string; payment: string; q: string },
+  f: { status: string; payment: string; q: string; mark?: string },
 ): OrderFilters {
   const unbounded = allDates || f.q.trim() !== ''
   return {
@@ -64,6 +67,7 @@ export function transaksiFilters(
     status: f.status,
     payment: f.payment,
     q: f.q,
+    mark: f.mark,
   }
 }
 
