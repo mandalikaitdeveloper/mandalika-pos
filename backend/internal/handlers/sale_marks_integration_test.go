@@ -1173,27 +1173,33 @@ func TestSaleMarksPostgres(t *testing.T) {
 					VALUES('SM fivefold','always_on','product_purchase','multiply_points',5,jsonb_build_array($1::text)) RETURNING id::text`, gift)
 				defer exec(`UPDATE loyalty_conditions SET is_active=false WHERE id=$1`, fivefold)
 				promo, older := bxgy(t, 100), bxgy(t, 100)
+				offFirst, stays := bxgy(t, 100), bxgy(t, 100)
+				exec(`UPDATE promotions SET combinable=true WHERE id IN ($1,$2)`, offFirst, stays)
 				points := func(id string) string { return str(`SELECT points_earned::text FROM orders WHERE id=$1`, id) }
 				for _, c := range []struct {
 					name  string
 					gift  map[string]any
 					since func(id string)
+					more  []map[string]any
 				}{
-					{"earned", loyal(gift, 1, cond), nil},
-					{"without a reason", loyal(gift, 1, ""), nil},
-					{"with an id that is no uuid", giftLine(gift, size, 0, 1, "bukan-id"), nil},
+					{"earned", loyal(gift, 1, cond), nil, nil},
+					{"without a reason", loyal(gift, 1, ""), nil, nil},
+					{"with an id that is no uuid", giftLine(gift, size, 0, 1, "bukan-id"), nil, nil},
 					{"of a promotion switched off since", giftLine(gift, size, 0, 1, promo),
-						func(string) { exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo) }},
+						func(string) { exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo) }, nil},
 					{"of a sale from before the marks", loyal(gift, 1, ""), func(id string) {
 						exec(`UPDATE orders SET gift_warning_reason=NULL WHERE id=$1`, id)
 						exec(`UPDATE order_items SET sold_as_gift=NULL WHERE order_id=$1`, id)
-					}},
+					}, nil},
 					{"of an older sale with a grant whose promotion changed since", giftLine(gift, size, 0, 1, older), func(id string) {
 						exec(`UPDATE order_items SET reward_promotion_id=NULL, sold_as_gift=NULL WHERE order_id=$1`, id)
 						exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{buyQuantity}','2') WHERE id=$1`, older)
-					}},
+					}, nil},
+					{"next to a gift of another promotion, its own switched off since", giftLine(gift, size, 0, 1, offFirst),
+						func(string) { exec(`UPDATE promotions SET is_active=false WHERE id=$1`, offFirst) },
+						[]map[string]any{giftLine(gift, size, 0, 1, stays)}},
 				} {
-					p := sale(line(plain, size, 50000, 1), c.gift)
+					p := sale(append([]map[string]any{line(plain, size, 50000, 1), c.gift}, c.more...)...)
 					p["customerId"], p["shiftId"] = customer(), openShift("open")
 					route.sell(t, p)
 					id := orderID(p)
