@@ -60,7 +60,7 @@ The shared test vectors are the contract. When you change a rule here, update th
 
 ## 7.4 `@mandalika/sync`
 
-The POS offline core. Chapter 3 explains it in depth. Its public surface (`src/index.ts`) is the `SyncEngine`, `Outbox`, the journal store and boot (`initJournal`), the snapshot, the receipt archive, known customers, synced and partial refund memory, the offline cap, the auto-pull scheduler, the server-hold state and the redaction helpers (`redactForLogs`). Its tests are the largest set of engine tests in the repository (`packages/sync/src/*.test.ts`).
+The POS offline core. Chapter 3 explains it in depth. Its public surface (`src/index.ts`) is the `SyncEngine`, `Outbox`, the journal store and boot (`initJournal`), the snapshot, the receipt archive, known customers, synced and partial refund memory, the payouts of sent refunds (for the shift recap), the offline cap, the auto-pull scheduler, the server-hold state and the redaction helpers (`redactForLogs`). Its tests are the largest set of engine tests in the repository (`packages/sync/src/*.test.ts`).
 
 One comment in `storage.ts` is stale: it still says a "Phase E" swap to SQLite is coming. The SQLite journal already exists for the outbox. (Listed in [Part 2, 13.7](../2-backend-architecture/13-known-limits.md).)
 

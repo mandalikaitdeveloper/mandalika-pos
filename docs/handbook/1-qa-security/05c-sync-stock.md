@@ -82,7 +82,8 @@ before an earlier sale is held ("Tutup shift ditunda") until the sale is stored,
 recap equals the sum of the events.
 
 **What the closing screen shows without a fresh answer of the server** (offline, or online when the answer
-takes longer than 1.5 seconds). It is the shift of the header, never an older copy of another shift:
+takes longer than 1.5 seconds, or while this tablet still has a sale, refund, void or cash entry of the shift
+to send). It is the shift of the header, never an older copy of another shift:
 
 | Situation | Screen |
 |---|---|
@@ -91,6 +92,10 @@ takes longer than 1.5 seconds). It is the shift of the header, never an older co
 | The opening is still waiting to be sent | The shift shows, "Tutup Shift" is off, with the reason. |
 | Closed, not yet sent | "Tutup Shift sudah tersimpan di tablet …", no count fields. "Buka Shift Baru" only when online. |
 | No shift | "Buka Shift Baru" if the tablet has a stored answer, else the load error. |
+
+Refunds that were sent after the copy stay taken off, also refunds of older sales, in the method they were paid
+out in. Without a copy, only refunds made on this tablet are taken off. Once everything has been sent, the
+figures of the server are loaded again.
 
 Sales that need review are named and not counted. Lines under "Total Tercatat" say how many sales are not
 sent yet; with blind count the money shows only after all counts are entered. A difference shown offline is
@@ -107,6 +112,17 @@ Expected: step 1 shows no difference for right counts, and the Backoffice shows 
 reconnecting; no new shift opens by itself. Step 2: nothing is closed with the first tablet's counts. The
 first tablet says that the shift changed, shows the shift that is open now (or "Buka Shift Baru"), and its
 count fields are empty.
+
+**QA-SYNC-04c: refunds and unsent sales in the provisional figures**
+
+1. Open "Rekap Shift" once. Refund in cash a sale of an earlier shift and wait until the badge shows nothing
+   left to send. Go offline and open "Rekap Shift" again.
+2. Make one sale offline. Reconnect while the server still cannot take it (or open "Rekap Shift" before it is
+   sent).
+
+Expected: step 1 has the refund taken off "Total Tercatat", so a right count shows no difference. Step 2 keeps
+the sale in the total, shows the "Angka sementara" banner and asks a count for every method; the banner goes
+once the sale is sent.
 
 **QA-SYNC-05: clash goes to review**
 
