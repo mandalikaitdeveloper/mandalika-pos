@@ -262,6 +262,7 @@ func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cap
 		maxFreed float64
 		paid     []float64 // ascending
 		sums     []float64 // sums[n] is the total of the n cheapest
+		first    int       // the cheapest paid unit that is not cheaper than maxFreed
 	}
 	slots := make([]slotUnits, len(cfg.Slots))
 	// bundleApplications ignores price, so freed units carry their full price harmlessly here.
@@ -293,21 +294,22 @@ func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cap
 		for i, price := range u.paid {
 			u.sums[i+1] = u.sums[i] + price
 		}
+		u.first = sort.SearchFloat64s(u.paid, u.maxFreed)
 	}
 
-	allowed := 0
-	for k := 1; k <= bundleApplications(cfg, owned); k++ {
+	// Each k costs only the number of slots: the sale's transaction holds locks.
+	allowed, upper := 0, bundleApplications(cfg, owned)
+	for k := 1; k <= upper; k++ {
 		dearest, cheapest, ok := 0.0, 0.0, true
 		for si, slot := range cfg.Slots {
 			u := &slots[si]
 			n := k*slot.Quantity - u.freed // other units the slot needs
-			first := sort.SearchFloat64s(u.paid, u.maxFreed)
-			if n < 0 || n > len(u.paid)-first {
+			if n < 0 || n > len(u.paid)-u.first {
 				ok = false
 				break
 			}
 			dearest += u.sums[len(u.paid)] - u.sums[len(u.paid)-n]
-			cheapest += u.sums[first+n] - u.sums[first]
+			cheapest += u.sums[u.first+n] - u.sums[u.first]
 		}
 		if !ok {
 			continue
