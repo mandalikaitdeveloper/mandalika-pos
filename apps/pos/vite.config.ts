@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { assertAppEnv } from '../../scripts/ci/app_env_guard.mjs'
+import { browserPosPlugins } from '../../scripts/ci/pages_headers.mjs'
 
 // Vite stamps `crossorigin` on the emitted module/css tags. Inside the
 // Capacitor Android WebView (served from https://localhost by the local
@@ -30,5 +31,5 @@ export default defineConfig(({ command, mode }) => {
       needsBackofficeUrl: true,
     })
   }
-  return { plugins: [react(), tailwindcss(), stripCrossorigin()], server: { port: 5173 } }
+  return { plugins: [react(), tailwindcss(), stripCrossorigin(), ...browserPosPlugins(process.env)], server: { port: 5173 } }
 })

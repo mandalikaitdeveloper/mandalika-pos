@@ -7,7 +7,7 @@ export const ERROR_SOURCE = {
   backend: { label: 'Backend', tone: 'info' },
 } as const satisfies LabelMap<string>
 
-/** What the POS and backend tag an error with (`kind`). Sync failures use the outbox type. Anything not listed reads "Lainnya" with the code as the hint. */
+/** What the POS, the backend and the Backoffice tag an error with (`kind`). Sync failures use the outbox type. Anything not listed reads "Lainnya" with the code as the hint. */
 export const ERROR_KIND = {
   order: { label: 'Penjualan', tone: 'neutral' },
   refund: { label: 'Refund', tone: 'neutral' },
@@ -27,4 +27,5 @@ export const ERROR_KIND = {
   outbox_write: { label: 'Transaksi gagal disimpan di tablet', tone: 'danger' },
   receipt: { label: 'Cetak struk', tone: 'neutral' },
   tanda_terima: { label: 'Cetak tanda terima', tone: 'neutral' },
+  browser_policy: { label: 'Di luar aturan browser', tone: 'warn' },
 } as const satisfies LabelMap<string>

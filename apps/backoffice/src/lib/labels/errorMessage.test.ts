@@ -37,6 +37,10 @@ describe('errorMessageText', () => {
     expect(errorMessageText('zzz', 'outbox_write').summary).toBe('Transaksi gagal disimpan di tablet')
   })
 
+  it('reads a browser policy report by its kind, whatever the address says', () => {
+    expect(errorMessageText('Di luar aturan browser: img-src https://storage.example', 'browser_policy').summary).toBe('Di luar aturan browser')
+  })
+
   it('falls back to a generic line for an unknown kind or empty message', () => {
     expect(errorMessageText('', 'nope').summary).toBe('Terjadi kesalahan')
     expect(errorMessageText(null).raw).toBe('')

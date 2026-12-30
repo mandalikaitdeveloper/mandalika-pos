@@ -45,7 +45,7 @@ What the main packages do:
 | Package | Responsibility |
 |---|---|
 | `auth` | Argon2id password hashing, JWT access and refresh tokens, refresh-token store with rotation, rights version for instant revocation, login history, admin password reset |
-| `middleware` | Auth, role and permission guards, rate limiting, body limit, request deadline, client IP, request log, scheduler-secret guard |
+| `middleware` | Auth, role and permission guards, rate limiting, body limit, request deadline, client IP, request log, scheduler-secret guard, `ResponseDefaults` (no-store and nosniff unless the handler sets its own) |
 | `clientip` | The only source of the client address; reads `X-Forwarded-For` from the right by the number of trusted hops |
 | `config` | Environment loading and `Validate` |
 | `db` | pgx pool, embedded migration runner |
@@ -72,7 +72,8 @@ flowchart TD
     RID --> CIP["ClientIP: resolves the client address once, replaces chi RealIP"]
     CIP --> LOG["RequestLogger: one JSON line per request"]
     LOG --> REC["sentryRecoverer: panic to Sentry, error_logs row, 500"]
-    REC --> COR["CORS: allowed origins from CORS_ORIGINS"]
+    REC --> RD["ResponseDefaults: no-store and nosniff unless the handler sets its own"]
+    RD --> COR["CORS: allowed origins from CORS_ORIGINS"]
     COR --> RL["RateLimit api: RATE_LIMIT_RPS x 60 per minute per client-IP bucket"]
     RL --> BL["BodyLimit: 1 MiB default, table of exceptions"]
     BL --> DL["Deadline: 25 s default, 28 s for long routes, none for imports and two stock-movement CSV exports"]

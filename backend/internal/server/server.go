@@ -86,6 +86,7 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 	// Built early: the panic recoverer persists backend errors to error_logs.
 	wr := write.New(database.Pool)
 	useRequestObservers(r, cfg, sentry, wr)
+	r.Use(mw.ResponseDefaults)
 	r.Use(cors.Handler(corsOptions(cfg.CORSOrigins)))
 	// Global per-IP rate limit; a POS device bursts on sync but stays modest.
 	r.Use(mw.RateLimit(c, "api", cfg.RateLimitRPS*60, time.Minute))

@@ -7,6 +7,7 @@ import App from './App'
 import { installStagingMarker } from './appEnv'
 import { BRAND } from './lib/brand'
 import { installChunkReloadGuard } from './lib/chunkReload'
+import { installPolicyReports } from './lib/policyReports'
 import { ConfirmProvider } from './ui/ConfirmDialog'
 import { ToastProvider } from './ui/Toast'
 
@@ -34,6 +35,7 @@ function applyMaterial(brandId: string, root: HTMLElement = document.documentEle
 
 // Deployment selects the name and logo. Backoffice controls always use the ERP palette.
 applyMaterial(BRAND.id)
+installPolicyReports()
 installStagingMarker()
 installChunkReloadGuard()
 

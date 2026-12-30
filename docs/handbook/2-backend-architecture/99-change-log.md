@@ -14,6 +14,7 @@
 | 07 | 2026-12-30 | Tablet updates: admin-only publishing, server bucket, pilot and withdrawn stages, release list (4, 5, 7.6, 8, 9, 12.1, 12.5, 12.6, 13.4). | IT Dev |
 | 08 | 2026-12-30 | Five release gates, every change tested, release with a tested marker and publish commit, actions fixed to a commit (2, 7, 9, 10, 12.2). | IT Dev |
 | 09 | 2026-12-30 | Sales saved after a close are marked; checks of cash entries; items without an envelope and the shift (4, 6, 12). | IT Dev |
+| 11 | 2026-12-31 | Server answers are not stored and keep their declared content type (3); header tests and header check in the JS/TS quality gate (10). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a
