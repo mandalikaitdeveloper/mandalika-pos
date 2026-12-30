@@ -1275,7 +1275,15 @@ func TestSaleMarksPostgres(t *testing.T) {
 		exec(`INSERT INTO customers(id,name,phone) VALUES($1,'SM buyer',$2)`, buyer, "+62"+buyer[len(buyer)-11:])
 		id = sold(t, deleted)
 		exec(`UPDATE orders SET discount_warning=true,
-		      discount_warning_reason='requires_customer,wrong_customer,per_customer_cap_reached,expired' WHERE id=$1`, id)
+		      discount_warning_reason='requires_customer,wrong_customer,per_customer_cap_reached,expired',
+		      gift_warning_reason='gift_no_reason', price_warning_reason='not_in_price_list' WHERE id=$1`, id)
+		// The marks about the lines do not depend on the customer.
+		lineMarks := func(id string) {
+			t.Helper()
+			if got := marks(id); got != "not_in_price_list|gift_no_reason|50000.00" {
+				t.Errorf("changed customer: price and gift marks = %s", got)
+			}
+		}
 		if code, _, raw := call("/orders/"+id+"/void", "", map[string]any{"reasonCode": "salah_barang", "mode": "replace",
 			"clientVoidUuid": newID(), "replacement": map[string]any{"customerId": buyer}}); code != http.StatusOK {
 			t.Fatalf("void with a customer: %d %s", code, raw)
@@ -1284,7 +1292,11 @@ func TestSaleMarksPostgres(t *testing.T) {
 		if got := reasons(repl); got != "true|expired|-" {
 			t.Errorf("changed customer = %s", got)
 		}
+		lineMarks(repl)
 		twiceKeeps(t, repl, "true|expired|-")
+		lineMarks(str(`SELECT (WITH RECURSIVE c AS (SELECT id FROM orders WHERE id=$1
+			UNION ALL SELECT o.id FROM orders o JOIN c ON o.replaces_order_id=c.id)
+			SELECT id::text FROM orders WHERE id IN (SELECT id FROM c) AND status='completed')`, repl))
 	})
 
 	// A correction keeps the price of a gift the replaced sale had, without a new price mark. Every
