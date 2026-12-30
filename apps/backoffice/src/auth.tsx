@@ -44,18 +44,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stop = session.start()
-    // A tab that stays open across midnight, or slept through a sign-out, checks when it is looked at again.
-    window.addEventListener('focus', session.check)
-    document.addEventListener('visibilitychange', session.check)
-    window.addEventListener('pageshow', session.check)
-    window.addEventListener('storage', session.onStorage)
-    window.addEventListener('online', session.onOnline)
+    const unlisten = session.listen(window, document)
     return () => {
-      window.removeEventListener('focus', session.check)
-      document.removeEventListener('visibilitychange', session.check)
-      window.removeEventListener('pageshow', session.check)
-      window.removeEventListener('storage', session.onStorage)
-      window.removeEventListener('online', session.onOnline)
+      unlisten()
       stop()
     }
   }, [session])

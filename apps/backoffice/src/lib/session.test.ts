@@ -10,7 +10,7 @@ const OLD_DATE = 'mandalika.backoffice.loginDate'
 
 type Trouble = 'network' | 'timeout' | 'no-data' | number
 
-const userOf = (id: string): User => ({ id, email: `${id}@b.c`, displayName: id, role: 'admin', permissions: [] }) as unknown as User
+const userOf = (id: string, role = 'admin'): User => ({ id, email: `${id}@b.c`, displayName: id, role, permissions: [] }) as unknown as User
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
 
@@ -36,6 +36,8 @@ function fakeServer() {
     /** Applies to the next refresh calls, one entry each. */
     trouble: [] as Trouble[],
     logoutTrouble: [] as number[],
+    /** The role of a user, where it is not admin. */
+    roles: {} as Record<string, string>,
     retryAfter: undefined as number | undefined,
     /** When set, a refresh is decided at once but answered only after this resolves. */
     hold: null as Promise<void> | null,
@@ -50,11 +52,11 @@ function fakeServer() {
       if (path === '/api/v1/auth/login') {
         if (body.password !== 'right') return answer(401, { error: 'invalid credentials' })
         const user = String(body.email).split('@')[0]!
-        return answer(200, { data: { access: issue(), refresh: signIn(user), user: userOf(user) } })
+        return answer(200, { data: { access: issue(), refresh: signIn(user), user: userOf(user, server.roles[user]) } })
       }
       if (path === LOGOUT_PATH) {
         const status = server.logoutTrouble.shift()
-        if (status !== undefined) return answer(status, { error: 'later' })
+        if (status !== undefined) return answer(status, { error: 'later' }, server.retryAfter ? { 'Retry-After': String(server.retryAfter) } : {})
         const f = familyOf(body.refresh ?? '')
         if (f) f.ended = true
         return answer(200, { data: { ok: true } })
@@ -77,7 +79,7 @@ function fakeServer() {
         let res = answer(401, { error: 'refresh rejected' })
         if (f && !f.ended && at >= f.keys.length - 2) {
           if (at === f.keys.length - 1) f.keys.push(`${f.user}-key-${++serial}`)
-          res = answer(200, { data: { access: issue(), refresh: f.keys.at(-1), user: userOf(f.user) } })
+          res = answer(200, { data: { access: issue(), refresh: f.keys.at(-1), user: userOf(f.user, server.roles[f.user]) } })
         }
         if (server.hold) await server.hold
         return res
@@ -116,7 +118,7 @@ function tab() {
     onTokens: (d) => store.onTokens?.(d),
     onUnauthorized: () => store.onUnauthorized?.(),
   })
-  const seen = { user: null as User | null, phase: 'loading' as SessionPhase, writes: 0 }
+  const seen = { user: null as User | null, phase: 'loading' as SessionPhase, writes: 0, cleared: 0 }
   const storage = {
     getItem: shared.getItem,
     setItem: (k: string, v: string) => { seen.writes++; shared.setItem(k, v) },
@@ -127,7 +129,7 @@ function tab() {
     today: () => day,
     setUser: (u) => { seen.user = u },
     setPhase: (p) => { seen.phase = p },
-    clearCaches: () => {},
+    clearCaches: () => { seen.cleared++ },
   })
   return {
     store, session, seen,
@@ -657,5 +659,206 @@ describe('the app client', () => {
       appStore.access = null
     }
     expect(server.of(REFRESH_PATH).map((c) => c.refresh)).toEqual([key])
+  })
+})
+
+describe('roles', () => {
+  it('a cashier account cannot sign in, and nothing is stored', async () => {
+    server.roles.u1 = 'cashier'
+    const t = tab()
+    await t.start()
+    await expect(t.login('u1')).rejects.toThrow('akun kasir')
+    expect(shared.map.size).toBe(0)
+    expect(t.seen.user).toBeNull()
+    expect(t.store.refresh).toBeNull()
+  })
+
+  it('a reload that finds a cashier role shows the sign-in screen and drops the session', async () => {
+    stored()
+    server.roles.u1 = 'cashier'
+    const t = tab()
+    await t.start()
+    expect(t.seen.phase).toBe('ready')
+    expect(t.seen.user).toBeNull()
+    expect(record()).toBeNull()
+  })
+
+  it('a renewal that finds a cashier role signs out and drops the session', async () => {
+    const { a } = await twoTabs()
+    server.roles.u1 = 'cashier'
+    server.expireAccess()
+    await a.request()
+    expect(a.seen.user).toBeNull()
+    expect(record()).toBeNull()
+    expect(shared.getItem(OLD_REFRESH)).toBeNull()
+  })
+})
+
+describe('what a tab keeps and follows', () => {
+  it('a tab left open past midnight ends its session on the server and removes it', async () => {
+    const { a } = await twoTabs()
+    const key = a.session.currentKey()
+    day = '2026-03-11'
+    a.session.check()
+    await settle()
+    expect(server.of(LOGOUT_PATH).map((c) => c.refresh)).toEqual([key])
+    expect(record()).toBeNull()
+    expect(shared.getItem(OLD_REFRESH)).toBeNull()
+    expect(a.seen.user).toBeNull()
+  })
+
+  it('signing out drops the access token and the cached lists, here and in the other tab', async () => {
+    const { a, b } = await twoTabs()
+    await renew(a)
+    await renew(b)
+    const before = { a: a.seen.cleared, b: b.seen.cleared }
+    a.session.logout()
+    b.session.onStorage(signOutEvent())
+    expect([a.store.access, b.store.access]).toEqual([null, null])
+    expect([a.seen.cleared, b.seen.cleared]).toEqual([before.a + 1, before.b + 1])
+  })
+
+  it('signing in drops the cached lists', async () => {
+    const t = tab()
+    await t.start()
+    const before = t.seen.cleared
+    await t.login('u1')
+    expect(t.seen.cleared).toBe(before + 1)
+  })
+
+  it('a sign-out from before this sign-in does not end it', async () => {
+    const a = tab()
+    await a.start()
+    const b = tab()
+    await b.start()
+    await a.login('u1')
+    a.session.logout()
+    await b.login('u1')
+    b.session.check()
+    expect(b.seen.user?.id).toBe('u1')
+  })
+
+  it('only the sign-out signal signs out', async () => {
+    const { a, b } = await twoTabs()
+    a.session.logout()
+    b.session.onStorage({ ...signOutEvent(), key: SESSION_KEY })
+    expect(b.seen.user?.id).toBe('u1')
+  })
+
+  it('a renewal stores the session again when the storage was emptied', async () => {
+    const { a } = await twoTabs()
+    shared.map.clear()
+    await renew(a)
+    expect(record()).toMatchObject({ userId: 'u1', refresh: a.store.refresh, loginDate: day })
+  })
+
+  it('a reload answered after Keluar in another tab stays signed out', async () => {
+    const a = tab()
+    await a.start()
+    await a.login('u1')
+    const release = holdRefresh()
+    const t = tab()
+    await t.start()
+    a.session.logout()
+    release()
+    await settle()
+    expect(t.seen.user).toBeNull()
+    expect(t.seen.phase).toBe('ready')
+    expect(record()).toBeNull()
+  })
+
+  it('a retry that fails after Keluar does not bring the waiting screen back', async () => {
+    stored()
+    server.trouble = ['network', 503]
+    const t = tab()
+    await t.start()
+    const release = holdRefresh()
+    const retry = t.session.resume()
+    await settle()
+    t.session.logout()
+    release()
+    await retry
+    expect(t.seen.phase).toBe('ready')
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(server.of(REFRESH_PATH)).toHaveLength(2)
+  })
+
+  it('after a recovered outage the retries start over', async () => {
+    stored()
+    server.trouble = ['network']
+    const t = tab()
+    await t.start()
+    await vi.advanceTimersByTimeAsync(5_000)
+    t.session.onOnline()
+    await settle()
+    expect(server.of(REFRESH_PATH)).toHaveLength(2)
+    server.trouble = [503]
+    await t.session.resume()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(server.of(REFRESH_PATH)).toHaveLength(4)
+  })
+
+  it("ending a session waits as long as the server's Retry-After says", async () => {
+    stored('2026-03-09')
+    server.logoutTrouble = [429]
+    server.retryAfter = 45
+    await tab().start()
+    await vi.advanceTimersByTimeAsync(44_999)
+    expect(server.of(LOGOUT_PATH)).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(server.of(LOGOUT_PATH)).toHaveLength(2)
+  })
+
+  it('a stopped session is no longer connected to the client', async () => {
+    stored()
+    const t = tab()
+    await t.start()
+    t.stop!()
+    expect([t.store.offerRefresh, t.store.onTokens, t.store.onUnauthorized]).toEqual([null, null, null])
+  })
+})
+
+describe('what the tab listens to', () => {
+  const page = () => ({ win: new EventTarget(), doc: new EventTarget() })
+  const listen = (t: ReturnType<typeof tab>, { win, doc }: ReturnType<typeof page>) =>
+    t.session.listen(win as unknown as Window, doc as unknown as Document)
+
+  it.each([['focus', 'win'], ['pageshow', 'win'], ['visibilitychange', 'doc']] as const)('%s finds a missed sign-out', async (name, on) => {
+    const { a, b } = await twoTabs()
+    const target = page()
+    const unlisten = listen(b, target)
+    a.session.logout()
+    target[on].dispatchEvent(new Event(name))
+    expect(b.seen.user).toBeNull()
+    await b.login('u1')
+    unlisten()
+    b.session.logout()
+    await b.login('u1')
+    const c = tab()
+    await c.start()
+    c.session.logout()
+    target[on].dispatchEvent(new Event(name))
+    expect(b.seen.user?.id).toBe('u1')
+  })
+
+  it('a storage event carries the sign-out', async () => {
+    const { a, b } = await twoTabs()
+    const target = page()
+    listen(b, target)
+    a.session.logout()
+    target.win.dispatchEvent(Object.assign(new Event('storage'), signOutEvent()))
+    expect(b.seen.user).toBeNull()
+  })
+
+  it('online tries a waiting session at once', async () => {
+    stored()
+    server.trouble = ['network']
+    const t = tab()
+    await t.start()
+    const target = page()
+    listen(t, target)
+    target.win.dispatchEvent(new Event('online'))
+    await settle()
+    expect(t.seen.user?.id).toBe('u1')
   })
 })

@@ -263,6 +263,23 @@ export function createSession(deps: SessionDeps) {
     if (waiting) void resume()
   }
 
+  /** Follows what happens outside this tab. Returns the function that stops listening. */
+  function listen(win: Pick<Window, 'addEventListener' | 'removeEventListener'>, doc: Pick<Document, 'addEventListener' | 'removeEventListener'>) {
+    // A tab that stays open across midnight, or slept through a sign-out, checks when it is looked at again.
+    win.addEventListener('focus', check)
+    doc.addEventListener('visibilitychange', check)
+    win.addEventListener('pageshow', check)
+    win.addEventListener('storage', onStorage)
+    win.addEventListener('online', onOnline)
+    return () => {
+      win.removeEventListener('focus', check)
+      doc.removeEventListener('visibilitychange', check)
+      win.removeEventListener('pageshow', check)
+      win.removeEventListener('storage', onStorage)
+      win.removeEventListener('online', onOnline)
+    }
+  }
+
   /** Connects the API client to this session and resumes it. Returns the disconnect function. */
   function start() {
     store.offerRefresh = offerRefresh
@@ -278,5 +295,5 @@ export function createSession(deps: SessionDeps) {
     }
   }
 
-  return { start, resume, login, logout, check, onStorage, onOnline, currentKey }
+  return { start, listen, resume, login, logout, check, onStorage, onOnline, currentKey }
 }
