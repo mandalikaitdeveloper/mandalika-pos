@@ -19,12 +19,15 @@ import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import {
   OFFLINE_OPEN_MESSAGE,
   PENDING_CLOSE_MESSAGE,
+  SHIFT_GONE_MESSAGE,
+  SHIFT_MOVED_MESSAGE,
   canOpenShift,
   isPendingOpen,
   overlayShift,
   planOpsUpdate,
   readShiftCache,
-  shouldAutoOpen,
+  createAutoOpenChance,
+  savedNewWork,
   writeShiftCache,
 } from './shiftView'
 
@@ -68,6 +71,10 @@ export function useShift(): ShiftState {
   // One gate for open + close: a ref flips synchronously, unlike the state flags.
   const gate = useRef(createSubmitGate())
   const clearShiftError = useCallback(() => setShiftError(null), [])
+  // One automatic opening per mount, and a mount is one app start or one sign-in.
+  const autoOpen = useRef(createAutoOpenChance())
+  const [keysAtStart] = useState(() => new Set(engine.outbox.all().map((i) => i.idempotencyKey)))
+  const shiftShown = useRef(false)
 
   const refreshShift = useCallback(async (): Promise<boolean> => {
     try {
@@ -100,6 +107,8 @@ export function useShift(): ShiftState {
   const lastOnline = useRef(engine.isReachable())
   useEffect(() => {
     const t = setInterval(() => {
+      // Before any fetch below: work under a shown shift means no automatic opening any more.
+      if (shiftShown.current && savedNewWork(engine.outbox.all(), keysAtStart)) autoOpen.current.spend()
       const nextOps = engine.pendingShiftOps()
       const nextOnline = engine.isReachable()
       if (nextOnline !== lastOnline.current) setOnline(nextOnline)
@@ -115,7 +124,7 @@ export function useShift(): ShiftState {
         .finally(() => { fetching.current = false })
     }, POLL_MS)
     return () => clearInterval(t)
-  }, [engine, refreshShift, applyOps])
+  }, [engine, refreshShift, applyOps, keysAtStart])
 
   const currentShift = useMemo(
     () =>
@@ -129,6 +138,7 @@ export function useShift(): ShiftState {
 
   // Captured items carry the shift id when it is known (a pending open has none yet).
   useEffect(() => {
+    shiftShown.current = currentShift !== null
     authStore.shiftId = currentShift && !isPendingOpen(currentShift) ? currentShift.id : null
     return () => { authStore.shiftId = null }
   }, [currentShift])
@@ -143,6 +153,7 @@ export function useShift(): ShiftState {
         setShiftError(OFFLINE_OPEN_MESSAGE)
         return false
       }
+      autoOpen.current.spend() // opened by hand (or by the line below): never again by itself
       setIsOpeningShift(true)
       setShiftError(null)
       const outcome = await gate.current.run(() => engine.enqueue('shift_open', { startingCash, outletName }))
@@ -163,21 +174,19 @@ export function useShift(): ShiftState {
 
   // Auto-open a zero-cash shift when the outlet enables it (app_settings.autoOpenShift),
   // but only on facts: a fetch succeeded this session and nothing is showing.
-  const autoOpenedRef = useRef(false)
+  const autoOpenSetting = engine.getSnapshot().appSettings?.autoOpenShift
+  const closeWaiting = ops.some((o) => o.type === 'shift_close' && !o.parked)
   useEffect(() => {
-    if (
-      !shouldAutoOpen({
-        enabled: !!engine.getSnapshot().appSettings?.autoOpenShift,
-        fetchedThisSession,
-        hasShift: currentShift !== null,
-        isOpening: isOpeningShift,
-        alreadyTried: autoOpenedRef.current,
-        online,
-      })
-    ) return
-    autoOpenedRef.current = true
-    void openShift(0)
-  }, [fetchedThisSession, currentShift, isOpeningShift, online, engine, openShift])
+    const open = autoOpen.current.take({
+      enabled: autoOpenSetting,
+      fetchedThisSession,
+      hasShift: currentShift !== null,
+      closeWaiting,
+      isOpening: isOpeningShift,
+      online,
+    })
+    if (open) void openShift(0)
+  }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online, openShift])
 
   const closeShift = useCallback(
     async (closingCash: number, countedByMethod?: Record<string, number>): Promise<boolean> => {
@@ -200,7 +209,14 @@ export function useShift(): ShiftState {
       if (engine.isReachable()) {
         try {
           const r = await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')
-          const otherTabletBlock = r.data?.id === currentShift.id ? pendingVoidReviewBlock(r.data.pendingVoidReviews) : null
+          if (r.data?.id !== currentShift.id) {
+            // Another tablet closed the shift shown here: a closing for it would drop the counts without a word.
+            await refreshShift()
+            setShiftError(r.data ? SHIFT_MOVED_MESSAGE : SHIFT_GONE_MESSAGE)
+            setIsClosingShift(false)
+            return false
+          }
+          const otherTabletBlock = pendingVoidReviewBlock(r.data.pendingVoidReviews)
           if (otherTabletBlock) {
             setShiftError(otherTabletBlock)
             setIsClosingShift(false)
@@ -223,6 +239,7 @@ export function useShift(): ShiftState {
         if (outcome.status === 'failed') setShiftError(notSavedMessage('Tutup shift', outcome.error))
         return false
       }
+      autoOpen.current.spend() // before the header can show "no shift"
       applyOps(engine.pendingShiftOps())
       setTimeout(() => {
         void refreshShift().finally(() => setIsClosingShift(false))

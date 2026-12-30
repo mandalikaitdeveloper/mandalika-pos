@@ -97,8 +97,8 @@ To stop a bad release, in this order:
 2. **Publish a fix.** It reaches the pilot outlet only. Its number must be higher than every release of the same APK
    build that is not withdrawn, and never one that was used before.
 3. Check it on a tablet of the pilot outlet, then press **"Buka untuk semua"**. Until then the other outlets do not get
-   the fix. While the pilot tablets run an app that does not send its outlet yet, they do not get it either: then open it
-   for every tablet at once (RUNBOOK, "Web-layer OTA").
+   the fix. While the pilot tablets run an app that does not send its outlet yet, they do not get it either: then check it
+   on a staging tablet first and open it for every tablet at once (RUNBOOK, "Web-layer OTA").
 
 - A tablet that already downloaded the withdrawn version keeps it until a later release reaches it.
 - A tablet moves to a lower number only when it runs a withdrawn version and that release was published after the

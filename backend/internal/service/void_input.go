@@ -110,6 +110,8 @@ type voidFacts struct {
 
 	ShiftID, ShiftStatus string
 	ShiftClosedAt        *time.Time
+	// ArrivedAfterClose: the sale was saved after its shift was closed; nil = not known.
+	ArrivedAfterClose *bool
 	// HasReplacementCorrection: the order has a shift_corrections row of kind 'replacement'
 	// (Phase 2), so it counts in a closed shift although it was created after the close.
 	HasReplacementCorrection bool

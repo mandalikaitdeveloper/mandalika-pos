@@ -86,7 +86,7 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 	})
 
 	t.Run("cash-flow-create", func(t *testing.T) {
-		body := `{"shiftId":"` + shift + `","type":"cash_in","amount":1500,"description":"bo keyed"}`
+		body := `{"shiftId":"` + shift + `","type":"in","amount":1500,"description":"bo keyed"}`
 		rows := func() int { return count(`SELECT count(*) FROM cash_flows WHERE description='bo keyed'`) }
 		first := do("/cash-flows", "bo-cf-1", body)
 		wantCode(first, 201)
@@ -106,7 +106,7 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 			t.Fatalf("unkeyed: %s %s rows=%d", u1.Body.String(), u2.Body.String(), rows())
 		}
 		// Shift ownership is checked before the claim, with the same 400.
-		other := `{"shiftId":"00000000-0000-4000-8a00-0000000000fe","type":"cash_in","amount":1,"description":"bo keyed"}`
+		other := `{"shiftId":"00000000-0000-4000-8a00-0000000000fe","type":"in","amount":1,"description":"bo keyed"}`
 		wantCode(do("/cash-flows", "bo-cf-other", other), 400)
 		wantCode(do("/cash-flows", "", other), 400)
 		if rows() != 3 {

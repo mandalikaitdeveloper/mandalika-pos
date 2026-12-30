@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
-import type { KV, PendingShiftOp } from '@mandalika/sync'
-import { canOpenShift, isPendingOpen, opsSignature, planOpsUpdate, overlayShift, readShiftCache, shiftCacheKey, shouldAutoOpen, writeShiftCache } from './shiftView'
+import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
+import { canOpenShift, isPendingOpen, opsSignature, planOpsUpdate, overlayShift, readShiftCache, shiftCacheKey, createAutoOpenChance, savedNewWork, writeShiftCache , type AutoOpenInput } from './shiftView'
 
 type Shift = components['schemas']['Shift']
 
@@ -94,20 +94,65 @@ describe('opsSignature', () => {
   })
 })
 
-describe('shouldAutoOpen: only on facts, never on a failed fetch', () => {
-  const base = { enabled: true, fetchedThisSession: true, hasShift: false, isOpening: false, alreadyTried: false, online: true }
-  it('opens when enabled, fetched this session, online and nothing is showing', () => {
-    expect(shouldAutoOpen(base)).toBe(true)
+describe('createAutoOpenChance: one automatic opening per app start or sign-in, never after a close', () => {
+  const base: AutoOpenInput = { enabled: true, fetchedThisSession: true, hasShift: false, closeWaiting: false, isOpening: false, online: true }
+  /** One chance, asked once per step as the header changes; returns what each step answered. */
+  const run = (...steps: Partial<AutoOpenInput>[]) => {
+    const chance = createAutoOpenChance()
+    return steps.map((over) => chance.take({ ...base, ...over }))
+  }
+
+  it('started without a shift and the setting on: opens once', () => {
+    expect(run({}, {})).toEqual([true, false])
   })
-  it.each([
-    ['setting off', { enabled: false }],
-    ['no successful fetch this session (offline start)', { fetchedThisSession: false }],
-    ['a shift is already showing (cached or pending)', { hasShift: true }],
-    ['already opening', { isOpening: true }],
-    ['already tried once', { alreadyTried: true }],
-    ['offline', { online: false }],
-  ])('does not open: %s', (_name, over) => {
-    expect(shouldAutoOpen({ ...base, ...over })).toBe(false)
+  it('started during a shift, then closed: never opens', () => {
+    expect(run({ hasShift: true }, {})).toEqual([false, false])
+  })
+  it('started offline with a cached shift, closed offline, then the server says none: never opens', () => {
+    const chance = createAutoOpenChance()
+    expect(chance.take({ ...base, fetchedThisSession: false, hasShift: true, online: false })).toBe(false)
+    chance.spend() // the close
+    expect(chance.take(base)).toBe(false)
+  })
+  it('started with a close still in the queue: never opens, also once it is confirmed', () => {
+    expect(run({ fetchedThisSession: false, closeWaiting: true, online: false }, {})).toEqual([false, false])
+  })
+  it('a refused (parked) close does not give the chance back', () => {
+    expect(run({ hasShift: true }, { closeWaiting: true }, { hasShift: true }, {})).toEqual([false, false, false, false])
+  })
+  it('a cached shift does not use up the chance before the server answered', () => {
+    expect(run({ fetchedThisSession: false, hasShift: true }, {})).toEqual([false, true])
+  })
+  it('the connection flag still off does not use up the chance', () => {
+    expect(run({ online: false }, {}, {})).toEqual([false, true, false])
+  })
+  it('an opening already running does not use up the chance', () => {
+    expect(run({ isOpening: true }, {})).toEqual([false, true])
+  })
+  it('the settings not yet on the tablet do not use up the chance', () => {
+    expect(run({ enabled: undefined }, {})).toEqual([false, true])
+  })
+  it('setting off at the start, switched on later: never opens', () => {
+    expect(run({ enabled: false }, {})).toEqual([false, false])
+  })
+  it('each sign-in has its own chance', () => {
+    expect(run({ hasShift: true }, {})).toEqual([false, false])
+    expect(run({})).toEqual([true])
+  })
+})
+
+describe('savedNewWork: the tablet was worked on since the app started', () => {
+  const item = (idempotencyKey: string, type: OutboxType) => ({ idempotencyKey, type })
+  const known = new Set(['yesterday'])
+
+  it('counts a new sale, refund, void or cash entry', () => {
+    for (const type of ['order', 'refund', 'void', 'cash_flow'] as const) expect(savedNewWork([item('new', type)], known)).toBe(true)
+  })
+  it('does not count what was already waiting at the start, so it cannot block the morning opening', () => {
+    expect(savedNewWork([item('yesterday', 'order')], known)).toBe(false)
+  })
+  it('does not count entries that are no work under a shift', () => {
+    expect(savedNewWork([item('a', 'shift_open'), item('b', 'shift_close'), item('c', 'customer_create'), item('d', 'transfer_receive')], known)).toBe(false)
   })
 })
 

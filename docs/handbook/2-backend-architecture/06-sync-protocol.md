@@ -68,7 +68,7 @@ POS write never waits on the ERP.
 | `refund` | Whole or per-line refund. Needs the refund permission of the authenticated caller, never taken from the payload. |
 | `void` | Cancels a sale ("Batalkan Transaksi"). Own-shift voids and any-sale voids are separate permissions. |
 | `shift_open` / `shift_close` | Opens or closes the outlet's shift. |
-| `cash_flow` | Cash in or out of the drawer. |
+| `cash_flow` | Cash in or out of the drawer: amount above 0, type `in` or `out` (also the old `expense` and `withdrawal`). Accepted on a closed shift and without one; a bad amount or type goes to review. |
 | `customer_create` | Creates a customer captured at the tablet. |
 | `transfer_receive` | Receives an inbound transfer, with the approval grant bound to the receipt. |
 
@@ -140,6 +140,8 @@ happened. The server verifies it against the authenticated caller and the stored
   attached later when the sender's pending `shift_open` lands (`pending_shift_open_key`, migration 0098).
 - An item with no envelope is a legacy item. Until `SYNC_LEGACY_ENVELOPE_UNTIL` is reached it is accepted with a
   warning; after that date it is refused with a "version too old" message. Its current value: private supplement (ask the SA).
+  Like any item, it never enters another outlet's shift: a shift id of another outlet, or an unknown one, is stored as
+  no shift.
 
 A refused item has no effect and stores no receipt; the tablet shows it on its review screen and head office sees it
 in `sync_review_items`.

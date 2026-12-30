@@ -139,3 +139,11 @@ describe('C4b per-line refunds in the recap', () => {
     expect(r.ownPendingTotal + r.crossTotal).toBe(0)
   })
 })
+
+describe('shift recap: the sale uuid of a refund', () => {
+  it('changes nothing with server orders only', () => {
+    const orders = [{ id: 'o1', status: 'completed' as const, total: 100000, paymentMethod: 'cash' }]
+    const rec = refundRecap(shift(), [q({ payload: { orderId: 'o1', saleOrderUuid: 'sale-uuid', total: 100000, paymentMethod: 'cash', saleShiftId: 'S' } })], orders)
+    expect(rec).toMatchObject({ ownPendingTotal: 100000, ownPendingByMethod: { cash: 100000 }, crossTotal: 0 })
+  })
+})

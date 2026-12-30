@@ -74,11 +74,56 @@ failure. (A boot problem must show an error, never an empty queue.)
 
 **QA-SYNC-04: order of events** (BLOCKED until staging APK)
 
-1. Offline: open a shift, sell twice, add a cash flow, close the shift. Reconnect.
+1. Open a shift online (opening needs the server), then go offline. Sell twice, add a cash flow, open
+   "Rekap Shift", enter the counts and press "Tutup Shift". Reconnect.
 
 Expected: the server applies them so that the shift, its sales and its close agree. A close that arrives
 before an earlier sale is held ("Tutup shift ditunda") until the sale is stored, then applied. The shift
 recap equals the sum of the events.
+
+**What the closing screen shows without a fresh answer of the server** (offline, or online when the answer
+takes longer than 1.5 seconds, or while this tablet still has a sale, refund, void or cash entry of the shift
+to send). It is the shift of the header, never an older copy of another shift:
+
+| Situation | Screen |
+|---|---|
+| The tablet has a copy of this shift | Shift, count fields, "Tutup Shift", a banner "Angka sementara: data server terakhir (date, time) …". Sales and cash entries of this tablet that are not in the copy are added. |
+| No copy, or only one from before this shift | The same, with the banner "… data server untuk shift ini belum ada …". Only this tablet's transactions are counted. |
+| The opening is still waiting to be sent | The shift shows, "Tutup Shift" is off, with the reason. |
+| Closed, not yet sent | "Tutup Shift sudah tersimpan di tablet …", no count fields. "Buka Shift Baru" only when online. |
+| No shift | "Buka Shift Baru" if the tablet has a stored answer, else the load error. |
+
+Refunds that were sent after the copy stay taken off, also refunds of older sales and of another outlet's
+sales, in the method they were paid out in. One case is missing until the next load: a part refund of a sale of
+which another tablet had refunded a part before. Without a copy, only refunds made on this tablet are taken off.
+Once everything of this shift has been sent, the figures of the server are loaded again.
+
+Sales that need review are named and not counted. Lines under "Total Tercatat" say how many sales are not
+sent yet; with blind count the money shows only after all counts are entered. A difference shown offline is
+not final: do not change a right count.
+
+**QA-SYNC-04b: closing offline, and two tablets**
+
+1. Online, open "Rekap Shift" once. Go offline, make one cash sale and one "Kas keluar", then open "Rekap
+   Shift" again. Enter right counts and close. Reconnect.
+2. Two tablets at one outlet: keep "Rekap Shift" open on the first with counts typed, close the shift on the
+   second, then press "Tutup Shift" on the first. Repeat with a new shift opened on the second.
+
+Expected: step 1 shows no difference for right counts, and the Backoffice shows the same totals after
+reconnecting; no new shift opens by itself. Step 2: nothing is closed with the first tablet's counts. The
+first tablet says that the shift changed, shows the shift that is open now (or "Buka Shift Baru"), and its
+count fields are empty.
+
+**QA-SYNC-04c: refunds and unsent sales in the provisional figures**
+
+1. Open "Rekap Shift" once. Refund in cash a sale of an earlier shift and wait until the badge shows nothing
+   left to send. Go offline and open "Rekap Shift" again.
+2. Make one sale offline. Reconnect while the server still cannot take it (or open "Rekap Shift" before it is
+   sent).
+
+Expected: step 1 has the refund taken off "Total Tercatat", so a right count shows no difference. Step 2 keeps
+the sale in the total, shows the "Angka sementara" banner and asks a count for every method; the banner goes
+once the sale is sent.
 
 **QA-SYNC-05: clash goes to review**
 

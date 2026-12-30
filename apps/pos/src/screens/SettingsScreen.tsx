@@ -17,6 +17,7 @@ import { formatRupiah } from '../cashier/pricing'
 import { usePrinter } from '../printer'
 import { receiptOutlet, chooseTestPrintLayout, deviceGraphics, devicePaperWidth, setDeviceGraphics, setDevicePaperWidth } from '../receiptLayout'
 import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
+import { cashEntryRefusal } from '../lib/cashEntry'
 import { offlineLockMessage } from '../lib/offlineCap'
 import { TerminalSection } from './TerminalSection'
 import { DisplaySection } from './DisplaySection'
@@ -128,12 +129,14 @@ export const SettingsScreen = memo(function SettingsScreen({
   const handleSaveCashFlow = async () => {
     if (!engine || cashFlowGate.current.isBusy()) return
     const amt = parseFloat(cashFlowAmount)
-    if (!amt || amt <= 0) {
-      setCashFlowMsg('Masukkan jumlah yang valid')
-      return
-    }
-    if (!cashFlowDesc.trim()) {
-      setCashFlowMsg('Deskripsi wajib diisi')
+    // Checked again here, not only at the menu: the shift can close while this dialog is open.
+    const refusal = cashEntryRefusal({
+      hasShift: currentShift !== null,
+      amount: amt,
+      description: cashFlowDesc,
+    })
+    if (refusal) {
+      setCashFlowMsg(refusal)
       return
     }
     // A05: cash in/out locks past 12 h offline; the engine never refuses, so the UI gates here.

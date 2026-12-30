@@ -1,5 +1,5 @@
 import type { components } from '@mandalika/api'
-import type { KV, PendingShiftOp } from '@mandalika/sync'
+import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
 
 type Shift = components['schemas']['Shift']
 
@@ -10,6 +10,10 @@ export const OFFLINE_OPEN_MESSAGE =
   'Buka Shift butuh koneksi internet. Sambungkan internet lalu coba lagi. Setelah shift terbuka, penjualan tetap bisa dicatat saat offline.'
 export const PENDING_CLOSE_MESSAGE =
   'Shift baru belum tersinkron ke server. Tunggu hingga online lalu coba tutup lagi.'
+
+export const SHIFT_MOVED_MESSAGE = 'Data shift baru saja berubah. Periksa lagi, lalu tekan Tutup Shift.'
+
+export const SHIFT_GONE_MESSAGE = 'Shift ini sudah ditutup dari tempat lain.'
 
 export const shiftCacheKey = (outletId: string): string => `mandalika.pos.shift.${outletId}`
 
@@ -91,22 +95,46 @@ export function planOpsUpdate(shown: readonly PendingShiftOp[], next: readonly P
 }
 
 export interface AutoOpenInput {
-  /** The outlet enables app_settings.autoOpenShift. */
-  enabled: boolean
+  /** The outlet enables app_settings.autoOpenShift; undefined while the tablet has no settings yet. */
+  enabled: boolean | undefined
   /** A shift fetch SUCCEEDED in this session. After an offline start the header only has a
    *  guess, and auto-opening on a guess is how a second shift got opened (A04). */
   fetchedThisSession: boolean
   /** A shift (server, cached or pending open) is already showing. */
   hasShift: boolean
+  /** A shift close is saved on the tablet and not yet confirmed by the server. */
+  closeWaiting: boolean
   isOpening: boolean
-  alreadyTried: boolean
   online: boolean
+}
+
+const SHIFT_WORK: ReadonlySet<OutboxType> = new Set<OutboxType>(['order', 'refund', 'void', 'cash_flow'])
+
+/** Whether a sale, refund, void or cash entry was queued that was not yet waiting when the app started. */
+export const savedNewWork = (
+  items: readonly { type: OutboxType; idempotencyKey: string }[],
+  waitingAtStart: ReadonlySet<string>,
+): boolean => items.some((i) => SHIFT_WORK.has(i.type) && !waitingAtStart.has(i.idempotencyKey))
+
+/** The one automatic opening of an app start or sign-in. It is used up by the first decision, whether or not a shift
+ *  was opened, by any close or manual opening, and by work saved under a shown shift: another tablet may close that
+ *  shift before the server answers, and after a close the app never opens a shift by itself. */
+export function createAutoOpenChance() {
+  let spent = false
+  return {
+    spend: (): void => { spent = true },
+    take(i: AutoOpenInput): boolean {
+      if (spent) return false
+      if (i.closeWaiting) { spent = true; return false }
+      if (!i.fetchedThisSession) return false
+      if (i.hasShift || i.enabled === false) { spent = true; return false }
+      if (i.enabled === undefined || !i.online || i.isOpening) return false
+      spent = true
+      return true
+    },
+  }
 }
 
 /** "Buka Shift" needs the server AND a shift answer from it this session: offline, or online
  *  before the first successful GET /shifts/current, the header only has a guess. */
 export const canOpenShift = (online: boolean, fetchedThisSession: boolean): boolean => online && fetchedThisSession
-
-export function shouldAutoOpen(i: AutoOpenInput): boolean {
-  return i.enabled && i.fetchedThisSession && i.online && !i.hasShift && !i.isOpening && !i.alreadyTried
-}

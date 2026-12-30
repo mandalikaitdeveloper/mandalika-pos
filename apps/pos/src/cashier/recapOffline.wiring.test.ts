@@ -1,0 +1,88 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+// What a rendered test cannot reach: effects and the close handler of the Rekapan panel.
+const panel = readFileSync(new URL('./ShiftRecapPanel.tsx', import.meta.url), 'utf8')
+const screen = readFileSync(new URL('./CashierScreen.tsx', import.meta.url), 'utf8')
+const shiftHook = readFileSync(new URL('../hooks/useShift.ts', import.meta.url), 'utf8')
+const between = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to))
+
+describe('Rekapan closes the shift it shows', () => {
+  it('gets the shift of the header', () => {
+    expect(screen).toContain('headerShift={shift.currentShift}')
+  })
+
+  it('compares the shown shift, the typed one and the confirmed one with the header before closing', () => {
+    const runClose = between(panel, 'const runClose', 'onCloseShift(\n')
+    for (const check of ['id !== headerShift?.id', 'typedFor.current !== id', 'confirmedFor !== id', 'RECAP_SHIFT_CHANGED', 'return']) expect(runClose).toContain(check)
+    expect(panel).toContain('void runClose(shiftId)')
+  })
+
+  it('drops typed counts and Kas Akhir when another shift is shown', () => {
+    const effect = between(panel, '// Counts typed for one shift', '// Grey boxes give way')
+    for (const reset of ['typedFor.current === shownId', 'setCounted({})', "setClosingCash('')", 'setCloseConfirm(null)']) expect(effect).toContain(reset)
+  })
+
+  it('a load never replaces typed counts', () => {
+    expect(between(panel, 'const loadRekap', 'const loadHistory')).toContain('if (typedFor.current === null && gate.isNewestLoad(ticket)) setCounted(')
+  })
+
+  it('drops loads asked before a saved closing', () => {
+    expect(between(panel, 'if (!saved) return', 'const needsCount')).toContain('rekapGate.current.apply(rekapGate.current.issue(), true)')
+  })
+
+  it('notes the waiting closings for every attempt of a refresh, not once', () => {
+    expect(between(panel, 'return startRefresh({', 'const ticket = rekapGate.current.issue()')).toContain('const waitingAtStart = waitingNow()')
+  })
+
+  it('reloads after reconnecting only once nothing of the shown shift waits to be sent', () => {
+    expect(panel).toContain('const catchUp = !isLoading && canCatchUp(view, local, queue)')
+    expect(between(panel, 'const catchUp', 'return startRefresh({')).toContain('appliedQueueSignature.current === queueSignature && !catchUp')
+  })
+
+  it('notes what waits to be sent with every answer, at its start and when it is kept', () => {
+    const keep = between(panel, 'const waitingNow', '// Recorded cash net')
+    expect(keep).toContain('[...waitingRef.current, ...unsentRef.current]')
+    expect(keep).toContain('waiting: [...waitingAtStart, ...waitingNow()]')
+    expect(keep).toContain('savedAt: answer.savedAt')
+    expect(between(panel, 'const loadedRef', 'const waitingNow')).toContain('unsentRef.current = local?.unsentShiftIds ?? []')
+    expect(between(panel, 'const loadRekap', 'const loadHistory')).toContain('const waitingAtStart = waitingNow()')
+  })
+
+  it('goes on asking slowly after an outage: nothing else may change that would start a new round', () => {
+    expect(between(panel, 'return startRefresh({', '// Load the active tab')).toContain('thenEveryMs: REFRESH_LATER_MS')
+    expect(panel).toContain('const REFRESH_LATER_MS = 30_000')
+  })
+
+  it('holds the figures as not fresh after a refresh gave up and after a saved closing', () => {
+    const stale = 'setLoaded((l) => l && { ...l, stale: true })'
+    expect(between(panel, 'onGiveUp', 'maxAttempts')).toContain(stale)
+    expect(between(panel, 'if (!saved) return', 'const needsCount')).toContain(stale)
+  })
+
+  it('knows a refund of another outlet\'s sale, which never was in the queue', () => {
+    const applied = between(screen, 'const crossRefund = useCrossOutletRefund({', 'onOrderRefreshed: (o) => setRefundOrder(o)')
+    expect(applied).toContain('engine.notePaidRefund(result.refund.id, result.refund.shiftId, {')
+    expect(applied).toContain('saleShiftId: null, paymentMethod: result.refund.paymentMethod, refundAmount: result.amount')
+    // Without a condition: also when the server had stored it before, because the answer to the first try was lost.
+    expect(applied).toMatch(/\n {6}void engine\.notePaidRefund\(/)
+  })
+
+  it('marks the printed slip of provisional figures', () => {
+    expect(panel).toContain("title: view.source === 'server' ? 'Rekap Shift' : 'Rekap Shift (sementara)'")
+  })
+
+  it('takes a count from the sheet, and Kas Akhir, as typed for the shown shift', () => {
+    expect(panel.slice(panel.indexOf('<DenominationSheet'))).toContain('markTyped()')
+    expect(panel).toContain('onRawChange={(raw) => { markTyped(); setClosingCash(raw) }}')
+  })
+
+  it('gives the button back after a refused closing', () => {
+    const refused = between(shiftHook, 'if (r.data?.id !== currentShift.id)', 'const otherTabletBlock')
+    expect(refused).toContain('setIsClosingShift(false)')
+  })
+
+  it('refuses a closing for a shift the server no longer has open', () => {
+    expect(between(shiftHook, 'const closeShift', "engine.enqueue('shift_close'")).toContain('if (r.data?.id !== currentShift.id)')
+  })
+})

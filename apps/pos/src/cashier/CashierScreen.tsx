@@ -25,6 +25,7 @@ import { useOfflineData } from '../hooks/useOfflineData'
 import { useOfflineCap } from '../hooks/useOfflineCap'
 import { useIsWide } from '../hooks/useIsWide'
 import { cartColumnShown, catalogTopSlotShown } from './cartColumn'
+import { CASH_NO_SHIFT } from '../lib/cashEntry'
 import { OFFLINE_LOCKED_MESSAGE, offlineLockMessage, offlineLockSoonMessage } from '../lib/offlineCap'
 import { Banner, IconMenu } from '../components/ui'
 import { useShift } from '../hooks/useShift'
@@ -69,6 +70,7 @@ import { WaReceiptSheet } from './waReceipt/WaReceiptSheet'
 import { LocalReceiptsPanel } from './LocalReceiptsPanel'
 import { localReceiptOrder, localSaleRef, newestReprintable, reprintReceiptData } from './localReceipts'
 import { ShiftRecapPanel } from './ShiftRecapPanel'
+import { localShiftData } from './recapView'
 import { SyncStatus } from '../components/SyncStatus'
 import { useParkedBanner } from '../hooks/useParkedBanner'
 import { useOtaUpdate } from '../hooks/useOtaUpdate'
@@ -1259,6 +1261,10 @@ export default function CashierScreen() {
       setRefundSale(null)
       // Only the dialog of the sent sale is reset; another sale open in the dialog keeps its state.
       if (refundOrder?.id === sent.orderId) crossRefund.reset()
+      // This drawer paid it, but it never was in the queue: the recap without a fresh answer has to know it.
+      void engine.notePaidRefund(result.refund.id, result.refund.shiftId, {
+        orderId: sent.orderId, saleShiftId: null, paymentMethod: result.refund.paymentMethod, refundAmount: result.amount,
+      })
       // A replay must be read, not glanced at: a blocking acknowledgement instead of a toast.
       const at = new Date()
       const slipMode = slipPrintMode(settings.receipt, printer.isPaired)
@@ -1807,6 +1813,9 @@ export default function CashierScreen() {
         outletName={snapshot.outletName ?? 'Mandalika'}
         closeIntent={closeIntent}
         receipt={settings.receipt}
+        headerShift={shift.currentShift}
+        onRefreshShift={shift.refreshShift}
+        local={showRecap ? localShiftData(engine) : null}
         onOpenShift={shift.openShift}
         onCloseShift={async (...args) => {
           const closed = await shift.closeShift(...args)
@@ -1842,7 +1851,7 @@ export default function CashierScreen() {
         onHistory={() => { setHistoryFocus(null); setShowHistory(true) }}
         onLocalReceipts={() => setShowLocalReceipts(true)}
         onRecap={() => openRecap(false)}
-        onCashFlow={() => openSettings('cashflow')}
+        onCashFlow={() => { if (!ensureShift()) { showToast(CASH_NO_SHIFT); return } openSettings('cashflow') }}
         onSync={() => void offlineData.resync()}
         onPrintSettings={() => openSettings('printer')}
         onProductDisplay={() => openSettings('display')}

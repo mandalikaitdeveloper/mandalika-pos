@@ -7,6 +7,7 @@ import { defaultKV, type KV, readJSON, writeJSON } from './storage'
 import { KVOutboxStore, type OutboxStore } from './outboxStore'
 import { SyncedRefunds, SYNCED_REPLACEMENTS_KEY, SYNCED_VOIDS_KEY } from './syncedRefunds'
 import { PartialRefunds, partialRefundFromPayload, type PartialRefundEntry } from './partialRefunds'
+import { PaidRefunds, paidRefundFromPayload, type PaidRefund } from './paidRefunds'
 import { ReceiptArchive, receiptEntryFromItem, salePayloadOf, tendersFromPayload, type ArchivedTender, type ReceiptContext, type ReceiptEntry } from './receiptArchive'
 import { PendingCredits, applyCredits, type CreditLine } from './pendingCredits'
 import { SettlingDebits, type DebitLine, type PulledSeq } from './settlingDebits'
@@ -271,6 +272,19 @@ export interface QueuedRefund {
   readonly payload: Readonly<Record<string, unknown>>
 }
 
+/** A cash entry not yet acknowledged by the server, for the shift recap. */
+export interface QueuedCashFlow {
+  idempotencyKey: string
+  /** Shift stamped on the item at capture (envelope); null when unknown (offline-opened shift, legacy). */
+  shiftId: string | null
+  /** Parked for review: it will NOT be sent until a person retries it. */
+  parked: boolean
+  type: string
+  amount: number
+  description: string
+  capturedAt: string
+}
+
 /** A void not yet acknowledged by the server (queued, retrying or parked), as the POS gate and shift recap see it.
  *  Display facts come from the payload's tablet-only fields; the payload itself is never altered. */
 export interface QueuedVoid {
@@ -402,6 +416,8 @@ export class SyncEngine {
   private readonly syncedReplacements: SyncedRefunds
   /** C4b: acknowledged per-line refunds (a partial refund is NOT a whole-order "done" marker). */
   private readonly partialRefunds: PartialRefunds
+  /** What acknowledged refunds paid out, for the recap only: in the app storage, never in the journal. */
+  private readonly paidRefundStore: PaidRefunds
   /** Refund keys the server acked as leaving the order fully refunded: the outbox row cannot carry that (guarded file), so a
    *  retried fold in the SAME session reads it here. In memory only: a crash between the ack and a failed memory write
    *  loses it (the quantities still exhaust the order; the server read corrects the label). */
@@ -512,6 +528,7 @@ export class SyncEngine {
     this.syncedVoids = new SyncedRefunds(store.kv, SYNCED_VOIDS_KEY)
     this.syncedReplacements = new SyncedRefunds(store.kv, SYNCED_REPLACEMENTS_KEY)
     this.partialRefunds = new PartialRefunds(store.kv)
+    this.paidRefundStore = new PaidRefunds(kv)
     this.receiptArchive = new ReceiptArchive(store.kv)
     // Self-heal: an acked refund still in the queue means a crash hit between its ack and the
     // synced-refund write; fold it into the memory now.
@@ -536,14 +553,25 @@ export class SyncEngine {
     voidIds.delete('')
     const replacementIds = new Set([...extraReplacement, ...this.ackedQueuedReplacementIds()])
     replacementIds.delete('')
-    if (!ids.size && !partial.length && !voidIds.size && !replacementIds.size) return Promise.resolve(true)
-    return Promise.all([this.syncedRefunds.addMany([...ids]), this.partialRefunds.addMany(partial), this.syncedVoids.addMany([...voidIds]), this.syncedReplacements.addMany([...replacementIds])]).then(
+    if (!ids.size && !partial.length && !queued.paid.length && !voidIds.size && !replacementIds.size) return Promise.resolve(true)
+    return Promise.all([this.syncedRefunds.addMany([...ids]), this.partialRefunds.addMany(partial), this.keepPaidRefunds(queued.paid), this.syncedVoids.addMany([...voidIds]), this.syncedReplacements.addMany([...replacementIds])]).then(
       () => true,
       (err) => {
         console.error('[sync] synced-refund memory write failed; acked refund rows are kept', err)
         return false
       },
     )
+  }
+
+  /** Best effort: only provisional figures read it, so a failed write must not hold the acked rows back. */
+  private keepPaidRefunds(paid: readonly PaidRefund[]): Promise<void> {
+    return this.paidRefundStore.addMany(paid).catch((err) => console.error('[sync] refund payout write failed', err))
+  }
+
+  /** A refund that was sent past the queue (a sale of another outlet), so that {@link paidRefunds} knows it too. */
+  async notePaidRefund(refundKey: string, shiftId: string | null | undefined, refund: Readonly<Record<string, unknown>>): Promise<void> {
+    const paid = paidRefundFromPayload(refundKey, shiftId, refund)
+    if (paid) await this.keepPaidRefunds([paid])
   }
 
   /** Voided orders named by acknowledged "Buat pengganti" sales still sitting in the queue. */
@@ -570,11 +598,14 @@ export class SyncEngine {
   /** The acknowledged refunds still sitting in the queue (not pruned yet): per-line ones as partial-memory
    *  entries, whole-order ones as order ids. Until a fold has stored them they exist only here, so the readers
    *  below count them too (an acked per-line refund must never be offered again while its row waits). */
-  private ackedQueuedRefunds(): { wholeOrderIds: string[]; partial: PartialRefundEntry[] } {
+  private ackedQueuedRefunds(): { wholeOrderIds: string[]; partial: PartialRefundEntry[]; paid: PaidRefund[] } {
     const wholeOrderIds: string[] = []
+    const paid: PaidRefund[] = []
     const partial: PartialRefundEntry[] = []
     for (const i of this.outbox.all()) {
       if (i.type !== 'refund' || i.status !== 'acked') continue
+      const payout = paidRefundFromPayload(i.idempotencyKey, i.envelope?.shiftId, i.payload, i.ackedOrderId ? [i.ackedOrderId] : [])
+      if (payout) paid.push(payout)
       const entry = partialRefundFromPayload(i.idempotencyKey, i.payload, i.ackedOrderId ? [i.ackedOrderId] : [], Date.now(), this.fullRefundKeys.has(i.idempotencyKey) ? 'full' : undefined)
       if (entry) {
         partial.push(entry)
@@ -582,7 +613,7 @@ export class SyncEngine {
       }
       for (const id of [i.payload.orderId, i.payload.saleOrderUuid, i.ackedOrderId]) if (typeof id === 'string' && id !== '') wholeOrderIds.push(id)
     }
-    return { wholeOrderIds, partial }
+    return { wholeOrderIds, partial, paid }
   }
 
   /** Stored per-line refunds plus the acked ones still queued that the store does not hold yet (one per key). */
@@ -641,6 +672,7 @@ export class SyncEngine {
     await this.syncedVoids.idle()
     await this.syncedReplacements.idle()
     await this.partialRefunds.idle()
+    await this.paidRefundStore.idle()
     await this.receiptArchive.idle()
     await this.settling.idle()
     await this.refundMemory
@@ -1372,6 +1404,34 @@ export class SyncEngine {
         parked: parked.has(i.idempotencyKey),
         payload: i.payload,
       }))
+  }
+
+  /** Payouts of the refunds this tablet saw the server acknowledge: stored, plus acked ones still queued. */
+  paidRefunds(): PaidRefund[] {
+    const stored = this.paidRefundStore.entries()
+    const keys = new Set(stored.map((e) => e.refundKey))
+    return [...stored, ...this.ackedQueuedRefunds().paid.filter((e) => !keys.has(e.refundKey))]
+  }
+
+  /** Unacknowledged cash entries (queued, retrying or parked for review), oldest first. Read-only. */
+  queuedCashFlows(): QueuedCashFlow[] {
+    const parked = new Set(this.outbox.deadLettered().map((i) => i.idempotencyKey))
+    return this.outbox
+      .all()
+      .filter((i) => i.type === 'cash_flow' && i.status !== 'acked')
+      .sort((a, b) => a.seq - b.seq)
+      .map((i) => {
+        const { type, amount, description } = i.payload
+        return {
+          idempotencyKey: i.idempotencyKey,
+          shiftId: i.envelope?.shiftId ?? null,
+          parked: parked.has(i.idempotencyKey),
+          type: typeof type === 'string' ? type : '',
+          amount: typeof amount === 'number' && Number.isFinite(amount) ? amount : 0,
+          description: typeof description === 'string' ? description : '',
+          capturedAt: i.clientCreatedAt,
+        }
+      })
   }
 
   /** Unacknowledged voids (queued, retrying or parked for review), oldest first. A parked void is NOT settled: the

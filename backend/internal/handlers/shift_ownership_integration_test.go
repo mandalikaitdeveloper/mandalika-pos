@@ -24,8 +24,9 @@ import (
 
 // TestShiftOwnershipPostgres (A12): one open shift per outlet is held by a partial
 // unique index even when the lock path is bypassed, and the direct order and
-// cash-flow routes reject a shiftId from another outlet (a closed own shift is
-// still accepted: late sales keep their shift).
+// cash-flow routes reject a shiftId from another outlet (a sale on a closed own
+// shift is still accepted: late sales keep their shift; a direct cash entry needs
+// an open one).
 func TestShiftOwnershipPostgres(t *testing.T) {
 	pool, ctx := gatePool(t, "SO", 26453)
 	exec := func(sql string, args ...any) {
@@ -201,10 +202,18 @@ func TestShiftOwnershipPostgres(t *testing.T) {
 			if w := order(s); w.Code != http.StatusCreated {
 				t.Fatalf("order shift=%q: %d %s", s, w.Code, w.Body.String())
 			}
-			if w := cashFlow(s); w.Code != http.StatusCreated {
+			if w := cashFlow(s); w.Code != http.StatusBadRequest {
 				t.Fatalf("cash flow shift=%q: %d %s", s, w.Code, w.Body.String())
 			}
 		}
+		var open string
+		if err := pool.QueryRow(ctx, `INSERT INTO shifts(outlet_id,cashier_id,cashier_name,status,opened_at,starting_cash) VALUES($1,$2,'c','open',now(),0) RETURNING id`, outlet, user).Scan(&open); err != nil {
+			t.Fatal(err)
+		}
+		if w := cashFlow(open); w.Code != http.StatusCreated {
+			t.Fatalf("cash flow on an open shift: %d %s", w.Code, w.Body.String())
+		}
+		exec(`UPDATE shifts SET status='closed' WHERE id=$1`, open)
 	})
 	t.Run("replay_returns_stored_order_even_if_shift_no_longer_valid", func(t *testing.T) {
 		var shift string

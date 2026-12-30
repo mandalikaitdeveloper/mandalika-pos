@@ -68,6 +68,24 @@
       "source": "scripts/a26-browser/pos-recap.js"
     },
     {
+      "id": "POS-RECAP-OFFLINE",
+      "finding": "A26",
+      "description": "Rekapan without a fresh server answer at 1006x601 and 1280x800: copy of the same shift plus unsent sale and cash, no copy, blind count, a closing saved offline, waiting online, no shift, an opening still queued",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
+      "id": "POS-RECAP-TWO-TABLETS",
+      "finding": "A26",
+      "description": "With the recap open and counts and Kas Akhir typed, another tablet closes the shift (the new-shift card appears, nothing is queued) or opens the next one under the difference dialog (nothing is queued, the next shift shows with empty counts)",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
+      "id": "POS-RECAP-SENT-LATER",
+      "finding": "A26",
+      "description": "A sale made without network is still unsent when the recap is opened online: it stays in the figures, which are shown as provisional, and the server figures replace them once it is sent",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
       "id": "POS-AUTOPULL",
       "finding": "AUTOPULL",
       "description": "A version bump raises the chip and is pulled once by itself; with an item in the cart no pull happens; clearing the cart lets exactly one pull through",

@@ -5,7 +5,7 @@
  *           (Rekapan), or a searchable history table (Riwayat).
  *   Right : detailed sales / cash-flow breakdown for the active shift, or
  *           the selected past shift.
- * All data is server-sourced. Kaca restyle: K1 tokens + K3 kit only (no legacy palette classes).
+ * Data is server-sourced; without a fresh answer the Rekapan tab adds what this tablet knows (recapView.ts). Kaca restyle: K1 tokens + K3 kit only (no legacy palette classes).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { isCashMethod } from '@mandalika/types'
@@ -15,7 +15,7 @@ import type { QueuedRefund, QueuedVoid } from '@mandalika/sync'
 import { api } from '../api'
 import { usePrinter } from '../printer'
 import { formatRupiah } from './pricing'
-import { freshCurrentRecap, loadCurrentRecap, loadRecapHistory, loadHistoricalRecap, RECAP_STALE_NOTICE } from './recapData'
+import { cachedCurrentRecap, freshCurrentRecap, loadCurrentRecap, loadRecapHistory, loadHistoricalRecap, RECAP_STALE_NOTICE } from './recapData'
 import { Skeleton } from '../components/Skeleton'
 import { QueueGuardLine } from '../components/QueueGuardLine'
 import { useQueueCounts } from '../hooks/useQueueCounts'
@@ -31,6 +31,12 @@ import { countedRaw, withCountedRaw } from './recapEntry'
 import { inRecapShift, shiftCloseVoidBlock, shiftCorrectionNote, voidRecapOverlay, voidRecapRows } from './void/voidRecap'
 import { VoidRecapList } from './void/VoidRecapList'
 import { RecapLoadGate, ownsFlags, startRefresh, switchTab } from './recapRefresh'
+import { PENDING_CLOSE_MESSAGE } from '../hooks/shiftView'
+import {
+  RECAP_CAN_CLOSE, RECAP_CLOSE_SAVED, RECAP_DIFF_UNSURE, RECAP_FLOWS_MAY_MISS, RECAP_REOPEN_LATER, RECAP_SHIFT_CHANGED,
+  RECAP_TABLET, RECAP_WAIT_MS, canCatchUp, loadedAnswer, recapCopyText, recapView, showRecapSkeleton,
+  type LoadedRecap, type LocalShiftData,
+} from './recapView'
 
 type ReceiptSettings = components['schemas']['ReceiptSettings']
 type Shift = components['schemas']['Shift']
@@ -57,6 +63,11 @@ interface ShiftRecapPanelProps {
   outletName: string
   closeIntent?: boolean
   receipt: ReceiptSettings
+  /** The shift the header shows: the one that gets closed. */
+  headerShift: Shift | null
+  onRefreshShift: () => Promise<unknown>
+  /** What this tablet holds itself; null while the panel is closed. */
+  local: LocalShiftData | null
   /** Resolve true once the op is durably queued; false = not saved (inputs are kept). */
   onOpenShift: (startingCash: number) => Promise<boolean>
   onCloseShift: (closingCash: number, countedByMethod?: Record<string, number>) => Promise<boolean>
@@ -76,14 +87,20 @@ interface ShiftRecapPanelProps {
   backRef?: MutableRefObject<(() => boolean) | null>
 }
 
+const NO_LOCAL_DATA: LocalShiftData = {
+  receipts: [], cashFlows: [], closeWaitingIds: [], unsentShiftIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
+  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [],
+}
+
 const HISTORY_PAGE_SIZE = 20
 const REFRESH_MAX_ATTEMPTS = 4
 const REFRESH_BASE_MS = 2000
+const REFRESH_LATER_MS = 30_000
 
 type Tab = 'rekapan' | 'riwayat'
 
 /** What the selisih confirm shows (display only): the per-method sentence and the all-method totals. */
-interface CloseConfirm { message: string; recorded: number; counted: number; diff: number; lines: { id: string; label: string; diff: number }[] }
+interface CloseConfirm { shiftId: string | undefined; message: string; recorded: number; counted: number; diff: number; lines: { id: string; label: string; diff: number }[] }
 
 /** Muted notes under the recorded total: refunds this drawer paid for other shifts' sales, refunds
  *  parked for review (not subtracted: the server never counted them) and legacy items without detail. */
@@ -114,6 +131,13 @@ const sumRow = (label: string, value: string, bold = false) => (
     </div>
   )
 
+/** A line about sales of this tablet under the recorded total; the amount only once the figures may show. */
+const localLine = (text: string, amount?: number) => (
+  <div className="tnum flex justify-between gap-2 text-xs text-warn-strong">
+    <span>{text}</span>{amount !== undefined && <span className="whitespace-nowrap">{formatRupiah(amount)}</span>}
+  </div>
+)
+
 const TAG_BASE = 'inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-xs font-bold'
 const signed = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${formatRupiah(Math.abs(n))}`
 
@@ -133,6 +157,9 @@ function ShiftRecapPanelBody({
   outletName,
   closeIntent,
   receipt,
+  headerShift,
+  onRefreshShift,
+  local,
   onOpenShift,
   onCloseShift,
   shiftError,
@@ -149,20 +176,38 @@ function ShiftRecapPanelBody({
   const [printMsg, setPrintMsg] = useState<string | null>(null)
   const [closeError, setCloseError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('rekapan')
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  // true when the figures shown were restored from the offline cache.
+  // Riwayat: true when the list shown was restored from the offline cache.
   const [isStale, setIsStale] = useState(false)
 
-  const [currentShift, setCurrentShift] = useState<Shift | null>(null)
-  const [currentFlows, setCurrentFlows] = useState<CashFlow[]>([])
-  // Raw orders are kept so a settings change re-aggregates without a reload (which
-  // would also wipe the typed 'Terhitung' counts).
-  const [liveOrders, setLiveOrders] = useState<Order[] | null>(null)
+  // The last answer about the current shift; the stored copy until the server answers.
+  const [loaded, setLoaded] = useState<LoadedRecap | null>(() => {
+    const cached = cachedCurrentRecap()
+    return cached ? loadedAnswer(cached.data, { stale: true, savedAt: cached.savedAt, waiting: [] }) : null
+  })
+  const view = recapView({ header: headerShift, loaded, local: local ?? NO_LOCAL_DATA, methods: paymentMethods })
+  const { shift: currentShift, flows: currentFlows, orders: liveOrders } = view
+  // Raw orders are aggregated here so a settings change needs no reload (which would also wipe the typed counts).
   const live: Breakdown | null = useMemo(
     () => (liveOrders ? aggregate(liveOrders.filter((o) => inRecapShift(o, currentShift?.id ?? '')), paymentMethods) : null),
     [liveOrders, paymentMethods, currentShift?.id],
   )
+  // Loads finish after later renders: they read the header and what waits to be sent from here.
+  const headerRef = useRef(headerShift)
+  const waitingRef = useRef(local?.closeWaitingIds ?? [])
+  const unsentRef = useRef(local?.unsentShiftIds ?? [])
+  const loadedRef = useRef(loaded)
+  useEffect(() => {
+    headerRef.current = headerShift
+    waitingRef.current = local?.closeWaitingIds ?? []
+    unsentRef.current = local?.unsentShiftIds ?? []
+    loadedRef.current = loaded
+  })
+  const waitingNow = useCallback(() => [...waitingRef.current, ...unsentRef.current], [])
+  const keep = useCallback((answer: Parameters<typeof loadedAnswer>[0] & { savedAt?: number }, stale: boolean, waitingAtStart: readonly string[]) => {
+    setLoaded(loadedAnswer(answer, { stale, savedAt: answer.savedAt, waiting: [...waitingAtStart, ...waitingNow()] }))
+  }, [waitingNow])
 
   // Recorded cash net of refunds paid out of this drawer: other shifts' sales (server snapshot + queued)
   // and this shift's own sales whose refund has not synced yet.
@@ -212,6 +257,9 @@ function ShiftRecapPanelBody({
   // Per-method cash the cashier physically counted (reconciliation "Terhitung").
   // Keyed by payment-method id; only filled keys are sent on close.
   const [counted, setCounted] = useState<Record<string, number>>({})
+  // The shift the counts and Kas Akhir were typed for; null = nothing typed.
+  const typedFor = useRef<string | null>(null)
+  const markTyped = () => { typedFor.current = currentShift?.id ?? '' }
   // D-5: the payment method whose Terhitung the denomination counter is filling.
   const [denomFor, setDenomFor] = useState<string | null>(null)
 
@@ -225,28 +273,25 @@ function ShiftRecapPanelBody({
   const loadRekap = useCallback(async () => {
     const gate = rekapGate.current
     const ticket = gate.begin()
+    const waitingAtStart = waitingNow()
     if (ownsFlags(tabRef.current, 'rekapan')) { // a delayed load while on Riwayat must not touch its flags
       setIsLoading(true)
       setError(null)
     }
     try {
-      const { data: { shift, flows, orders }, stale } = await loadCurrentRecap(api)
-      // 'Terhitung' is only ever prefilled by the newest load (a refresh does not prefill it), so a late
-      // older load cannot wipe counts typed since.
-      if (gate.isNewestLoad(ticket)) setCounted((shift?.countedByMethod as Record<string, number> | null | undefined) ?? {})
+      const { data: { shift, flows, orders }, stale, savedAt } = await loadCurrentRecap(api)
+      // 'Terhitung' is only ever prefilled by the newest load (a refresh does not prefill it) and only while nothing
+      // was typed. A stored copy prefills nothing.
+      if (typedFor.current === null && gate.isNewestLoad(ticket)) setCounted((stale ? null : shift?.countedByMethod as Record<string, number> | null | undefined) ?? {})
       if (!gate.canApply(ticket)) return
-      const showStale = gate.apply(ticket, stale)
-      setCurrentShift(shift)
-      setCurrentFlows(flows)
-      setLiveOrders(shift ? orders : null)
-      if (tabRef.current === 'rekapan') setIsStale(showStale)
+      keep({ shift, flows, orders, savedAt }, gate.apply(ticket, stale), waitingAtStart)
     } catch (e: unknown) {
       // Swallowed only when newer data already applied; otherwise the cashier must see the failure.
       if (gate.canApply(ticket) && tabRef.current === 'rekapan') setError(e instanceof Error ? e.message : 'Gagal memuat rekap lengkap')
     } finally {
       if (gate.end(ticket) && ownsFlags(tabRef.current, 'rekapan')) setIsLoading(false)
     }
-  }, [])
+  }, [keep, waitingNow])
 
   const loadHistory = useCallback(async () => {
     const gate = histGate.current
@@ -291,41 +336,87 @@ function ShiftRecapPanelBody({
   // The signature counts as applied only once a refresh succeeded; failures retry with backoff.
   const queueSignature = [...queuedRefunds, ...(queuedVoids ?? [])].map((r) => `${r.idempotencyKey}:${r.orderId}:${r.parked ? 'p' : 'q'}`).join('|')
   const appliedQueueSignature = useRef(queueSignature)
+  // Back online with everything of this shift sent, provisional figures are replaced.
+  const online = queue?.online ?? true
+  const catchUp = !isLoading && canCatchUp(view, local, queue)
   useEffect(() => {
-    if (tab !== 'rekapan' || appliedQueueSignature.current === queueSignature) return
+    if (tab !== 'rekapan' || (appliedQueueSignature.current === queueSignature && !catchUp)) return
     return startRefresh({
       fetch: async () => {
+        const waitingAtStart = waitingNow() // per attempt: a retry may be asked after the closing was confirmed
         const ticket = rekapGate.current.issue()
         const data = await freshCurrentRecap(api) // the cached fallback counts as a failure here
         const outcome = rekapGate.current.resolveRefresh(ticket)
         if (outcome === 'retry') throw new Error('superseded by a load that was not fresh')
-        return { ticket, outcome, data }
+        return { ticket, outcome, data, waitingAtStart }
       },
-      apply: ({ ticket, outcome, data: { shift, flows, orders } }) => {
+      apply: ({ ticket, outcome, data, waitingAtStart }) => {
         // Re-checked here: a newer load may have applied between the fetch resolving and this callback.
         if (outcome === 'apply' && rekapGate.current.resolveRefresh(ticket) === 'apply') {
-          const showStale = rekapGate.current.apply(ticket, false)
-          setCurrentShift(shift)
-          setCurrentFlows(flows)
-          setLiveOrders(shift ? orders : null)
-          setIsStale(showStale)
+          keep(data, rekapGate.current.apply(ticket, false), waitingAtStart)
           setError(null)
         } // 'covered': a newer fresh load already applied
         appliedQueueSignature.current = queueSignature
       },
       onGiveUp: () => {
-        if (rekapGate.current.giveUp()) setIsStale(true)
+        if (rekapGate.current.giveUp()) setLoaded((l) => l && { ...l, stale: true })
       },
       maxAttempts: REFRESH_MAX_ATTEMPTS,
       baseMs: REFRESH_BASE_MS,
+      thenEveryMs: REFRESH_LATER_MS,
     })
-  }, [queueSignature, tab])
+  }, [queueSignature, tab, catchUp, keep, waitingNow])
 
   // Load the active tab's data on mount (panel open) and on every tab change.
   useEffect(() => {
     if (tab === 'rekapan') void loadRekap()
     else { setHistPage(1); void loadHistory() }
   }, [tab, loadRekap, loadHistory])
+
+  // A fresh answer that names another shift than the header: the header is read again, once per answer.
+  useEffect(() => {
+    const header = headerRef.current
+    if (!loaded || loaded.stale || header?.id === '' || waitingRef.current.length > 0) return
+    if ((loaded.shift?.id ?? null) !== (header?.id ?? null)) void onRefreshShift()
+  }, [loaded, onRefreshShift])
+
+  // The header moved to another shift than the fresh answer holds, or to none: load that. Not while an opening or a
+  // closing of this tablet waits.
+  const headerId = headerShift?.id ?? null
+  const seenHeaderId = useRef(headerId)
+  useEffect(() => {
+    if (seenHeaderId.current === headerId) return
+    seenHeaderId.current = headerId
+    const l = loadedRef.current
+    if (headerId !== '' && l && !l.stale && waitingRef.current.length === 0 && (l.shift?.id ?? null) !== headerId) void loadRekap()
+  }, [headerId, loadRekap])
+
+  // Counts typed for one shift never move to another. With no shift shown they go too, without a word, unless this
+  // tablet's own closing is under way: a closing that could not be saved keeps them.
+  const shownId = currentShift?.id ?? null
+  const ownClosing = isClosingShift || view.closeWaiting
+  useEffect(() => {
+    if (typedFor.current === null || typedFor.current === shownId || (shownId === null && ownClosing)) return
+    typedFor.current = null
+    setCounted({})
+    setClosingCash('')
+    setDenomFor(null)
+    setCloseConfirm(null)
+    setCloseError(shownId === null ? null : RECAP_SHIFT_CHANGED)
+  }, [shownId, ownClosing])
+
+  // Grey boxes give way to what the tablet knows after RECAP_WAIT_MS, offline at once.
+  const [waitedLong, setWaitedLong] = useState(false)
+  useEffect(() => {
+    if (!isLoading) return
+    const t = setTimeout(() => setWaitedLong(true), RECAP_WAIT_MS)
+    return () => { clearTimeout(t); setWaitedLong(false) }
+  }, [isLoading])
+  const hasLocalView = headerShift !== null || view.closeWaiting
+  const showSkeleton = tab === 'rekapan' ? showRecapSkeleton({ isLoading, online, waitedLong, hasLocalView }) : isLoading
+  const showError = !!error && !(tab === 'rekapan' && hasLocalView)
+  const provisional = view.source === 'copy' || view.source === 'tablet'
+  const closeSaved = view.closeWaiting && !currentShift
 
   const selectHistoryShift = async (s: Shift) => {
     const request = ++selectionRequest.current
@@ -355,22 +446,35 @@ function ShiftRecapPanelBody({
     setDepositAmount('')
     setTimeout(() => void loadRekap(), 1700)
   }
-  const runClose = async () => {
+  const runClose = async (confirmedFor?: string) => {
     setCloseError(null)
+    // The shift shown, the shift of the typed counts and the shift of the header must be one and the same.
+    const id = currentShift?.id
+    if (id !== headerShift?.id || (typedFor.current !== null && typedFor.current !== id) || (confirmedFor !== undefined && confirmedFor !== id)) {
+      setCloseError(RECAP_SHIFT_CHANGED)
+      void onRefreshShift()
+      return
+    }
     const saved = await onCloseShift(
       parseInt(closingCash, 10) || 0,
       Object.keys(counted).length ? counted : undefined,
     )
     if (!saved) return // not stored: keep the counted amounts for a retry
+    typedFor.current = null
+    setCounted({})
     setClosingCash('')
+    // A load still under way was asked before the closing: drop it, and hold the shift as not fresh.
+    rekapGate.current.apply(rekapGate.current.issue(), true)
+    setLoaded((l) => l && { ...l, stale: true })
     setTimeout(() => void loadRekap(), 1700)
   }
+  // Counted income is mandatory for every listed method that took money, and for every listed method with blind count
+  // or without a fresh answer (a missing figure must not read as "no money in this method").
+  const needsCount = (r: { id: string; recorded: number }) =>
+    blindCount || view.source !== 'server' || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0
+
   const handleClose = async () => {
-    // Counted income is mandatory for every listed method that took money (with blind count, every listed
-    // method) — the cashier must reconcile each tender before the shift can close.
-    const needCount = rows.filter(
-      (r) => (blindCount || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0) && counted[r.id] === undefined,
-    )
+    const needCount = rows.filter((r) => needsCount(r) && counted[r.id] === undefined)
     if (needCount.length > 0) {
       setCloseError(`Isi Terhitung dulu untuk: ${needCount.map((m) => m.label).join(', ')}`)
       return
@@ -386,7 +490,8 @@ function ShiftRecapPanelBody({
       const countedTotal = Object.values(counted).reduce((a, b) => a + b, 0)
       const recorded = cur?.total ?? 0
       setCloseConfirm({
-        message: `Ada selisih antara uang fisik yang dihitung dan catatan sistem: ${list}.${reason}`,
+        shiftId: currentShift?.id,
+        message: `${view.source === 'server' ? '' : `${RECAP_DIFF_UNSURE} `}Ada selisih antara uang fisik yang dihitung dan catatan sistem: ${list}.${reason}`,
         recorded, counted: countedTotal, diff: countedTotal - recorded, lines: diffs.map((d) => ({ id: d.id, label: d.label, diff: d.diff })),
       })
       return
@@ -404,11 +509,13 @@ function ShiftRecapPanelBody({
   const outFlows = currentFlows.filter((f) => isCashOut(f.type))
   // W6-08: the close bar names the selisih once every method has a count (never while counts are missing).
   // Same methods handleClose requires a count for, so the bar and the close check agree.
-  const countRequired = rows.filter((r) => blindCount || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0)
+  const countRequired = rows.filter(needsCount)
   const allCounted = countRequired.every((r) => counted[r.id] !== undefined)
   const countedSum = Object.values(counted).reduce((a, b) => a + b, 0)
   const closeDiff = countedSum - (cur?.total ?? 0)
   const hasSelisih = revealed && allCounted && differenceLines(rows, counted).length > 0
+  // An opening still in the queue has no id to close yet.
+  const closeBlock = currentShift?.id === '' ? PENDING_CLOSE_MESSAGE : closeVoidBlock
   const partRefund = (live?.refundTotal ?? 0) - (live?.refundFullTotal ?? 0)
 
   const handlePrintRecap = async (data: RecapData) => {
@@ -423,7 +530,7 @@ function ShiftRecapPanelBody({
 
   // Recap slip for the current (open) shift — live figures + entered counts.
   const buildCurrentRecap = (): RecapData => ({
-    title: 'Rekap Shift',
+    title: view.source === 'server' ? 'Rekap Shift' : 'Rekap Shift (sementara)',
     outletName: currentShift?.outletName ?? outletName,
     cashierName: userName,
     openedAt: currentShift ? new Date(currentShift.openedAt) : null,
@@ -513,12 +620,12 @@ function ShiftRecapPanelBody({
 
       {/* ── CENTER ── */}
       <div className="flex-1 flex flex-col overflow-hidden sm:border-r border-paper-2 min-w-0 bg-paper-0">
-        {isStale && !error && (
+        {tab === 'riwayat' && isStale && !error && (
           <div className="px-4 py-2 bg-warn-bg border-b border-warn/30 text-xs text-warn-strong text-center flex-shrink-0">
             {RECAP_STALE_NOTICE}
           </div>
         )}
-        {isLoading ? (
+        {showSkeleton ? (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             <Skeleton className="h-14 w-full rounded-control" />
             <Skeleton className="h-12 w-full rounded-control" />
@@ -526,12 +633,23 @@ function ShiftRecapPanelBody({
             <Skeleton className="h-24 w-full rounded-control" />
             <Skeleton className="h-20 w-full rounded-control" />
           </div>
-        ) : error ? (
+        ) : showError ? (
           <div className="flex-1 flex items-center justify-center px-6 text-center">
             <p className="text-sm text-danger">{error}</p>
           </div>
         ) : tab === 'rekapan' ? (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {provisional && (
+              <div role="status" data-testid="recap-provisional" className="space-y-1 rounded-control border border-warn/30 bg-warn-bg px-3 py-2 text-xs text-warn-strong">
+                <p className="font-semibold">{view.source === 'copy' ? recapCopyText(view.savedAt) : RECAP_TABLET}</p>
+                {!closeBlock && <p>{RECAP_CAN_CLOSE}{online ? '' : ` ${RECAP_REOPEN_LATER}`}</p>}
+              </div>
+            )}
+            {closeSaved && (
+              <p role="status" data-testid="recap-close-saved" className="rounded-control border border-warn/30 bg-warn-bg px-3 py-2 text-sm font-semibold text-warn-strong">
+                {RECAP_CLOSE_SAVED}{online ? '' : ` ${RECAP_REOPEN_LATER}`}
+              </p>
+            )}
             {heldCount > 0 && (
               <p className="text-xs text-ink-700 surface-card rounded-control px-3 py-2">
                 {heldCount} pesanan tersimpan di tablet ini. Tetap ada setelah shift ditutup.
@@ -562,6 +680,7 @@ function ShiftRecapPanelBody({
               </section>
             )}
 
+            {!closeSaved && <>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <h2 className="text-base font-bold text-ink-900">Hitung Kas &amp; Metode Pembayaran</h2>
               {blindCount && <span className={`${TAG_BASE} bg-warn-bg text-warn-strong`}>Hitung buta aktif</span>}
@@ -631,7 +750,7 @@ function ShiftRecapPanelBody({
                             id={`counted-${pm.id}`}
                             aria-label="Terhitung"
                             raw={countedRaw(counted, pm.id)}
-                            onRawChange={(raw) => setCounted((prev) => withCountedRaw(prev, pm.id, raw))}
+                            onRawChange={(raw) => { markTyped(); setCounted((prev) => withCountedRaw(prev, pm.id, raw)) }}
                             placeholder={revealed ? formatRupiah(recorded) : 'Rp 0'}
                             className="tnum min-h-12 w-1/2 min-w-0 px-3 bg-paper-0 border border-paper-2 focus:border-ink-700 rounded-control text-base font-bold text-right focus:outline-none"
                           />
@@ -671,6 +790,9 @@ function ShiftRecapPanelBody({
                       <VoidRecapList rows={voidRows} />
                     </>
                   )}
+                  {view.unsent.count > 0 && localLine(`Termasuk ${view.unsent.count} penjualan belum terkirim`, revealed ? view.unsent.total : undefined)}
+                  {view.parked.count > 0 && localLine(`${view.parked.count} penjualan perlu ditinjau (tidak dihitung)`, revealed ? view.parked.total : undefined)}
+                  {view.notCounted.count > 0 && localLine(`${view.notCounted.count} transaksi di tablet ini belum bisa dihitung`)}
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-semibold text-ink-700">Total Terhitung</span>
                     <span className="text-sm font-black text-ink-900">{hasCounted ? formatRupiah(countedTotal) : '—'}</span>
@@ -688,8 +810,9 @@ function ShiftRecapPanelBody({
                 </div>
               )
             })()}
+            </>}
 
-            {!currentShift ? (
+            {!currentShift ? (closeSaved && !online ? null : (
               <div className="surface-card rounded-control p-4 space-y-3">
                 <p className="text-sm font-bold text-ink-700">Buka Shift Baru</p>
                 <div>
@@ -705,11 +828,11 @@ function ShiftRecapPanelBody({
                   {isOpeningShift ? 'Membuka…' : 'Buka Shift'}
                 </Button>
               </div>
-            ) : (
+            )) : (
               <div className="surface-card rounded-control p-4 space-y-2">
                 <label htmlFor="shift-kas-akhir" className="block text-xs font-bold text-ink-500 mb-1">Kas Akhir (Rp)</label>
                 <CashAmountInput id="shift-kas-akhir" raw={closingCash}
-                  onRawChange={setClosingCash} placeholder="Rp 0"
+                  onRawChange={(raw) => { markTyped(); setClosingCash(raw) }} placeholder="Rp 0"
                   className="w-full px-3 py-2.5 bg-paper-0 border-2 border-paper-2 focus:border-ink-700 rounded-control font-bold text-lg focus:outline-none" />
               </div>
             )}
@@ -723,12 +846,12 @@ function ShiftRecapPanelBody({
                   <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{shiftError}</p>
                 )}
                 {queue && <QueueGuardLine pending={queue.pending} parked={queue.parked} />}
-                {closeVoidBlock && (
-                  <p role="alert" data-testid="close-void-block" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeVoidBlock}</p>
+                {closeBlock && (
+                  <p role="alert" data-testid="close-void-block" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeBlock}</p>
                 )}
                 <button
-                  type="button" onClick={() => void handleClose()} disabled={isClosingShift || closeVoidBlock !== null}
-                  title={closeVoidBlock ?? undefined}
+                  type="button" onClick={() => void handleClose()} disabled={isClosingShift || closeBlock !== null}
+                  title={closeBlock ?? undefined}
                   aria-label="Tutup Shift" aria-busy={isClosingShift || undefined}
                   className="bar-primary press-bar tnum flex min-h-16 w-full items-center justify-between px-5 text-base font-bold disabled:opacity-40 disabled:pointer-events-none"
                 >
@@ -753,7 +876,7 @@ function ShiftRecapPanelBody({
               cancelLabel="Periksa Lagi"
               backdropLabel="Batal"
               onCancel={() => setCloseConfirm(null)}
-              onConfirm={() => { setCloseConfirm(null); void runClose() }}
+              onConfirm={() => { const shiftId = closeConfirm?.shiftId; setCloseConfirm(null); void runClose(shiftId) }}
             >
               {closeConfirm && (
                 closeConfirm.diff === 0 ? (
@@ -866,13 +989,22 @@ function ShiftRecapPanelBody({
           <button type="button" onClick={() => setShowMobileDetail(false)} className="min-h-11 text-sm font-bold text-ink-700 hover:text-ink-900">‹ Kembali</button>
           <span className="font-bold text-ink-900">{tab === 'rekapan' ? 'Ringkasan' : 'Detail Rekapan'}</span>
         </div>
-        {tab === 'rekapan' && (isLoading || error) ? <p className="p-4 text-sm text-ink-500">{isLoading ? 'Memuat data lengkap…' : 'Rekap lengkap belum tersedia.'}</p> : tab === 'rekapan' ? (
+        {tab === 'rekapan' && (showSkeleton || showError) ? <p className="p-4 text-sm text-ink-500">{showSkeleton ? 'Memuat data lengkap…' : 'Rekap lengkap belum tersedia.'}</p> : tab === 'rekapan' && closeSaved ? (
+          <p className="p-4 text-sm text-ink-500">Ringkasan shift tampil di Riwayat setelah penutupan terkirim.</p>
+        ) : tab === 'rekapan' ? (
           <div className="p-4 space-y-4">
             <div>
               <p className="text-xs font-black text-ink-900 mb-2">Ringkasan Uang Masuk/Keluar</p>
               {sumRow(`${inFlows.length} Uang Masuk`, formatRupiah(cashIn))}
               {sumRow(`${outFlows.length} Uang Keluar`, formatRupiah(cashOut))}
               <div className="border-t border-paper-2">{sumRow('Total', formatRupiah(cashIn - cashOut), true)}</div>
+              {provisional && (
+                <div className="mt-1 space-y-0.5 text-xs text-warn-strong" data-testid="recap-flow-notes">
+                  {view.unsentFlows > 0 && <p>Termasuk {view.unsentFlows} kas masuk/keluar belum terkirim.</p>}
+                  {view.parkedFlows > 0 && <p>{view.parkedFlows} kas masuk/keluar perlu ditinjau (tidak dihitung).</p>}
+                  <p>{RECAP_FLOWS_MAY_MISS}</p>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1125,7 +1257,7 @@ function ShiftRecapPanelBody({
         <DenominationSheet
           backRef={backRef}
           onClose={() => setDenomFor(null)}
-          onApply={(total) => { setCounted((prev) => ({ ...prev, [denomFor]: total })); setDenomFor(null) }}
+          onApply={(total) => { markTyped(); setCounted((prev) => ({ ...prev, [denomFor]: total })); setDenomFor(null) }}
         />
       )}
     </div>

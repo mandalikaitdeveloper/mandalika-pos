@@ -283,8 +283,9 @@ func loadVoidFacts(ctx context.Context, tx voidQuerier, lock bool, in VoidInput,
 		// A replacement booked as a correction counts in the closed shift although it was created
 		// after the close (decision C).
 		if err := tx.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM shift_corrections WHERE order_id=$1 AND kind='replacement')`, in.OrderID).
-			Scan(&f.HasReplacementCorrection); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM shift_corrections WHERE order_id=$1 AND kind='replacement'),
+			        (SELECT arrived_after_close FROM orders WHERE id=$1)`, in.OrderID).
+			Scan(&f.HasReplacementCorrection, &f.ArrivedAfterClose); err != nil {
 			return f, err
 		}
 	}

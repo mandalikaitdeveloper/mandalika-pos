@@ -6,6 +6,7 @@ type Query<K extends keyof operations> = NonNullable<operations[K]['parameters']
 /** Query params of the order list, shift list and report summary, generated from the OpenAPI contract. */
 export type ListOrdersParams = Query<'listOrders'>
 export type ListShiftsParams = Query<'listShifts'>
+export type ListCashFlowsParams = Query<'listCashFlows'>
 export type ReportSummaryParams = Query<'reportSummary'>
 export type DashboardAggregateParams = Query<'reportDashboard'>
 
@@ -626,6 +627,7 @@ export interface Api {
   /** Mark a void made with mode `later` as tanpa pengganti (needs void_any). 409 when the void already has a replacement or a mark. */
   markVoidNoReplacement: (id: string, note?: string) => Promise<Order>
   listShifts: (params?: ListShiftsParams) => Promise<ListResult<Shift>>
+  listCashFlows: (params?: ListCashFlowsParams) => Promise<ListResult<CashFlow>>
   listErrorLogs: (params?: Record<string, string | number>) => Promise<ListResult<ErrorLog>>
   listSyncReviewItems: (params: SyncReviewListParams) => Promise<SyncReviewItemList>
   listErpOutbox: (params?: ListErpOutboxParams) => Promise<ErpOutboxList>
@@ -1295,6 +1297,8 @@ export function createClient(opts: ClientOptions): Api {
     voidOrder: (id, body) => data<Order>('POST', `${API}/orders/${id}/void`, body),
     markVoidNoReplacement: (id, note) => data<Order>('POST', `${API}/orders/${id}/void/no-replacement`, note ? { note } : {}),
     listShifts: (params) => list<Shift>(`${API}/shifts`, params),
+    // qsMulti drops an undefined filter; qs would send the text "undefined".
+    listCashFlows: (params) => request<ListResult<CashFlow>>('GET', `${API}/cash-flows${qsMulti(params ?? {})}`),
     listErrorLogs: (params) => list<ErrorLog>(`${API}/error-logs`, params),
     listErpOutbox: async (params) => {
       // Drop undefined filters: qs would otherwise send status=undefined (400).

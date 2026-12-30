@@ -364,14 +364,15 @@ func (e *Engine) legacyItem(c Caller, it BatchItem) error {
 }
 
 // payloadShift reconciles a shift id carried in an order or cash_flow payload with
-// the attributed outlet. It runs only for enveloped items (legacy behaviour is
-// untouched). A uuid in any spelling is looked up and returned as its canonical id,
-// like the envelope shift. A shift of another outlet is refused; an unknown one (or
-// not a uuid) is dropped to NULL, because the FK violation it would otherwise raise
-// is classified retryable and would never succeed.
+// the attributed outlet (the caller's own for an item without an envelope). A uuid in
+// any spelling is looked up and returned as its canonical id, like the envelope shift.
+// A shift of another outlet is refused for an enveloped item and dropped to NULL for
+// one without an envelope; an unknown one (or not a uuid) is dropped to NULL, because
+// the FK violation it would otherwise raise is classified retryable and would never
+// succeed.
 func (e *Engine) payloadShift(ctx context.Context, c Caller, it BatchItem, shiftID string) (string, error) {
-	if shiftID == "" || len(it.Envelope) == 0 {
-		return shiftID, nil
+	if shiftID == "" {
+		return "", nil
 	}
 	shiftID = canonicalShiftID(shiftID)
 	st, err := e.lookup().Shift(ctx, c.OutletID, shiftID)
@@ -380,6 +381,12 @@ func (e *Engine) payloadShift(ctx context.Context, c Caller, it BatchItem, shift
 	}
 	switch st {
 	case shiftOtherOutlet:
+		if len(it.Envelope) == 0 {
+			// Accepted: the sale or cash already happened. It never enters the other outlet's shift.
+			slog.Warn("sync item without capture envelope names a shift of another outlet; stored without one", "type", it.Type,
+				"idempotencyKey", it.IdempotencyKey, "shiftId", shiftID, "outletId", c.OutletID)
+			return "", nil
+		}
 		return "", mismatch(mismatchShift)
 	case shiftMissing:
 		slog.Warn("sync item payload references an unknown shift; stored without one", "type", it.Type,

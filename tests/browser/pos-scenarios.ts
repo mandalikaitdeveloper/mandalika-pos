@@ -282,7 +282,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByText('Historical 60',{exact:true}).first().click();
   await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Rekapan',exact:true}).last().click();
-  await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
+  await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   const failedCache=await page.evaluate(()=>localStorage.getItem('mandalika.cache.rekap:current'));
   if(failedCache!==cache['mandalika.cache.rekap:current'])throw new Error('partial cache overwritten');
   // Unmount/remount the real panel, retaining successful storage and failing every recap request.
@@ -291,7 +291,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByRole('button',{name:'Menu',exact:true}).click();
   await page.getByRole('button',{name:'Rekap Shift',exact:true}).click();
   await page.getByText('201 Uang Masuk',{exact:true}).waitFor();
-  await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
+  await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   await page.getByRole('button',{name:'Riwayat',exact:true}).last().click();
   await page.getByText('Historical 0',{exact:true}).waitFor();
   const finalCache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mandalika.cache.rekap:')).map(k=>[k,localStorage.getItem(k)])));
@@ -652,6 +652,30 @@ export const posHeldOrders = async (page: ScenarioPage) => {
   await page.getByRole('heading', { name: 'Pembayaran Berhasil' }).waitFor()
   out.push({ restored: ['Lanjutkan Bu Sari', 'line back in cart', 'paid in cash'] })
   await page.getByRole('button', { name: 'Transaksi Baru', exact: true }).click()
+
+  // Kas Masuk/Keluar at the fleet tablet size: the refusal and the Simpan button stay inside the viewport.
+  const original = page.viewportSize()!
+  await page.setViewportSize(SHOT_VIEWPORTS['pos-a9'])
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Kas Masuk/Keluar', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Simpan', exact: true })
+  await save.click()
+  await page.getByText('Masukkan jumlah yang valid', { exact: true }).waitFor()
+  const inView = async () => {
+    const box = await save.boundingBox()
+    return !!box && box.y >= 0 && box.y + box.height <= SHOT_VIEWPORTS['pos-a9'].height
+  }
+  assert(await inView(), 'Simpan is inside the viewport with the refusal shown')
+  await captureShot(page, 'cash-dialog-refused', ['pos-a9'])
+  await page.getByRole('textbox', { name: 'Keterangan kas', exact: true }).fill('Kas awal')
+  await page.getByRole('spinbutton', { name: 'Jumlah kas (Rp)', exact: true }).fill('50000')
+  await save.click()
+  await page.getByText('Berhasil disimpan (akan terkirim)', { exact: true }).waitFor()
+  assert(await inView(), 'Simpan is inside the viewport after saving')
+  await captureShot(page, 'cash-dialog-saved', ['pos-a9'])
+  await page.getByRole('button', { name: 'Tutup', exact: true }).click()
+  await page.setViewportSize(original)
+  out.push({ cash: ['refused without an amount', 'saved with a shift open'] })
   return out
 }
 

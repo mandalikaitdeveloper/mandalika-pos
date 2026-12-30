@@ -5,6 +5,10 @@ import type { Outlet, Shift } from '@mandalika/api'
 const polled = vi.hoisted(() => ({ data: [] as unknown[] }))
 vi.mock('../../hooks/usePolledQuery', () => ({ usePolledQuery: () => ({ data: polled.data, error: null, loading: false, refetch: async () => {} }) }))
 
+// The panel below the table has its own tests; the mock above would feed it the shift rows.
+vi.mock('./ShiftlessCashPanel', () => ({ ShiftlessCashPanel: (p: { allOutlets: boolean; dateFrom: string; dateTo: string; outletId: string | null }) =>
+  <div data-testid="shiftless-cash" data-all={String(p.allOutlets)} data-period={`${p.dateFrom}..${p.dateTo}`} data-outlet={String(p.outletId)} /> }))
+
 import { ShiftsTab } from './ShiftsTab'
 
 const outlets = [{ id: 'o1', name: 'Outlet Satu' }, { id: 'o2', name: 'Outlet Dua' }] as Outlet[]
@@ -58,5 +62,20 @@ describe('ShiftsTab empty export', () => {
   it('says why Unduh CSV is off with no shifts', () => {
     polled.data = []
     expect(tab('o1', 'o1')).toContain('Tidak ada shift untuk diunduh.')
+  })
+})
+
+describe('ShiftsTab cash without a shift', () => {
+  it('shows the panel below the table, also with no shift in the period', () => {
+    polled.data = []
+    const html = tab('o1', 'o1')
+    expect(html.indexOf('data-testid="shiftless-cash"')).toBeGreaterThan(html.indexOf('Shift pada rentang tanggal'))
+    expect(html).toContain('data-all="false"')
+    expect(tab(null, null)).toContain('data-all="true"')
+  })
+  it('gets the period of the filter, and the outlet it reloads for', () => {
+    const html = tab('o2', 'o2')
+    expect(html).toContain('data-period="2026-11-01..2026-11-30"')
+    expect(html).toContain('data-outlet="o2"')
   })
 })
