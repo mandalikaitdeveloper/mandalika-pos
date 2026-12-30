@@ -590,6 +590,18 @@
       "source": "tests/browser/pos-split-scenarios.ts"
     },
     {
+      "id": "BO-SESSION-TABS",
+      "finding": "backoffice-sessions",
+      "description": "Two Backoffice tabs: after one tab renewed the session twice the other renews with the newest stored key and stays signed in; Keluar signs both out without a reload, with one logout call",
+      "source": "tests/browser/backoffice-session-scenarios.ts"
+    },
+    {
+      "id": "BO-SESSION-RETRY",
+      "finding": "backoffice-sessions",
+      "description": "Reload while the refresh answers 503: a waiting screen, the stored session kept, and the app opens by itself once the server answers",
+      "source": "tests/browser/backoffice-session-scenarios.ts"
+    },
+    {
       "id": "BO-SPIN-WHEEL-FORM",
       "finding": "spin-wheel-T11",
       "description": "Spin Wheel jenis in the promotion form: no value field and no combinable switch, Bundel per putaran starts at 2, saving with no prize is refused with Pilih minimal 1 hadiah., one prize saves as exactly one POST with type spin_wheel, combinable true and spinWheelConfig (N 2, 1 prize), and the list switch off sends a PUT that still carries spinWheelConfig",

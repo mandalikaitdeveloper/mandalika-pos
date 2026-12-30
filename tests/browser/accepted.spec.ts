@@ -5,6 +5,7 @@ import { reviewResolveFlow } from './backoffice-review-scenarios'
 import { csvImportFlow } from './backoffice-import-scenarios'
 import { stockCardFlow } from './backoffice-stockcard-scenarios'
 import { loginHistoryFlow } from './backoffice-loginhistory-scenarios'
+import { sessionRetryFlow, sessionTabsFlow } from './backoffice-session-scenarios'
 import { peakHoursFlow } from './backoffice-peakhours-scenarios'
 import { periodCompareFlow } from './backoffice-periodcompare-scenarios'
 import { weeklyReportFlow, weeklyTargetFlow } from './backoffice-weekly-scenarios'
@@ -778,5 +779,17 @@ for (const [id, title, run, opts] of [
 test('BO-KIT-SHELL the skip link lands on main, Produk has one scroll area with a sticky header, tabs follow the tab pattern with manual activation, and product rows fit a phone without horizontal scrolling', async ({ page }, info) => {
   const result = await kitShellFlow(page as ScenarioPage)
   expect(result).toHaveLength(7)
+  await evidence(info, result)
+})
+
+test('BO-SESSION-TABS an idle second tab renews with the newest key and stays signed in, and Keluar signs both tabs out with one logout call', async ({ page }, info) => {
+  const result = await sessionTabsFlow(page as ScenarioPage)
+  expect(result).toHaveLength(3)
+  await evidence(info, result)
+})
+
+test('BO-SESSION-RETRY a reload during a server outage keeps the stored session on a waiting screen and opens by itself afterwards', async ({ page }, info) => {
+  const result = await sessionRetryFlow(page as ScenarioPage)
+  expect(result).toHaveLength(2)
   await evidence(info, result)
 })
