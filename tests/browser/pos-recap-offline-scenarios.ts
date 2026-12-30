@@ -215,6 +215,9 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
   await page.getByText('Buka Shift Baru', { exact: true }).waitFor()
   await page.getByRole('alert').filter({ hasText: 'Shift ini sudah ditutup dari tempat lain.' }).last().waitFor()
   assert((await closings()) === 0, 'no closing is queued for a shift that is closed already')
+  const panel = async () => (await page.locator('div.fixed.inset-0.z-50').first().innerText()).replace(/\s+/g, ' ')
+  await page.waitForFunction(() => /Total Terhitung\s*—/.test(document.body.innerText))
+  assert(!(await panel()).includes('Sesuai'), 'no totals of the closed shift above the new one')
 
   // Closed and the next one opened while the difference dialog is up.
   server.id = SHIFT
@@ -227,6 +230,8 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
   await page.getByLabel('Kas Akhir (Rp)').and(page.locator('[value=""]')).waitFor()
   assert((await counts.nth(0).inputValue()) === '' && (await counts.nth(1).inputValue()) === '', 'the counts of the other shift are gone')
   assert((await closings()) === 0, 'neither shift is closed with them')
+  // The button is usable again after the refused closing.
+  assert(await tutup.isEnabled() && (await tutup.innerText()).startsWith('Tutup Shift'), 'the close button is back')
   return ['closed elsewhere', 'next shift opened elsewhere']
 }
 

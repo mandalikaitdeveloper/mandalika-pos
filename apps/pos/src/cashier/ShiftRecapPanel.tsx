@@ -391,17 +391,19 @@ function ShiftRecapPanelBody({
     if (headerId !== '' && l && !l.stale && waitingRef.current.length === 0 && (l.shift?.id ?? null) !== headerId) void loadRekap()
   }, [headerId, loadRekap])
 
-  // Counts typed for one shift never move to another.
+  // Counts typed for one shift never move to another. With no shift shown they go too, without a word, unless this
+  // tablet's own closing is under way: a closing that could not be saved keeps them.
   const shownId = currentShift?.id ?? null
+  const ownClosing = isClosingShift || view.closeWaiting
   useEffect(() => {
-    if (typedFor.current === null || shownId === null || typedFor.current === shownId) return
+    if (typedFor.current === null || typedFor.current === shownId || (shownId === null && ownClosing)) return
     typedFor.current = null
     setCounted({})
     setClosingCash('')
     setDenomFor(null)
     setCloseConfirm(null)
-    setCloseError(RECAP_SHIFT_CHANGED)
-  }, [shownId])
+    setCloseError(shownId === null ? null : RECAP_SHIFT_CHANGED)
+  }, [shownId, ownClosing])
 
   // Grey boxes give way to what the tablet knows after RECAP_WAIT_MS, offline at once.
   const [waitedLong, setWaitedLong] = useState(false)
