@@ -163,6 +163,8 @@ export default function ErpOutboxScreen() {
   const activeStatus = status ?? ALL_STATUSES
   const tabs = statusTabs(counts)
   const changeStatus = (value: string) => setState({ status: value, hal: 1 })
+  // The notice counts every kind, so its button drops the chosen one.
+  const showWaiting = (value: string) => setState({ status: value, jenis: '', hal: 1 })
   const refresh = async () => {
     setRefreshing(true)
     try {
@@ -206,7 +208,7 @@ export default function ErpOutboxScreen() {
       {notice && (
         <MessageStrip tone={notice.tone} role="note" title={notice.title}>
           <p>{notice.text}</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={() => changeStatus(notice.show)}>
+          <Button variant="secondary" size="sm" className="mt-2" onClick={() => showWaiting(notice.show)}>
             {notice.show === 'pending' ? 'Lihat yang menunggu' : 'Lihat yang ditahan'}
           </Button>
         </MessageStrip>

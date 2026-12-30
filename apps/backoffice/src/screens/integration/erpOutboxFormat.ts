@@ -174,18 +174,24 @@ export interface WaitingNotice {
 export function waitingNotice(counts: ErpOutboxCounts | undefined, waiting: Waiting | null | undefined): WaitingNotice | null {
   const n = counts ? waitingCount(counts) : 0
   if (!counts || !waiting || n === 0) return null
-  const sendsItself = `${formatCount(n)} dokumen menunggu. Dokumen terkirim sendiri setelah`
+  // Only pending and sending documents go out once the cause is fixed; a held one has a reason of its own.
+  const sendsItself = (fixed: string): string => {
+    const free = counts.pending + counts.sending
+    if (free === 0) return `${formatCount(counts.held)} dokumen ditahan dan perlu dicek.`
+    const text = `${formatCount(free)} dokumen menunggu. Dokumen terkirim sendiri setelah ${fixed}.`
+    return counts.held > 0 ? `${text} ${formatCount(counts.held)} dokumen lain ditahan dan perlu dicek.` : text
+  }
   // Held rows are where to look when no pending one is late.
   const heldOnly = !waiting.lateCount && counts.held > 0 && !waiting.keyRefused && waiting.relay === 'on'
   const show = !heldOnly && (counts.pending > 0 || counts.held === 0) ? 'pending' : 'held'
   if (waiting.relay === 'invalid') {
-    return { tone: 'error', title: 'Pengaturan ERP di server tidak valid', text: `${sendsItself} pengaturan diperbaiki.`, show }
+    return { tone: 'error', title: 'Pengaturan ERP di server tidak valid', text: sendsItself('pengaturan diperbaiki'), show }
   }
   if (waiting.relay === 'off') {
-    return { tone: 'warning', title: 'Pengiriman ke ERP dimatikan di server', text: `${sendsItself} pengiriman dinyalakan.`, show }
+    return { tone: 'warning', title: 'Pengiriman ke ERP dimatikan di server', text: sendsItself('pengiriman dinyalakan'), show }
   }
   if (waiting.keyRefused) {
-    return { tone: 'error', title: 'ERP menolak kunci akses', text: `${sendsItself} kunci atau izinnya diperbaiki.`, show }
+    return { tone: 'error', title: 'ERP menolak kunci akses', text: sendsItself('kunci atau izinnya diperbaiki'), show }
   }
   if (!waiting.overdue) return null
   return {

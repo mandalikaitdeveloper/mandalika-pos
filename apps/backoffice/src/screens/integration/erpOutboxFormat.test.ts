@@ -149,14 +149,19 @@ describe('waiting documents', () => {
   it('then a relay that is switched off', () => {
     expect(waitingNotice(counts(2, 1, 1), waiting({ ...all, relay: 'off' }))).toEqual({
       tone: 'warning', title: 'Pengiriman ke ERP dimatikan di server',
-      text: '4 dokumen menunggu. Dokumen terkirim sendiri setelah pengiriman dinyalakan.', show: 'pending',
+      text: '3 dokumen menunggu. Dokumen terkirim sendiri setelah pengiriman dinyalakan. 1 dokumen lain ditahan dan perlu dicek.', show: 'pending',
     })
   })
   it('then a refused key', () => {
     expect(waitingNotice(counts(3, 2), waiting(all))).toEqual({
       tone: 'error', title: 'ERP menolak kunci akses',
-      text: '5 dokumen menunggu. Dokumen terkirim sendiri setelah kunci atau izinnya diperbaiki.', show: 'pending',
+      text: '3 dokumen menunggu. Dokumen terkirim sendiri setelah kunci atau izinnya diperbaiki. 2 dokumen lain ditahan dan perlu dicek.', show: 'pending',
     })
+  })
+  it('promises nothing for held documents when only they wait', () => {
+    for (const over of [{ relay: 'invalid' as const }, { relay: 'off' as const }, { keyRefused: true }]) {
+      expect(waitingNotice(counts(0, 2), waiting(over))).toMatchObject({ text: '2 dokumen ditahan dan perlu dicek.', show: 'held' })
+    }
   })
   it('then documents that wait longer than an hour', () => {
     expect(waitingNotice(counts(3, 2), waiting({ overdue: true, lateCount: 3 }))).toEqual({
