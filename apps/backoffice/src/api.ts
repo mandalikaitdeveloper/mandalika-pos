@@ -12,6 +12,8 @@ export const authStore: {
   userId: string | null
   onUnauthorized: (() => void) | null
   onTokens: ((d: AuthData) => void) | null
+  /** Hands the newest key of this user's session to the client. */
+  offerRefresh: (() => string | null) | null
 } = {
   access: null,
   refresh: null,
@@ -19,6 +21,7 @@ export const authStore: {
   userId: null,
   onUnauthorized: null,
   onTokens: null,
+  offerRefresh: null,
 }
 
 const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
@@ -27,7 +30,7 @@ const client = createClient({
   baseUrl,
   getToken: () => authStore.access,
   getOutletId: () => authStore.outletId,
-  getRefresh: () => authStore.refresh,
+  getRefresh: () => (authStore.offerRefresh ? authStore.offerRefresh() : authStore.refresh),
   onTokens: (d) => authStore.onTokens?.(d),
   onUnauthorized: () => authStore.onUnauthorized?.(),
 })
