@@ -1,9 +1,11 @@
 # Sourced helper (no side effects at source time): refuse to release anything that is
-# not a clean, pushed commit whose four CI gates all passed on that exact SHA (A34).
+# not a clean, pushed commit whose required CI gates all passed on that exact SHA (A34).
 # Usage: source scripts/lib/require-green-ci.sh && require_green_ci || exit 1
 # On success exports RELEASE_SHA. There is deliberately no bypass flag.
 
-REQUIRED_CI_WORKFLOWS="quality.yml backend.yml postgres.yml browser.yml"
+REQUIRED_CI_WORKFLOWS="quality.yml backend.yml postgres.yml browser.yml dependency-security.yml"
+# "quality, backend, ..." for the success messages: a caller may add a workflow of its own.
+_rgc_gate_names() { local n="${REQUIRED_CI_WORKFLOWS//.yml/}"; echo "${n// /, }"; }
 
 # --- seams (stubbed by require-green-ci.test.sh) --------------------------
 _rgc_tree_clean() { git diff --quiet && git diff --cached --quiet; }  # tracked files only
@@ -27,7 +29,7 @@ _rgc_run_state() {
     --json status,conclusion,url --jq '.[] | "\(.status)|\(if (.conclusion // "") == "" then "none" else .conclusion end)|\(.url)"'
 }
 
-# Require all four gates green on $1. Prints a refusal and returns 1 otherwise.
+# Require all the gates green on $1. Prints a refusal and returns 1 otherwise.
 _rgc_gates_green() {
   local sha="$1" wf state status conclusion url
   for wf in $REQUIRED_CI_WORKFLOWS; do
@@ -42,6 +44,9 @@ _rgc_gates_green() {
     IFS='|' read -r status conclusion url <<<"$state"
     if [ "$status" != completed ] || [ "$conclusion" != success ]; then
       echo "release refused: $wf on ${sha:0:7} is status=$status conclusion=${conclusion:-none} $url (retry when CI is green)" >&2
+      if [ "$wf" = dependency-security.yml ]; then
+        echo "  see docs/DEPENDENCY_SECURITY.md, \"When this check stops a release\"" >&2
+      fi
       return 1
     fi
   done
@@ -73,17 +78,17 @@ require_green_ci() {
 
   RELEASE_SHA="$sha"
   export RELEASE_SHA
-  echo "CI green on ${sha:0:7} ($branch): quality, backend, postgres, browser"
+  echo "CI green on ${sha:0:7} ($branch): $(_rgc_gate_names)"
 }
 
-# Same four gates for an explicit commit (e.g. the sha a deployed revision is labelled with);
+# Same gates for an explicit commit (e.g. the sha a deployed revision is labelled with);
 # no clean-tree/branch requirement. Does not set RELEASE_SHA.
 require_green_ci_for_sha() {
   local sha="${1:-}"
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "release refused: '$sha' is not a 40-char lowercase commit sha" >&2; return 1; }
   _rgc_have_gh || { echo "release refused: the GitHub CLI (gh) is required to verify CI" >&2; return 1; }
   _rgc_gates_green "$sha" || return 1
-  echo "CI green on ${sha:0:7}: quality, backend, postgres, browser"
+  echo "CI green on ${sha:0:7}: $(_rgc_gate_names)"
 }
 
 # The deploy branch is origin's GitHub default branch, and it must be one of these names
