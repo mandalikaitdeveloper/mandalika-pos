@@ -64,9 +64,11 @@ Treat the outlet scope as part of the data's identity. Cached lists are keyed by
 
 ## 6.5 Authentication
 
-- `src/auth.tsx` and `src/api.ts` share `authStore`. The access token lives only in memory. The refresh token is kept in browser storage under `mandalika.backoffice.refresh`. A silent refresh keeps the user signed in through the working day and also adopts the refreshed user, so a rights change applies without signing in again.
-- Sessions are day-bound. The key `mandalika.backoffice.loginDate` holds the sign-in day, and a refresh token from an earlier calendar day is not honoured. A new day means a new sign-in.
-- On a 401 the API client calls `onUnauthorized`, which clears the tokens and the cached lists.
+- `src/auth.tsx` and `src/api.ts` share `authStore`; the rules of the session are in `src/lib/session.ts`. The access token lives only in memory. The session is one record in browser storage, `mandalika.backoffice.session`, with the user id, the refresh token and the sign-in day. A copy stays in `mandalika.backoffice.refresh` and `mandalika.backoffice.loginDate` for tabs that still run the previous version. A silent refresh keeps the user signed in through the working day and also adopts the refreshed user, so a rights change applies without signing in again.
+- Tabs of one browser share the newest refresh token of the same user. A tab never takes over or removes the stored session of another user.
+- "Keluar" signs out every tab of that account (signal key `mandalika.backoffice.signedOut`, no token in it).
+- Sessions are day-bound. A silent refresh keeps the sign-in day, and a session from an earlier calendar day is ended on the server. A new day means a new sign-in.
+- Only a 401 for the stored refresh token ends a session. On a page load without an answer (no network, 429, 5xx) the session is kept, a waiting screen shows (`shell/ResumeScreen.tsx`) and the page tries again after 5, 10, 20 and then every 30 seconds.
 - "Ganti kata sandi" in the account menu opens `shell/ChangePasswordModal.tsx` (old password needed). The user's other sessions end and this one stays.
 - Private supplement (ask the SA): security notes on token storage.
 

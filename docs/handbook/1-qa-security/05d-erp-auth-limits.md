@@ -264,6 +264,18 @@ Expected: 404 or 403, never data.
 Expected: the wrong one shows "Kata sandi lama salah." and nothing changes. With the right one the first browser
 stays signed in, the second is signed out, the old password no longer works and the new one does.
 
+**QA-AUTH-14: Backoffice in two tabs**
+
+1. Sign in with a manager test account and open the Backoffice in a second tab. Work in the first tab for 35
+   minutes, then go back to the second one and open another screen.
+2. In the first tab choose "Keluar", then look at the second one.
+3. Sign in again. In the browser's developer tools block the server's address (the Backoffice page itself must
+   still load), reload the page, then remove the block.
+
+Expected: the second tab stays signed in and loads. After "Keluar" both tabs show the sign-in screen, without a
+reload. With the server blocked the reload does not sign out: "Belum tersambung ke server" shows, and the
+Backoffice opens by itself within 30 seconds after the block is removed.
+
 ### Negative and edge cases
 
 - Unknown JSON fields are refused with 400 only on the strict routes (sign-in, refresh, logout, users,
