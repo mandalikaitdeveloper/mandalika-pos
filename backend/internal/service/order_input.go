@@ -18,7 +18,7 @@ const maxSaleMoney = 999_999_999_999.99
 
 // maxSaleUnits bounds the quantities of all lines of one sale together: the sale path writes some
 // rows per unit. No real sale comes near it.
-const maxSaleUnits = 100_000
+const maxSaleUnits = 10_000
 
 var ErrSaleInput = apperr.New(apperr.Rejected, "Data penjualan belum dapat diproses; simpan catatan asli. Jika pembayaran sudah diterima, jangan tagih ulang")
 
