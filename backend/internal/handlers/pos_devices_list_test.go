@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func devRow(n int, outlet, version string, code int) read.POSDeviceRow {
 	seen := devNow.Add(-2 * time.Minute)
 	r := read.POSDeviceRow{
 		DeviceID: fmt.Sprintf("00000000-0000-4000-8000-%012d", n), OutletID: "00000000-0000-4000-8000-0000000000aa",
-		OutletName: outlet, Code: fmt.Sprintf("C%d", n), RegisteredAt: devNow.Add(-90 * 24 * time.Hour),
+		OutletName: outlet, OutletActive: true, Code: fmt.Sprintf("C%d", n), RegisteredAt: devNow.Add(-90 * 24 * time.Hour),
 		LastSeenAt: &seen, VersionSeenAt: &seen,
 	}
 	if version != "" {
@@ -164,6 +165,44 @@ func TestBuildPOSDeviceList(t *testing.T) {
 		}
 		if got := buildPOSDeviceList(nil, map[int]ota.Release{}, nil, nil, "", devNow); got.Summary.Releases == nil || got.Devices == nil {
 			t.Fatalf("empty list must serialize arrays, got %+v", got)
+		}
+	})
+
+	t.Run("attention_comes_first_and_changes_nothing_else", func(t *testing.T) {
+		long := devNow.Add(-40 * 24 * time.Hour)
+		opened := devNow.Add(-50 * 24 * time.Hour)
+		lost := devRow(9, "Zeta", "2.29.0", 14) // inactive and silent with a shift open: not counted any more
+		lost.LastSeenAt, lost.VersionSeenAt, lost.ShiftOpenedAt = &long, &long, &opened
+		holding := devRow(8, "Zeta", "2.29.0", 14)
+		count, oldest := 4, devNow.Add(-2*time.Hour)
+		holding.QueueCount, holding.QueueOldestAt, holding.QueueSeenAt = &count, &oldest, holding.LastSeenAt
+		rows := []read.POSDeviceRow{devRow(1, "Alfa", "2.28.0", 14), devRow(2, "Alfa", "2.29.0", 14), lost, holding}
+		l := buildPOSDeviceList(rows, devLatest(), nil, nil, "", devNow)
+		if got, want := fmt.Sprint(statuses(l)), "[C8:up_to_date C9:up_to_date C1:behind C2:up_to_date]"; got != want {
+			t.Fatalf("order = %s, want %s", got, want)
+		}
+		if s := l.Summary; s.ActiveCount != 3 || s.UpToDateCount != 2 {
+			t.Errorf("summary = %+v, want activeCount 3 upToDateCount 2", s)
+		}
+		raw, err := json.Marshal(l.Devices[:3])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		if d := out[0]; d["attention"] != "queue" || d["attentionCounted"] != true || d["queueCount"] != 4.0 ||
+			d["queueOldestAt"] != oldest.Format(time.RFC3339) {
+			t.Errorf("holding tablet = %v", d)
+		}
+		if d := out[1]; d["attention"] != "silent" || d["attentionCounted"] != nil {
+			t.Errorf("lost tablet = %v", d)
+		}
+		for _, key := range []string{"attention", "queueCount", "queueOldestAt"} {
+			if v, ok := out[2][key]; !ok || v != nil {
+				t.Errorf("a tablet with nothing to report: %s = %v (present %v), want null", key, v, ok)
+			}
 		}
 	})
 

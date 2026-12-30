@@ -47,7 +47,7 @@ func (t *deviceSeenThrottle) allow(key, version string, now time.Time) bool {
 	return true
 }
 
-// noteDeviceSeen records the tablet's last contact (and reported version) on its pos_devices row.
+// noteDeviceSeen records the tablet's last contact (and reported version and unsent data) on its pos_devices row.
 // It runs inline, before the response, because Cloud Run throttles CPU once the response is sent;
 // it never changes the poll's answer and never inserts a row.
 func (h *Handlers) noteDeviceSeen(r *http.Request, outletID string) {
@@ -60,18 +60,20 @@ func (h *Handlers) noteDeviceSeen(r *http.Request, outletID string) {
 		if h.Write == nil {
 			return
 		}
-		record = func(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool) error {
-			_, err := h.Write.TouchPOSDevice(ctx, deviceID, outletID, v, sent)
+		record = func(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool, q *ota.ReportedQueue) error {
+			_, err := h.Write.TouchPOSDevice(ctx, deviceID, outletID, v, sent, q)
 			return err
 		}
 	}
 	v, sent := ota.ReportedFromQuery(r.URL.Query())
-	if !h.seen.allow(id.String()+"|"+outletID, reportedKey(v), time.Now()) {
+	q := ota.QueueFromQuery(r.URL.Query())
+	// A queue that empties or grows old is written at once; a mere change of the count waits.
+	if !h.seen.allow(id.String()+"|"+outletID, reportedKey(v)+"|"+q.State(), time.Now()) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), deviceSeenTimeout)
 	defer cancel()
-	if err := record(ctx, id.String(), outletID, v, sent); err != nil {
+	if err := record(ctx, id.String(), outletID, v, sent, q); err != nil {
 		slog.Warn("pos_device_seen_failed", "err", err, "device", id.String(), "outlet", outletID)
 	}
 }
