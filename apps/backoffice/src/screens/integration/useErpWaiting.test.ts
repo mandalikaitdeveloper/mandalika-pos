@@ -1,9 +1,19 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { ErpOutboxList } from '@mandalika/api'
 
-vi.mock('../../api', () => ({ api: {} }))
+const m = vi.hoisted(() => ({ fetch: null as null | (() => Promise<unknown>), list: vi.fn() }))
 
-import { erpWaitingCounts } from './useErpWaiting'
+vi.mock('../../hooks/usePolledQuery', () => ({
+  usePolledQuery: (fetch: () => Promise<unknown>) => {
+    m.fetch = fetch
+    return { data: undefined, refetch: async () => {} }
+  },
+}))
+vi.mock('../../api', () => ({ api: { listErpOutbox: m.list } }))
+
+import { erpWaitingCounts, useErpWaiting } from './useErpWaiting'
 
 const list = (over: Partial<ErpOutboxList> = {}): ErpOutboxList => ({
   items: [], meta: { total: 0, page: 1, limit: 1 },
@@ -24,5 +34,18 @@ describe('erpWaitingCounts', () => {
     expect(erpWaitingCounts(list({ waiting: { overdue: true, keyRefused: false, relay: 'on' } })).late).toBe(0)
     expect(erpWaitingCounts(list({ waiting: undefined }))).toEqual({ dead: 3, held: 2, late: 0, keyRefused: false })
     expect(erpWaitingCounts(list({ counts: undefined, waiting: undefined }))).toEqual({ dead: 0, held: 0, late: 0, keyRefused: false })
+  })
+})
+
+describe('useErpWaiting', () => {
+  it('asks for one row of the failed documents, which carries the counts of every status', async () => {
+    m.list.mockResolvedValue(list())
+    function Probe() {
+      useErpWaiting(true)
+      return null
+    }
+    renderToStaticMarkup(createElement(Probe))
+    await expect(m.fetch!()).resolves.toEqual({ dead: 3, held: 2, late: 2, keyRefused: false })
+    expect(m.list).toHaveBeenCalledWith({ status: 'dead', page: 1, limit: 1 })
   })
 })

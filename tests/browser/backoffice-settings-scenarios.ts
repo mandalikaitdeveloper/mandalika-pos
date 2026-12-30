@@ -133,12 +133,13 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   if (process.env.A34C_RUN_DIR) {
     await warning.scrollIntoViewIfNeeded()
     await captureShot(page, 'tablet-perlu-dicek', ['bo-1024', 'bo-desktop'])
-    await page.getByRole('table', { name: 'Tablet POS' }).getByRole('button', { name: /Terminal AA/ }).click()
-    await panel.getByText('Data belum terkirim').scrollIntoViewIfNeeded()
-    await captureShot(page, 'tablet-detail-antrean', ['bo-1024', 'bo-desktop'])
-    await button('Tutup detail').click()
-    await panel.waitFor({ state: 'detached' })
   }
+  await page.getByRole('table', { name: 'Tablet POS' }).getByRole('button', { name: /Terminal AA/ }).click()
+  await panel.getByText('Data belum terkirim').scrollIntoViewIfNeeded()
+  check((await panel.innerText()).includes('jangan hapus aplikasinya'), 'the detail says what to do with a tablet that holds data')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'tablet-detail-antrean', ['bo-1024', 'bo-desktop'])
+  await button('Tutup detail').click()
+  await panel.waitFor({ state: 'detached' })
   await page.setViewportSize({ width: 390, height: 844 })
   await button('Status · Semua (2)').click()
   await button('Tertinggal (1)').click()
