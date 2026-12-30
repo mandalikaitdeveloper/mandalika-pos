@@ -1101,6 +1101,28 @@ func TestSaleMarksPostgres(t *testing.T) {
 		corrected(t, id)
 	})
 
+	// A promotion that became a bundle since: the gift with the grant keeps it, and the other one
+	// does not count against it.
+	t.Run("correction_after_a_promotion_became_a_bundle", func(t *testing.T) {
+		promo := bxgy(t, 100)
+		id := soldInShift(t, synced, grouped("bxgy", promo, line(plain, size, 50000, 1),
+			giftLine(gift, size, 0, 1, promo), giftLine(gift, size, 0, 1, promo))...)
+		bundle := newPromo(t, write.Promotion{Type: "bundle", BundleConfig: &write.BundleConfigInput{BundlePrice: 50000,
+			Slots: []write.BundleSlotInput{{ProductKeys: []string{plain}, Quantity: 1}, {ProductKeys: []string{gift}, Quantity: 1}}}})
+		exec(`UPDATE promotions p SET type=b.type, bundle_config=b.bundle_config, bxgy_config=NULL
+		        FROM promotions b WHERE p.id=$1 AND b.id=$2`, promo, bundle)
+		want := "-|gift_promo_mismatch|50000.00 1/0.00"
+		if got := marks(id) + " " + grants(id); got != want {
+			t.Fatalf("original = %s", got)
+		}
+		for n := 1; n <= 2; n++ {
+			id = voidSale(t, id, "replace")
+			if got := marks(id) + " " + grants(id); got != want {
+				t.Errorf("correction %d = %s, want %s", n, got, want)
+			}
+		}
+	})
+
 	// A gift that could not be confirmed is no paid unit of another promotion of the sale.
 	t.Run("correction_of_a_bundle_next_to_an_unproven_gift", func(t *testing.T) {
 		bundle := bundlePromo(t, duo, 2, 150000)
