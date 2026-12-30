@@ -65,6 +65,52 @@ func TestMarkRewardLines(t *testing.T) {
 	})
 }
 
+// A line that names its promotion belongs to that one, whatever group it is stored under.
+func TestMarkRewardLinesByName(t *testing.T) {
+	line := func(named string, price float64) OrderItem {
+		return OrderItem{ProductID: "X", VariantSize: "std", Quantity: 1, Price: price, Subtotal: price, storedPromo: named}
+	}
+	grant := []rewardGrantUnits{{PromotionID: "p1", ProductID: "X", VariantSize: "std", Units: 1}}
+	for name, c := range map[string]struct {
+		items  []OrderItem
+		groups []string
+		want   int // the line that takes the grant, -1 for none
+	}{
+		"stored under another promotion's group": {[]OrderItem{line("", 0), line("p1", 0)}, []string{"bxgy:p2:1", "bxgy:p2:1"}, 1},
+		"another promotion's line in this group": {[]OrderItem{line("p2", 0)}, []string{"bxgy:p1:1"}, -1},
+		"named before a cheaper line without a name": {[]OrderItem{line("", 100000), line("p1", 110000)},
+			[]string{"bundle:p1:1", "bundle:p1:1"}, 1},
+		"its own group before a cheaper line without one": {[]OrderItem{line("p1", 0), line("p1", 5000)},
+			[]string{"", "bxgy:p1:1"}, 1},
+	} {
+		got, unrecovered := markRewardLines(c.items, c.groups, grant)
+		taken := -1
+		for i := range got {
+			if got[i].IsReward && got[i].RewardPromotionID == "p1" {
+				taken = i
+			}
+		}
+		if taken != c.want || (len(unrecovered) == 0) != (c.want >= 0) {
+			t.Errorf("%s: line %d, unrecovered %v; want line %d", name, taken, unrecovered, c.want)
+		}
+	}
+}
+
+// Every line that named a promotion is a gift again, except of a promotion whose grant was lost.
+func TestRestoreGiftLines(t *testing.T) {
+	items := []OrderItem{{storedPromo: "p1", IsReward: true, RewardPromotionID: "p1"}, {storedPromo: "p1"},
+		{storedPromo: "lost"}, {}}
+	got := restoreGiftLines(items, []rewardGrantUnits{{PromotionID: "lost"}})
+	for i, want := range []struct{ gift, hadGrant bool }{{true, true}, {true, false}, {false, false}, {false, false}} {
+		if got[i].IsReward != want.gift || got[i].hadGrant != want.hadGrant {
+			t.Errorf("line %d: gift %v had a grant %v, want %v", i, got[i].IsReward, got[i].hadGrant, want)
+		}
+	}
+	if items[1].IsReward {
+		t.Error("the caller's slice was changed")
+	}
+}
+
 func TestBreakdownLabels(t *testing.T) {
 	raw := []byte(`[{"label":"Diskon Manual","kind":"fixed","value":2000,"amount":2000},
 	  {"label":"Promo 10","kind":"percentage","value":10,"amount":30000},

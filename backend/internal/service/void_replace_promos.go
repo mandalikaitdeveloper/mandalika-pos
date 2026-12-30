@@ -39,21 +39,24 @@ type rewardGrantUnits struct {
 
 // markRewardLines flags, in a copy of items, the lines that carried a reward grant (a BXGY free or
 // discounted unit, a bundle-freed unit) so the sale path re-validates and re-grants them. groups
-// is the stored refund_group per line. A grant's lines are the ones in that promotion's group
-// ("bxgy:<promo>:n" / "bundle:<promo>:n") for the same product and size: first the lines that name
-// the promotion, then the cheapest (the reward is priced below its paid anchors), until the grant's
-// units are covered exactly. A grant
-// that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
+// is the stored refund_group per line. A grant's lines are, for the same product and size, the ones
+// that name that promotion, under whatever group they are stored (promotions that share a paid line
+// share one), and the ones without a name in the promotion's group ("bxgy:<promo>:n" /
+// "bundle:<promo>:n"): first the lines that name it, those in its own group before the others, then
+// the cheapest (the reward is priced below its paid anchors), until the grant's units are covered
+// exactly. A grant that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
 // prices still count, but no grant row or reward group is written for them).
 func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUnits) ([]OrderItem, []rewardGrantUnits) {
 	out := append([]OrderItem(nil), items...)
 	var unrecovered []rewardGrantUnits
 	for _, g := range grants {
+		inGroup := func(i int) bool {
+			return strings.HasPrefix(groups[i], "bxgy:"+g.PromotionID+":") || strings.HasPrefix(groups[i], "bundle:"+g.PromotionID+":")
+		}
 		var cand []int
 		for i, it := range out {
-			grp := groups[i]
-			inGroup := strings.HasPrefix(grp, "bxgy:"+g.PromotionID+":") || strings.HasPrefix(grp, "bundle:"+g.PromotionID+":")
-			if inGroup && !it.IsReward && it.ProductID == g.ProductID && it.VariantSize == g.VariantSize {
+			mine := it.storedPromo == g.PromotionID || it.storedPromo == "" && inGroup(i)
+			if mine && !it.IsReward && it.ProductID == g.ProductID && it.VariantSize == g.VariantSize {
 				cand = append(cand, i)
 			}
 		}
@@ -61,6 +64,9 @@ func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUni
 			x, y := out[cand[a]], out[cand[b]]
 			if named := x.storedPromo == g.PromotionID; named != (y.storedPromo == g.PromotionID) {
 				return named
+			}
+			if own := inGroup(cand[a]); own != inGroup(cand[b]) {
+				return own
 			}
 			return x.Price < y.Price
 		})

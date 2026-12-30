@@ -1116,6 +1116,34 @@ func TestSaleMarksPostgres(t *testing.T) {
 		corrected(t, id)
 	})
 
+	// Promotions that share a paid line are stored under one refund group; a correction still finds
+	// the gift of each.
+	t.Run("correction_of_two_promotions_on_one_bottle", func(t *testing.T) {
+		for _, secondOff := range []bool{false, true} {
+			t.Run(fmt.Sprintf("second switched off %v", secondOff), func(t *testing.T) {
+				gives := func(pid string) string {
+					return newPromo(t, write.Promotion{Type: "buy_x_get_y", BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1,
+						BuyProductIDs: []string{plain}, GetProductIDs: []string{pid}, GetDiscountKind: "percentage", GetDiscountValue: 100}})
+				}
+				first, second := gives(gift), gives(duo)
+				exec(`UPDATE promotions SET combinable=true WHERE id IN ($1,$2)`, first, second)
+				items := []map[string]any{line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, first), giftLine(duo, size, 0, 1, second)}
+				wantStart := "-|-|50000.00 2/0.00"
+				if secondOff {
+					// The tablet sent everything under the second promotion's key.
+					exec(`UPDATE promotions SET is_active=false WHERE id=$1`, second)
+					items = grouped("bxgy", second, items...)
+					wantStart = "-|gift_promo_inactive|50000.00 1/0.00"
+				}
+				id := soldInShift(t, synced, items...)
+				if got := marks(id) + " " + grants(id); got != wantStart {
+					t.Fatalf("original = %s", got)
+				}
+				corrected(t, id)
+			})
+		}
+	})
+
 	// A spin prize without its bundles stays a prize.
 	t.Run("correction_of_an_unearned_spin_prize", func(t *testing.T) {
 		promo := spin(t)
