@@ -1,6 +1,8 @@
-import type { ErpOutboxItem, ErpRelayReport } from '@mandalika/api'
+import type { ErpOutboxCounts, ErpOutboxList, ErpOutboxItem, ErpRelayReport } from '@mandalika/api'
 import { formatCount } from '../../lib/countLabel'
 import { ERP_KIND, ERP_STATUS } from '../../lib/labels/erp'
+import { agoText } from '../settings/tabletPosView'
+import { fmtTime } from './fmtTime'
 
 export type ErpStatus = ErpOutboxItem['status']
 export type ErpKind = ErpOutboxItem['kind']
@@ -153,4 +155,52 @@ export function humanReason(i: Pick<ErpOutboxItem, 'status' | 'holdReason' | 'la
   if (http != null && http >= 400) return `ERP menolak dokumen (HTTP ${http})`
   if (i.lastError) return 'Gagal mengirim ke ERP'
   return null
+}
+
+type Waiting = NonNullable<ErpOutboxList['waiting']>
+
+/** Documents not at the ERP yet. */
+const waitingCount = (c: ErpOutboxCounts): number => c.pending + c.held + c.sending
+
+export interface WaitingNotice {
+  tone: 'error' | 'warning'
+  title: string
+  text: string
+  /** The list the button under the notice opens. */
+  show: 'pending' | 'held'
+}
+
+/** Why the documents that wait need a person; null when nothing waits, nothing is wrong or it is not known. */
+export function waitingNotice(counts: ErpOutboxCounts | undefined, waiting: Waiting | null | undefined): WaitingNotice | null {
+  const n = counts ? waitingCount(counts) : 0
+  if (!counts || !waiting || n === 0) return null
+  const sendsItself = `${formatCount(n)} dokumen menunggu. Dokumen terkirim sendiri setelah`
+  // Held rows are where to look when no pending one is late.
+  const heldOnly = !waiting.lateCount && counts.held > 0 && !waiting.keyRefused && waiting.relay === 'on'
+  const show = !heldOnly && (counts.pending > 0 || counts.held === 0) ? 'pending' : 'held'
+  if (waiting.relay === 'invalid') {
+    return { tone: 'error', title: 'Pengaturan ERP di server tidak valid', text: `${sendsItself} pengaturan diperbaiki.`, show }
+  }
+  if (waiting.relay === 'off') {
+    return { tone: 'warning', title: 'Pengiriman ke ERP dimatikan di server', text: `${sendsItself} pengiriman dinyalakan.`, show }
+  }
+  if (waiting.keyRefused) {
+    return { tone: 'error', title: 'ERP menolak kunci akses', text: `${sendsItself} kunci atau izinnya diperbaiki.`, show }
+  }
+  if (!waiting.overdue) return null
+  return {
+    tone: 'warning',
+    title: 'Dokumen ERP menunggu lebih dari 1 jam',
+    text: `${formatCount(n)} dokumen menunggu. Cek alasannya di daftar Menunggu dan Ditahan.`,
+    show,
+  }
+}
+
+/** The line above the table about the oldest waiting document; null without the server's waiting state. */
+export function waitingLine(counts: ErpOutboxCounts | undefined, waiting: Waiting | null | undefined, now: Date): string | null {
+  if (!counts || !waiting) return null
+  if (waiting.oldestAt) return `Dokumen tertua menunggu sejak ${fmtTime(waiting.oldestAt)} (${agoText(waiting.oldestAt, now)}).`
+  const n = waitingCount(counts)
+  // Documents that were delivered before have no age, but they do wait.
+  return n === 0 ? 'Tidak ada dokumen yang menunggu.' : `${formatCount(n)} dokumen yang dikirim ulang masih menunggu.`
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ALL_STATUSES, canRetry, emptyTitle, kindFilterOf, kindLabel, locationText, refText, relaySummary, retryConsequence,
   showsNextAttempt, statusFilterOf, STATUS_LABEL, STATUS_ORDER,
-  humanReason, statusTabs,
+  humanReason, statusTabs, waitingLine, waitingNotice,
 } from './erpOutboxFormat'
 
 const report = { disabled: false, claimed: 6, delivered: 3, replayed: 1, held: 2, retried: 1, dead: 4, released: 0 }
@@ -131,5 +131,62 @@ describe('statusTabs', () => {
   })
   it('shows plain status names until the counts arrive', () => {
     expect(statusTabs(undefined).map((t) => t.label)).toContain('Gagal')
+  })
+})
+
+describe('waiting documents', () => {
+  const counts = (pending: number, held = 0, sending = 0) => ({ pending, held, sending, delivered: 9, replayed: 0, dead: 2 })
+  const waiting = (over: Partial<NonNullable<Parameters<typeof waitingNotice>[1]>> = {}) =>
+    ({ overdue: false, keyRefused: false, lateCount: 0, relay: 'on' as const, ...over })
+  const all = { overdue: true, keyRefused: true, lateCount: 3 }
+
+  it('names invalid settings before everything else', () => {
+    expect(waitingNotice(counts(3), waiting({ ...all, relay: 'invalid' }))).toEqual({
+      tone: 'error', title: 'Pengaturan ERP di server tidak valid',
+      text: '3 dokumen menunggu. Dokumen terkirim sendiri setelah pengaturan diperbaiki.', show: 'pending',
+    })
+  })
+  it('then a relay that is switched off', () => {
+    expect(waitingNotice(counts(2, 1, 1), waiting({ ...all, relay: 'off' }))).toEqual({
+      tone: 'warning', title: 'Pengiriman ke ERP dimatikan di server',
+      text: '4 dokumen menunggu. Dokumen terkirim sendiri setelah pengiriman dinyalakan.', show: 'pending',
+    })
+  })
+  it('then a refused key', () => {
+    expect(waitingNotice(counts(3, 2), waiting(all))).toEqual({
+      tone: 'error', title: 'ERP menolak kunci akses',
+      text: '5 dokumen menunggu. Dokumen terkirim sendiri setelah kunci atau izinnya diperbaiki.', show: 'pending',
+    })
+  })
+  it('then documents that wait longer than an hour', () => {
+    expect(waitingNotice(counts(3, 2), waiting({ overdue: true, lateCount: 3 }))).toEqual({
+      tone: 'warning', title: 'Dokumen ERP menunggu lebih dari 1 jam',
+      text: '5 dokumen menunggu. Cek alasannya di daftar Menunggu dan Ditahan.', show: 'pending',
+    })
+  })
+  it('points at the held documents when nothing else is late', () => {
+    expect(waitingNotice(counts(1, 2), waiting({ overdue: true }))?.show).toBe('held')
+    expect(waitingNotice(counts(0, 2), waiting({ overdue: true }))?.show).toBe('held')
+    expect(waitingNotice(counts(1, 2), waiting({ overdue: true, lateCount: undefined }))?.show).toBe('held')
+    expect(waitingNotice(counts(1, 2), waiting({ keyRefused: true }))?.show).toBe('pending')
+    expect(waitingNotice(counts(1, 2), waiting({ relay: 'off' }))?.show).toBe('pending')
+    expect(waitingNotice(counts(0, 0, 1), waiting({ overdue: true }))?.show).toBe('pending')
+  })
+  it('says nothing without a reason, without documents or without an answer', () => {
+    expect(waitingNotice(counts(3, 2), waiting())).toBeNull()
+    expect(waitingNotice(counts(0), waiting(all))).toBeNull()
+    expect(waitingNotice(counts(3), null)).toBeNull()
+    expect(waitingNotice(counts(3), undefined)).toBeNull()
+    expect(waitingNotice(undefined, waiting(all))).toBeNull()
+  })
+  it('writes one line about the oldest waiting document', () => {
+    const now = new Date('2026-05-10T08:00:00Z')
+    const oldestAt = '2026-05-10T05:00:00Z'
+    expect(waitingLine(counts(1), waiting({ oldestAt }), now)).toMatch(/^Dokumen tertua menunggu sejak .+ \(3 jam lalu\)\.$/)
+    expect(waitingLine(counts(0), waiting({ oldestAt: null }), now)).toBe('Tidak ada dokumen yang menunggu.')
+    // Only documents that were delivered before and are sent again: they have no age, but they do wait.
+    expect(waitingLine(counts(2), waiting({ oldestAt: null }), now)).toBe('2 dokumen yang dikirim ulang masih menunggu.')
+    expect(waitingLine(counts(2), null, now)).toBeNull()
+    expect(waitingLine(undefined, waiting(), now)).toBeNull()
   })
 })

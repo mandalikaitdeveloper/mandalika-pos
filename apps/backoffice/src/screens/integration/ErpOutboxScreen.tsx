@@ -20,11 +20,11 @@ import { Tabs } from '../../ui/Tabs'
 import { StatusBadge } from '../../ui/StatusBadge'
 import {
   ALL_STATUSES, KIND_LABEL, KIND_ORDER, STATUS_LABEL, STATUS_ORDER, emptyTitle, humanReason, kindFilterOf, kindLabel, locationText,
-  refText, relaySummary, statusFilterOf, statusTabs, type RelaySummary,
+  refText, relaySummary, statusFilterOf, statusTabs, waitingLine, waitingNotice, type RelaySummary,
 } from './erpOutboxFormat'
 import { ErpOutboxDetail } from './ErpOutboxDetail'
 import { fmtTime } from './fmtTime'
-import { ERP_OUTBOX_CHANGED } from './useErpDeadCount'
+import { ERP_OUTBOX_CHANGED } from './useErpWaiting'
 import './erpOutbox.css'
 
 const notifyBadge = () => window.dispatchEvent(new Event(ERP_OUTBOX_CHANGED))
@@ -148,6 +148,10 @@ export default function ErpOutboxScreen() {
   // Kept across page / size changes. The status-tab counts ignore every filter; the list total follows status and Jenis.
   const counts = useLastKnown(q.data?.counts, '', q.data)
   const shownTotal = useLastKnown(q.data ? total : undefined, `${status ?? ''}|${kind}`, q.data)
+  // null = the answer came without it (an older server); kept like the counts so the strip does not jump.
+  const waiting = useLastKnown(q.data ? (q.data.waiting ?? null) : undefined, '', q.data)
+  const notice = waitingNotice(counts, waiting)
+  const oldestLine = waitingLine(counts, waiting, new Date())
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   // Ignore the previous page still visible on the render before the new request starts.
@@ -198,6 +202,15 @@ export default function ErpOutboxScreen() {
             onChange={changeStatus} tabs={tabs} />
         }
       />
+      {/* role="note": the 12 second refresh must not read it out again. */}
+      {notice && (
+        <MessageStrip tone={notice.tone} role="note" title={notice.title}>
+          <p>{notice.text}</p>
+          <Button variant="secondary" size="sm" className="mt-2" onClick={() => changeStatus(notice.show)}>
+            {notice.show === 'pending' ? 'Lihat yang menunggu' : 'Lihat yang ditahan'}
+          </Button>
+        </MessageStrip>
+      )}
       {relay.result && <RelayResult summary={relay.result} />}
       <div role="search" aria-label="Filter dokumen" className="erp-filters">
         <div className="erp-status-picker">
@@ -218,6 +231,7 @@ export default function ErpOutboxScreen() {
       </div>
       {kind && <MessageStrip tone="info">Jumlah per status mencakup semua jenis dokumen. Tabel menampilkan jenis yang Anda pilih.</MessageStrip>}
       {showLegend && <StatusLegend />}
+      {oldestLine && <p className="text-sm text-ink-700">{oldestLine}</p>}
       <DataTable
         caption="Dokumen ke ERP"
         title={status ? `Dokumen ${STATUS_LABEL[status].toLowerCase()}` : 'Semua dokumen'}
