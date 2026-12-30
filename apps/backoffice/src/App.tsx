@@ -8,13 +8,14 @@ import { useRoute } from './lib/router/useRoute'
 import { ChangePasswordModal } from './shell/ChangePasswordModal'
 import { Header } from './shell/Header'
 import { LoginScreen } from './shell/LoginScreen'
+import { ResumeScreen } from './shell/ResumeScreen'
 import { AccessDenied, LoadingFill, ScreenHost } from './shell/ScreenHost'
 import { Sidebar } from './shell/Sidebar'
 import { NavBadgeContext, useNavBadges } from './shell/navBadges'
 import { useScrollRestore } from './shell/useScrollRestore'
 
 export default function App() {
-  const { user, ready, logout } = useAuth()
+  const { user, ready, waiting, retry, logout } = useAuth()
   const { outletId, outletsReady } = useOutlet()
   const loc = useRoute()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -70,6 +71,7 @@ export default function App() {
   // main is the scroll box: a new place starts at the top, Back/Forward restores where the entry was.
   useScrollRestore(mainRef)
 
+  if (waiting) return <ResumeScreen onRetry={retry} onLogout={logout} />
   if (!ready) return <div className="flex min-h-screen items-center justify-center bg-paper-0 text-ink-500">Memuat…</div>
   if (!user) return <LoginScreen />
 
