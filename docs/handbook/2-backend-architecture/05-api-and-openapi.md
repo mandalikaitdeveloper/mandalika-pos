@@ -83,6 +83,8 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
   guard keep generated types safe.
 - **Idempotency.** Writes that can be retried take an `Idempotency-Key` header (allowed by CORS) or, in sync items,
   an `idempotencyKey` field.
+  The Backoffice makes one key per opened form and sends it again on a retry; points corrections and raw material
+  receipts work this way too.
 - **Outlet.** `X-Outlet-Id` names the active outlet; `?outletId=` narrows a read (chapter 3.3).
 - **Public routes are few and rate limited.** Do not add a public route without the System Analyst's review.
 
