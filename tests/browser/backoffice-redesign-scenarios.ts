@@ -521,7 +521,8 @@ export const staleRefundFlow = async (page: ScenarioPage) => {
   failGet = false
   await page.getByRole('button', { name: 'Coba lagi' }).click()
   await page.getByRole('button', { name: 'Coba lagi' }).waitFor({ state: 'detached' })
-  check(await page.getByRole('button', { name: 'Lanjut', exact: true }).isEnabled(), 'Lanjut works again after the order loaded')
+  // "Coba lagi" is gone as soon as the loading starts; Lanjut works once the order has arrived.
+  await page.getByRole('button', { name: 'Lanjut', exact: true, disabled: false }).waitFor()
   results.push({ step: 'blocked-until-loaded' })
 
   // 3) The save times out after the server stored it: the order is loaded again before another try, and the text is true.
