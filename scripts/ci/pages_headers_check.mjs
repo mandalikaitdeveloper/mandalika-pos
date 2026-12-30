@@ -52,7 +52,9 @@ export function checkPagesBuild(root, env = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const problems = checkPagesBuild(fileURLToPath(new URL('../..', import.meta.url)), process.env)
+  // Another folder than the repository can be named, for the test of the exit code.
+  const root = process.argv[2] ?? fileURLToPath(new URL('../..', import.meta.url))
+  const problems = checkPagesBuild(root, process.env)
   for (const problem of problems) console.error(`pages headers check: ${problem}`)
   if (problems.length) process.exit(1)
   console.log('pages headers check: ok')
