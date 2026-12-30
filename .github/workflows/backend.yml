@@ -2,11 +2,11 @@ name: backend
 
 on:
   workflow_call:
-  # Every gate/main push needs this baseline on the same SHA as the other gates.
+  # Push runs on main, staging and gate/<name>: the release scripts read PUSH runs.
+  # Pull requests run without path filters, so that every change reports a result, documents too.
   push:
     branches: [main, staging, 'gate/**']
   pull_request:
-    paths: ['backend/**', '.github/workflows/backend.yml']
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  backend:
     # Trusted runs (push on main/gate/**, workflow_call) use CI_RUNS_ON. Untrusted PR code uses CI_RUNS_ON_PR,
     # which defaults to GitHub-hosted and must never name the trusted pool (see scripts/ci/README.md).
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON(vars.CI_RUNS_ON_PR || '"ubuntu-latest"') || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
@@ -27,10 +27,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.12'
           check-latest: false

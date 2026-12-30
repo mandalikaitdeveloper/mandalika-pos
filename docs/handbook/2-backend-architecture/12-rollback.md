@@ -33,7 +33,7 @@ gcloud run services update-traffic mandalika-pos --region asia-southeast2 --proj
   --to-revisions <previous-revision>=100
 ```
 
-For staging use the service `mandalika-pos-staging`. Then smoke `/readyz`, `/livez` and one authenticated call.
+This command does not ask for CI results. For staging use the service `mandalika-pos-staging`. Then smoke `/readyz`, `/livez` and one authenticated call.
 
 ### Before rolling back: the Redis check
 

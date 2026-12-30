@@ -1,13 +1,11 @@
 name: Mandatory PostgreSQL integration
 
 on:
-  # Push only on the branches that matter: PR pushes are covered by pull_request (no double runs).
-  # require-green-ci.sh and the merge gates read PUSH runs, so main and gate/<name> keep them.
-  # Docs-only PRs skip (no branch protection exists to require these checks); push runs never skip.
+  # Push runs on main, staging and gate/<name>: the release scripts read PUSH runs.
+  # Pull requests run without path filters, so that every change reports a result, documents too.
   push:
     branches: [main, staging, 'gate/**']
   pull_request:
-    paths-ignore: ['**/*.md']
   workflow_call:
 
 permissions:
@@ -26,15 +24,15 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON(vars.CI_RUNS_ON_PR || '"ubuntu-latest"') || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 120  # includes time queued on the host-wide fixture lock
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.12'
           check-latest: false
           cache-dependency-path: backend/go.sum
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - run: go mod download
@@ -48,9 +46,9 @@ jobs:
           # GitHub-hosted: sudo is passwordless. Self-hosted runners have no sudo; scripts/ci/runner-provision.sh
           # sets the same reservation at boot, so a refused sudo is fine there.
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-            sudo sysctl -w net.ipv4.ip_local_reserved_ports=26439-26483
+            sudo sysctl -w net.ipv4.ip_local_reserved_ports=26439-26599
           else
-            grep -q 26439-26483 /proc/sys/net/ipv4/ip_local_reserved_ports
+            grep -q 26439-26599 /proc/sys/net/ipv4/ip_local_reserved_ports
           fi
       - name: Backup and restore scripts on a throwaway PostgreSQL 18.3
         # The same pinned image as the fixtures below, without network. The tests make their own server inside it.
@@ -62,14 +60,14 @@ jobs:
               --user postgres --mount "type=bind,source=$PWD,target=/repo,readonly" --workdir /repo "$image" \
               timeout -k 15 600 bash "scripts/db-$script.test.sh"
           done
-      - name: Forty-five mandatory fresh PostgreSQL 18.3 fixtures (race enabled)
-        # Fixture ports 26439-26483 are host-global and the gate is CPU-heavy: one host-wide flock serialises it with the other
+      - name: Mandatory fresh PostgreSQL 18.3 fixtures (race enabled)
+        # Fixture ports 26439-26599 are host-global and the gate is CPU-heavy: one host-wide flock serialises it with the other
         # heavy gates across every runner process on the self-hosted VM (both repos). No contention on GitHub-hosted runners.
         # Under the lock, first remove fixture containers left by a hard-killed earlier run.
         run: flock /tmp/mandalika-ci-heavy.lock sh -c 'docker ps -aq --filter label=mandalika-ci | xargs -r docker rm -f; python3 scripts/ci/postgres_gate.py --output artifacts/postgres/result.json'
       - name: Sanitized fixture lifecycle and test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: postgres-gate-${{ github.sha }}
           path: artifacts/postgres/

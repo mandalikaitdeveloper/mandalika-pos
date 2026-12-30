@@ -32,8 +32,8 @@ is supported without comparing unrelated changes to HEAD. `quality` runs the sam
 checks after installation; `quality:ci` is the canonical fresh-checkout entry point.
 
 `.github/workflows/quality.yml` runs on PRs/pushes and is reused by Android release.
-Signing waits for quality, backend, PostgreSQL and browser gates at the same
-caller SHA; no signing secrets are forwarded to these jobs. React Doctor remains separate and advisory. This baseline does not run
+Signing waits for the quality, backend, PostgreSQL, browser and dependency-security
+gates at the same caller SHA; no signing secrets are forwarded to these jobs. React Doctor remains separate and advisory. This baseline does not run
 opt-in PostgreSQL or browser scenarios, qualify native/OTA artifacts, configure
 branch protection or close the wider production-release gates. See the canonical
 A34 tracker entry for remaining work.

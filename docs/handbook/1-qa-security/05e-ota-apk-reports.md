@@ -21,9 +21,9 @@ APK on a test tablet (neither was done as of 2026-12-21).
   release" (fails safe). An update is offered only when the bundle is strictly newer than the device version;
   a bundle running inside the APK ("builtin") counts as older than any release.
 - **Release gate:** the script refuses unless the tree is clean, HEAD is pushed, the latest push runs of the
-  four required workflows (quality, backend, postgres, browser) are green on that exact commit, and the commit
-  is on the target's branch (`staging` for staging, `main` for production). It refuses to republish the
-  version that the server would refuse (used before, or not higher than the releases of that versionCode). Staging uses the staging server, bucket `gs://mandalika-pos-ota-staging`, app id
+  five required workflows (quality, backend, postgres, browser, dependency-security) are green on that exact
+  commit, and the commit is on the target's branch (`staging` for staging, `main` for production). It refuses
+  to republish the version that the server would refuse (used before, or not higher than the releases of that versionCode). Staging uses the staging server, bucket `gs://mandalika-pos-ota-staging`, app id
   `com.mandalika.pos.staging` and builds with the staging variables. Production refuses a server address that
   looks like staging.
 - **Who publishes:** admins only (publish, release list, open, withdraw, pilot outlet). The server takes a file

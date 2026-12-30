@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Promote a tagged Cloud Run revision (from scripts/deploy-backend.sh) to 100% traffic,
-# but only if its commit-sha label names a commit whose four CI gates are green and its
+# but only if its commit-sha label names a commit whose required CI gates are green and its
 # /readyz answers 200.
 #
 # Usage: scripts/promote-backend.sh <tag> [--target production|staging]
