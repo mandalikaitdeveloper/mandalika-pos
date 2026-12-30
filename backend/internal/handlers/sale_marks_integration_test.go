@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -561,6 +562,36 @@ func TestSaleMarksPostgres(t *testing.T) {
 			if msg, _ := out["error"].(string); code != http.StatusBadRequest || !strings.HasPrefix(msg, "Data penjualan tidak valid") {
 				t.Errorf("%s: %d %s", name, code, raw)
 			}
+		}
+		if got := counts(); got != before {
+			t.Errorf("after the refused sales = %s, was %s", got, before)
+		}
+	})
+
+	// The units of one sale are bounded: more is wrong data on both routes and leaves nothing.
+	t.Run("more_units_than_a_sale_holds", func(t *testing.T) {
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "SM units", Type: "spin_wheel", IsActive: true,
+			SpinWheelConfig: &write.SpinWheelConfigInput{BundlesPerSpin: 2, Prizes: []write.SpinWheelPrizeInput{{ProductID: gift, VariantSize: size}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prize := line(gift, size, 0, math.MaxInt32)
+		prize["isReward"], prize["rewardPromotionId"] = true, promo
+		counts := func() string {
+			return fmt.Sprintf("%s %d", str(`SELECT (SELECT count(*) FROM orders)::text||'/'||(SELECT count(*) FROM promo_reward_grants)::text`), stock(gift, size))
+		}
+		before := counts()
+		p := sale(line(plain, size, 50000, 1), prize)
+		code, out, raw := call("/orders", "sm-"+newID(), p)
+		if msg, _ := out["error"].(string); code < 400 || code >= 500 || !strings.HasPrefix(msg, "Data penjualan") {
+			t.Errorf("direct: %d %s", code, raw)
+		}
+		code, out, raw = call("/sync/batch", "", map[string]any{"items": []any{batchItem(p)}})
+		if code != http.StatusOK {
+			t.Fatalf("batch %d %s", code, raw)
+		}
+		if res := out["data"].(map[string]any)["results"].([]any)[0].(map[string]any); res["code"] != "rejected" || res["retryable"] != false {
+			t.Errorf("sync result = %v", res)
 		}
 		if got := counts(); got != before {
 			t.Errorf("after the refused sales = %s, was %s", got, before)

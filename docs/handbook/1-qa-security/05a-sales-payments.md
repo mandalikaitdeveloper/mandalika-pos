@@ -213,6 +213,9 @@ Expected: the page shows the receipt (no script on the page) and accepts one rat
 1. Through the API, post an order with: a negative quantity, quantity 0, a price field that differs from the
    catalog price, a non-existent product, a very large quantity, an unknown JSON field, an empty cart.
 
+The units of all lines of one sale together may not exceed 100,000; more is wrong data on both routes, and a
+tablet's sale goes to "Tinjauan Sinkron".
+
 Expected: a bad quantity, unknown product or empty cart is refused with 400 or 422 and no order or stock
 movement is written. An unknown JSON field is ignored, not refused: `POST /orders` decodes its body loosely
 (`decodeWrite` in `backend/internal/handlers/writes.go`), so check only that it changes nothing. A differing
