@@ -288,13 +288,13 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				r.Put("/price-groups/{id}", h.RenamePriceGroup)
 				r.Delete("/price-groups/{id}", h.DeletePriceGroup)
 			})
+			// An upload permit writes nothing. The handler checks the permission of the page that saves the
+			// picture, per folder (uploads.PermissionFor).
+			r.Post("/uploads/sign", h.SignUpload)
 			r.Group(func(r chi.Router) {
 				// Per-outlet price/availability: a covered-only manager works within their own outlets
 				// (the handlers filter and refuse by coverage).
 				r.Use(mw.RequirePermission("manage_products"))
-				// Signing an upload writes nothing (the image URL is saved through a gated route); outlet,
-				// warehouse and settings photos use it too, so it is not limited to catalogue-wide callers.
-				r.Post("/uploads/sign", h.SignUpload)
 				r.Get("/products/{id}/outlet-config", h.GetProductOutletConfig)
 				r.Put("/products/{id}/outlet-config", h.PutProductOutletConfig)
 			})

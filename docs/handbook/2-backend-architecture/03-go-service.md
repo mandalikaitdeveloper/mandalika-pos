@@ -101,6 +101,7 @@ Figure 1: the order of the middleware chain and the route groups behind it.
   one. A stale token gets a refreshable 401 (`token revoked`), never a 403. If the rights version cannot be read, the
   answer is 503 with `Retry-After: 2`, never a 401. Roles are `admin`, `manager` and `cashier`. The admin role
   bypasses every `RequirePermission` check. Permission checks read the token's claims, not the database.
+  `/uploads/sign` has no `RequirePermission` on its route: the handler checks the permission per folder.
 - **Active outlet.** The `X-Outlet-Id` header names the active outlet. A cashier or single-outlet manager may only
   name a covered outlet (else 403). An admin or "Semua Outlet" manager (all-outlets coverage) has no default outlet:
   with no header the request is the combined view, and the header must be a UUID if sent.

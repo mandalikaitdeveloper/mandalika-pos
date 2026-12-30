@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import type { Outlet, Warehouse } from '@mandalika/api'
 import { Upload } from 'lucide-react'
 import { DEFAULT_TIMEZONE, OUTLET_TIMEZONES, type OutletTimezone } from '../../lib/businessDay'
-import { uploadImage, getThumbnailUrl } from '../../lib/uploadImage'
+import { IMAGE_ACCEPT, IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage, getThumbnailUrl } from '../../lib/uploadImage'
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges'
 import { ConfirmDialog, useConfirm } from '../../ui/ConfirmDialog'
 import { useToast } from '../../ui/Toast'
@@ -64,6 +64,11 @@ export function LocationEditor(props: Props) {
   const onLogoFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file || busy || pending.current) return
+    if (!isUploadableImage(file)) {
+      setError(IMAGE_FILE_MESSAGE)
+      e.target.value = ''
+      return
+    }
     pending.current = true
     setTask('logo')
     setError(null)
@@ -162,13 +167,13 @@ export function LocationEditor(props: Props) {
             <div>
               <div className="flex flex-wrap items-center gap-3">
                 {form.logoUrl && <img src={getThumbnailUrl(form.logoUrl, 64)} alt={'Logo ' + kind} className="size-14 object-contain" />}
-                <input ref={fileInput} type="file" accept="image/*" aria-label={'Unggah logo ' + kind} className="hidden" onChange={onLogoFile} />
+                <input ref={fileInput} type="file" accept={IMAGE_ACCEPT} aria-label={'Unggah logo ' + kind} className="hidden" onChange={onLogoFile} />
                 <Button variant="secondary" icon={<Upload size={16} />} loading={task === 'logo'} onClick={() => fileInput.current?.click()}>
                   {form.logoUrl ? 'Ganti logo' : 'Unggah logo'}
                 </Button>
                 {form.logoUrl && <Button variant="ghost" onClick={() => setForm({ ...form, logoUrl: undefined })}>Hapus logo</Button>}
               </div>
-              <p className="mt-2 text-ink-700">Kosongkan untuk menggunakan logo merek.</p>
+              <p className="mt-2 text-ink-700">JPG, PNG, atau WebP, maksimal 5 MB. Kosongkan untuk menggunakan logo merek.</p>
             </div>
           </section>
           {outlet && <OutletGiveawaySection outletId={outlet.id} draft={gift} setDraft={setGift}

@@ -8,7 +8,7 @@ import {
   MIN_SAFETY_DAYS, MAX_SAFETY_DAYS,
 } from '../../lib/inputRules'
 import { ROLE } from '../../lib/labels/role'
-import { getThumbnailUrl } from '../../lib/uploadImage'
+import { IMAGE_ACCEPT, getThumbnailUrl } from '../../lib/uploadImage'
 import { Button } from '../../ui/Button'
 import { Input, Textarea } from '../../ui/Field'
 import { Switch } from '../../ui/Switch'
@@ -151,7 +151,7 @@ function ShippingDocuments({ s, setS, changed, logoUploading, onLogoFile }: Pick
         <div className="ops-brand">
           <h3>Logo</h3>
           <div className="ops-logo">
-            <input type="file" accept="image/*" ref={fileRef} aria-label="Unggah logo" hidden disabled={logoUploading}
+            <input type="file" accept={IMAGE_ACCEPT} ref={fileRef} aria-label="Unggah logo" hidden disabled={logoUploading}
               onChange={e => {
                 const file = e.currentTarget.files?.[0]
                 e.currentTarget.value = ''
@@ -162,7 +162,7 @@ function ShippingDocuments({ s, setS, changed, logoUploading, onLogoFile }: Pick
             </Button>
             {doc.logoUrl && <Button icon={<Trash2 size={16} />} variant="ghost" disabled={logoUploading} onClick={() => setDoc('logoUrl', '')}>Hapus logo</Button>}
           </div>
-          <p>Gunakan gambar persegi, maksimal 5 MB.</p>
+          <p>Gunakan gambar persegi JPG, PNG, atau WebP, maksimal 5 MB.</p>
           <h3>Pratinjau kepala dokumen</h3>
           <div className="ops-letterhead">
             {doc.logoUrl && <img width="56" height="56" src={getThumbnailUrl(doc.logoUrl, 160, 160)} alt="Logo" />}

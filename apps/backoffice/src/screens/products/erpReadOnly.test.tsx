@@ -86,7 +86,7 @@ describe('ProductsTable ERP badge and delete', () => {
 function formModal(form: Form) {
   const categories: Category[] = [{ id: 'c', name: 'Floral' }]
   return renderToStaticMarkup(
-    <ProductFormSlideOver onClose={noop} editing load="ready" loadError={null} dirty={false} busy={false} err={null} errors={[]} onSave={noop} form={form} setForm={noop}
+    <ProductFormSlideOver onClose={noop} editing load="ready" loadError={null} dirty={false} busy={false} err={null} imageErr={null} errors={[]} onSave={noop} form={form} setForm={noop}
       categories={categories} uploading={false} onImage={noop} removeImage={noop} makeMainImage={noop}
       recipesEnabled={false} recipeVariantIds={new Set()} onUpdVariant={noop} onAddVariant={noop} onRemoveVariant={noop}
       setRecipeFor={noop} ocfgLoading={false} ocfgOutlets={[]} ocGet={() => ({ price: null, available: true })} ocSet={noop}
@@ -149,6 +149,8 @@ describe('OutletFormModal for an ERP-linked outlet', () => {
     expect(html).not.toContain('Kode ERP')
     expect(html).not.toContain('Dikelola ERP')
     expect(isDisabled((html.match(/<textarea[^>]*>/) ?? [''])[0])).toBe(false)
+    const picker = (html.match(/<input[^>]*>/g) ?? []).find((t) => t.includes('type="file"')) ?? ''
+    expect(picker).toContain('accept="image/png,image/jpeg,image/webp"')
   })
 })
 

@@ -20,10 +20,10 @@ const NOTE = 'Katalog hanya bisa diubah oleh admin atau Manajer Semua Outlet.'
 const isDisabled = (tag: string) => /\sdisabled(=|\s|>)/.test(tag)
 const tagsOf = (html: string, name: string) => html.match(new RegExp(`<${name}[^>]*>`, 'g')) ?? []
 
-function editor(catalogueLocked: boolean) {
+function editor(catalogueLocked: boolean, imageErr: string | null = null) {
   const categories: Category[] = [{ id: 'c', name: 'Floral' }]
   return renderToStaticMarkup(
-    <ProductFormSlideOver catalogueLocked={catalogueLocked} onClose={noop} editing load="ready" loadError={null} dirty={false} busy={false} err={null} errors={[]} onSave={noop}
+    <ProductFormSlideOver catalogueLocked={catalogueLocked} onClose={noop} editing load="ready" loadError={null} dirty={false} busy={false} err={null} imageErr={imageErr} errors={[]} onSave={noop}
       form={form} setForm={noop} categories={categories} uploading={false} onImage={noop} removeImage={noop} makeMainImage={noop}
       recipesEnabled={false} recipeVariantIds={new Set()} onUpdVariant={noop} onAddVariant={noop} onRemoveVariant={noop}
       setRecipeFor={noop} ocfgLoading={false} ocfgOutlets={[{ id: 'o1', name: 'BSD' }]} ocGet={() => ({ price: null, available: true })} ocSet={noop}
@@ -84,6 +84,21 @@ describe('ProductFormSlideOver with an unlocked catalogue', () => {
     expect(html).toContain('Hapus foto')
     expect(html).toContain('Unggah foto produk')
     expect(html).toContain('Tambah varian')
+  })
+
+  it('offers only the picture formats that can be uploaded', () => {
+    const picker = tagsOf(html, 'input').find((t) => t.includes('aria-label="Unggah foto produk"')) ?? ''
+    expect(picker).toContain('accept="image/png,image/jpeg,image/webp"')
+  })
+
+  it('names the formats and the size at the photos, and shows a refused file in their place', () => {
+    const hint = 'JPG, PNG, atau WebP, maksimal 5 MB per foto.'
+    expect(html).toContain(hint)
+    const refused = editor(false, 'Berkas ditolak.')
+    expect(refused).not.toContain(hint)
+    // Right under the photo button, above the rest of the form.
+    expect(refused.indexOf('<span role="alert">Berkas ditolak.</span>')).toBeGreaterThan(refused.indexOf('Unggah foto produk'))
+    expect(refused.indexOf('Berkas ditolak.')).toBeLessThan(refused.indexOf('value="Melati"'))
   })
 })
 

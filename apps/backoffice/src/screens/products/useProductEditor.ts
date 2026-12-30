@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ApiError, type Product, type ProductInput, type ProductVariant } from '@mandalika/api'
 import { SINGLE_UNIT_SIZE } from '@mandalika/types'
 import { api } from '../../api'
-import { uploadImage } from '../../lib/uploadImage'
+import { IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage } from '../../lib/uploadImage'
 import { EMPTY, EMPTY_OC, EMPTY_VARIANT, MAX_IMAGES, ocKey } from './types'
 import type { Form, OcRow, OcfgOutlet } from './types'
 import { productFormErrors } from './validateForm'
@@ -46,6 +46,8 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   const [baseline, setBaseline] = useState<string | null>(() => (productId ? null : signatureOf(newForm(), {})))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // A refused or failed photo, shown at the photo button and not at the end of the form.
+  const [imageErr, setImageErr] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [uploading, setUploading] = useState(false)
   // Per-outlet price/availability for the product being edited, keyed `${outletId}|${variantSize}`.
@@ -131,6 +133,13 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
     const input = e.target
     const files = Array.from(input.files ?? [])
     if (files.length === 0) return
+    setImageErr(null)
+    // All or nothing: one wrong file and none is uploaded.
+    if (!files.every(isUploadableImage)) {
+      setImageErr(IMAGE_FILE_MESSAGE)
+      input.value = ''
+      return
+    }
     setUploading(true)
     try {
       for (const file of files) {
@@ -139,7 +148,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
         setForm((f) => (f.images.length >= MAX_IMAGES ? f : { ...f, images: [...f.images, url] }))
       }
     } catch {
-      setErr('Gagal upload gambar.')
+      setImageErr('Gagal upload gambar.')
     } finally {
       setUploading(false)
       input.value = ''
@@ -180,6 +189,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   const save = async () => {
     setSubmitted(true)
     setErr(null)
+    setImageErr(null)
     if (!catalogueLocked && errors.length > 0) {
       document.getElementById(errors[0].fieldId)?.focus()
       return
@@ -219,7 +229,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   }
 
   return {
-    form, setForm, load, loadError, dirty, busy, err, shownErrors, uploading,
+    form, setForm, load, loadError, dirty, busy, err, imageErr, shownErrors, uploading,
     onImage, removeImage, makeMainImage, save,
     addVariant, removeVariant, updVariant,
     recipeVariantIds, refreshRecipeIds,

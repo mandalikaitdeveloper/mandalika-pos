@@ -22,7 +22,7 @@ const policy = (api) =>
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: https://res.cloudinary.com https://mandalikaperfume.co.id; font-src 'self'; " +
   `connect-src 'self' data: ${api}https://api.cloudinary.com https://res.cloudinary.com; ` +
-  "frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  "frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 test('the policy names the server of the build and no other', () => {
   assert.equal(backofficePolicy(PROD_API), policy(`${PROD_API} `))

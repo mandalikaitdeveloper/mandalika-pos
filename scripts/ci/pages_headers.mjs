@@ -26,7 +26,7 @@ export function backofficePolicy(apiUrl) {
     ['connect-src', "'self'", 'data:', apiOrigin(apiUrl), ...CLOUDINARY_HOSTS],
     ['frame-src', "'self'"],
     ['object-src', "'none'"],
-    ['base-uri', "'none'"],
+    ['base-uri', "'self'"], // the surat jalan as a picture resolves the fonts of the app's own CSS with a <base>
     ['form-action', "'self'"],
     ['frame-ancestors', "'none'"],
   ]
