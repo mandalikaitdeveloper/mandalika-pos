@@ -12,6 +12,8 @@ set -euo pipefail
 
 # shellcheck source=lib/pg-archive.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/pg-archive.sh"
+# A backup carries no rights, and the restored list of migrations says that this one is done. So it runs again here.
+RIGHTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../backend/internal/db/migrations/0132_table_rights.sql"
 
 : "${TARGET_DATABASE_URL:?set TARGET_DATABASE_URL (the new, empty database to restore into)}"
 BACKUP="${1:?usage: db-restore.sh <backup file>}"
@@ -24,7 +26,8 @@ refuse() { printf 'REFUSED: %s\nNothing was changed.\n' "$1" >&2; exit 1; }
 written() { printf 'RESTORE NOT GOOD: the data WAS written, but %s\nDo not use this database. Start again with a new, empty one.\n' "$1" >&2; exit 1; }
 
 # psql's protected mode (\restrict <word>) refuses every command for psql itself until it reads \unrestrict with the same
-# word. All text that goes to psql starts in it, with a random word of our own that no backup can know.
+# word. All text that goes to psql and holds anything from the backup or the target starts in it, with a random word of
+# our own that no backup can know.
 random_word() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
 NO_PROTECTED_MODE="the text to load does not start in psql's protected mode (\\restrict), so a command hidden in a backup could run on this computer."
 NEWER_PROGRAMS="Use the PostgreSQL programs 17.6 or newer"
@@ -90,6 +93,7 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'mandalika-restore.*' -mtime +0
 # ── The file ──────────────────────────────────────────────────────────────────────────────────────────
 [ -f "$BACKUP" ] || refuse "there is no file $BACKUP"
 case "$BACKUP" in *.partial) refuse "this backup never finished. Use a file that ends in .dump" ;; esac
+[ -r "$RIGHTS" ] || refuse "the file ${RIGHTS##*/} is missing. Run this script from a complete copy of the repository"
 INTACT=""
 bad_file() {
   [ -z "$INTACT" ] || refuse "the file is intact (its checksum is right), but it could not be processed here, see the message above. Is the disk full, or are the PostgreSQL programs older than the backup?"
@@ -164,7 +168,7 @@ LOADING=1
 for schema in public $(cut -d ' ' -f 2 "$TMP/extensions" | sort -u); do
   target "CREATE SCHEMA IF NOT EXISTS $schema" || refuse "this login role may not create schemas in the target"
 done
-psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$TMP/restore.sql" "$TARGET_DATABASE_URL" >/dev/null || unfinished
+psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$TMP/restore.sql" -f "$RIGHTS" "$TARGET_DATABASE_URL" >/dev/null || unfinished
 
 COUNTS="$(awk -F '\t' '{ name = $1; gsub(/\047/, "\047\047", name)
   printf "%sSELECT \047%s\047, count(*) FROM ONLY %s\n", (NR > 1 ? "UNION ALL " : ""), name, $1 }' "$TMP/rows")"
@@ -173,6 +177,7 @@ LC_ALL=C sort "$TMP/rows" >"$TMP/in-file"
 cmp -s "$TMP/in-file" "$TMP/in-target" || written "these tables have another number of rows than the file (< file, > target):
 $(diff "$TMP/in-file" "$TMP/in-target" | grep '^[<>]')"
 # A table that is not on that list has no data block in the file, not even an empty one, so nothing says what it should hold.
+# Tables which belong to an extension, and tables of other schemas, are not looked at.
 NAMES="$(awk -F '\t' '{ printf "%s\047%s\047", (NR > 1 ? ", " : ""), $1 }' "$TMP/rows")"
 MISSED="$(target "SELECT string_agg(regexp_replace(c.relname, '[[:cntrl:]]', '?', 'g'), ', ' ORDER BY c.relname) FROM pg_class c
     WHERE c.relnamespace = to_regnamespace('public') AND c.relkind = 'r' AND c.oid <> ALL (ARRAY[$NAMES]::regclass[])
