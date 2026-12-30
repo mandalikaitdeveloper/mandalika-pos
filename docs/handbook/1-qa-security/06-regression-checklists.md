@@ -117,8 +117,8 @@ repo, so this table is the proposal that matches what past releases did (check t
 
 ## 6.6 POS OTA release (web layer)
 
-Gate: `make ota-release VERSION=x.y.z [TARGET=staging]` (clean, pushed, five green gates with dependency-security among them, commit on the target
-branch, a version the server accepts). One bundle targets one native versionCode. A new release reaches the pilot
+Gate: `make ota-release VERSION=x.y.z [TARGET=staging]` (clean, pushed, five green gates with dependency-security
+among them, commit on the target branch, a version the server accepts). One bundle targets one native versionCode. A new release reaches the pilot
 outlet only, until an admin opens it.
 
 | # | Check | Expected | Done |
