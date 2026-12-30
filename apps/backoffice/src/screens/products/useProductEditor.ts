@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ApiError, type Product, type ProductInput, type ProductVariant } from '@mandalika/api'
 import { SINGLE_UNIT_SIZE } from '@mandalika/types'
 import { api } from '../../api'
-import { uploadImage } from '../../lib/uploadImage'
+import { IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage } from '../../lib/uploadImage'
 import { EMPTY, EMPTY_OC, EMPTY_VARIANT, MAX_IMAGES, ocKey } from './types'
 import type { Form, OcRow, OcfgOutlet } from './types'
 import { productFormErrors } from './validateForm'
@@ -131,6 +131,12 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
     const input = e.target
     const files = Array.from(input.files ?? [])
     if (files.length === 0) return
+    // All or nothing: one wrong file and none is uploaded.
+    if (!files.every(isUploadableImage)) {
+      setErr(IMAGE_FILE_MESSAGE)
+      input.value = ''
+      return
+    }
     setUploading(true)
     try {
       for (const file of files) {

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { Category, ProductVariant } from '@mandalika/api'
 import { X, Upload } from 'lucide-react'
+import { IMAGE_ACCEPT } from '../../lib/uploadImage'
 import { Button } from '../../ui/Button'
 import { Field, Input, Select, Textarea } from '../../ui/Field'
 import { SlideOver } from '../../ui/SlideOver'
@@ -96,7 +97,8 @@ export function ProductFormSlideOver({
       {ready && (
         <div className="product-editor space-y-5">
           {catalogueLocked && <CatalogueLockedNote />}
-          <Field label={`Foto produk (maks. ${MAX_IMAGES}, foto pertama menjadi foto utama)`}>
+          <Field label={`Foto produk (maks. ${MAX_IMAGES}, foto pertama menjadi foto utama)`}
+            hint={catalogueLocked ? undefined : 'JPG, PNG, atau WebP, maksimal 5 MB per foto.'}>
             <div className="flex flex-wrap gap-2">
               {form.images.map((url, i) => (
                 <div key={url} className="relative w-20 h-20 rounded-2xl overflow-hidden border border-paper-2 group">
@@ -130,7 +132,7 @@ export function ProductFormSlideOver({
                   )}
                 </button>
               )}
-              {!catalogueLocked && <input ref={fileRef} type="file" accept="image/*" multiple onChange={onImage} className="hidden" aria-label="Unggah foto produk" />}
+              {!catalogueLocked && <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} multiple onChange={onImage} className="hidden" aria-label="Unggah foto produk" />}
             </div>
           </Field>
           <div className="grid grid-cols-2 gap-4">

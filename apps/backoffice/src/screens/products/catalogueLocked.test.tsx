@@ -85,6 +85,11 @@ describe('ProductFormSlideOver with an unlocked catalogue', () => {
     expect(html).toContain('Unggah foto produk')
     expect(html).toContain('Tambah varian')
   })
+
+  it('offers only the picture formats that can be uploaded', () => {
+    const picker = tagsOf(html, 'input').find((t) => t.includes('aria-label="Unggah foto produk"')) ?? ''
+    expect(picker).toContain('accept="image/png,image/jpeg,image/webp"')
+  })
 })
 
 const product = { id: 'p', name: 'Melati', brand: 'Mandalika', categoryId: 'c', variants: [variant], isFeatured: false, isFavourite: false, isActive: true, createdAt: '2026-10-22T00:00:00Z' } as Product

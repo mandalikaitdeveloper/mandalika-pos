@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { uploadImage } from '../lib/uploadImage'
+import { IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage } from '../lib/uploadImage'
 import { useUnsavedChanges } from '../lib/useUnsavedChanges'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
@@ -83,8 +83,8 @@ export default function SettingsScreen() {
 
   // An upload may finish after the user discarded this settings draft.
   const onLogoFile = async (file: File) => {
-    if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) {
-      fail('Pilih gambar logo berukuran maksimal 5 MB.')
+    if (!isUploadableImage(file)) {
+      fail(IMAGE_FILE_MESSAGE)
       return
     }
     const request = ++logoRequest.current
