@@ -426,7 +426,7 @@ func refundGroups(items []OrderItem) []string {
 	// matches[i] = groups a paid line i belongs to; union every group it touches.
 	matches := make([][]int, len(items))
 	for i, it := range items {
-		if it.IsReward || it.copiedGift() {
+		if it.IsReward || it.soldAsGift {
 			continue
 		}
 		for gi, g := range groups {

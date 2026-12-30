@@ -740,19 +740,24 @@ func TestSaleMarksPostgres(t *testing.T) {
 	stamps := func(id string) string {
 		return str(`SELECT COALESCE(string_agg(reward_promotion_id::text, ',' ORDER BY line_no),'-') FROM order_items WHERE order_id=$1 AND reward_promotion_id IS NOT NULL`, id)
 	}
-	// gifted checks a stored gift sale: captured total and lines, the marks, no discount warning.
+	// gifted checks a stored gift sale: captured total and lines, which of them are gifts, the marks,
+	// no discount warning.
 	gifted := func(t *testing.T, p map[string]any, giftMark string) string {
 		t.Helper()
 		id := orderID(p)
 		if got, want := marks(id), fmt.Sprintf("-|%s|%.2f", giftMark, p["amountPaid"].(float64)); got != want {
 			t.Errorf("marks = %s, want %s", got, want)
 		}
-		var captured []string
+		var captured, asGift []string
 		for _, l := range p["items"].([]map[string]any) {
 			captured = append(captured, fmt.Sprintf("%.2f/%d/%.2f/-", l["price"], l["quantity"], l["subtotal"]))
+			asGift = append(asGift, fmt.Sprint(l["isReward"] == true))
 		}
 		if got := lines(id); got != strings.Join(captured, " ") {
 			t.Errorf("lines = %s, want %s", got, strings.Join(captured, " "))
+		}
+		if got := str(`SELECT string_agg(sold_as_gift::text, ' ' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id); got != strings.Join(asGift, " ") {
+			t.Errorf("sold as gift = %s, want %s", got, strings.Join(asGift, " "))
 		}
 		if got := str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id); got != "-" {
 			t.Errorf("discount reason = %s", got)
@@ -1044,11 +1049,11 @@ func TestSaleMarksPostgres(t *testing.T) {
 	})
 
 	// stored is everything a correction has to keep: marks and total, lines, grants per product,
-	// stamps, refund groups and the discount reason.
+	// stamps, refund groups, which lines are gifts, and the discount reason.
 	stored := func(id string) string {
 		return strings.Join([]string{marks(id), lines(id),
 			str(`SELECT COALESCE(string_agg(product_id::text||' '||variant_size||' '||reward_price::text, ',' ORDER BY product_id, variant_size, reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id),
-			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
+			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-')||' '||COALESCE(sold_as_gift::text,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
 			str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)}, " | ")
 	}
 	// soldInShift sends a sale into a fresh open shift, so that the Backoffice can correct it.
@@ -1160,39 +1165,43 @@ func TestSaleMarksPostgres(t *testing.T) {
 				}
 				corrected(t, id)
 			})
-			// A gift that a correction copies is no bought product for a loyalty rule either.
+			// A gift that a correction copies is no bought product for a loyalty rule either, whatever
+			// it names and whatever happened to its promotion since.
 			t.Run("correction earns no points for a copied gift "+route.name, func(t *testing.T) {
-				bogo := bxgy(t, 100)
+				on()
+				fivefold := str(`INSERT INTO loyalty_conditions(name,type,trigger,reward_type,reward_value,applicable_product_ids)
+					VALUES('SM fivefold','always_on','product_purchase','multiply_points',5,jsonb_build_array($1::text)) RETURNING id::text`, gift)
+				defer exec(`UPDATE loyalty_conditions SET is_active=false WHERE id=$1`, fivefold)
+				promo, older := bxgy(t, 100), bxgy(t, 100)
+				points := func(id string) string { return str(`SELECT points_earned::text FROM orders WHERE id=$1`, id) }
 				for _, c := range []struct {
-					name, condition, promo string
-					unstamped              bool // a sale from before the gift lines named their promotion
+					name  string
+					gift  map[string]any
+					since func(id string)
 				}{
-					{name: "earned", condition: cond},
-					{name: "without a reason"},
-					{name: "of a promotion id that is no uuid", promo: "x"},
-					{name: "of a sale with a grant and no stamp whose promotion changed", promo: bogo, unstamped: true},
+					{"earned", loyal(gift, 1, cond), nil},
+					{"without a reason", loyal(gift, 1, ""), nil},
+					{"with an id that is no uuid", giftLine(gift, size, 0, 1, "bukan-id"), nil},
+					{"of a promotion switched off since", giftLine(gift, size, 0, 1, promo),
+						func(string) { exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo) }},
+					{"of a sale from before the marks", loyal(gift, 1, ""), func(id string) {
+						exec(`UPDATE orders SET gift_warning_reason=NULL WHERE id=$1`, id)
+						exec(`UPDATE order_items SET sold_as_gift=NULL WHERE order_id=$1`, id)
+					}},
+					{"of an older sale with a grant whose promotion changed since", giftLine(gift, size, 0, 1, older), func(id string) {
+						exec(`UPDATE order_items SET reward_promotion_id=NULL, sold_as_gift=NULL WHERE order_id=$1`, id)
+						exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{buyQuantity}','2') WHERE id=$1`, older)
+					}},
 				} {
-					on()
-					fivefold := str(`INSERT INTO loyalty_conditions(name,type,trigger,reward_type,reward_value,applicable_product_ids)
-						VALUES('SM fivefold','always_on','product_purchase','multiply_points',5,jsonb_build_array($1::text)) RETURNING id::text`, gift)
-					free := loyal(gift, 1, c.condition)
-					if c.promo != "" {
-						free["rewardPromotionId"] = c.promo
-					}
-					p := sale(line(plain, size, 50000, 1), free)
+					p := sale(line(plain, size, 50000, 1), c.gift)
 					p["customerId"], p["shiftId"] = customer(), openShift("open")
 					route.sell(t, p)
-					points := func(id string) string { return str(`SELECT points_earned::text FROM orders WHERE id=$1`, id) }
 					id := orderID(p)
 					if got := points(id); got != "50" {
 						t.Fatalf("%s: points = %s", c.name, got)
 					}
-					if c.unstamped {
-						if got := grants(id); got != "1/0.00" {
-							t.Fatalf("%s: grants = %s", c.name, got)
-						}
-						exec(`UPDATE order_items SET reward_promotion_id=NULL WHERE order_id=$1`, id)
-						exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{buyQuantity}','2') WHERE id=$1`, bogo)
+					if c.since != nil {
+						c.since(id)
 					}
 					for n := 1; n <= 2; n++ {
 						id = voidSale(t, id, "replace")
@@ -1200,7 +1209,6 @@ func TestSaleMarksPostgres(t *testing.T) {
 							t.Errorf("%s: correction %d: points = %s", c.name, n, got)
 						}
 					}
-					exec(`UPDATE loyalty_conditions SET is_active=false WHERE id=$1`, fivefold)
 				}
 			})
 			t.Run("customer deleted "+route.name, func(t *testing.T) {
@@ -1308,17 +1316,25 @@ func TestSaleMarksPostgres(t *testing.T) {
 	})
 
 	// A line honestly sold at a list price of Rp0 is still a paid bottle after the price rose: it
-	// earns the gift again in every correction.
+	// earns the gift again in every correction, also next to a gift without a reason.
 	t.Run("correction_after_a_list_price_of_rp0_rose", func(t *testing.T) {
 		defer exec(`UPDATE product_variants SET price=50000 WHERE product_id=$1`, plain)
-		exec(`UPDATE product_variants SET price=0 WHERE product_id=$1`, plain)
 		promo := bxgy(t, 100)
-		id := soldInShift(t, synced, grouped("bxgy", promo, line(plain, size, 0, 1), giftLine(gift, size, 0, 1, promo))...)
-		if got := marks(id) + " " + grants(id); got != "-|-|0.00 1/0.00" {
-			t.Fatalf("original = %s", got)
+		for _, c := range []struct {
+			want string
+			more []map[string]any
+		}{
+			{"-|-|0.00 1/0.00", nil},
+			{"-|gift_no_reason|0.00 1/0.00", []map[string]any{giftLine(duo, size, 0, 1, "")}},
+		} {
+			exec(`UPDATE product_variants SET price=0 WHERE product_id=$1`, plain)
+			id := soldInShift(t, synced, append(grouped("bxgy", promo, line(plain, size, 0, 1), giftLine(gift, size, 0, 1, promo)), c.more...)...)
+			if got := marks(id) + " " + grants(id); got != c.want {
+				t.Fatalf("original = %s", got)
+			}
+			exec(`UPDATE product_variants SET price=50000 WHERE product_id=$1`, plain)
+			corrected(t, id)
 		}
-		exec(`UPDATE product_variants SET price=50000 WHERE product_id=$1`, plain)
-		corrected(t, id)
 	})
 
 	// A promotion that became a bundle since: the gift with the grant keeps it, and the other one

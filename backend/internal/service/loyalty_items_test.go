@@ -9,10 +9,9 @@ func TestLoyaltyProductSetSkipsRewardsAndBundlePieces(t *testing.T) {
 		{ProductID: "large", VariantSize: "50ml", BundleGroup: 1, BundleRole: "large"},
 		{ProductID: "vial", BundleRole: "vial"},
 		{ProductID: "copied", soldAsGift: true},
-		{ProductID: "paidatzero", soldAsGift: true, plainAtRp0: true},
 	}
 	got := loyaltyProductSet(items)
-	for _, k := range []string{"paid", variantKey("paid", "100ml"), "paidatzero"} {
+	for _, k := range []string{"paid", variantKey("paid", "100ml")} {
 		if !got[k] {
 			t.Errorf("expected %q in set", k)
 		}

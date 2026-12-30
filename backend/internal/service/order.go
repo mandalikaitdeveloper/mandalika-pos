@@ -99,19 +99,12 @@ type OrderItem struct {
 	giftMark   string
 	hadGrant   bool
 
-	// soldAsGift, server-internal: a rebuilt line that was a gift in the original sale. It only
-	// keeps the line out of the promotions that count units.
+	// soldAsGift, server-internal: a rebuilt line that was a gift in the replaced sale. It is no paid
+	// unit of any promotion or loyalty rule, also when it comes back without its promotion.
 	soldAsGift bool
 	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
 	storedPromo string
-	// plainAtRp0, on a rebuilt Rp0 line that names no promotion: the replaced sale shows no gift for
-	// it, so it was paid for at a list price of Rp0 (markPlainRp0Lines).
-	plainAtRp0 bool
 }
-
-// copiedGift reports whether a rebuilt line was a gift in the replaced sale, so that it is no paid
-// unit of any promotion. A line with a list price was a normal line, also at Rp0.
-func (it OrderItem) copiedGift() bool { return it.soldAsGift && it.listPrice == nil && !it.plainAtRp0 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).
 type setBundleInfo struct {
@@ -934,12 +927,12 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			  variant_size, price, quantity, subtotal, is_bundle,
 			  line_no, net_amount, refund_group,
 			  bundle_group, bundle_role, bundle_line, bundle_size, bundle_discount, bundle_promotion_id,
-			  reward_promotion_id, list_price)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+			  reward_promotion_id, list_price, sold_as_gift)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 			itemIDs[i], orderID, it.ProductID, it.ProductName, it.VariantSize,
 			it.Price, it.Quantity, it.Subtotal, it.IsBundle,
 			lineNoArg, netArg, groupArg, bundleCols[0], bundleCols[1], bundleCols[2],
-			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice); e != nil {
+			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice, it.IsReward || it.soldAsGift); e != nil {
 			return "", false, false, fmt.Errorf("insert item: %w", e)
 		}
 	}

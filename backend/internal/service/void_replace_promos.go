@@ -265,7 +265,7 @@ func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, item
 			byPromo[it.RewardPromotionID] = append(byPromo[it.RewardPromotionID], it)
 			continue
 		}
-		if it.copiedGift() {
+		if it.soldAsGift {
 			continue
 		}
 		paid = append(paid, LineItem{ProductID: it.ProductID, VariantSize: it.VariantSize, Price: it.Price, Quantity: it.Quantity, Subtotal: it.Subtotal})

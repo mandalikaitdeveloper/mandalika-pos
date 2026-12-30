@@ -8,7 +8,7 @@ package service
 func loyaltyProductSet(items []OrderItem) map[string]bool {
 	set := make(map[string]bool, len(items)*2)
 	for _, it := range items {
-		if it.IsReward || it.copiedGift() || it.BundleGroup > 0 || it.BundleRole != "" {
+		if it.IsReward || it.soldAsGift || it.BundleGroup > 0 || it.BundleRole != "" {
 			continue
 		}
 		set[it.ProductID] = true
