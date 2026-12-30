@@ -966,6 +966,104 @@ func TestSaleMarksPostgres(t *testing.T) {
 		}
 	})
 
+	// grouped gives every line the refund group a tablet sends for one promotion.
+	grouped := func(kind, promo string, items ...map[string]any) []map[string]any {
+		for _, l := range items {
+			l["refundGroup"] = kind + ":" + promo + ":1"
+		}
+		return items
+	}
+	// stored is everything a correction has to keep: marks and total, lines, grants per product,
+	// stamps, refund groups and the discount reason.
+	stored := func(id string) string {
+		return strings.Join([]string{marks(id), lines(id),
+			str(`SELECT COALESCE(string_agg(product_id::text||' '||variant_size||' '||reward_price::text, ',' ORDER BY product_id, variant_size, reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id),
+			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
+			str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)}, " | ")
+	}
+	// soldInShift sends a sale into a fresh open shift, so that the Backoffice can correct it.
+	soldInShift := func(t *testing.T, sell func(*testing.T, map[string]any), items ...map[string]any) string {
+		t.Helper()
+		p := sale(items...)
+		p["shiftId"] = openShift("open")
+		sell(t, p)
+		return orderID(p)
+	}
+	// corrected runs "Batalkan & perbaiki" twice: the second time on the replacement. Neither may
+	// change what is stored, or the stock.
+	corrected := func(t *testing.T, id string) {
+		t.Helper()
+		all := func() string {
+			return str(`SELECT string_agg(stock::text, ',' ORDER BY product_id, variant_size) FROM outlet_variant_stock WHERE outlet_id=$1`, outlet)
+		}
+		before, stockBefore := stored(id), all()
+		for n, orig := 1, id; n <= 2; n++ {
+			orig = voidSale(t, orig, "replace")
+			if got := stored(orig); got != before {
+				t.Errorf("correction %d:\n got %s\nwant %s", n, got, before)
+			}
+			if got := all(); got != stockBefore {
+				t.Errorf("correction %d: stock = %s, was %s", n, got, stockBefore)
+			}
+		}
+	}
+
+	// A correction keeps every gift a gift, also next to a gift the server did confirm.
+	t.Run("correction_one_gift_too_many", func(t *testing.T) {
+		promo := newPromo(t, write.Promotion{Type: "buy_x_get_y", BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 2,
+			BuyProductIDs: []string{plain}, GetProductIDs: []string{gift, priced}, GetDiscountKind: "percentage", GetDiscountValue: 100}})
+		items := grouped("bxgy", promo, line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo), giftLine(priced, small, 0, 1, promo))
+		exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{getQuantity}','1') WHERE id=$1`, promo)
+		id := soldInShift(t, synced, items...)
+		if got := marks(id) + " " + grants(id); got != "-|gift_promo_mismatch|50000.00 1/0.00" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
+	})
+
+	// The line that had the grant is judged first: another cannot take its place in the quota.
+	t.Run("correction_keeps_the_grant_on_its_line", func(t *testing.T) {
+		promo := newPromo(t, write.Promotion{Type: "buy_x_get_y", BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1,
+			BuyProductIDs: []string{plain}, GetProductIDs: []string{gift, duo}, GetDiscountKind: "percentage", GetDiscountValue: 100}})
+		items := grouped("bxgy", promo, line(plain, size, 50000, 1), giftLine(duo, size, 0, 1, promo), giftLine(gift, size, 0, 1, promo))
+		exec(`UPDATE products SET is_active=false WHERE id=$1`, duo)
+		id := soldInShift(t, synced, items...)
+		exec(`UPDATE products SET is_active=true WHERE id=$1`, duo)
+		if got := marks(id) + " " + grants(id); got != "-|gift_promo_mismatch|50000.00 1/0.00" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
+	})
+
+	// A gift that could not be confirmed is no paid unit of another promotion of the sale.
+	t.Run("correction_of_a_bundle_next_to_an_unproven_gift", func(t *testing.T) {
+		bundle := bundlePromo(t, duo, 2, 150000)
+		off := newPromo(t, write.Promotion{Type: "buy_x_get_y", BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1,
+			BuyProductIDs: []string{plain}, GetProductIDs: []string{duo}, GetDiscountKind: "percentage", GetDiscountValue: 100}})
+		items := append(grouped("bundle", bundle, line(duo, size, 100000, 1), giftLine(duo, size, 50000, 1, bundle)),
+			grouped("bxgy", off, line(plain, size, 50000, 2), giftLine(duo, size, 0, 2, off))...)
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, off)
+		id := soldInShift(t, synced, items...)
+		if got := marks(id) + " " + grants(id); got != "-|gift_promo_inactive|250000.00 1/50000.00" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
+	})
+
+	// A spin prize without its bundles stays a prize.
+	t.Run("correction_of_an_unearned_spin_prize", func(t *testing.T) {
+		promo := spin(t)
+		for _, route := range routes {
+			t.Run(route.name, func(t *testing.T) {
+				id := soldInShift(t, route.sell, grouped("spin", promo, line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo))...)
+				if got := marks(id) + " " + grants(id) + " " + stamps(id); got != "-|gift_promo_mismatch|50000.00 1/0.00 "+promo {
+					t.Fatalf("original = %s", got)
+				}
+				corrected(t, id)
+			})
+		}
+	})
+
 	// The lines a tablet grouped with an unconfirmed gift can only be returned together.
 	t.Run("refund_of_an_unproven_gift", func(t *testing.T) {
 		promo := bxgy(t, 100)

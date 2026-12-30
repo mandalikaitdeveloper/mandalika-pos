@@ -40,8 +40,9 @@ type rewardGrantUnits struct {
 // markRewardLines flags, in a copy of items, the lines that carried a reward grant (a BXGY free or
 // discounted unit, a bundle-freed unit) so the sale path re-validates and re-grants them. groups
 // is the stored refund_group per line. A grant's lines are the ones in that promotion's group
-// ("bxgy:<promo>:n" / "bundle:<promo>:n") for the same product and size, cheapest first (the
-// reward is priced below its paid anchors) until the grant's units are covered exactly. A grant
+// ("bxgy:<promo>:n" / "bundle:<promo>:n") for the same product and size: first the lines that name
+// the promotion, then the cheapest (the reward is priced below its paid anchors), until the grant's
+// units are covered exactly. A grant
 // that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
 // prices still count, but no grant row or reward group is written for them).
 func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUnits) ([]OrderItem, []rewardGrantUnits) {
@@ -56,7 +57,13 @@ func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUni
 				cand = append(cand, i)
 			}
 		}
-		sort.SliceStable(cand, func(a, b int) bool { return out[cand[a]].Price < out[cand[b]].Price })
+		sort.SliceStable(cand, func(a, b int) bool {
+			x, y := out[cand[a]], out[cand[b]]
+			if named := x.storedPromo == g.PromotionID; named != (y.storedPromo == g.PromotionID) {
+				return named
+			}
+			return x.Price < y.Price
+		})
 		remaining := g.Units
 		var chosen []int
 		for _, i := range cand {
@@ -173,16 +180,56 @@ func recoverPromotionIDs(ctx context.Context, tx pgx.Tx, soldAt time.Time, rewar
 	return ids, unmatched, nil
 }
 
+// spinPromotions is the set of spin wheel promotions the rebuilt lines name.
+func spinPromotions(ctx context.Context, tx pgx.Tx, items []OrderItem) (map[string]bool, error) {
+	probe := append([]OrderItem(nil), items...)
+	for i := range probe {
+		probe[i].IsReward, probe[i].RewardPromotionID = probe[i].storedPromo != "", probe[i].storedPromo
+	}
+	if err := markSpinWheelLines(ctx, tx, probe); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, it := range probe {
+		if it.spinPrize {
+			out[it.RewardPromotionID] = true
+		}
+	}
+	return out, nil
+}
+
+// restoreGiftLines returns a copy of the rebuilt lines in which every line that named a promotion in
+// the replaced sale is a gift again. A line matched to a grant already is one (hadGrant). The lines
+// of a promotion whose grant could not be recovered stay plain.
+func restoreGiftLines(items []OrderItem, unrecovered []rewardGrantUnits) []OrderItem {
+	lost := map[string]bool{}
+	for _, g := range unrecovered {
+		lost[g.PromotionID] = true
+	}
+	out := append([]OrderItem(nil), items...)
+	for i := range out {
+		out[i].hadGrant = out[i].IsReward
+		if p := out[i].storedPromo; p != "" && !out[i].IsReward && !lost[p] {
+			out[i].IsReward, out[i].RewardPromotionID = true, p
+		}
+	}
+	return out
+}
+
 // rewardPromosStillHold returns the promotions whose flagged reward lines the sale path would not
 // confirm now (resolveRewardLines / resolveBundleLines): the promotion is inactive or no longer that kind,
 // the reward product or size is inactive, or the quota no longer holds under today's config. It
-// mirrors those resolvers' entitlement checks without writing anything.
+// mirrors those resolvers' entitlement checks without writing anything. Only lines that had a grant
+// are checked; a gift without one is neither checked nor counted as a paid unit.
 func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, items []OrderItem) (map[string]bool, error) {
 	var paid []LineItem
 	byPromo := map[string][]OrderItem{}
 	var order []string
 	for _, it := range items {
 		if it.IsReward && it.RewardPromotionID != "" {
+			if !it.hadGrant {
+				continue
+			}
 			if _, seen := byPromo[it.RewardPromotionID]; !seen {
 				order = append(order, it.RewardPromotionID)
 			}
@@ -244,8 +291,9 @@ func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, li
 }
 
 // applyRecoveredPromotions fills the replacement's promotion ids and reward flags from the stored
-// order. groups is the stored refund_group per line of in.Items. A gift that had no reward grant (the
-// sale could not confirm it) comes back as a gift of its promotion, so the sale path marks it again.
+// order. groups is the stored refund_group per line of in.Items. A gift line that had no reward grant
+// (the sale could not confirm it) comes back as a gift of its promotion, so the sale path marks it
+// again. A spin prize always comes back as one: the sale path judges it and never drops its grant.
 // A reward line with a grant that the sale path would not confirm today stays a plain line at its stored price (the unit was handed over; the total is forced
 // to the original's), and the replacement is flagged promo_not_reproduced, as is any promotion that
 // cannot be matched.
@@ -254,13 +302,23 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 	if err != nil {
 		return in, err
 	}
-	items, unrecovered := markRewardLines(in.Items, groups, grants)
+	spin, err := spinPromotions(ctx, tx, in.Items)
+	if err != nil {
+		return in, err
+	}
+	var matched []rewardGrantUnits // the grants whose lines the stored groups identify
+	for _, g := range grants {
+		if !spin[g.PromotionID] {
+			matched = append(matched, g)
+		}
+	}
+	items, unrecovered := markRewardLines(in.Items, groups, matched)
+	items = restoreGiftLines(items, unrecovered)
 	broken, err := rewardPromosStillHold(ctx, tx, in.OutletID, items)
 	if err != nil {
 		return in, err
 	}
 	if len(broken) > 0 {
-		items = append([]OrderItem(nil), items...)
 		for i := range items {
 			if broken[items[i].RewardPromotionID] {
 				items[i].IsReward, items[i].RewardPromotionID = false, ""
@@ -300,16 +358,6 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 	for _, id := range ids {
 		if !linked[id] {
 			kept = append(kept, id)
-		}
-	}
-	granted := map[string]bool{}
-	for _, g := range grants {
-		granted[g.PromotionID] = true
-	}
-	for i := range items {
-		items[i].hadGrant = items[i].IsReward // the lines still flagged had a grant in the replaced sale
-		if p := items[i].storedPromo; p != "" && !granted[p] {
-			items[i].IsReward, items[i].RewardPromotionID = true, p
 		}
 	}
 	in.Items, in.PromotionIDs = items, kept

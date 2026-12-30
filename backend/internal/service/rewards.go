@@ -141,7 +141,17 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 	honored := map[string]int{} // promoID -> reward UNITS already honored this order
 	var grants []write.RewardGrantRow
 
-	for i := range in.Items {
+	// A rebuilt line that had a grant is judged first, so that one without cannot take its place in
+	// the quota.
+	order := make([]int, 0, len(in.Items))
+	for _, granted := range []bool{true, false} {
+		for i := range in.Items {
+			if in.Items[i].hadGrant == granted {
+				order = append(order, i)
+			}
+		}
+	}
+	for _, i := range order {
 		it := &in.Items[i]
 		if !it.IsReward || it.RewardPromotionID == "" || it.spinPrize { // spin prizes: resolveSpinWheelLines
 			continue
@@ -255,10 +265,19 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 		var lines []freedLine
 		var units []bundleFreedUnit
 		var captured float64
-		valid, hadGrant := cfg != nil, false
+		hadGrant := false
+		for _, it := range in.Items {
+			hadGrant = hadGrant || it.IsReward && it.RewardPromotionID == promoID && it.hadGrant
+		}
+		valid := cfg != nil
 		for i := range in.Items {
 			it := &in.Items[i]
 			if !it.IsReward || it.RewardPromotionID != promoID {
+				continue
+			}
+			// Next to lines that had a grant, one without stays unconfirmed: it is no part of them.
+			if hadGrant && !it.hadGrant {
+				it.keepUnproven(GiftMarkPromoMismatch)
 				continue
 			}
 			cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
@@ -268,7 +287,6 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 			if !cat.found {
 				valid = false // unfulfillable variant → invalid bundle
 			}
-			hadGrant = hadGrant || it.hadGrant
 			captured += it.Subtotal
 			lines = append(lines, freedLine{idx: i, name: cat.name, fullPrice: cat.fullPrice, qty: it.Quantity})
 			for n := 0; n < it.Quantity; n++ {
