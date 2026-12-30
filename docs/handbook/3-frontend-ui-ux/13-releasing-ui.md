@@ -32,6 +32,8 @@ Staging:
 2. Merge it with the SA's OK. The preview site `staging.mandalika-pos.pages.dev` builds from the `staging` branch (preview builds are on for `staging` only). A staging build uses `VITE_APP_ENV=staging` and the staging server address, so the page title starts with `STAGING · ` and a red STAGING label shows.
 3. Check the preview site as a staging user (chapter 12, section 12.5). If the build failed, read the build log in Cloudflare: a wrong variable fails the build by design, and a changed `package.json` without its lockfile fails with `ERR_PNPM_OUTDATED_LOCKFILE`.
 
+The list "Kas masuk/keluar tanpa shift" ("Laporan" > "Shift") is such a change: with an older server it ignores the chosen period.
+
 Production, for a Backoffice that depends on a server change: the server goes live before the Backoffice, but `deploy-backend.sh` deploys only a commit that is already on `origin/main`. So:
 
 1. Fast-forward `main` to the tested `staging` commit, plus one `[CF-Pages-Skip] [skip ci]` marker commit, pushed together. The marker keeps Pages from building yet. This is the standard shape of a release push.

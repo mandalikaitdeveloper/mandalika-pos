@@ -18,9 +18,9 @@ POS app builds (APK) and tablet updates (OTA), newest first.
 | 2026-12-29 | OTA | staging | 2.34.1 (withdrawn the same day, a test of withdrawing) | 14 | `600810d3fb5ebaa0ece1472d269ddb5a01ab3d01` | `6a49134dc3e0eb9aeb1b2f6149d715d23b5f7663a0f127d1d7221a6d26d0165a` | test | 6d32f9cc-7553-41be-a4fb-87f8df899acd |
 | 2026-12-29 | OTA | staging | 2.34.0 | 14 | `600810d3fb5ebaa0ece1472d269ddb5a01ab3d01` | `05abe8024a941c4057a335288ac82900c92b19960b6f9245566ad7795a9de128` | test | 6925b5f1-fb2d-4d91-a980-ff9069decf58 |
 | 2026-12-29 | OTA | staging | 2.33.0 | 14 | `1d1896e9f581b92c5c38265dc097cf5d9ef27163` | `e33990cbfdf31e2826600a32b982739980c305c8ae009aada61eb653b0480c13` | test | 3c8dfe22-9549-4a65-835f-9dcd8da4be99 |
+| 2026-12-28 | APK | staging | 2.3 | 14 | `8f9dea6f81228413d65450c513029273a36c88e1` | `14e4307597b4e72ae1e6e0fa2eba3796a85658767b36329220ea249120bdb30c` | test | run 51717017900 |
 | 2026-12-25 | OTA | staging | 2.32.0 | 14 | `018273fa513b626bdf806c323fb7c7986fe04528` | `83de99a4148435b992bc8afb5fe1fc0fd39a91cb88f162b9bc933a208c779f38` | not recorded | 72dd822a-5d4c-442a-9c42-73cee594062b |
 | 2026-12-25 | OTA | staging | 2.31.0 | 14 | `f9b2f0219afdc827292ebabc03216f9c6380fdba` | `afa2240af58ee9dee5d137378ca290c7ae9dd0bfaa7e82446cbcbef4a1585ccf` | not recorded | 2523890e-776c-4af3-b4e1-4ca33ca3ac21 |
-| not recorded | APK | staging | not recorded | 14 | not recorded | not recorded | not recorded | run 51717017900 |
 | 2026-12-24 | APK | staging | 2.3 | 14 | `f9b2f0219afdc827292ebabc03216f9c6380fdba` | `77c6b544147bf75d4f1f9090461da65de3ae07572d1a0e0a448fb8ae2492e03c` | test | run 51672651505 |
 | 2026-12-05 | OTA | production | 2.30.0 | 14 | `a6630296d22a05097264fa08bf3ee0228311c577` | not recorded | not recorded | 00869d50... |
 | 2026-12-05 | OTA | production | 2.29.0 | 14 | `887facc5d3123bcc13052991e17a4c70d4bbafb0` | not recorded | not recorded | 82effec1... |
