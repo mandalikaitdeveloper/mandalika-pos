@@ -143,7 +143,7 @@ A web-layer update can be rolled back by the updater, so every OTA must leave th
 | `journalBoot.ts` migration states and keys, the sentinel, `OUTBOX_KEY`, the format of journal meta values, removing or renaming an `OutboxItem` field, changing what a status means, anything native | New APK only |
 | New `OutboxType` or new required payload key | Server first, then the bundle. APK-only if the built-in bundle's local views cannot tolerate it |
 
-`scripts/ota-release.sh` enforces part of this. It refuses when journal-adjacent files changed since the target APK was built, unless you set `OTA_JOURNAL_CHANGE_ACK=1`, and it asks for `APK_BUILD_SHA` when you override the native version code. Those files are `packages/sync/src/journal*.ts`, `outbox.ts`, `outboxStore.ts`, `storage.ts`, `syncedRefunds.ts`, `partialRefunds.ts`, `paidRefunds.ts`, `apps/pos/src/bootStorage.ts`, `apps/pos/src/terminalBinding.ts` and `apps/pos/android`. Do not set the acknowledgement just to get past the script. Prefer an APK, confirm 0 pending sales on the tablets first, and ask the SA.
+`scripts/ota-release.sh` enforces part of this. It refuses when journal-adjacent files changed since the target APK was built, unless you set `OTA_JOURNAL_CHANGE_ACK=1`, and it asks for `APK_BUILD_SHA` when you override the native version code. Those files are `packages/sync/src/journal*.ts`, `outbox.ts`, `outboxStore.ts`, `storage.ts`, `syncedRefunds.ts`, `partialRefunds.ts`, `apps/pos/src/bootStorage.ts`, `apps/pos/src/terminalBinding.ts` and `apps/pos/android`. Do not set the acknowledgement just to get past the script. Prefer an APK, confirm 0 pending sales on the tablets first, and ask the SA.
 
 ## 3.9 Mandatory reviews
 

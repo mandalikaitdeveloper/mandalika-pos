@@ -1261,6 +1261,10 @@ export default function CashierScreen() {
       setRefundSale(null)
       // Only the dialog of the sent sale is reset; another sale open in the dialog keeps its state.
       if (refundOrder?.id === sent.orderId) crossRefund.reset()
+      // This drawer paid it, but it never was in the queue: the recap without a fresh answer has to know it.
+      void engine.notePaidRefund(result.refund.id, result.refund.shiftId, {
+        orderId: sent.orderId, saleShiftId: null, paymentMethod: result.refund.paymentMethod, refundAmount: result.amount,
+      })
       // A replay must be read, not glanced at: a blocking acknowledgement instead of a toast.
       const at = new Date()
       const slipMode = slipPrintMode(settings.receipt, printer.isPaired)

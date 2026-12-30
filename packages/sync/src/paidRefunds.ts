@@ -1,7 +1,7 @@
 import { readJSON, type KV } from './storage'
 
-/** Durable key: what this tablet's acknowledged refunds paid out, per shift and method. NEW and additive: older
- *  bundles ignore it. */
+/** Key in the app storage (not the journal): what this tablet's acknowledged refunds paid out, per shift and method.
+ *  Older bundles ignore it. */
 export const PAID_REFUNDS_KEY = 'mandalika.pos.paidRefunds'
 /** Bound: newest entries only, and nothing older than the window (same as the synced-refund memory). */
 export const PAID_REFUNDS_MAX = 500
@@ -54,7 +54,8 @@ export function paidRefundFromPayload(
 }
 
 /** Small persistent record of the payouts of acknowledged refunds, for the shift recap without a fresh server answer.
- *  Best effort and bounded; the server's figures are the authority. */
+ *  Best effort and bounded; the server's figures are the authority. Kept beside the stored recap, not in the journal:
+ *  nothing may depend on it to send or settle a refund. */
 export class PaidRefunds {
   /** Serializes {@link addMany}: each call reads the stored list only after the previous write landed. */
   private chain: Promise<unknown> = Promise.resolve()
@@ -71,8 +72,8 @@ export class PaidRefunds {
     return entries.filter((e) => e.at >= cutoff).slice(-PAID_REFUNDS_MAX)
   }
 
-  /** Durably remember payouts. Resolves only once stored and REJECTS otherwise, so the caller can keep the acked
-   *  refund row. A refund already stored (same key) keeps its first time. */
+  /** Remember payouts. Resolves only once stored and REJECTS otherwise. A refund already stored (same key) keeps its
+   *  first time. */
   addMany(incoming: readonly PaidRefund[]): Promise<void> {
     if (!incoming.length) return Promise.resolve()
     const run = this.chain.then(() => {

@@ -93,9 +93,9 @@ to send). It is the shift of the header, never an older copy of another shift:
 | Closed, not yet sent | "Tutup Shift sudah tersimpan di tablet …", no count fields. "Buka Shift Baru" only when online. |
 | No shift | "Buka Shift Baru" if the tablet has a stored answer, else the load error. |
 
-Refunds that were sent after the copy stay taken off, also refunds of older sales, in the method they were paid
-out in. Without a copy, only refunds made on this tablet are taken off. Once everything has been sent, the
-figures of the server are loaded again.
+Refunds that were sent after the copy stay taken off, also refunds of older sales and of another outlet's
+sales, in the method they were paid out in. Without a copy, only refunds made on this tablet are taken off.
+Once everything has been sent, the figures of the server are loaded again.
 
 Sales that need review are named and not counted. Lines under "Total Tercatat" say how many sales are not
 sent yet; with blind count the money shows only after all counts are entered. A difference shown offline is

@@ -416,6 +416,7 @@ export class SyncEngine {
   private readonly syncedReplacements: SyncedRefunds
   /** C4b: acknowledged per-line refunds (a partial refund is NOT a whole-order "done" marker). */
   private readonly partialRefunds: PartialRefunds
+  /** What acknowledged refunds paid out, for the recap only: in the app storage, never in the journal. */
   private readonly paidRefundStore: PaidRefunds
   /** Refund keys the server acked as leaving the order fully refunded: the outbox row cannot carry that (guarded file), so a
    *  retried fold in the SAME session reads it here. In memory only: a crash between the ack and a failed memory write
@@ -527,7 +528,7 @@ export class SyncEngine {
     this.syncedVoids = new SyncedRefunds(store.kv, SYNCED_VOIDS_KEY)
     this.syncedReplacements = new SyncedRefunds(store.kv, SYNCED_REPLACEMENTS_KEY)
     this.partialRefunds = new PartialRefunds(store.kv)
-    this.paidRefundStore = new PaidRefunds(store.kv)
+    this.paidRefundStore = new PaidRefunds(kv)
     this.receiptArchive = new ReceiptArchive(store.kv)
     // Self-heal: an acked refund still in the queue means a crash hit between its ack and the
     // synced-refund write; fold it into the memory now.
@@ -553,13 +554,24 @@ export class SyncEngine {
     const replacementIds = new Set([...extraReplacement, ...this.ackedQueuedReplacementIds()])
     replacementIds.delete('')
     if (!ids.size && !partial.length && !queued.paid.length && !voidIds.size && !replacementIds.size) return Promise.resolve(true)
-    return Promise.all([this.syncedRefunds.addMany([...ids]), this.partialRefunds.addMany(partial), this.paidRefundStore.addMany(queued.paid), this.syncedVoids.addMany([...voidIds]), this.syncedReplacements.addMany([...replacementIds])]).then(
+    return Promise.all([this.syncedRefunds.addMany([...ids]), this.partialRefunds.addMany(partial), this.keepPaidRefunds(queued.paid), this.syncedVoids.addMany([...voidIds]), this.syncedReplacements.addMany([...replacementIds])]).then(
       () => true,
       (err) => {
         console.error('[sync] synced-refund memory write failed; acked refund rows are kept', err)
         return false
       },
     )
+  }
+
+  /** Best effort: only provisional figures read it, so a failed write must not hold the acked rows back. */
+  private keepPaidRefunds(paid: readonly PaidRefund[]): Promise<void> {
+    return this.paidRefundStore.addMany(paid).catch((err) => console.error('[sync] refund payout write failed', err))
+  }
+
+  /** A refund that was sent past the queue (a sale of another outlet), so that {@link paidRefunds} knows it too. */
+  async notePaidRefund(refundKey: string, shiftId: string | null | undefined, refund: Readonly<Record<string, unknown>>): Promise<void> {
+    const paid = paidRefundFromPayload(refundKey, shiftId, refund)
+    if (paid) await this.keepPaidRefunds([paid])
   }
 
   /** Voided orders named by acknowledged "Buat pengganti" sales still sitting in the queue. */

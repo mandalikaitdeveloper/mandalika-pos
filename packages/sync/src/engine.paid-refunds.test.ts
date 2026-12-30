@@ -52,16 +52,40 @@ describe('payouts of acknowledged refunds', () => {
     expect(engineOn(kv).paidRefunds()).toEqual(kept)
   })
 
-  it('is stored through the journal too, and the acked row is pruned', async () => {
+  it('lives in the app storage next to the recap, never in the journal, and the acked row is pruned', async () => {
     vi.useRealTimers()
     const fj = createFakeJournal()
-    const prefs = controllableKV().kv
+    const { kv: prefs, store: stored } = controllableKV()
     const store = await JournalOutboxStore.open(fj.plugin, prefs)
     const engine = new SyncEngine({ request: okAll }, {}, prefs, { actor: () => ({ outletId: 'out', userId: 'u', shiftId: 'A' }), outboxStore: store })
     await engine.enqueue('refund', payload)
     vi.stubGlobal('navigator', { onLine: true })
     await engine.flushNow()
-    expect(fj.persisted.meta.has(PAID_REFUNDS_KEY)).toBe(true)
+    expect(stored.has(PAID_REFUNDS_KEY)).toBe(true)
+    expect(fj.persisted.meta.has(PAID_REFUNDS_KEY)).toBe(false)
     expect(fj.persisted.rows.size).toBe(0)
+  })
+
+  it('never holds a sent refund in the queue when it cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { kv, ctl } = controllableKV()
+    ctl.modeFor = (key) => (key === PAID_REFUNDS_KEY ? 'reject' : undefined)
+    const engine = engineOn(kv)
+    await engine.enqueue('refund', payload)
+    vi.stubGlobal('navigator', { onLine: true })
+    await engine.flushNow()
+    expect(ctl.attempts.some((a) => a.key === PAID_REFUNDS_KEY)).toBe(true)
+    expect(engine.outbox.all()).toEqual([])
+    expect(engine.syncedRefundOrderIds().has('o1')).toBe(true)
+  })
+
+  it('takes a refund that was sent past the queue (a sale of another outlet)', async () => {
+    const { kv } = controllableKV()
+    const engine = engineOn(kv)
+    await engine.notePaidRefund('r1', 'A', { orderId: 'o9', saleShiftId: null, paymentMethod: 'cash', refundAmount: 50000 })
+    await engine.notePaidRefund('r1', 'A', { orderId: 'o9', saleShiftId: null, paymentMethod: 'cash', refundAmount: 50000 })
+    await engine.notePaidRefund('r2', null, { orderId: 'o9', saleShiftId: null, paymentMethod: 'cash', refundAmount: 50000 })
+    expect(engineOn(kv).paidRefunds()).toEqual([
+      { refundKey: 'r1', orderIds: ['o9'], shiftId: 'A', saleShiftId: null, method: 'cash', amount: 50000, at: Date.now() }])
   })
 })

@@ -53,6 +53,12 @@ describe('Rekapan closes the shift it shows', () => {
     expect(between(panel, 'if (!saved) return', 'const needsCount')).toContain(stale)
   })
 
+  it('knows a refund of another outlet\'s sale, which never was in the queue', () => {
+    const applied = between(screen, 'const crossRefund = useCrossOutletRefund({', 'onOrderRefreshed: (o) => setRefundOrder(o)')
+    expect(applied).toContain('engine.notePaidRefund(result.refund.id, result.refund.shiftId, {')
+    expect(applied).toContain('saleShiftId: null, paymentMethod: result.refund.paymentMethod, refundAmount: result.amount')
+  })
+
   it('marks the printed slip of provisional figures', () => {
     expect(panel).toContain("title: view.source === 'server' ? 'Rekap Shift' : 'Rekap Shift (sementara)'")
   })
