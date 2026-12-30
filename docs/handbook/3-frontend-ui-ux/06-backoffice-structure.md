@@ -86,6 +86,11 @@ Writes that change the catalogue or stock are wrapped in `withCatalogueSignal` (
 
 All server calls go through `@mandalika/api` (chapter 7). Do not call `fetch` directly from a screen.
 
+The sidebar badges poll on their own (`shell/navBadges.ts`), slower than the screens they point to. The "Integrasi ERP"
+badge refreshes every minute (and after a retry or a send), the tablet badge on "Pengaturan" and the number on its
+"Tablet POS" tab every 5 minutes; the screens themselves every 12 seconds. A badge and its screen can differ for a short
+time.
+
 ## 6.7 List state in the URL
 
 Search text, page, page size, filters and the selected period live in the query string through `useListState(SCHEMA)`. A schema entry names the query key and a default, and the type of the default decides how the value is read (number, boolean, string). A value equal to its default is left out of the URL, so links stay short. `src/screens/LoginHistory.tsx` is a compact example to copy: it uses a schema, `usePolledQuery`, `PageHeader`, `DataTable`, `Pagination`, `ExportButton`, `EmptyState` and `MessageStrip`.

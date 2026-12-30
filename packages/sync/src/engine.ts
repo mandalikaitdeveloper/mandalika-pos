@@ -8,6 +8,7 @@ import { KVOutboxStore, type OutboxStore } from './outboxStore'
 import { SyncedRefunds, SYNCED_REPLACEMENTS_KEY, SYNCED_VOIDS_KEY } from './syncedRefunds'
 import { PartialRefunds, partialRefundFromPayload, type PartialRefundEntry } from './partialRefunds'
 import { PaidRefunds, paidRefundFromPayload, type PaidRefund } from './paidRefunds'
+import { queueReport, type QueueReport } from './queueReport'
 import { ReceiptArchive, receiptEntryFromItem, salePayloadOf, tendersFromPayload, type ArchivedTender, type ReceiptContext, type ReceiptEntry } from './receiptArchive'
 import { PendingCredits, applyCredits, type CreditLine } from './pendingCredits'
 import { SettlingDebits, type DebitLine, type PulledSeq } from './settlingDebits'
@@ -251,11 +252,15 @@ export interface SyncEngineOptions {
   appVersion?: () => AppVersionInfo | null
 }
 
-/** The version-poll path; with no info it is exactly the pre-existing path. */
-export function versionPollPath(deviceId: string, info: AppVersionInfo | null): string {
+/** The version-poll path; with no info and no queue report it is exactly the pre-existing path. */
+export function versionPollPath(deviceId: string, info: AppVersionInfo | null, queue?: QueueReport | null): string {
   let path = `/api/v1/sync/version?deviceId=${encodeURIComponent(deviceId)}`
   if (info?.appVersion) path += `&appVersion=${encodeURIComponent(info.appVersion)}`
   if (info?.nativeVersionCode !== undefined) path += `&nativeVersionCode=${encodeURIComponent(String(info.nativeVersionCode))}`
+  if (queue) {
+    path += `&queueCount=${queue.count}`
+    if (queue.count !== 'unknown' && queue.count > 0) path += `&queueAgeSec=${queue.oldestAgeSec}`
+  }
   return path
 }
 
@@ -493,6 +498,8 @@ export class SyncEngine {
    *  once a newer poll has settled (a poll still in flight must not discard it: the 15 s timeout outlives the 12 s cadence). */
   private versionTicket = 0
   private versionSettled = 0
+  /** How many unsent items the last version poll that went out reported. */
+  private reportedQueued = 0
   private readonly probe: (() => Promise<boolean>) | undefined
   private readonly appVersionGetter: (() => AppVersionInfo | null) | undefined
   /** The server's Retry-After pause (A29). Deliberately NOT cleared by resetBackoff, flushNow, retry or `online`. */
@@ -1005,6 +1012,17 @@ export class SyncEngine {
     }
   }
 
+  /** A failing report must never break the poll either. */
+  private readQueueReport(): QueueReport | null {
+    try {
+      const report = queueReport(this.outbox.pending(), Date.now())
+      // Empty only because the stored queue could not be read: what was in it is not known.
+      return report.count === 0 && this.outboxCorruption() ? { count: 'unknown' } : report
+    } catch {
+      return null
+    }
+  }
+
   /** Poll the lightweight version endpoint; raise the wall on a server bump. */
   async checkVersion(): Promise<WallState> {
     // A real offline always shows, even inside a server hold (no request is made either way).
@@ -1017,10 +1035,12 @@ export class SyncEngine {
     // The server asked for a pause: no request, and reachability, contact and the offline cap stay as they were.
     if (this.hold.active(Date.now())) return this.wall
     const ticket = ++this.versionTicket
+    const queue = this.readQueueReport()
+    if (queue) this.reportedQueued = queue.count === 'unknown' ? 0 : queue.count
     try {
       const r = await this.api.request<{ data: VersionInfo }>(
         'GET',
-        versionPollPath(this.deviceId, this.readAppVersion()),
+        versionPollPath(this.deviceId, this.readAppVersion(), queue),
         undefined,
         { timeoutMs: VERSION_TIMEOUT_MS },
       )
@@ -1957,6 +1977,8 @@ export class SyncEngine {
       this.emitDeadLetters()
       this.emitStuckRetrying()
       if (this.autoCheckIn) void this.checkInReviews()
+      // The server was told that data waits, and none does now: say so without waiting for the next tick.
+      if (!this.disposed && this.reportedQueued > 0 && this.outbox.count() === 0) void this.checkVersion()
     }
   }
 

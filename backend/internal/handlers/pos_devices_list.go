@@ -56,7 +56,7 @@ func (h *Handlers) ListPOSDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.PosDeviceListResponse{Data: buildPOSDeviceList(rows, open, pilot, withdrawn, pilotID, time.Now())})
 }
 
-// posDeviceStatusRank orders the list (R6): tablets needing attention first.
+// posDeviceStatusRank orders the list (R6): tablets to look at first, then the active ones by status.
 var posDeviceStatusRank = map[api.PosDeviceStatus]int{
 	api.NeedsApk: 0, api.Behind: 1, api.Unreported: 2, api.UpToDate: 3,
 }
@@ -91,7 +91,18 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Releas
 		if status == ota.StatusBehind && latestVersion != nil && open[*row.NativeVersionCode].Version != *latestVersion {
 			latestIsPilot = new(true)
 		}
+		queueCount, queueOldestAt := row.ReportedQueue()
+		var attention *api.PosDeviceAttention
+		if a := row.Attention(now); a != "" {
+			attention = new(api.PosDeviceAttention(a))
+		}
+		var attentionCounted *bool
+		if row.AttentionCounted(now) {
+			attentionCounted = new(true)
+		}
 		devices = append(devices, api.PosDevice{
+			Attention: nullableOf(attention), AttentionCounted: attentionCounted,
+			QueueCount: nullableOf(queueCount), QueueOldestAt: nullableOf(queueOldestAt),
 			DeviceId: deviceID, OutletId: outletID, OutletName: row.OutletName, Code: row.Code,
 			AppVersion: nullableOf(row.AppVersion), NativeVersionCode: nullableOf(row.NativeVersionCode),
 			LastSeenAt: nullableOf(row.LastSeenAt), VersionSeenAt: nullableOf(row.VersionSeenAt),
@@ -101,6 +112,10 @@ func buildPOSDeviceList(rows []read.POSDeviceRow, open, pilot map[int]ota.Releas
 	}
 	sort.SliceStable(devices, func(i, j int) bool {
 		a, b := devices[i], devices[j]
+		// nullableOf sets an explicit null for a tablet with nothing to look at.
+		if am, bm := a.Attention.IsNull(), b.Attention.IsNull(); am != bm {
+			return bm
+		}
 		if a.Active != b.Active {
 			return a.Active
 		}

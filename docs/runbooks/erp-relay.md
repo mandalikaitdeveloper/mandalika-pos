@@ -106,6 +106,27 @@ ERP wrote nothing, so a fixed mapping must produce a new body). After a 409, 5xx
 timeout the frozen payload is resent byte for byte: the ERP may already hold it, and a
 changed body would get 409.
 
+## Waiting documents in the Backoffice
+
+The sidebar badge of "Integrasi ERP" adds up failed documents (`dead`), held documents and documents that wait too long:
+`pending` or `sending`, never delivered before, older than 1 hour. It is red when a document failed or the key is
+refused, else amber, and refreshes every minute and after "Kirim ulang" or "Kirim sekarang". The key counts as
+refused while a `pending` or `sending` row has last status 401 or 403 and its next attempt is less than 5 minutes
+past; all `pending` and `sending` documents then count. The flag clears by itself after the key is fixed.
+
+The screen shows one notice while documents wait, the first that applies:
+
+| Notice | Cause | What to do |
+|---|---|---|
+| "Pengaturan ERP di server tidak valid" | The relay configuration was rejected (see Configuration) | Correct the variables; pending documents then go out by themselves |
+| "Pengiriman ke ERP dimatikan di server" | `ERP_RELAY_ENABLED` is off | Turn it on when the ERP may receive |
+| "ERP menolak kunci akses" | The ERP answered 401 or 403 | Fix the key or its scope |
+| "Dokumen ERP menunggu lebih dari 1 jam" | A pending, held or sending document is older than 1 hour | Read the reasons in "Menunggu" and "Ditahan" |
+
+The first three promise automatic sending only for pending and sending documents and name the held ones apart: a held
+document has its own reason. The button ("Lihat yang menunggu" or "Lihat yang ditahan") opens that list for every kind.
+The line above the table says since when the oldest document waits; a document that is only sent again has no age.
+
 ## Deploy-day order
 
 1. Deploy the release that carries migrations 0064 + 0065 (traffic-free tag), smoke, promote.

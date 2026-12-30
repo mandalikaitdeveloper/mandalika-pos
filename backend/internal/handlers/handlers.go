@@ -71,7 +71,7 @@ type Handlers struct {
 	// seen throttles the pos_devices touch done by GET /sync/version; deviceSeen replaces
 	// Write.TouchPOSDevice (tests only).
 	seen       deviceSeenThrottle
-	deviceSeen func(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool) error
+	deviceSeen func(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool, q *ota.ReportedQueue) error
 }
 
 // SetReceiptLinkBase sets the origin the customer receipt/rating links are built on.

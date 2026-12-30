@@ -60,7 +60,7 @@ async function mockApi(page: ScenarioPage) {
   const uploads: { dryRun: boolean; movedChoice?: string; key?: string }[] = []
   // What the other calls about a count were sent with, and how the next readiness and counter answers go wrong.
   const sent = { readiness: [] as (string | undefined)[], close: [] as (string | undefined)[], recount: [] as (string | undefined)[] }
-  const fault = { readiness: null as null | 'missing' | 'hanging', release: () => {}, openCount: null as string | null, applyConflicts: 0 }
+  const fault = { readiness: null as null | 'missing' | 'hanging' | 'queued', release: () => {}, openCount: null as string | null, applyConflicts: 0 }
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
     const request = route.request()
@@ -132,7 +132,11 @@ async function mockApi(page: ScenarioPage) {
       if (fault.readiness === 'missing') return route.fulfill({ status: 404, json: { error: 'not found' } })
       // Unanswered until the scenario releases it, after the screen has given up.
       if (fault.readiness === 'hanging') await new Promise<void>((resolve) => { fault.release = resolve })
-      return route.fulfill({ json: { data: { tablets: [{ code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }], waitingReviewSales: 2, waitingReceipts: 1 } } })
+      // A tablet in contact that reports what it still holds; the default one has been quiet and reports nothing.
+      const tablet = fault.readiness === 'queued'
+        ? { code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: false, queueCount: 2 }
+        : { code: 'T1', lastSeenAt: '2026-01-04T01:00:00Z', quiet: true }
+      return route.fulfill({ json: { data: { tablets: [tablet], waitingReviewSales: 2, waitingReceipts: 1 } } })
     }
     if (path.endsWith(`/stock-counts/${MOVED_ID}`) && request.method() === 'PUT') {
       const [line] = (request.postDataJSON() as { items: typeof movedAnswers }).items
@@ -513,6 +517,11 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
     check((await startOf('Opname Lambat')).includes('Status tablet gagal dimuat'), `Mulai opens when the check is ${readiness}`)
   }
   fault.release()
+  fault.readiness = 'queued'
+  const queued = await startOf('Opname Lambat')
+  check(queued.includes('Tablet T1 masih menyimpan 2 data yang belum terkirim.')
+    && queued.includes('Laporan antrean bisa terlambat beberapa menit.') && !queued.includes('Server tidak bisa melihat'),
+    `a tablet that reports its queue is named, got: ${queued}`)
   fault.readiness = null
   check(sent.readiness.every((outlet) => outlet === OUTLET), `the check names the count's outlet, got ${JSON.stringify(sent.readiness)}`)
   settings.inventoryApprovalRequired = true

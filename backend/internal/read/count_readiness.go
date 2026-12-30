@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oapi-codegen/nullable"
+
 	"github.com/mandalika/pos-backend/internal/api"
 )
 
@@ -16,8 +18,9 @@ const (
 )
 
 // CountReadiness is what to check before counting an outlet: its tablets in use with their last
-// contact, the sales still waiting in the sync review and the transfer counts that wait for
-// approval. A recent contact does not show that a tablet has sent everything.
+// contact and what it last said about unsent data, the sales still waiting in the sync review and the
+// transfer counts that wait for approval. Neither a recent contact nor that report proves that a
+// tablet has sent everything.
 func (r *Repo) CountReadiness(ctx context.Context, outletID string, now time.Time) (api.CountReadiness, error) {
 	out := api.CountReadiness{Tablets: []api.CountReadinessTablet{}}
 	devices, err := r.POSDevices(ctx, Scope{OutletID: outletID})
@@ -28,8 +31,12 @@ func (r *Repo) CountReadiness(ctx context.Context, outletID string, now time.Tim
 		if d.LastSeenAt == nil || now.Sub(*d.LastSeenAt) > readinessTabletWindow {
 			continue
 		}
-		out.Tablets = append(out.Tablets, api.CountReadinessTablet{
-			Code: d.Code, LastSeenAt: *d.LastSeenAt, Quiet: now.Sub(*d.LastSeenAt) > readinessQuietAfter})
+		t := api.CountReadinessTablet{
+			Code: d.Code, LastSeenAt: *d.LastSeenAt, Quiet: now.Sub(*d.LastSeenAt) > readinessQuietAfter}
+		if count, _ := d.ReportedQueue(); count != nil {
+			t.QueueCount = nullable.NewNullableWithValue(*count)
+		}
+		out.Tablets = append(out.Tablets, t)
 	}
 	if err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_review_items
 		WHERE resolved_at IS NULL AND op_type='order' AND COALESCE(captured_outlet_id, outlet_id)=$1::uuid`,

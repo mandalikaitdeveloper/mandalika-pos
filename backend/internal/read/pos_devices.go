@@ -15,6 +15,11 @@ type POSDeviceRow struct {
 	LastSeenAt, VersionSeenAt            *time.Time
 	RegisteredAt                         time.Time
 	LastUserName                         *string
+	OutletActive                         bool
+	// The tablet's saved report about unsent data (read it through ReportedQueue) and the opening of
+	// its outlet's open shift.
+	QueueCount                                *int
+	QueueOldestAt, QueueSeenAt, ShiftOpenedAt *time.Time
 }
 
 // POSDevices lists one row per device. A tablet re-bound to another outlet has several pos_devices
@@ -33,13 +38,15 @@ func (r *Repo) POSDevices(ctx context.Context, sc Scope) ([]POSDeviceRow, error)
 	rows, err := r.Pool.Query(ctx, `
 WITH newest AS (
   SELECT DISTINCT ON (d.device_id) d.device_id, d.outlet_id, d.code, d.app_version, d.native_version_code,
-         d.last_seen_at, d.version_seen_at, d.registered_at
+         d.last_seen_at, d.version_seen_at, d.registered_at, d.queue_count, d.queue_oldest_at, d.queue_seen_at
     FROM pos_devices d
    ORDER BY d.device_id, COALESCE(d.last_seen_at, d.registered_at) DESC, d.registered_at DESC, d.outlet_id)
 SELECT n.device_id::text, n.outlet_id::text, o.name, n.code, n.app_version, n.native_version_code,
-       n.last_seen_at, n.version_seen_at, n.registered_at, u.user_name
+       n.last_seen_at, n.version_seen_at, n.registered_at, u.user_name,
+       o.is_active, n.queue_count, n.queue_oldest_at, n.queue_seen_at, s.opened_at
   FROM newest n
   JOIN outlets o ON o.id = n.outlet_id
+  LEFT JOIN shifts s ON s.outlet_id = n.outlet_id AND s.status = 'open'
   LEFT JOIN LATERAL (
     SELECT NULLIF(l.user_name, '') AS user_name FROM login_events l
      WHERE l.result = 'success' AND l.app = 'pos' AND l.terminal_status = 'verified'
@@ -55,7 +62,8 @@ SELECT n.device_id::text, n.outlet_id::text, o.name, n.code, n.app_version, n.na
 	for rows.Next() {
 		var d POSDeviceRow
 		if err := rows.Scan(&d.DeviceID, &d.OutletID, &d.OutletName, &d.Code, &d.AppVersion, &d.NativeVersionCode,
-			&d.LastSeenAt, &d.VersionSeenAt, &d.RegisteredAt, &d.LastUserName); err != nil {
+			&d.LastSeenAt, &d.VersionSeenAt, &d.RegisteredAt, &d.LastUserName,
+			&d.OutletActive, &d.QueueCount, &d.QueueOldestAt, &d.QueueSeenAt, &d.ShiftOpenedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

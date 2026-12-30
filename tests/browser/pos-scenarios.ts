@@ -96,6 +96,8 @@ export const setupPos = async (page: ScenarioPage, opts: PosSetupOpts = {}) => {
   await page.setViewportSize({width:1440,height:1000});
   await passTerminalPicker(page);
   await page.getByRole('button',{name:/^Synthetic Scent/}).first().waitFor();
+  // Nothing can be sold before the open shift is known, so no scenario starts (or cuts the network) before that.
+  await page.getByRole('button',{name:/^Shift aktif/}).waitFor();
   return {fixture:'real apps; synthetic intercepted APIs; all external hosts blocked',products:products.length};
 }
 

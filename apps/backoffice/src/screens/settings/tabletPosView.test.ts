@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import type { PosDevice, PosDeviceSummary } from '@mandalika/api'
-import { agoText, appVersionText, deviceExplanation, groupDevices, statusLabel, statusNote, summaryLines } from './tabletPosView'
+import {
+  agoText, appVersionText, attentionExplanation, attentionLine, attentionNotice, deviceExplanation, groupDevices, queueText, statusLabel,
+  statusNote, summaryLines,
+} from './tabletPosView'
 
 const device = (over: Partial<PosDevice> = {}): PosDevice => ({
   deviceId: 'd1', outletId: 'o1', outletName: 'Outlet Satu', code: 'T1', appVersion: '2.29.0', nativeVersionCode: 14,
@@ -106,5 +109,50 @@ describe('tablet status filters', () => {
     expect(deviceExplanation(unreported)).toContain('belum melaporkan')
     expect(deviceExplanation({ ...unreported, nativeVersionCode: 14 })).toContain('laporan sebelumnya')
     expect(deviceExplanation({ ...unreported, active: false })).toContain('7 hari')
+  })
+})
+
+describe('tablets to look at', () => {
+  const now = new Date('2026-05-10T08:00:00Z')
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString()
+
+  it('counts the number above the table by the server flag, not by the attention', () => {
+    expect(attentionNotice([
+      device({ attention: 'silent', attentionCounted: true }), device({ attention: 'queue' }), device({ attention: 'queue', attentionCounted: true }),
+      device(),
+    ])).toBe('2 tablet perlu dicek. Tablet ini mungkin masih menyimpan data yang belum terkirim.')
+    expect(attentionNotice([device({ attention: 'queue' }), device()])).toBeNull()
+  })
+
+  it('names the reason in the row, also for a tablet that is not counted', () => {
+    expect(attentionLine(device({ attention: 'silent', lastSeenAt: ago(300) }), now)).toBe('Shift masih terbuka di server')
+    expect(attentionLine(device({ attention: 'queue', queueCount: 3, lastSeenAt: ago(1) }), now)).toBe('3 data belum terkirim')
+    expect(attentionLine(device({ attention: 'queue', queueCount: 3, lastSeenAt: ago(300) }), now)).toBe('3 data belum terkirim saat itu')
+    expect(attentionLine(device({ attention: null, queueCount: 3 }), now)).toBeNull()
+    expect(attentionLine(device({ queueCount: 3 }), now)).toBeNull()
+  })
+
+  it('shows a report as current only when the last contact is at most 15 minutes old', () => {
+    expect(queueText(device({ queueCount: 0, lastSeenAt: ago(0) }), now)).toBe('Tidak ada')
+    expect(queueText(device({ queueCount: 0, lastSeenAt: ago(15) }), now)).toBe('Tidak ada')
+    expect(queueText(device({ queueCount: 0, lastSeenAt: ago(16) }), now)).toMatch(/^Tidak ada saat terakhir terhubung \(.+ WIB\)$/)
+    expect(queueText(device({ queueCount: 0, lastSeenAt: ago(300) }), now)).toContain('saat terakhir terhubung')
+    expect(queueText(device({ queueCount: 2, queueOldestAt: ago(90), lastSeenAt: ago(1) }), now)).toMatch(/^2, tertua sejak .+ WIB$/)
+    expect(queueText(device({ queueCount: 2, queueOldestAt: ago(400), lastSeenAt: ago(300) }), now))
+      .toMatch(/^2 saat terakhir terhubung \(.+ WIB\)$/)
+    expect(queueText(device({ queueCount: null, lastSeenAt: ago(1) }), now)).toBe('Belum dilaporkan')
+    expect(queueText(device(), now)).toBe('Belum dilaporkan')
+  })
+
+  it('says what to do, without claiming that an absent tablet is connected', () => {
+    expect(attentionExplanation(device({ attention: 'silent', lastSeenAt: ago(300) }), now)).toBe(
+      'Penjualan atau penutupan shift mungkin masih tersimpan di tablet ini. Nyalakan dan sambungkan tablet ini dulu sebelum menutup shift dari tablet lain. Jika tablet rusak, catat hitungan kasnya lalu tutup dari tablet lain.')
+    expect(attentionExplanation(device({ attention: 'queue', lastSeenAt: ago(1) }), now)).toBe(
+      'Tablet terhubung, tetapi ada data yang belum terkirim lebih dari 1 jam. Buka status koneksi di tablet dan jangan hapus aplikasinya. Jika yang tertahan adalah tutup shift, cek juga Tinjauan Sinkron.')
+    const gone = attentionExplanation(device({ attention: 'queue', lastSeenAt: ago(300) }), now)
+    expect(gone).not.toContain('Tablet terhubung')
+    expect(gone).toBe(
+      'Saat terakhir terhubung, ada data yang belum terkirim lebih dari 1 jam. Sambungkan tablet, buka status koneksinya dan jangan hapus aplikasinya. Jika yang tertahan adalah tutup shift, cek juga Tinjauan Sinkron.')
+    expect(attentionExplanation(device(), now)).toBeNull()
   })
 })

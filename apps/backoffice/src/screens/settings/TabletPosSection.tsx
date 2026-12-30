@@ -13,8 +13,8 @@ import { MessageStrip } from '../../ui/MessageStrip'
 import { Pagination } from '../../ui/Pagination'
 import { SlideOver } from '../../ui/SlideOver'
 import {
-  agoText, appVersionText, deviceExplanation, DEVICE_FILTERS, groupDevices, statusLabel, statusNote, summaryLines,
-  type DeviceFilter,
+  agoText, appVersionText, attentionExplanation, attentionLine, attentionNotice, deviceExplanation, DEVICE_FILTERS, groupDevices,
+  queueText, statusLabel, statusNote, summaryLines, type DeviceFilter,
 } from './tabletPosView'
 import './tabletPos.css'
 
@@ -41,7 +41,14 @@ const COLUMNS: Column<PosDevice>[] = [
     {d.active && d.status === 'unreported' && d.appVersion != null && <span className="block text-xs text-ink-700">Data lama</span>}
   </> },
   { id: 'apk', header: 'APK', align: 'right', cell: d => cell(d, d.nativeVersionCode ?? '—', true) },
-  { id: 'seen', header: 'Terakhir terhubung', align: 'right', cell: d => cell(d, agoText(d.lastSeenAt, new Date())) },
+  { id: 'seen', header: 'Terakhir terhubung', align: 'right', cell: d => {
+    const now = new Date()
+    const line = attentionLine(d, now)
+    return cell(d, <>
+      {agoText(d.lastSeenAt, now)}
+      {line && <span className="block text-xs text-ink-700 mt-1">{line}</span>}
+    </>)
+  } },
   { id: 'status', header: 'Status', cell: d => cell(d, <>
     <Status device={d} />
     {statusNote(d) && <span className="block text-xs text-ink-700 mt-1">{statusNote(d)}</span>}
@@ -54,6 +61,7 @@ function timestamp(value: string | null) {
 }
 
 function TabletDetail({ device, stale, close }: { device?: PosDevice; stale: boolean; close: () => void }) {
+  const attention = device && attentionExplanation(device, new Date())
   return (
     <SlideOver open docked title="Detail tablet" onClose={close} dirty={false}
       footer={<SlideOver.Footer><Button variant="secondary" onClick={close}>Tutup detail</Button></SlideOver.Footer>}>
@@ -86,7 +94,9 @@ function TabletDetail({ device, stale, close }: { device?: PosDevice; stale: boo
             <dl>
               <div><dt>Terakhir terhubung</dt><dd>{timestamp(device.lastSeenAt)}</dd></div>
               <div><dt>Pengguna terakhir masuk</dt><dd>{device.lastUserName ?? '—'}</dd></div>
+              <div><dt>Data belum terkirim</dt><dd>{queueText(device, new Date())}</dd></div>
             </dl>
+            {attention && <p className="mt-3 text-ink-700">{attention}</p>}
           </section>
         </div>
       )}
@@ -118,6 +128,7 @@ function TabletList({ outletId }: { outletId: string | null }) {
     if (expanded) filterButton.current?.focus()
   }
   const totalPages = Math.ceil(rows.length / size)
+  const notice = attentionNotice(groups.all)
   const current = Math.min(page, Math.max(1, totalPages))
   const refresh = async () => {
     if (refreshing) return
@@ -153,6 +164,8 @@ function TabletList({ outletId }: { outletId: string | null }) {
           ))}
         </div>
       )}
+
+      {notice && <MessageStrip tone="warning" role="note" className="mt-4">{notice}</MessageStrip>}
 
       <DataTable caption="Tablet POS" title="Daftar tablet" titleCount={q.data && rows.length}
         titleDescription="Aktif jika terhubung atau baru didaftarkan dalam 7 hari terakhir."
