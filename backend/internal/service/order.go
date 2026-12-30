@@ -177,6 +177,10 @@ type CreateOrderInput struct {
 	// replacedGiftMarks (Backoffice correction only, never taken from the caller) is the gift reason of
 	// the replaced sale, whose lines the server copied.
 	replacedGiftMarks string
+	// replacedDiscountReason and replacedCustomerReason (Backoffice correction only, never taken from
+	// the caller) are those reasons of the replaced sale, as far as they still apply to this one.
+	replacedDiscountReason string
+	replacedCustomerReason string
 	// keptCodes (void replacement only) is PromoEvalContext.KeptCodeRows of the sale being replaced.
 	keptCodes map[string]string
 	// EvalTime and ClockSkew are set by the sync batch only (A05): the bounded time promo
@@ -700,6 +704,13 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		} else {
 			discountWarnReason += "," + reason
 		}
+	}
+	// A Backoffice correction keeps what the replaced sale's discount was marked for. Added here, after
+	// this sale has found its own reasons.
+	discountWarnReason = withCopiedMarks(discountWarnReason, in.replacedDiscountReason, copiedDiscountMarks)
+	discountWarning = discountWarnReason != ""
+	if customerWarnReason == "" {
+		customerWarnReason = in.replacedCustomerReason
 	}
 	finalTotal := res.Total - redeemAmount
 	// Void replacement: the sale ends at the target and the gap is "Penyesuaian koreksi". Points

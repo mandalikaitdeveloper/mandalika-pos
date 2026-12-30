@@ -182,15 +182,33 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 // the lines keep the price they had.
 var copiedGiftMarks = []string{GiftMarkLoyalty, GiftMarkNoReason, GiftMarkCustomerGone, GiftMarkPriceDiffers}
 
-// withCopiedGiftMarks adds to a gift reason the marks of the replaced sale that are copied, each
-// once. replaced is that sale's gift reason.
+// customerDiscountMarks are the discount reasons about the sale's customer.
+var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached)}
+
+// copiedDiscountMarks are the discount reasons a Backoffice correction takes over from the replaced
+// sale: the lines are copied, so they are still true, whatever the promotions say today.
+var copiedDiscountMarks = append([]string{
+	string(ViolationNotStarted), string(ViolationExpired), string(ViolationBelowMin), string(ViolationWrongDay),
+	string(ViolationOutsideHours), string(ViolationWrongOutlet), string(ViolationUsageLimit), string(ViolationNotFound),
+	string(ViolationNotCombinable), string(ViolationCodeOnly), string(ViolationRewardInvalid), string(ViolationBundleInvalid),
+	string(ViolationClockSkew), string(ViolationBundlePriceChanged), string(ViolationBundleBasisReplaced),
+	string(ViolationBundleZeroPiece), warnPromoNotReproduced,
+}, customerDiscountMarks...)
+
+// withCopiedGiftMarks adds the copied gift marks of the replaced sale to a gift reason.
 func withCopiedGiftMarks(reason, replaced string) string {
+	return withCopiedMarks(reason, replaced, copiedGiftMarks)
+}
+
+// withCopiedMarks adds to a reason those comma-joined tokens of the replaced sale's reason that are
+// in copied, each once. Anything else there, like the note on points, is left behind.
+func withCopiedMarks(reason, replaced string, copied []string) string {
 	var out []string
 	if reason != "" {
 		out = strings.Split(reason, ",")
 	}
 	for _, mark := range strings.Split(replaced, ",") {
-		if contains(copiedGiftMarks, mark) && !contains(out, mark) {
+		if contains(copied, mark) && !contains(out, mark) {
 			out = append(out, mark)
 		}
 	}

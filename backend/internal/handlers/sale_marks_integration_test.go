@@ -1127,6 +1127,74 @@ func TestSaleMarksPostgres(t *testing.T) {
 		}
 	})
 
+	// A correction copies the lines, so what the sale's discount and customer were marked for is still true.
+	t.Run("correction_keeps_the_discount_and_customer_marks", func(t *testing.T) {
+		reasons := func(id string) string {
+			return str(`SELECT concat_ws('|', discount_warning::text, COALESCE(discount_warning_reason,'-'), COALESCE(customer_warning_reason,'-')) FROM orders WHERE id=$1`, id)
+		}
+		twiceKeeps := func(t *testing.T, id, want string) {
+			t.Helper()
+			for n := 1; n <= 2; n++ {
+				id = voidSale(t, id, "replace")
+				if got := reasons(id); got != want {
+					t.Errorf("correction %d = %s, want %s", n, got, want)
+				}
+			}
+		}
+		sold := func(t *testing.T, change func(map[string]any)) string {
+			t.Helper()
+			p := sale(line(plain, size, 50000, 1))
+			p["shiftId"] = openShift("open")
+			change(p)
+			synced(t, p)
+			return orderID(p)
+		}
+
+		// A promotion that was off when the sale arrived is on again at the correction.
+		promo := newPromo(t, write.Promotion{Type: "percentage", Value: 10})
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+		id := sold(t, func(p map[string]any) { p["promotionIds"] = []string{promo} })
+		if got := reasons(id); got != "true|not_found|-" {
+			t.Fatalf("original = %s", got)
+		}
+		exec(`UPDATE promotions SET is_active=true WHERE id=$1`, promo)
+		twiceKeeps(t, id, "true|not_found|-")
+
+		// The note on points belongs to one correction: it is left behind, whole.
+		id = sold(t, func(map[string]any) {})
+		exec(`UPDATE orders SET discount_warning=true,
+		      discount_warning_reason='clock_skew,points_shortfall (diminta 50, dipakai 0),promo_not_reproduced' WHERE id=$1`, id)
+		twiceKeeps(t, id, "true|clock_skew,promo_not_reproduced|-")
+
+		// A sale without marks stays without them.
+		twiceKeeps(t, sold(t, func(map[string]any) {}), "false|-|-")
+
+		gone := newID()
+		exec(`INSERT INTO customers(id,name,phone,deleted_at) VALUES($1,'SM gone too',$2,now())`, gone, "+62"+gone[len(gone)-11:])
+		deleted := func(p map[string]any) { p["customerId"] = gone }
+		id = sold(t, deleted)
+		if got := reasons(id); got != "false|-|customer_deleted" {
+			t.Fatalf("original = %s", got)
+		}
+		twiceKeeps(t, id, "false|-|customer_deleted")
+
+		// Another customer on the correction: today's check decides what is said about the customer.
+		buyer := newID()
+		exec(`INSERT INTO customers(id,name,phone) VALUES($1,'SM buyer',$2)`, buyer, "+62"+buyer[len(buyer)-11:])
+		id = sold(t, deleted)
+		exec(`UPDATE orders SET discount_warning=true,
+		      discount_warning_reason='requires_customer,wrong_customer,per_customer_cap_reached,expired' WHERE id=$1`, id)
+		if code, _, raw := call("/orders/"+id+"/void", "", map[string]any{"reasonCode": "salah_barang", "mode": "replace",
+			"clientVoidUuid": newID(), "replacement": map[string]any{"customerId": buyer}}); code != http.StatusOK {
+			t.Fatalf("void with a customer: %d %s", code, raw)
+		}
+		repl := str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, id)
+		if got := reasons(repl); got != "true|expired|-" {
+			t.Errorf("changed customer = %s", got)
+		}
+		twiceKeeps(t, repl, "true|expired|-")
+	})
+
 	// A correction keeps the price of a gift the replaced sale had, without a new price mark. Every
 	// other gift of a replacement is judged like in any sale.
 	t.Run("gift_price_of_a_replacement", func(t *testing.T) {

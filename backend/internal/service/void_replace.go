@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -288,10 +289,12 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		`SELECT customer_id::text, customer_name, discount_type, discount_value, surcharge_type, surcharge_value,
 		        discount_code, COALESCE(applied_discount_codes,'[]'::jsonb), points_redeemed, notes,
 		        salesman_id::text, salesman_name, discount_label, discount_breakdown, cashier_id::text, cashier_name,
-		        COALESCE(client_created_at, created_at), COALESCE(gift_warning_reason, '')
+		        COALESCE(client_created_at, created_at), COALESCE(gift_warning_reason, ''),
+		        COALESCE(discount_warning_reason, ''), COALESCE(customer_warning_reason, '')
 		   FROM orders WHERE id=$1 AND outlet_id=$2`, orderID, outletID).
 		Scan(&cust, &custName, &discType, &discVal, &surchType, &surchVal, &discCode, &codes, &redeemed, &notes,
-			&salesmanID, &salesmanName, &label, &breakdown, &in.CashierID, &in.CashierName, &soldAt, &in.replacedGiftMarks)
+			&salesmanID, &salesmanName, &label, &breakdown, &in.CashierID, &in.CashierName, &soldAt, &in.replacedGiftMarks,
+			&in.replacedDiscountReason, &in.replacedCustomerReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return in, ErrVoidNotFound
 	}
@@ -322,6 +325,10 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 	if ov.CustomerID != nil {
 		if *ov.CustomerID != in.CustomerID {
 			in.CustomerName, in.PointsRedeemed = "", 0 // another customer cannot spend these points
+			// What was said about the other customer does not carry over: today's check decides.
+			in.replacedCustomerReason = ""
+			in.replacedDiscountReason = strings.Join(slices.DeleteFunc(strings.Split(in.replacedDiscountReason, ","),
+				func(mark string) bool { return contains(customerDiscountMarks, mark) }), ",")
 		}
 		in.CustomerID = *ov.CustomerID
 	}

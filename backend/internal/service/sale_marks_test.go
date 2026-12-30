@@ -1,7 +1,12 @@
 package service
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -115,6 +120,52 @@ func TestWithCopiedGiftMarks(t *testing.T) {
 	} {
 		if got := withCopiedGiftMarks(c.judged, c.replaced); got != c.want {
 			t.Errorf("%q + %q = %q, want %q", c.judged, c.replaced, got, c.want)
+		}
+	}
+}
+
+// Every discount reason the server can write is carried over by a Backoffice correction, so a new one
+// has to be listed there. The note on points carries numbers and belongs to one correction.
+func TestCopiedDiscountMarks(t *testing.T) {
+	declared := []string{warnPromoNotReproduced}
+	for _, file := range []string{"promo_validate.go", "setbundle.go"} {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok || spec.Type == nil || fmt.Sprint(spec.Type) != "PromoViolation" {
+				return true
+			}
+			for _, v := range spec.Values {
+				mark, err := strconv.Unquote(v.(*ast.BasicLit).Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				declared = append(declared, mark)
+			}
+			return true
+		})
+	}
+	if len(declared) < 20 {
+		t.Fatalf("only %d reasons found: %v", len(declared), declared)
+	}
+	for _, mark := range declared {
+		if got := withCopiedMarks("", mark, copiedDiscountMarks); got != mark {
+			t.Errorf("%s is left behind", mark)
+		}
+	}
+	const note = "points_shortfall (diminta 50, dipakai 0)"
+	for _, c := range []struct{ found, replaced, want string }{
+		{"", "", ""},
+		{"", "expired," + note + ",clock_skew", "expired,clock_skew"},
+		{"", note, ""},
+		{note, "expired", note + ",expired"},
+		{"expired", "expired,not_found", "expired,not_found"},
+	} {
+		if got := withCopiedMarks(c.found, c.replaced, copiedDiscountMarks); got != c.want {
+			t.Errorf("%q + %q = %q, want %q", c.found, c.replaced, got, c.want)
 		}
 	}
 }
