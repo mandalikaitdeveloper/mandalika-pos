@@ -95,6 +95,7 @@ const NO_LOCAL_DATA: LocalShiftData = {
 const HISTORY_PAGE_SIZE = 20
 const REFRESH_MAX_ATTEMPTS = 4
 const REFRESH_BASE_MS = 2000
+const REFRESH_LATER_MS = 30_000
 
 type Tab = 'rekapan' | 'riwayat'
 
@@ -362,6 +363,7 @@ function ShiftRecapPanelBody({
       },
       maxAttempts: REFRESH_MAX_ATTEMPTS,
       baseMs: REFRESH_BASE_MS,
+      thenEveryMs: REFRESH_LATER_MS,
     })
   }, [queueSignature, tab, catchUp, keep, waitingNow])
 

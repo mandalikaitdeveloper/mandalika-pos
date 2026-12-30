@@ -49,6 +49,11 @@ describe('Rekapan closes the shift it shows', () => {
     expect(between(panel, 'const loadRekap', 'const loadHistory')).toContain('const waitingAtStart = waitingNow()')
   })
 
+  it('goes on asking slowly after an outage: nothing else may change that would start a new round', () => {
+    expect(between(panel, 'return startRefresh({', '// Load the active tab')).toContain('thenEveryMs: REFRESH_LATER_MS')
+    expect(panel).toContain('const REFRESH_LATER_MS = 30_000')
+  })
+
   it('holds the figures as not fresh after a refresh gave up and after a saved closing', () => {
     const stale = 'setLoaded((l) => l && { ...l, stale: true })'
     expect(between(panel, 'onGiveUp', 'maxAttempts')).toContain(stale)

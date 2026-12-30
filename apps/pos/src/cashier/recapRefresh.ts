@@ -1,12 +1,14 @@
 /** Run `fetch`, hand the result to `apply`; on failure retry with doubling backoff up to `maxAttempts`
- *  tries in total, then give up quietly (the recap is reloaded when the panel is next opened).
+ *  tries in total, then give up quietly, or go on every `thenEveryMs` (an outage may last longer).
  *  Returns a cancel function: nothing is applied or retried after it. */
 export function startRefresh<T>(o: {
   fetch: () => Promise<T>
   apply: (value: T) => void
   maxAttempts: number
   baseMs: number
-  /** Called once when the last attempt failed (not after cancel). */
+  /** Go on with one attempt every so often after giving up, until one succeeds. Absent = stop for good. */
+  thenEveryMs?: number
+  /** Called once when the last attempt of `maxAttempts` failed (not after cancel). */
   onGiveUp?: () => void
 }): () => void {
   let cancelled = false
@@ -17,11 +19,10 @@ export function startRefresh<T>(o: {
       if (!cancelled) o.apply(value)
     } catch {
       if (cancelled) return
-      if (n + 1 >= o.maxAttempts) {
-        o.onGiveUp?.()
-        return
-      }
-      timer = setTimeout(() => { void attempt(n + 1) }, o.baseMs * 2 ** n)
+      if (n + 1 === o.maxAttempts) o.onGiveUp?.()
+      const pause = n + 1 < o.maxAttempts ? o.baseMs * 2 ** n : o.thenEveryMs
+      if (cancelled || pause === undefined) return // onGiveUp may have cancelled it
+      timer = setTimeout(() => { void attempt(n + 1) }, pause)
     }
   }
   void attempt(0)
