@@ -1203,6 +1203,67 @@ func TestSaleMarksPostgres(t *testing.T) {
 		original, shift = sold(t, append(twoBundles(), filler, giftLine(gift, size, 0, 1, wheel))...)
 		want(t, "spin, sold", original, "-")
 		want(t, "spin, priced prize", later(t, original, shift, append(twoBundles(), giftLine(gift, size, 25000, 1, wheel))...), "gift_price_differs")
+		// A priced prize the replaced sale could not confirm, and so did not judge by its price, is
+		// not marked for it either once a replacement can confirm it.
+		exec(`UPDATE products SET is_active=false WHERE id=$1`, gift)
+		prize := append(twoBundles(), giftLine(gift, size, 25000, 1, wheel))
+		original, shift = sold(t, prize...)
+		exec(`UPDATE products SET is_active=true WHERE id=$1`, gift)
+		want(t, "spin, unconfirmed", original, "gift_promo_mismatch")
+		want(t, "spin, same priced prize", later(t, original, shift, prize...), "-")
+	})
+
+	// The quota counts units: one line with more than the promotion gives is not confirmed.
+	t.Run("gift_line_with_more_units_than_due", func(t *testing.T) {
+		for _, route := range routes {
+			promo := bxgy(t, 100)
+			p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 2, promo))
+			route.sell(t, p)
+			if got := grants(gifted(t, p, "gift_promo_mismatch")); got != "0/0" {
+				t.Errorf("%s: grants = %s", route.name, got)
+			}
+		}
+	})
+
+	// One promotion id in two spellings is one promotion, with one quota.
+	t.Run("gift_promo_id_in_capital_letters", func(t *testing.T) {
+		promo := bxgy(t, 100)
+		p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo), giftLine(gift, size, 0, 1, strings.ToUpper(promo)))
+		synced(t, p)
+		if got := grants(gifted(t, p, "gift_promo_mismatch")); got != "1/0.00" {
+			t.Errorf("bxgy: grants = %s", got)
+		}
+		wheel := spin(t)
+		p = sale(append(twoBundles(), giftLine(gift, size, 0, 1, strings.ToUpper(wheel)))...)
+		synced(t, p)
+		id := gifted(t, p, "-")
+		if got := grants(id) + " " + stamps(id); got != "1/0.00 "+wheel {
+			t.Errorf("spin: %s", got)
+		}
+	})
+
+	// A grant carries the captured price; its value is never below zero.
+	t.Run("gift_grant_values", func(t *testing.T) {
+		values := func(id string) string {
+			return str(`SELECT COALESCE(string_agg(reward_price::text||'/'||reward_value::text, ' ' ORDER BY reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id)
+		}
+		for _, c := range []struct {
+			name, mark, want string
+			items            []map[string]any
+		}{
+			{"bxgy above the list price", "gift_price_differs", "45000.00/0.00",
+				[]map[string]any{line(plain, size, 50000, 1), giftLine(gift, size, 45000, 1, bxgy(t, 100))}},
+			{"bundle above the list price", "gift_price_differs", "110000.00/0.00",
+				[]map[string]any{line(duo, size, 100000, 1), giftLine(duo, size, 110000, 1, bundlePromo(t, duo, 2, 150000))}},
+			{"unconfirmed spin prize", "gift_promo_mismatch", "5000.00/35000.00",
+				[]map[string]any{line(plain, size, 50000, 1), giftLine(gift, size, 5000, 1, spin(t))}},
+		} {
+			p := sale(c.items...)
+			synced(t, p)
+			if got := values(gifted(t, p, c.mark)); got != c.want {
+				t.Errorf("%s: grant price/value = %s, want %s", c.name, got, c.want)
+			}
+		}
 	})
 
 	// The lines a tablet grouped with an unconfirmed gift can only be returned together.
