@@ -288,10 +288,10 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		`SELECT customer_id::text, customer_name, discount_type, discount_value, surcharge_type, surcharge_value,
 		        discount_code, COALESCE(applied_discount_codes,'[]'::jsonb), points_redeemed, notes,
 		        salesman_id::text, salesman_name, discount_label, discount_breakdown, cashier_id::text, cashier_name,
-		        COALESCE(client_created_at, created_at)
+		        COALESCE(client_created_at, created_at), COALESCE(gift_warning_reason, '')
 		   FROM orders WHERE id=$1 AND outlet_id=$2`, orderID, outletID).
 		Scan(&cust, &custName, &discType, &discVal, &surchType, &surchVal, &discCode, &codes, &redeemed, &notes,
-			&salesmanID, &salesmanName, &label, &breakdown, &in.CashierID, &in.CashierName, &soldAt)
+			&salesmanID, &salesmanName, &label, &breakdown, &in.CashierID, &in.CashierName, &soldAt, &in.replacedGiftMarks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return in, ErrVoidNotFound
 	}

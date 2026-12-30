@@ -174,6 +174,9 @@ type CreateOrderInput struct {
 	pointsReuse int
 	// warnReason (void replacement only, never taken from the caller) is added to the discount warning.
 	warnReason string
+	// replacedGiftMarks (Backoffice correction only, never taken from the caller) is the gift reason of
+	// the replaced sale, whose lines the server copied.
+	replacedGiftMarks string
 	// keptCodes (void replacement only) is PromoEvalContext.KeptCodeRows of the sale being replaced.
 	keptCodes map[string]string
 	// EvalTime and ClockSkew are set by the sync batch only (A05): the bounded time promo
@@ -501,6 +504,9 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		}
 	}
 	canonicalRewardPromos(in.Items)
+	if gc.sold, err = loadSoldGifts(ctx, tx, in.ReplacesOrderID, in.Items); err != nil {
+		return "", false, false, err
+	}
 	if err := markSpinWheelLines(ctx, tx, in.Items); err != nil {
 		return "", false, false, err
 	}
@@ -641,6 +647,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	}
 	// Gifts are judged here, when the customer and the loyalty outcome are known.
 	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "")
+	giftWarnReason = withCopiedGiftMarks(giftWarnReason, in.replacedGiftMarks)
 	// Void replacement for the same customer: do not re-earn the points the void already wrote off.
 	deducted := 0
 	if in.PointsDeduction > 0 && in.CustomerID != "" {

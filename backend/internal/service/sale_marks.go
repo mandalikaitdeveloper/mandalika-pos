@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 
@@ -129,8 +130,8 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 
 // judgeGifts gives the gift reason of a sale: one token per kind, in line order. A line that names a
 // promotion is judged by its resolver. A line that names a loyalty condition is proven by a matched
-// product_reward condition of this sale, for one unit of an item on its menu, once per condition.
-// earned holds, by line index, the proven conditions, for the audit rows.
+// product_reward condition of this sale, for one unit of an item on its menu, once per condition; a
+// proven one not sold at Rp0 is marked for its price. earned holds, by line index, the proven conditions, for the audit rows.
 func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool) (string, map[int]AppliedCondition) {
 	menu := map[string]AppliedCondition{} // conditionID -> matched product_reward
 	for _, a := range applied {
@@ -159,6 +160,9 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 				mark = GiftMarkPromoMismatch // no resolver confirmed the line
 			}
 		case proven:
+			if math.Round(it.Subtotal) != 0 {
+				mark = GiftMarkPriceDiffers
+			}
 		case it.RewardConditionID == "":
 			mark = GiftMarkNoReason
 		case customerGone:
@@ -171,6 +175,26 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 		}
 	}
 	return strings.Join(reasons, ","), earned
+}
+
+// copiedGiftMarks are the gift marks a Backoffice correction takes over from the replaced sale:
+// nothing on a copied line says that it was a gift of a loyalty condition or without a reason, and
+// the lines keep the price they had.
+var copiedGiftMarks = []string{GiftMarkLoyalty, GiftMarkNoReason, GiftMarkCustomerGone, GiftMarkPriceDiffers}
+
+// withCopiedGiftMarks adds to a gift reason the marks of the replaced sale that are copied, each
+// once. replaced is that sale's gift reason.
+func withCopiedGiftMarks(reason, replaced string) string {
+	var out []string
+	if reason != "" {
+		out = strings.Split(reason, ",")
+	}
+	for _, mark := range strings.Split(replaced, ",") {
+		if contains(copiedGiftMarks, mark) && !contains(out, mark) {
+			out = append(out, mark)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 var sentGiftGroup = regexp.MustCompile(`^(bxgy|bundle|spin):[0-9a-fA-F-]{36}:1$`)

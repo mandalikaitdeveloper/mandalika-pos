@@ -177,7 +177,7 @@ func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in 
 		if valid {
 			honoured[it.RewardPromotionID] += it.Quantity
 			it.giftProven = true
-			if math.Round(it.Subtotal) != 0 && in.ReplacesOrderID == "" {
+			if math.Round(it.Subtotal) != 0 && !gc.sold.take(*it) {
 				it.giftMark = GiftMarkPriceDiffers
 			}
 			for range it.Quantity {

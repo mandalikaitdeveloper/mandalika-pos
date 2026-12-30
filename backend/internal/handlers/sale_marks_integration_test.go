@@ -923,6 +923,48 @@ func TestSaleMarksPostgres(t *testing.T) {
 		gifted(t, p, "gift_no_reason,gift_promo_inactive")
 	})
 
+	// grouped gives every line the refund group a tablet sends for one promotion.
+	grouped := func(kind, promo string, items ...map[string]any) []map[string]any {
+		for _, l := range items {
+			l["refundGroup"] = kind + ":" + promo + ":1"
+		}
+		return items
+	}
+	// stored is everything a correction has to keep: marks and total, lines, grants per product,
+	// stamps, refund groups and the discount reason.
+	stored := func(id string) string {
+		return strings.Join([]string{marks(id), lines(id),
+			str(`SELECT COALESCE(string_agg(product_id::text||' '||variant_size||' '||reward_price::text, ',' ORDER BY product_id, variant_size, reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id),
+			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
+			str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)}, " | ")
+	}
+	// soldInShift sends a sale into a fresh open shift, so that the Backoffice can correct it.
+	soldInShift := func(t *testing.T, sell func(*testing.T, map[string]any), items ...map[string]any) string {
+		t.Helper()
+		p := sale(items...)
+		p["shiftId"] = openShift("open")
+		sell(t, p)
+		return orderID(p)
+	}
+	// corrected runs "Batalkan & perbaiki" twice: the second time on the replacement. Neither may
+	// change what is stored, or the stock.
+	corrected := func(t *testing.T, id string) {
+		t.Helper()
+		all := func() string {
+			return str(`SELECT string_agg(stock::text, ',' ORDER BY product_id, variant_size) FROM outlet_variant_stock WHERE outlet_id=$1`, outlet)
+		}
+		before, stockBefore := stored(id), all()
+		for n, orig := 1, id; n <= 2; n++ {
+			orig = voidSale(t, orig, "replace")
+			if got := stored(orig); got != before {
+				t.Errorf("correction %d:\n got %s\nwant %s", n, got, before)
+			}
+			if got := all(); got != stockBefore {
+				t.Errorf("correction %d: stock = %s, was %s", n, got, stockBefore)
+			}
+		}
+	}
+
 	t.Run("loyalty_gift", func(t *testing.T) {
 		defer exec(`UPDATE loyalty_settings SET enabled=false, points_per_thousand=0, redemption_rate=0 WHERE id=1`)
 		defer exec(`UPDATE loyalty_conditions SET is_active=false`)
@@ -974,6 +1016,19 @@ func TestSaleMarksPostgres(t *testing.T) {
 					}
 				})
 			}
+			t.Run("earned but sold at a price "+route.name, func(t *testing.T) {
+				on()
+				paid := loyal(gift, 1, cond)
+				paid["price"], paid["subtotal"] = 5000.0, 5000.0
+				p := sale(line(plain, size, 50000, 1), paid)
+				p["customerId"], p["shiftId"] = customer(), openShift("open")
+				route.sell(t, p)
+				id := gifted(t, p, "gift_price_differs")
+				if got := applications(id); got != "1" {
+					t.Errorf("audit rows = %s", got)
+				}
+				corrected(t, id)
+			})
 			t.Run("customer deleted "+route.name, func(t *testing.T) {
 				on()
 				gone := customer()
@@ -988,48 +1043,6 @@ func TestSaleMarksPostgres(t *testing.T) {
 			})
 		}
 	})
-
-	// grouped gives every line the refund group a tablet sends for one promotion.
-	grouped := func(kind, promo string, items ...map[string]any) []map[string]any {
-		for _, l := range items {
-			l["refundGroup"] = kind + ":" + promo + ":1"
-		}
-		return items
-	}
-	// stored is everything a correction has to keep: marks and total, lines, grants per product,
-	// stamps, refund groups and the discount reason.
-	stored := func(id string) string {
-		return strings.Join([]string{marks(id), lines(id),
-			str(`SELECT COALESCE(string_agg(product_id::text||' '||variant_size||' '||reward_price::text, ',' ORDER BY product_id, variant_size, reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id),
-			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
-			str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)}, " | ")
-	}
-	// soldInShift sends a sale into a fresh open shift, so that the Backoffice can correct it.
-	soldInShift := func(t *testing.T, sell func(*testing.T, map[string]any), items ...map[string]any) string {
-		t.Helper()
-		p := sale(items...)
-		p["shiftId"] = openShift("open")
-		sell(t, p)
-		return orderID(p)
-	}
-	// corrected runs "Batalkan & perbaiki" twice: the second time on the replacement. Neither may
-	// change what is stored, or the stock.
-	corrected := func(t *testing.T, id string) {
-		t.Helper()
-		all := func() string {
-			return str(`SELECT string_agg(stock::text, ',' ORDER BY product_id, variant_size) FROM outlet_variant_stock WHERE outlet_id=$1`, outlet)
-		}
-		before, stockBefore := stored(id), all()
-		for n, orig := 1, id; n <= 2; n++ {
-			orig = voidSale(t, orig, "replace")
-			if got := stored(orig); got != before {
-				t.Errorf("correction %d:\n got %s\nwant %s", n, got, before)
-			}
-			if got := all(); got != stockBefore {
-				t.Errorf("correction %d: stock = %s, was %s", n, got, stockBefore)
-			}
-		}
-	}
 
 	// A correction keeps every gift a gift, also next to a gift the server did confirm.
 	t.Run("correction_one_gift_too_many", func(t *testing.T) {
@@ -1085,6 +1098,111 @@ func TestSaleMarksPostgres(t *testing.T) {
 				corrected(t, id)
 			})
 		}
+	})
+
+	// Nothing on a copied line says that it was a loyalty gift or a gift without a reason, so a
+	// correction carries those marks over.
+	t.Run("correction_keeps_the_marks_of_copied_lines", func(t *testing.T) {
+		loyal := giftLine(gift, size, 0, 1, "")
+		loyal["rewardConditionId"] = newID()
+		gone := newID()
+		exec(`INSERT INTO customers(id,name,phone,deleted_at) VALUES($1,'SM gone buyer',$2,now())`, gone, "+62"+gone[len(gone)-11:])
+		for _, c := range []struct {
+			name, customer, mark string
+			gift                 map[string]any
+		}{
+			{"loyalty", "", "gift_loyalty_unproven", loyal},
+			{"no reason", "", "gift_no_reason", giftLine(gift, size, 12345, 1, "")},
+			{"customer gone", gone, "gift_customer_gone", loyal},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				p := sale(line(plain, size, 50000, 1), c.gift)
+				if c.customer != "" {
+					p["customerId"] = c.customer
+				}
+				p["shiftId"] = openShift("open")
+				synced(t, p)
+				corrected(t, gifted(t, p, c.mark))
+			})
+		}
+	})
+
+	// A correction keeps the price of a gift the replaced sale had, without a new price mark. Every
+	// other gift of a replacement is judged like in any sale.
+	t.Run("gift_price_of_a_replacement", func(t *testing.T) {
+		defer exec(`UPDATE product_variants SET price=40000 WHERE product_id=$1`, gift)
+		setPrice := func(price int) { exec(`UPDATE product_variants SET price=$1 WHERE product_id=$2`, price, gift) }
+		// later voids a sale for later and sends the replacement the way a tablet does.
+		later := func(t *testing.T, original, shift string, items ...map[string]any) string {
+			t.Helper()
+			voidSale(t, original, "later")
+			p := sale(items...)
+			p["shiftId"], p["replacesOrderId"] = shift, original
+			synced(t, p)
+			return orderID(p)
+		}
+		sold := func(t *testing.T, items ...map[string]any) (string, string) {
+			t.Helper()
+			p := sale(items...)
+			p["shiftId"] = openShift("open")
+			synced(t, p)
+			return orderID(p), p["shiftId"].(string)
+		}
+		giftMarks := func(id string) string {
+			return str(`SELECT COALESCE(gift_warning_reason,'-') FROM orders WHERE id=$1`, id)
+		}
+		want := func(t *testing.T, name, id, mark string) {
+			t.Helper()
+			if got := giftMarks(id); got != mark {
+				t.Errorf("%s: gift marks = %s, want %s", name, got, mark)
+			}
+		}
+
+		// Sold cleanly, then the price list changed: the same gift is not marked.
+		promo := bxgy(t, 50)
+		items := []map[string]any{line(plain, size, 50000, 1), giftLine(gift, size, 20000, 1, promo)}
+		setPrice(40000)
+		original, shift := sold(t, items...)
+		setPrice(44000)
+		want(t, "same gift", later(t, original, shift, items...), "-")
+
+		// Only as many units as the replaced sale had: the second one is judged.
+		setPrice(40000)
+		two := newPromo(t, write.Promotion{Type: "buy_x_get_y", BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1,
+			BuyProductIDs: []string{plain}, GetProductIDs: []string{gift}, GetDiscountKind: "percentage", GetDiscountValue: 50}})
+		one := giftLine(gift, size, 20000, 1, two)
+		original, shift = sold(t, line(plain, size, 50000, 2), one, line(priced, small, 20000, 1))
+		setPrice(44000)
+		want(t, "one unit more", later(t, original, shift, line(plain, size, 50000, 2), one, one), "gift_price_differs")
+
+		// A gift the replaced sale did not have, at a price the promotion does not give.
+		setPrice(40000)
+		original, shift = sold(t, line(plain, size, 50000, 1), line(priced, small, 25000, 1))
+		want(t, "new gift", later(t, original, shift, line(plain, size, 50000, 1), giftLine(gift, size, 25000, 1, bxgy(t, 50))), "gift_price_differs")
+
+		// A marked sale stays marked, corrected either way.
+		original, shift = sold(t, line(plain, size, 50000, 1), giftLine(gift, size, 100, 1, promo))
+		want(t, "marked, sold", original, "gift_price_differs")
+		repl := voidSale(t, original, "replace")
+		want(t, "marked, backoffice", repl, "gift_price_differs")
+		want(t, "marked, later", later(t, repl, shift, line(plain, size, 50000, 1), giftLine(gift, size, 100, 1, promo)), "gift_price_differs")
+
+		// The same for a bundle promotion, whose freed lines are compared as a sum.
+		bundle := bundlePromo(t, duo, 2, 150000)
+		original, _ = sold(t, line(duo, size, 100000, 1), giftLine(duo, size, 50000, 1, bundle))
+		exec(`UPDATE promotions SET bundle_config = jsonb_set(bundle_config,'{bundlePrice}','140000') WHERE id=$1`, bundle)
+		repl = voidSale(t, original, "replace")
+		want(t, "bundle", repl, "-")
+		if got := grants(repl); got != "1/50000.00" {
+			t.Errorf("bundle grants = %s", got)
+		}
+
+		// A spin prize at a price the replaced sale did not have it at.
+		wheel := spin(t)
+		filler := line(priced, small, 25000, 1)
+		original, shift = sold(t, append(twoBundles(), filler, giftLine(gift, size, 0, 1, wheel))...)
+		want(t, "spin, sold", original, "-")
+		want(t, "spin, priced prize", later(t, original, shift, append(twoBundles(), giftLine(gift, size, 25000, 1, wheel))...), "gift_price_differs")
 	})
 
 	// The lines a tablet grouped with an unconfirmed gift can only be returned together.

@@ -28,10 +28,12 @@ func TestJudgeGifts(t *testing.T) {
 		"promo gift nobody looked at": {items: []OrderItem{named("", false)}, reason: GiftMarkPromoMismatch},
 		"no reason":                   {items: []OrderItem{{IsReward: true, Quantity: 1}}, reason: GiftMarkNoReason},
 		"earned":                      {items: []OrderItem{loyal("c1", "P1", 1)}, earned: []int{0}},
-		"unknown condition":           {items: []OrderItem{loyal("c9", "P1", 1)}, reason: GiftMarkLoyalty},
-		"condition without a gift":    {items: []OrderItem{loyal("pts", "P1", 1)}, reason: GiftMarkLoyalty},
-		"item not on the menu":        {items: []OrderItem{loyal("c1", "P2", 1)}, reason: GiftMarkLoyalty},
-		"quantity two":                {items: []OrderItem{loyal("c1", "P1", 2)}, reason: GiftMarkLoyalty},
+		"earned, sold at a price": {items: []OrderItem{{IsReward: true, RewardConditionID: "c1", ProductID: "P1", Quantity: 1,
+			Price: 5000, Subtotal: 5000}}, reason: GiftMarkPriceDiffers, earned: []int{0}},
+		"unknown condition":        {items: []OrderItem{loyal("c9", "P1", 1)}, reason: GiftMarkLoyalty},
+		"condition without a gift": {items: []OrderItem{loyal("pts", "P1", 1)}, reason: GiftMarkLoyalty},
+		"item not on the menu":     {items: []OrderItem{loyal("c1", "P2", 1)}, reason: GiftMarkLoyalty},
+		"quantity two":             {items: []OrderItem{loyal("c1", "P1", 2)}, reason: GiftMarkLoyalty},
 		"one condition twice": {items: []OrderItem{loyal("c1", "P1", 1), loyal("c1", "P1", 1), loyal("c2", "P1", 1)},
 			reason: GiftMarkLoyalty, earned: []int{0, 2}},
 		"customer gone":             {items: []OrderItem{loyal("c9", "P1", 1)}, gone: true, reason: GiftMarkCustomerGone},
@@ -101,5 +103,40 @@ func TestWithSentGiftGroups(t *testing.T) {
 		if !reflect.DeepEqual(c.groups, before) {
 			t.Errorf("%s: the groups given in were changed", name)
 		}
+	}
+}
+
+func TestWithCopiedGiftMarks(t *testing.T) {
+	for _, c := range []struct{ judged, replaced, want string }{
+		{"", "", ""},
+		{"", "gift_no_reason,gift_promo_inactive,gift_customer_gone", "gift_no_reason,gift_customer_gone"},
+		{"gift_price_differs", "gift_loyalty_unproven,gift_price_differs", "gift_price_differs,gift_loyalty_unproven"},
+		{"gift_promo_mismatch", "gift_promo_mismatch", "gift_promo_mismatch"},
+	} {
+		if got := withCopiedGiftMarks(c.judged, c.replaced); got != c.want {
+			t.Errorf("%q + %q = %q, want %q", c.judged, c.replaced, got, c.want)
+		}
+	}
+}
+
+// The units of a replaced sale cover all the lines asked for, or none.
+func TestSoldGiftsTake(t *testing.T) {
+	line := OrderItem{RewardPromotionID: "promo", ProductID: "AB", VariantSize: "50ml", Price: 100.4, Quantity: 1}
+	sold := soldGifts{{"promo", "ab", "50ml", 100}: 2}
+	other := line
+	other.Price = 101
+	for name, c := range map[string]struct {
+		lines []OrderItem
+		want  bool
+	}{"another price": {[]OrderItem{line, other}, false}, "too many": {[]OrderItem{line, line, line}, false}} {
+		if got := sold.take(c.lines...); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	if !sold.take(line, line) || sold.take(line) {
+		t.Error("the two units are not used up exactly once")
+	}
+	if soldGifts(nil).take(line) {
+		t.Error("a sale that replaces nothing covers a line")
 	}
 }
