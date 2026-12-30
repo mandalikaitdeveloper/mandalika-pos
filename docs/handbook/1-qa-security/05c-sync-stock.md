@@ -44,15 +44,17 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
   opened, has been silent for 3 hours or more: "Shift masih terbuka di server". Or its last report held data that had
   already waited 1 hour: "{n} data belum terkirim", with "saat itu" when the tablet has been away for more than 15
   minutes. The detail shows "Data belum terkirim" as of the last contact, or "Belum dilaporkan" (an app without the
-  report, or a queue the tablet cannot read). The marks are hints, never proof; nothing is moved, parked or refused.
+  report, or a tablet whose stored queue was unreadable at some point, while nothing waits). The marks are hints, never proof; nothing is moved, parked or refused.
 - **The number of tablets to look at** (sidebar badge on "Pengaturan", "Tablet POS (n)" on the tab, warning above the
   table) counts marked tablets of active outlets with a contact in the last 30 days. The badge and the tab number
   refresh every 5 minutes, the table and its warning every 12 seconds, so they can differ for a short time.
 - **What the marks cannot see.** A tablet that has been offline since before the shift was opened. A tablet whose shift
-  another tablet closed and opened again. A tablet whose cashier signed out looks silent, because it reports only while
-  signed in. A small change of the count can take 5 minutes to show.
-- **A broken tablet.** Write down the cash count, close the shift from another tablet, and tell head office which sales
-  may still be on the broken one. It leaves the number 30 days after its last contact; its row keeps the mark.
+  another tablet closed: the silent mark goes at once, even when the tablet still holds sales. A tablet whose cashier
+  signed out looks silent, because it reports only while signed in. A queue that has just been sent can still show for
+  up to 5 minutes.
+- **A broken tablet.** Note which tablet it is and write down the cash count, then close the shift from another tablet
+  and tell head office which sales may still be on the broken one. Closing the shift clears "Shift masih terbuka di
+  server". Only a mark for old unsent data stays on the row; it leaves the number 30 days after the last contact.
 
 ### Preconditions
 

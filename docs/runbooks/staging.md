@@ -120,8 +120,8 @@ The dump holds customer data. Keep it outside the repo and delete it when done.
 Do a refresh after 2027. The document sequences were only moved for 2026 and 2027.
 
 A fresh copy of live data also carries the shops' tablets and open shifts, so staging can mark them as tablets to look
-at (Pengaturan > Tablet POS and the sidebar, up to 30 days after their last contact). Ignore the marks on tablets that
-are not staging tablets.
+at (Pengaturan > Tablet POS; they stay in the sidebar number up to 30 days after their last contact). Ignore the marks
+on tablets that are not staging tablets.
 
 ## Rollback
 

@@ -48,7 +48,8 @@ POS write never waits on the ERP.
   stored queue could not be read and nothing else waits; the saved report is then cleared. Other invalid values are
   ignored and the poll is never refused. When a send empties a queue that was reported, the tablet polls once more.
 - The server writes the device row at most every 5 minutes per instance, and at once when the version or the queue
-  state (unknown, empty, some, older than 1 hour) changes. A change of the count alone waits.
+  state (unknown, empty, some, older than 1 hour) changes. A change of the count alone waits. The limit is kept per
+  instance, so with several instances a value can be up to 5 minutes old.
 - The **content version** lives in `content_versions` (one row per outlet). Every Backoffice write to reference data
   bumps it (chapter 4.5). Version and the stock counter are read in one statement so a caller never sees a version
   from one moment and a counter from another.
