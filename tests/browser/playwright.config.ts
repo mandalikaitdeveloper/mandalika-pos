@@ -6,7 +6,7 @@ if (!output) throw new Error('Use the checked-in browser:ci runner')
 
 export default defineConfig({
   testDir: '.', testMatch: '*.spec.ts', fullyParallel: false, workers: 1,
-  forbidOnly: true, retries: 0, maxFailures: 1, timeout: 120_000, globalTimeout: 900_000,
+  forbidOnly: true, retries: 0, maxFailures: 1, timeout: 120_000, globalTimeout: 1_800_000,
   expect: { timeout: 15_000 },
   outputDir: path.join(output, 'failures'),
   reporter: [['list'], ['./required-reporter.ts'], ['junit', { outputFile: path.join(output, 'junit.xml') }]],

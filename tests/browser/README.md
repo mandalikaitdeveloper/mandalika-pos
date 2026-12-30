@@ -42,8 +42,9 @@ host-level firewall or a hostile-code sandbox.
 Playwright owns both Vite process trees. The worker fixture closes its Chromium
 server in finally. The gate records owned process IDs and checks that they have
 exited and both ports are closed. Uncertain cleanup fails the gate. Startup is
-45 seconds per app, each test 120 seconds, suite 15 minutes, outer process
-16 minutes and hosted job 25 minutes. SIGINT/SIGTERM and outer timeouts terminate
+45 seconds per app, each test 120 seconds, suite 30 minutes (a slow hosted
+machine needs 15 for 103 scenarios), outer process 31 minutes and hosted job 120
+minutes. SIGINT/SIGTERM and outer timeouts terminate
 the owned Playwright process tree. Abrupt host loss/SIGKILL cannot execute finally;
 the disposable hosted runner and failed/cancelled job provide that boundary.
 
