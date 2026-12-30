@@ -80,7 +80,8 @@ Expected: equal to the checksum in the check answer.
 1. On the tablet, wait for "Versi baru siap". With a non-empty cart, try to apply. Empty the cart and apply.
 
 Expected: with a cart, the update waits and shows the reason. When clear, the app restarts into the new
-version. "Pengaturan" > "Tablet POS" shows the new version for this tablet. The queue, session and shift are
+version. "Pengaturan" > "Tablet POS" shows the new version for this tablet (that screen also marks tablets that may
+still hold unsent data, 5c). The queue, session and shift are
 intact.
 
 **QA-OTA-05: update with items in the queue**

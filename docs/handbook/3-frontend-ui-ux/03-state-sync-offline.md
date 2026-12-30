@@ -55,6 +55,11 @@ sale again keeps its number.
 
 The engine has a flush-only mode. When a terminal is in "mismatch" state, `SyncProvider flushOnly` still sends what is queued, but capture is refused.
 
+Each version check also reports the queue (`queueReport.ts`): the number of items still to be sent, the age of the
+oldest, or `unknown` when the stored queue could not be read and nothing else waits. When a flush empties a queue that
+was reported, one more check is made at once, unless the server asked for a pause. The report changes nothing in the
+outbox.
+
 ```mermaid
 sequenceDiagram
     participant C as Cashier
