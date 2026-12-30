@@ -91,22 +91,37 @@ export function planOpsUpdate(shown: readonly PendingShiftOp[], next: readonly P
 }
 
 export interface AutoOpenInput {
-  /** The outlet enables app_settings.autoOpenShift. */
-  enabled: boolean
+  /** The outlet enables app_settings.autoOpenShift; undefined while the tablet has no settings yet. */
+  enabled: boolean | undefined
   /** A shift fetch SUCCEEDED in this session. After an offline start the header only has a
    *  guess, and auto-opening on a guess is how a second shift got opened (A04). */
   fetchedThisSession: boolean
   /** A shift (server, cached or pending open) is already showing. */
   hasShift: boolean
+  /** A shift close is saved on the tablet and not yet confirmed by the server. */
+  closeWaiting: boolean
   isOpening: boolean
-  alreadyTried: boolean
   online: boolean
+}
+
+/** The one automatic opening of an app start or sign-in. It is used up by the first decision, whether or not a shift
+ *  was opened, and by any close or manual opening: after a close the app never opens a shift by itself. */
+export function createAutoOpenChance() {
+  let spent = false
+  return {
+    spend: (): void => { spent = true },
+    take(i: AutoOpenInput): boolean {
+      if (spent) return false
+      if (i.closeWaiting) { spent = true; return false }
+      if (!i.fetchedThisSession) return false
+      if (i.hasShift || i.enabled === false) { spent = true; return false }
+      if (i.enabled === undefined || !i.online || i.isOpening) return false
+      spent = true
+      return true
+    },
+  }
 }
 
 /** "Buka Shift" needs the server AND a shift answer from it this session: offline, or online
  *  before the first successful GET /shifts/current, the header only has a guess. */
 export const canOpenShift = (online: boolean, fetchedThisSession: boolean): boolean => online && fetchedThisSession
-
-export function shouldAutoOpen(i: AutoOpenInput): boolean {
-  return i.enabled && i.fetchedThisSession && i.online && !i.hasShift && !i.isOpening && !i.alreadyTried
-}

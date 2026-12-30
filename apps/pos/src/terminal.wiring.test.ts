@@ -95,10 +95,18 @@ describe('fixed terminal wiring (A04)', () => {
     expect(hook).toMatch(/readShiftCache\(getKV\(\), outletId\)/)
     expect(hook).toMatch(/writeShiftCache\(getKV\(\), outletId, r\.data\)/)
     expect(hook).toMatch(/overlayShift\(serverShift, ops/)
-    expect(hook).toMatch(/shouldAutoOpen\(\{[\s\S]*?fetchedThisSession/)
+    expect(hook).toMatch(/autoOpen\.current\.take\(\{[\s\S]*?fetchedThisSession/)
     expect(hook).toMatch(/if \(!engine\.isReachable\(\) \|\| !fetchedThisSession\) \{[\s\S]*?OFFLINE_OPEN_MESSAGE/)
     // the old unconditional auto-open (gated only on "not loading, no shift") must not return
     expect(hook).not.toMatch(/if \(isLoadingShift \|\| currentShift \|\| isOpeningShift\) return/)
+  })
+
+  it('a saved close uses up the automatic opening before the header shows no shift', () => {
+    const hook = read('hooks/useShift.ts')
+    const close = hook.slice(hook.indexOf('const closeShift'))
+    const spent = close.indexOf('autoOpen.current.spend()')
+    expect(spent).toBeGreaterThan(close.indexOf("outcome.status !== 'saved'"))
+    expect(spent).toBeLessThan(close.indexOf('applyOps('))
   })
 
   it('Buka Shift is disabled while offline', () => {

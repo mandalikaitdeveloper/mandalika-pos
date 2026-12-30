@@ -24,7 +24,7 @@ import {
   overlayShift,
   planOpsUpdate,
   readShiftCache,
-  shouldAutoOpen,
+  createAutoOpenChance,
   writeShiftCache,
 } from './shiftView'
 
@@ -133,6 +133,9 @@ export function useShift(): ShiftState {
     return () => { authStore.shiftId = null }
   }, [currentShift])
 
+  // One automatic opening per mount, and a mount is one app start or one sign-in.
+  const autoOpen = useRef(createAutoOpenChance())
+
   const openShift = useCallback(
     async (startingCash: number, outletName?: string): Promise<boolean> => {
       if (gate.current.isBusy()) return false
@@ -143,6 +146,7 @@ export function useShift(): ShiftState {
         setShiftError(OFFLINE_OPEN_MESSAGE)
         return false
       }
+      autoOpen.current.spend() // opened by hand (or by the line below): never again by itself
       setIsOpeningShift(true)
       setShiftError(null)
       const outcome = await gate.current.run(() => engine.enqueue('shift_open', { startingCash, outletName }))
@@ -163,21 +167,19 @@ export function useShift(): ShiftState {
 
   // Auto-open a zero-cash shift when the outlet enables it (app_settings.autoOpenShift),
   // but only on facts: a fetch succeeded this session and nothing is showing.
-  const autoOpenedRef = useRef(false)
+  const autoOpenSetting = engine.getSnapshot().appSettings?.autoOpenShift
+  const closeWaiting = ops.some((o) => o.type === 'shift_close' && !o.parked)
   useEffect(() => {
-    if (
-      !shouldAutoOpen({
-        enabled: !!engine.getSnapshot().appSettings?.autoOpenShift,
-        fetchedThisSession,
-        hasShift: currentShift !== null,
-        isOpening: isOpeningShift,
-        alreadyTried: autoOpenedRef.current,
-        online,
-      })
-    ) return
-    autoOpenedRef.current = true
-    void openShift(0)
-  }, [fetchedThisSession, currentShift, isOpeningShift, online, engine, openShift])
+    const open = autoOpen.current.take({
+      enabled: autoOpenSetting,
+      fetchedThisSession,
+      hasShift: currentShift !== null,
+      closeWaiting,
+      isOpening: isOpeningShift,
+      online,
+    })
+    if (open) void openShift(0)
+  }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online, openShift])
 
   const closeShift = useCallback(
     async (closingCash: number, countedByMethod?: Record<string, number>): Promise<boolean> => {
@@ -223,6 +225,7 @@ export function useShift(): ShiftState {
         if (outcome.status === 'failed') setShiftError(notSavedMessage('Tutup shift', outcome.error))
         return false
       }
+      autoOpen.current.spend() // before the header can show "no shift"
       applyOps(engine.pendingShiftOps())
       setTimeout(() => {
         void refreshShift().finally(() => setIsClosingShift(false))
