@@ -202,6 +202,10 @@ operation timeouts are 1000 ms and 500 ms (`REDIS_*_TIMEOUT_MS`).
 - **Sentry.** `SENTRY_DSN` enables it; `SENTRY_ENVIRONMENT` labels it (`staging` on staging). The panic recoverer
   reports to Sentry and also writes the `error_logs` table. Both environments use the same DSN secret.
 - **Cloudinary.** Image uploads are signed by the backend (`POST /uploads/sign`); the API secret never leaves the server.
+  The server signs only for four folders (products, settings, outlets, warehouses), each with the permission of the page
+  that saves the picture. A current Backoffice gets a permit for one new picture (own name, no overwrite, JPG/PNG/WebP)
+  and sends every field in `fields` unchanged. The Backoffice checks the 5 MB limit; the account setting is the hard
+  limit.
   Production and staging share the Cloudinary account.
 - **Public receipt and rating page.** `GET /r/{token}` shows a customer receipt and a rating form (no JavaScript;
   `POST /r/{token}` stores a rating and optional problem tags). Tokens come from `receipt_links`. The page's links are
