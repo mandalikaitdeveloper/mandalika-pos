@@ -3,6 +3,7 @@
 | Rev. | Date | Change | By |
 |---|---|---|---|
 | 00 | 2026-12-21 | First issue. Checked against `main` `517044e9`. | System Analyst |
+| 01 | 2026-12-30 | House rules: no CI skip markers in commit messages. | IT Dev |
 
 ## How to add a row
 

@@ -7,11 +7,11 @@ In short: a UI change reaches users by one of three routes. Backoffice changes g
 | Rule | Detail |
 |---|---|
 | Staging first | Server, database and POS changes are merged into `staging`, deployed to staging and checked there before production |
-| Straight to `main` | Backoffice-only fixes and docs may go straight to `main`, with the SA's OK. After that, merge `main` back into `staging` so the branches do not drift |
+| Straight to `main` | Backoffice-only fixes and docs may go to `main` without the staging test, with the SA's OK. After that, merge `main` back into `staging` so the branches do not drift |
 | Backend first | If a UI change needs a server change, release the server first, then the Backoffice or the app that uses it. The server must accept something before an app starts sending it |
 | Go-ahead | Pushes to `main`, deploys, OTA publishes, APK builds, database writes and settings changes need the SA's go-ahead. A "yes" for one release is not a standing permission |
 | Build from origin | The APK workflow and the OTA script build from what is on `origin`. Push first, or you ship stale code |
-| Skip marker | A commit that must not deploy the Backoffice starts with `[CF-Pages-Skip]`. Add `[skip ci]` to skip CI too. Use both for docs-only commits and release marker commits |
+| Skip marker | A commit that must not deploy the Backoffice starts with `[CF-Pages-Skip]`. Use it for docs-only commits and release marker commits. Never write `[skip ci]` or another skip marker: the commit gets no CI result |
 | Testing | Test on staging, never production. See [Part 1](../1-qa-security/README.md) |
 
 The three routes at a glance:
@@ -34,11 +34,11 @@ Staging:
 
 Production, for a Backoffice that depends on a server change: the server goes live before the Backoffice, but `deploy-backend.sh` deploys only a commit that is already on `origin/main`. So:
 
-1. Fast-forward `main` to the tested `staging` commit, plus one `[CF-Pages-Skip] [skip ci]` marker commit, pushed together. The marker keeps Pages from building yet. This is the standard shape of a release push.
-2. Deploy the server (Part 2) and run its smoke check. Then push a commit that triggers the Cloudflare Pages build (one without `[CF-Pages-Skip]`).
+1. Make the marker commit (`[CF-Pages-Skip]`) and the publish commit on the tested `staging` commit, and test both on gate branches (Part 2, chapter 9.4). Then fast-forward `main` to the marker. The marker keeps Pages from building yet.
+2. Deploy the server (Part 2) and run its smoke check. Then fast-forward `main` to the publish commit, which triggers the Cloudflare Pages build.
 3. Watch the Pages build go green in the dashboard. Open the live Backoffice, sign in with an admin account and check the changed screens. After a dependency change this check is mandatory.
 
-Production, Backoffice-only fix (with the SA's OK): merge the pull request into `main`, check the Pages build, then merge `main` back into `staging`.
+Production, Backoffice-only fix (with the SA's OK): wait for the pull request's checks, merge it into `main`, check the Pages build, then merge `main` back into `staging`.
 
 Rollback: redeploy the Backoffice from the previous good commit (Cloudflare can redeploy an earlier build, or push a revert). The server can stay as it is if the change was compatible.
 
@@ -66,7 +66,7 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
    ```
 
    The script then:
-   - checks the release gate (clean, pushed, four CI gates green, commit on `origin/staging`),
+   - checks the release gate (clean, pushed, five CI gates green, commit on `origin/staging`),
    - runs the journal rollback-compatibility guard,
    - builds from a clean checkout of exactly that commit with `VITE_APP_ENV=staging`, the staging server address and the staging Backoffice address,
    - zips the bundle with a pinned Capgo CLI,

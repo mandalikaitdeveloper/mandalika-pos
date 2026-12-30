@@ -149,8 +149,8 @@ before any change to SQL, locking or transactions.
 
 - `main` is the deploy branch and the GitHub default. `staging` is the staging branch (protected by a ruleset).
 - Work on short branches off `main`; server, database and POS changes are merged into `staging` first ([chapter 9](09-release-flow.md)).
-- A commit whose subject starts with `[CF-Pages-Skip]` does not trigger a Cloudflare Pages build. A subject
-  containing `[skip ci]` skips GitHub Actions. Docs-only commits carry both.
+- A commit whose subject starts with `[CF-Pages-Skip]` does not trigger a Cloudflare Pages build; docs-only commits
+  carry it. Never write `[skip ci]` or another skip marker ([chapter 9](09-release-flow.md), 9.4).
 - Any `package.json` change must ship with an updated `pnpm-lock.yaml`, or the Cloudflare build fails silently
   (the backend stays green, so the failure is easy to miss).
 - Never commit secrets, `.env` files, keystores, or review ZIP bundles. `scripts/ci/secret_scan.py` runs in CI and

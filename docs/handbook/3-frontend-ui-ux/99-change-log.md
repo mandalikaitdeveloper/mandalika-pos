@@ -6,6 +6,7 @@
 | 01 | 2026-12-29 | Receipt counter repaired at start, refused writes, banner before the offline lock (3.3, 3.4). | IT Dev |
 | 02 | 2026-12-29 | "Ganti kata sandi" in the account menu (6.5). | IT Dev |
 | 03 | 2026-12-30 | Tablet updates: the app names its outlet and asks while open; pilot first when releasing (5, 13.3, 13.6). | IT Dev |
+| 04 | 2026-12-30 | No CI skip markers, five release gates, Backoffice release steps (8, 12, 13). | IT Dev |
 
 ## How to add a row
 

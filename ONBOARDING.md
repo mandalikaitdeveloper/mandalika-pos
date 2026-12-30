@@ -626,7 +626,8 @@ scripts/deploy-backend.sh <tag> [--target production|staging]   # new revision a
 scripts/promote-backend.sh <tag> [--target production|staging]  # moves 100% traffic
 ```
 
-The deploy script refuses unless the commit is pushed and its four CI gates passed. Migrations apply
+The deploy script refuses unless the commit is pushed and its required CI gates (quality, backend, postgres, browser,
+dependency-security) passed. Migrations apply
 automatically when the new revision boots (so a 0% revision already migrates the shared DB). Server,
 database and POS changes go through staging first: see `RUNBOOK.md` ("Backend release") and
 `docs/runbooks/staging.md`.

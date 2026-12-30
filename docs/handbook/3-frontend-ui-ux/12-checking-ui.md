@@ -12,7 +12,7 @@ In short: a UI change is checked at four levels: unit tests and types (fast, loc
 | Dependency security | `dependency-security.yml` | Dependency policy and known-vulnerability checks |
 | React Doctor | `react-doctor.yml` | Advisory scan on pull requests only. Posts a comment listing new issues. Not a blocking gate |
 
-Quality and the other gates run on pushes to `main`, `staging` and `gate/**` branches, and on pull requests (docs-only pull requests skip the heavy ones). Android release builds call the same gates first.
+Quality and the other gates run on pushes to `main`, `staging` and `gate/**` branches, and on every pull request. Android release builds call the same gates first.
 
 ## 12.2 Unit and type checks
 

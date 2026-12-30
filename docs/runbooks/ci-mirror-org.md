@@ -55,8 +55,8 @@ gh run list -R <org>/mandalika-pos-ci --branch main --limit 10
 
 - Push code merges to **both** remotes: `git push origin main && git push ci main`. Origin keeps
   the history that Cloudflare and collaborators see; `ci` runs the gates.
-- Docs-only commits carry `[CF-Pages-Skip]` **and** `[skip ci]` in the message so neither Cloudflare nor Actions
-  spends anything on them.
+- Docs-only commits start with `[CF-Pages-Skip]`, so that Cloudflare does not build. Never write `[skip ci]` or
+  another skip marker (`docs/runbooks/staging.md`, "Release flow").
 - CI results live on the mirror, so when a release note cites "CI green on <sha>", cite the mirror run id.
 - Never add secrets, deploy credentials or the Android keystore to the mirror. The APK workflow is dispatched on
   origin only (`gh workflow run android-release.yml --ref main -R mandalikaitdeveloper/mandalika-pos`) and only after

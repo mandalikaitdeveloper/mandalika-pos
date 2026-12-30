@@ -54,7 +54,7 @@ storageState is saved. Fixture data, receipts and queued operations are syntheti
 
 `.github/workflows/browser.yml` runs on every PR/push and workflow_call, checks out
 the caller SHA and receives no signing/provider secrets. Android signing depends
-on quality, database, backend and browser. The JS quality gate also typechecks the
+on quality, database, backend, browser and the package check. The JS quality gate also typechecks the
 new test code. React Doctor remains advisory and separate.
 
 Chromium with synthetic transports does not establish native Android durability,
