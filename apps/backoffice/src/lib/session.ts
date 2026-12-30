@@ -237,8 +237,9 @@ export function createSession(deps: SessionDeps) {
 
   function logout() {
     const key = currentKey()
+    if (key === null) return leave() // signed out already, for example by a second click
     const userId = store.userId
-    if (key) endOnServer(key)
+    endOnServer(key)
     const r = read()
     // With only the old keys this tab does not know its user, so its signal is for everyone: a session that another tab
     // stored meanwhile ends too, or a reload would sign in again.
@@ -259,6 +260,8 @@ export function createSession(deps: SessionDeps) {
     leave()
   }
   function onStorage(e: { key: string | null; newValue: string | null }) {
+    // A new key of this user is taken over at once: by the time it is needed, another person's session may stand there.
+    if (e.key === SESSION_KEY) currentKey()
     // The event's own value: a later sign-out, by anyone, may have replaced the stored one already.
     if (e.key === SIGNED_OUT_KEY && signedOutElsewhere(e.newValue)) leave()
   }

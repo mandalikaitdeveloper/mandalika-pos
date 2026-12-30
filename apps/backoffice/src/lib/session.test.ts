@@ -299,6 +299,38 @@ describe('several tabs', () => {
   })
 })
 
+describe('three tabs and two people', () => {
+  it('a tab takes over the key of a new sign-in when it is stored, not only when it needs it', async () => {
+    const [a, b, c] = [tab(), tab(), tab()]
+    for (const t of [a, b, c]) await t.start()
+    await a.login('u1')
+    await b.login('u1') // ends the session of tab A on the server
+    a.session.onStorage({ key: SESSION_KEY, newValue: shared.getItem(SESSION_KEY) })
+    await c.login('u2')
+    await renew(a)
+    expect(a.seen.user?.id).toBe('u1')
+    expect(record()?.userId).toBe('u2')
+  })
+
+  it('a second Keluar in a tab that has left already does not touch another person', async () => {
+    const { a } = await twoTabs()
+    const other = tab()
+    await other.start()
+    await other.login('u2')
+    const theirs = shared.getItem(SESSION_KEY)!
+    a.session.logout()
+    const signal = shared.getItem(SIGNED_OUT_KEY)
+    await vi.advanceTimersByTimeAsync(1) // a second signal would carry another time
+    a.session.logout()
+    await settle()
+    expect(shared.getItem(SIGNED_OUT_KEY)).toBe(signal)
+    expect(shared.getItem(SESSION_KEY)).toBe(theirs)
+    expect(server.ended(JSON.parse(theirs).refresh)).toBe(false)
+    other.session.onStorage(signOutEvent())
+    expect(other.seen.user?.id).toBe('u2')
+  })
+})
+
 describe('signing out', () => {
   it('Keluar ends the other tabs of the same user', async () => {
     const { a, b } = await twoTabs()
@@ -339,6 +371,23 @@ describe('signing out', () => {
     b.session.onStorage({ key: null, newValue: null })
     b.session.onStorage({ key: SIGNED_OUT_KEY, newValue: null })
     expect(b.seen.user?.id).toBe('u1')
+  })
+
+  it('removing the signal is not a sign-out either, in a tab that has seen one', async () => {
+    const { a, b } = await twoTabs()
+    a.session.logout()
+    b.session.onStorage(signOutEvent())
+    await b.login('u1')
+    shared.removeItem(SIGNED_OUT_KEY)
+    b.session.onStorage({ key: SIGNED_OUT_KEY, newValue: null })
+    expect(b.seen.user?.id).toBe('u1')
+  })
+
+  it('Keluar removes the old keys also when the record is gone', async () => {
+    const { a } = await twoTabs()
+    shared.removeItem(SESSION_KEY)
+    a.session.logout()
+    expect([OLD_REFRESH, OLD_DATE].map((k) => shared.getItem(k))).toEqual([null, null])
   })
 
   it('a sign-out heard late still counts after another person signed out', async () => {
@@ -870,6 +919,22 @@ describe('what the tab listens to', () => {
     a.session.logout()
     target.win.dispatchEvent(Object.assign(new Event('storage'), signOutEvent()))
     expect(b.seen.user).toBeNull()
+  })
+
+  it('after it stopped listening, storage and online events do nothing', async () => {
+    const { a, b } = await twoTabs()
+    server.trouble = ['network']
+    const waiting = tab()
+    await waiting.start()
+    const target = page()
+    for (const t of [b, waiting]) listen(t, target)()
+    const asked = server.of(REFRESH_PATH).length
+    target.win.dispatchEvent(new Event('online'))
+    await settle()
+    expect(server.of(REFRESH_PATH)).toHaveLength(asked)
+    a.session.logout()
+    target.win.dispatchEvent(Object.assign(new Event('storage'), signOutEvent()))
+    expect(b.seen.user?.id).toBe('u1')
   })
 
   it('online tries a waiting session at once', async () => {
