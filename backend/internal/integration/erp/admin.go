@@ -21,6 +21,13 @@ var (
 
 const maxListLimit = 200
 
+const (
+	// OverdueAfter: a document that waits this long needs a look (the relay runs every few minutes).
+	OverdueAfter = time.Hour
+	// refusedGrace outlives the gap between the next attempt of a refused document and the run that makes it.
+	refusedGrace = 5 * time.Minute
+)
+
 // OutboxStatuses and OutboxKinds are the values the list filters accept.
 var (
 	OutboxStatuses = []string{statusPending, statusHeld, "sending", statusDelivered, statusReplayed, statusDead}
@@ -98,6 +105,35 @@ func Counts(ctx context.Context, q Querier) (map[string]int, error) {
 		return nil, fmt.Errorf("erp admin: read counts: %w", err)
 	}
 	return counts, nil
+}
+
+// Waiting says how the documents that are not at the ERP yet are doing.
+type Waiting struct {
+	OldestAt            *time.Time
+	Overdue, KeyRefused bool
+	// Late counts the pending and sending documents that wait longer than OverdueAfter.
+	Late int
+}
+
+// A document that was delivered before and is only sent again does not count for the age. The refusal
+// is read from the next attempt, which every run renews and a claim or release leaves alone.
+const waitingSQL = `
+SELECT min(created_at) FILTER (WHERE delivered_at IS NULL),
+       COALESCE(min(created_at) FILTER (WHERE delivered_at IS NULL) <= now() - make_interval(secs => $1), false),
+       COALESCE(bool_or(status <> 'held' AND last_http_status IN (401, 403)
+                        AND next_attempt_at > now() - make_interval(secs => $2)), false),
+       count(*) FILTER (WHERE status <> 'held' AND delivered_at IS NULL
+                        AND created_at <= now() - make_interval(secs => $1))
+  FROM erp_outbox WHERE status IN ('pending','held','sending')`
+
+// WaitingState reads the state of the documents that wait.
+func WaitingState(ctx context.Context, q Querier) (Waiting, error) {
+	var w Waiting
+	if err := q.QueryRow(ctx, waitingSQL, OverdueAfter.Seconds(), refusedGrace.Seconds()).
+		Scan(&w.OldestAt, &w.Overdue, &w.KeyRefused, &w.Late); err != nil {
+		return Waiting{}, fmt.Errorf("erp admin: waiting state: %w", err)
+	}
+	return w, nil
 }
 
 // List returns the newest rows first plus the total matching rows. An empty status or

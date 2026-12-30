@@ -195,6 +195,27 @@ components:
         data: { type: array, items: { $ref: '#/components/schemas/ErpOutboxItem' } }
         meta: { $ref: '#/components/schemas/Meta' }
         counts: { $ref: '#/components/schemas/ErpOutboxCounts' }
+        waiting: { $ref: '#/components/schemas/ErpOutboxWaiting' }
+    ErpOutboxWaiting:
+      type: object
+      description: How the documents that are not at the ERP yet (pending, held, sending) are doing.
+      required: [overdue, keyRefused, relay]
+      properties:
+        oldestAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Creation of the oldest waiting document that was never delivered; null when there is none.
+        overdue: { type: boolean, description: The oldest one has waited for more than 1 hour. }
+        keyRefused: { type: boolean, description: The ERP refuses the server's key or its rights (401 or 403). }
+        lateCount:
+          type: integer
+          description: Pending and sending documents, never delivered before, that wait for more than 1 hour. Absent counts as 0.
+        relay:
+          type: string
+          enum: ['on', 'off', invalid]
+          x-enum-varnames: [ErpOutboxWaitingRelayOn, ErpOutboxWaitingRelayOff, ErpOutboxWaitingRelayInvalid]
+          description: Whether this server sends to the ERP; invalid means its ERP settings are wrong.
     # --- end ERP outbox ---
     ErpCatalogPullResource:
       type: object

@@ -100,6 +100,11 @@ func (e *ErpOutbox) ListOutbox(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "erp outbox counts failed", err)
 		return
 	}
+	waiting, err := erp.WaitingState(r.Context(), e.pool)
+	if err != nil {
+		internalError(w, "erp outbox waiting state failed", err)
+		return
+	}
 	data := make([]api.ErpOutboxItem, len(items))
 	for i, it := range items {
 		data[i] = itemToAPI(it)
@@ -110,7 +115,22 @@ func (e *ErpOutbox) ListOutbox(w http.ResponseWriter, r *http.Request) {
 			Pending: counts["pending"], Held: counts["held"], Sending: counts["sending"],
 			Delivered: counts["delivered"], Replayed: counts["replayed"], Dead: counts["dead"],
 		},
+		Waiting: e.waitingToAPI(waiting),
 	})
+}
+
+// waitingToAPI adds whether this server sends at all: the other reason why documents wait.
+func (e *ErpOutbox) waitingToAPI(w erp.Waiting) *api.ErpOutboxWaiting {
+	relay := api.ErpOutboxWaitingRelayOn
+	switch {
+	case e.cfgErr != nil:
+		relay = api.ErpOutboxWaitingRelayInvalid
+	case !e.cfg.Enabled:
+		relay = api.ErpOutboxWaitingRelayOff
+	}
+	return &api.ErpOutboxWaiting{
+		OldestAt: nullableOf(w.OldestAt), Overdue: w.Overdue, KeyRefused: w.KeyRefused, LateCount: &w.Late, Relay: relay,
+	}
 }
 
 // GetOutbox is GET /api/v1/admin/erp/outbox/{id}.

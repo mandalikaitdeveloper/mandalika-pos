@@ -4304,6 +4304,26 @@ export interface components {
             data: components["schemas"]["ErpOutboxItem"][];
             meta: components["schemas"]["Meta"];
             counts: components["schemas"]["ErpOutboxCounts"];
+            waiting?: components["schemas"]["ErpOutboxWaiting"];
+        };
+        /** @description How the documents that are not at the ERP yet (pending, held, sending) are doing. */
+        ErpOutboxWaiting: {
+            /**
+             * Format: date-time
+             * @description Creation of the oldest waiting document that was never delivered; null when there is none.
+             */
+            oldestAt?: string | null;
+            /** @description The oldest one has waited for more than 1 hour. */
+            overdue: boolean;
+            /** @description The ERP refuses the server's key or its rights (401 or 403). */
+            keyRefused: boolean;
+            /** @description Pending and sending documents, never delivered before, that wait for more than 1 hour. Absent counts as 0. */
+            lateCount?: number;
+            /**
+             * @description Whether this server sends to the ERP; invalid means its ERP settings are wrong.
+             * @enum {string}
+             */
+            relay: "on" | "off" | "invalid";
         };
         ErpCatalogPullResource: {
             /** @enum {string} */

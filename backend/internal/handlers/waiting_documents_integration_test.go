@@ -2,9 +2,15 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mandalika/pos-backend/internal/config"
+	"github.com/mandalika/pos-backend/internal/integration/erp"
 )
 
 // What head office sees as waiting (opt-in fresh synthetic cluster, port 26513, prefix WD):
@@ -19,6 +25,7 @@ func TestWaitingDocumentsPostgres(t *testing.T) {
 	wdExec(t, ctx, pool, `INSERT INTO outlets (id, name, code) VALUES ($1,'WD Satu','WD-1'), ($2,'WD Dua','WD-2')`, wdOutlet, wdOther)
 
 	wdTransferNumbers(t, ctx, pool)
+	wdErpState(t, ctx, pool)
 }
 
 func wdExec(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) {
@@ -69,6 +76,162 @@ func wdTransferNumbers(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 			}
 			if last != 201 {
 				t.Errorf("%s: counter = %d after one insert, want 201", k.table, last)
+			}
+		}
+	})
+}
+
+type wdWaiting struct {
+	OldestAt   *time.Time `json:"oldestAt"`
+	Overdue    bool       `json:"overdue"`
+	KeyRefused bool       `json:"keyRefused"`
+	LateCount  *int       `json:"lateCount"`
+	Relay      string     `json:"relay"`
+}
+
+var (
+	wdRelayOff     = config.ERPRelay{}
+	wdRelayOn      = config.ERPRelay{Enabled: true, BaseURL: "https://erp.invalid", APIKey: "wd-key", Brand: "mandalika"}
+	wdRelayInvalid = config.ERPRelay{Enabled: true}
+)
+
+// wdOutbox reads the ERP state the way the Backoffice gets it.
+func wdOutbox(t *testing.T, ctx context.Context, pool *pgxpool.Pool, cfg config.ERPRelay) wdWaiting {
+	t.Helper()
+	w := httptest.NewRecorder()
+	NewErpOutbox(pool, cfg, false).ListOutbox(w, httptest.NewRequest(http.MethodGet, "/admin/erp/outbox?status=dead&limit=1", nil).WithContext(ctx))
+	var out struct {
+		Waiting *wdWaiting `json:"waiting"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || out.Waiting == nil || out.Waiting.LateCount == nil {
+		t.Fatalf("outbox list = %d %s (err %v), want a waiting state", w.Code, w.Body.String(), err)
+	}
+	return *out.Waiting
+}
+
+// wdDocument inserts an outbox row in one state, created that long ago.
+func wdDocument(t *testing.T, ctx context.Context, pool *pgxpool.Pool, status string, age time.Duration) {
+	t.Helper()
+	wdExec(t, ctx, pool, `INSERT INTO erp_outbox (document_id, doc_key, kind, location_type, location_id, ref_type, ref_id, status, created_at)
+		VALUES (gen_random_uuid(), 'wd:' || gen_random_uuid(), 'sale', 'outlet', $1, 'order', gen_random_uuid(), $2,
+		        now() - make_interval(secs => $3))`, wdOutlet, status, age.Seconds())
+}
+
+func wdErpState(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	clear := func(t *testing.T) { t.Helper(); wdExec(t, ctx, pool, `DELETE FROM erp_outbox`) }
+	want := func(t *testing.T, got wdWaiting, overdue, refused bool, late int) {
+		t.Helper()
+		if got.Overdue != overdue || got.KeyRefused != refused || *got.LateCount != late {
+			t.Errorf("waiting = overdue %v keyRefused %v late %d, want %v %v %d",
+				got.Overdue, got.KeyRefused, *got.LateCount, overdue, refused, late)
+		}
+	}
+
+	t.Run("erp_empty", func(t *testing.T) {
+		clear(t)
+		got := wdOutbox(t, ctx, pool, wdRelayOn)
+		want(t, got, false, false, 0)
+		if got.OldestAt != nil {
+			t.Errorf("oldestAt = %v with nothing waiting, want null", got.OldestAt)
+		}
+	})
+
+	t.Run("erp_age", func(t *testing.T) {
+		for _, c := range []struct {
+			status  string
+			age     time.Duration
+			overdue bool
+			late    int
+		}{
+			{"pending", 59 * time.Minute, false, 0},
+			{"pending", 61 * time.Minute, true, 1},
+			{"sending", 61 * time.Minute, true, 1},
+			{"held", 61 * time.Minute, true, 0},
+			{"dead", 61 * time.Minute, false, 0},
+		} {
+			clear(t)
+			wdDocument(t, ctx, pool, c.status, c.age)
+			got := wdOutbox(t, ctx, pool, wdRelayOn)
+			want(t, got, c.overdue, false, c.late)
+			if waits := c.status != "dead"; (got.OldestAt != nil) != waits {
+				t.Errorf("%s: oldestAt = %v", c.status, got.OldestAt)
+			} else if waits && time.Since(*got.OldestAt) < c.age-time.Minute {
+				t.Errorf("%s: oldestAt = %v, want about %v ago", c.status, got.OldestAt, c.age)
+			}
+		}
+		// An old held document does not make a fresh one late.
+		clear(t)
+		wdDocument(t, ctx, pool, "held", 48*time.Hour)
+		wdDocument(t, ctx, pool, "pending", time.Minute)
+		want(t, wdOutbox(t, ctx, pool, wdRelayOn), true, false, 0)
+	})
+
+	t.Run("erp_resend_has_no_age", func(t *testing.T) {
+		clear(t)
+		wdDocument(t, ctx, pool, "delivered", 90*24*time.Hour)
+		var id string
+		if err := pool.QueryRow(ctx, `UPDATE erp_outbox SET delivered_at = created_at RETURNING id::text`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if it, err := erp.Retry(ctx, pool, id); err != nil || it.Status != "pending" {
+			t.Fatalf("retry = %v err %v, want pending", it.Status, err)
+		}
+		got := wdOutbox(t, ctx, pool, wdRelayOn)
+		want(t, got, false, false, 0)
+		if got.OldestAt != nil {
+			t.Errorf("oldestAt = %v for a document that is only sent again, want null", got.OldestAt)
+		}
+	})
+
+	// refuse runs the relay once against an ERP that answers one new document with the status.
+	refuse := func(t *testing.T, status int) obrDoc {
+		t.Helper()
+		clear(t)
+		obrPrepare(t, ctx, pool)
+		d := obrSeed(t, ctx, pool, true, true)
+		p := &obrPoster{reply: obrAnswer(status, `{"success":false,"error":"refused"}`)}
+		obrRun(t, ctx, obrRelay(pool, p, erp.Config{}))
+		r := obrGet(t, ctx, pool, d.docID)
+		obrWant(t, r, "pending", 0)
+		return d
+	}
+
+	t.Run("erp_key_refused", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+			refuse(t, status)
+			want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, true, 0)
+		}
+	})
+
+	t.Run("erp_key_refused_survives_claim", func(t *testing.T) {
+		d := refuse(t, http.StatusUnauthorized)
+		// Due again and claimed: the claim changes the status and updated_at, never the next attempt.
+		wdExec(t, ctx, pool, `UPDATE erp_outbox SET next_attempt_at = now() - interval '1 minute',
+			status = 'sending', updated_at = now() - interval '1 hour' WHERE document_id = $1`, d.docID)
+		want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, true, 0)
+		wdExec(t, ctx, pool, `UPDATE erp_outbox SET status = 'pending', updated_at = now() WHERE document_id = $1`, d.docID)
+		want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, true, 0)
+	})
+
+	t.Run("erp_key_fixed", func(t *testing.T) {
+		d := refuse(t, http.StatusUnauthorized)
+		obrDue(t, ctx, pool, d.docID)
+		obrRun(t, ctx, obrRelay(pool, &obrPoster{reply: obrOK("applied")}, erp.Config{}))
+		obrWant(t, obrGet(t, ctx, pool, d.docID), "delivered", 1)
+		want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, false, 0)
+
+		// A refusal that no run renews any more no longer counts.
+		clear(t)
+		wdDocument(t, ctx, pool, "pending", time.Minute)
+		wdExec(t, ctx, pool, `UPDATE erp_outbox SET last_http_status = 401, next_attempt_at = now() - interval '6 minutes'`)
+		want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, false, 0)
+	})
+
+	t.Run("erp_relay_states", func(t *testing.T) {
+		clear(t)
+		for state, cfg := range map[string]config.ERPRelay{"on": wdRelayOn, "off": wdRelayOff, "invalid": wdRelayInvalid} {
+			if got := wdOutbox(t, ctx, pool, cfg).Relay; got != state {
+				t.Errorf("relay = %q, want %q", got, state)
 			}
 		}
 	})
