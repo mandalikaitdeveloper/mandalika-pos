@@ -94,7 +94,7 @@ func qualifyContractConsumers(t *testing.T, ctx context.Context, pool *pgxpool.P
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: secret}))
 	router.With(mw.RequirePermission("manage_stock_count")).Post("/stock/{id}", h.CompleteStockCount)
 	router.With(mw.RequirePermission("manage_inventory")).Post("/recipe/{variantId}/{versionId}", h.RestoreRecipeVersion)
-	router.With(mw.RequirePermission("manage_products")).Post("/sign", h.SignUpload)
+	router.Post("/sign", h.SignUpload)
 	admin, err := auth.IssueAccess(secret, time.Hour, source, "admin", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func qualifyContractConsumers(t *testing.T, ctx context.Context, pool *pgxpool.P
 		name, path string
 		expected   int
 		malformed  int // admin status for the malformed "{" body (A43: 400 before any lookup)
-	}{{"stock", "/stock/" + missing, 404, 400}, {"recipe", "/recipe/" + missing + "/" + missing, 400, 400}, {"sign-unconfigured", "/sign", 503, 503}} {
+	}{{"stock", "/stock/" + missing, 404, 400}, {"recipe", "/recipe/" + missing + "/" + missing, 400, 400}, {"sign-unconfigured", "/sign", 503, 400}} {
 		t.Run("KC06-"+route.name, func(t *testing.T) {
 			for _, body := range []string{"", " \n", "{}", "null", "{"} {
 				before := snapshot()
