@@ -104,7 +104,8 @@ export type ListGoodsReceiptsParams = Query<'listGoodsReceipts'>
 export type GoodsReceiptListItem = S['GoodsReceiptListItem']
 /** outletId and kind narrow the Persetujuan Stok list; pendingCount ignores them. */
 export type ApprovalListFilter = Pick<Query<'listInventoryApprovals'>, 'outletId' | 'kind'>
-export interface ErpOutboxList { items: ErpOutboxItem[]; meta: Meta; counts: ErpOutboxCounts }
+/** waiting is absent from a server that does not report it yet. */
+export interface ErpOutboxList { items: ErpOutboxItem[]; meta: Meta; counts: ErpOutboxCounts; waiting?: S['ErpOutboxWaiting'] }
 export type CustomRole = S['CustomRole']
 export type ReportSummary = S['ReportSummary']
 export type DashboardAggregate = S['DashboardAggregate']
@@ -1307,7 +1308,7 @@ export function createClient(opts: ClientOptions): Api {
         Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== null),
       ) as Record<string, string | number>
       const r = await request<S['ErpOutboxListResponse']>('GET', `${API}/admin/erp/outbox` + qs(defined))
-      return { items: r.data, meta: r.meta, counts: r.counts }
+      return { items: r.data, meta: r.meta, counts: r.counts, waiting: r.waiting }
     },
     getErpOutbox: (id) => data<ErpOutboxDetail>('GET', `${API}/admin/erp/outbox/${id}`),
     retryErpOutbox: (id) => data<ErpOutboxItem>('POST', `${API}/admin/erp/outbox/${id}/retry`),

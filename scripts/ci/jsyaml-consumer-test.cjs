@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const option = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
 const root = path.resolve(option('--root') || process.cwd());
 const contexts = require('./jsyaml-context.cjs')(root);
-const core = ['normal', 'merge', 'roundtrip', 'errors', 'schemas', 'load-all', 'merge-budget', 'empty-budget', 'omap', 'omap-source', 'limits-source', 'depth', 'default-merge'];
+const core = ['normal', 'merge', 'roundtrip', 'errors', 'schemas', 'load-all', 'merge-budget', 'empty-budget', 'omap', 'omap-source', 'limits-source', 'depth', 'default-merge', 'sequence-key'];
 const cases = contexts.flatMap((_, i) => core.map(name => i + ':' + name)).concat(['legacy', 'flat', 'redocly', 'openapi']);
 const limits = { securityMs: 5000, consumerMs: 60000, heapMiB: 192, stackKiB: 1024, outputBytes: 65536, fixtureBytes: 16384 };
 function owned(dir) { assert.equal(path.dirname(dir), path.resolve(os.tmpdir())); assert(path.basename(dir).startsWith('mandalika-jsyaml-')); assert(!fs.lstatSync(dir).isSymbolicLink()); }
@@ -62,6 +62,11 @@ async function worker(id, dir) {
     assert.equal((merge.match(/chargeMergeWork\(state\)/g) || []).length, 2); assert(merge.indexOf('chargeMergeWork(state)') < merge.indexOf('Object.keys(source)'));
   } else if (name === 'depth') {
     assert.deepEqual(load('[ [1] ]'), [[1]]); assert.throws(() => load('['.repeat(105) + '1' + ']'.repeat(105)), /maxDepth/);
+  } else if (name === 'sequence-key') {
+    // One text named many times inside a key: the joined key must not outgrow the document.
+    const source = 's: &s ' + 'x'.repeat(2000) + '\nout:\n  ? [' + Array(2000).fill('*s').join(', ') + ']\n  : 1\n';
+    const keys = Object.keys(load(source).out); assert.equal(keys.length, 1); assert(keys[0].length <= source.length, 'key of ' + keys[0].length);
+    assert.deepEqual(load('? [a, b]\n: 1\n'), { 'a,b': 1 });
   } else if (name === 'legacy') {
     const file = path.join(dir, '.eslintrc.yaml'); fs.writeFileSync(file, 'root: true\nenv: {browser: true}\nparserOptions: {ecmaVersion: 2020}\nrules:\n  eqeqeq: [error, always]\n');
     const legacy = pr('./dist/eslintrc.cjs').Legacy;
@@ -96,7 +101,7 @@ if (option('--worker')) {
   assert(cases.includes(option('--worker'))); worker(option('--worker'), path.resolve(option('--dir'))).catch(e => { console.error(e); process.exitCode = 1; });
 } else {
   const rr = createRequire(path.join(root, 'package.json')), lock = rr('yaml').parse(fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8'));
-  const expected = option('--baseline') === 'before' ? '4.1.1' : '4.3.2'; assert(contexts.every(c => c.version === expected)); assert.equal(new Set(contexts.map(c => c.file)).size, 1);
+  const expected = option('--baseline') === 'before' ? '4.1.1' : '4.3.3'; assert(contexts.every(c => c.version === expected)); assert.equal(new Set(contexts.map(c => c.file)).size, 1);
   assert.deepEqual(Object.keys(lock.packages).filter(x => x.startsWith('js-yaml@')), ['js-yaml@' + expected]);
   const results = [];
   for (const id of cases) {

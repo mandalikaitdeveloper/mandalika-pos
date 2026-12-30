@@ -38,6 +38,23 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
   ulang."; an entry about different contents under one key stays for a person.
 - Reference data (catalog, prices, outlets, settings) is pulled automatically while the cart is empty
   (`/sync/pull`, `/sync/version`).
+- **What the server knows about a tablet's queue.** Each version check says how many items still wait to be sent
+  and how long the oldest has waited (items in "Perlu ditinjau" are not counted). Pengaturan > Tablet POS marks a
+  tablet as one to look at in two cases. The outlet's shift is open on the server and the tablet, in touch since it
+  opened, has been silent for 3 hours or more: "Shift masih terbuka di server". Or its last report held data that had
+  already waited 1 hour: "{n} data belum terkirim", with "saat itu" when the tablet has been away for more than 15
+  minutes. The detail shows "Data belum terkirim" as of the last contact, or "Belum dilaporkan" (an app without the
+  report, or a tablet whose stored queue was unreadable at some point, while nothing waits). The marks are hints, never proof; nothing is moved, parked or refused.
+- **The number of tablets to look at** (sidebar badge on "Pengaturan", "Tablet POS (n)" on the tab, warning above the
+  table) counts marked tablets of active outlets with a contact in the last 30 days. The badge and the tab number
+  refresh every 5 minutes, the table and its warning every 12 seconds, so they can differ for a short time.
+- **What the marks cannot see.** A tablet that has been offline since before the shift was opened. A tablet whose shift
+  another tablet closed: the silent mark goes at once, even when the tablet still holds sales. A tablet whose cashier
+  signed out looks silent, because it reports only while signed in. A queue that has just been sent can still show for
+  up to 5 minutes.
+- **A broken tablet.** Note which tablet it is and write down the cash count, then close the shift from another tablet
+  and tell head office which sales may still be on the broken one. Closing the shift clears "Shift masih terbuka di
+  server". Only a mark for old unsent data stays on the row; it leaves the number 30 days after the last contact.
 
 ### Preconditions
 
@@ -234,7 +251,10 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
   is marked "perlu dihitung ulang": the count shows it, and a person who counts stock either starts a recount of the
   marked lines or closes the mark with a reason. A transfer receipt that waited for approval marks a line the same way when
   it was counted between the first count of the receipt and its booking. Stock is never corrected by itself. Before starting or finishing an
-  outlet count the Backoffice lists tablets without recent contact and sales waiting in "Tinjauan Sinkron". Before
+  outlet count the Backoffice lists tablets without recent contact, tablets that reported unsent data and sales waiting
+  in "Tinjauan Sinkron". The last line is "Server tidak bisa melihat antrean tablet. ..."; only when at least one tablet
+  is listed, all are in contact and all have reported their queue it reads "Laporan antrean bisa terlambat beberapa
+  menit. ...". Either way, check on each tablet that everything is sent. Before
   starting, finishing or submitting a count, of an outlet or a warehouse, it also names the transfer receipts that
   wait for approval there: their bottles are on the shelf but not yet in the stock.
 - **Transfers** (product): create, send, receive, cancel. A concurrency fix (A13) stops two receivers from

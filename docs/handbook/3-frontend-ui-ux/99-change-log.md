@@ -10,6 +10,7 @@
 | 05 | 2026-12-30 | Server before Backoffice for the list of cash entries without a shift (13.2). Tablet storage of sent refund payouts (7). | IT Dev |
 | 06 | 2026-12-30 | Backoffice session shared by all tabs, sign-out signal, waiting screen (6.5). | IT Dev |
 | 07 | 2026-12-31 | Response headers of the websites, written by the build; the Backoffice content policy that only reports (8.7). | IT Dev |
+| 08 | 2026-12-31 | Queue report of the tablet and how often the sidebar badges refresh (3, 6). | IT Dev |
 
 ## How to add a row
 

@@ -421,7 +421,7 @@ test('BO-DASHBOARD-AGGREGATE Ringkasan reads one server aggregate per poll inste
 
 test('BO-D3C-APPROVALS-ERP Persetujuan Stok filters are URL state that leave the badge alone, and the ERP relay run and retry ask first and call the server once', async ({ page }, info) => {
   const result = await approvalsErpFlow(page as ScenarioPage)
-  expect(result).toHaveLength(9)
+  expect(result).toHaveLength(10)
   await evidence(info, result)
 })
 

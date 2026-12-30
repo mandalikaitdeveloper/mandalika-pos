@@ -60,7 +60,32 @@ func TestDeviceSeenThrottleBounded(t *testing.T) {
 	}
 }
 
+func TestDeviceSeenThrottleQueueState(t *testing.T) {
+	var calls []seenCall
+	h := seenHandlers(&calls, nil)
+	for _, c := range []struct {
+		query string
+		calls int
+	}{
+		{"&queueCount=2&queueAgeSec=10", 1},
+		{"&queueCount=3&queueAgeSec=30", 1}, // still some: throttled
+		{"&queueCount=0", 2},                // emptied
+		{"&queueCount=0", 2},
+		{"&queueCount=1&queueAgeSec=3600", 3}, // old
+		{"&queueCount=unknown", 4},
+	} {
+		h.noteDeviceSeen(httptest.NewRequest(http.MethodGet, "/sync/version?deviceId="+seenDevice+c.query, nil), seenOutlet)
+		if len(calls) != c.calls {
+			t.Fatalf("after %s: recorder called %d times, want %d", c.query, len(calls), c.calls)
+		}
+	}
+	if q := calls[1].q; q == nil || q.Count != 0 || q.Unknown {
+		t.Fatalf("the emptied queue was passed on as %+v", q)
+	}
+}
+
 type seenCall struct {
+	q                  *ota.ReportedQueue
 	deviceID, outletID string
 	v                  ota.ReportedVersion
 	sent               bool
@@ -70,9 +95,9 @@ type seenCall struct {
 }
 
 func seenHandlers(calls *[]seenCall, err error) *Handlers {
-	return &Handlers{deviceSeen: func(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool) error {
+	return &Handlers{deviceSeen: func(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool, q *ota.ReportedQueue) error {
 		dl, ok := ctx.Deadline()
-		*calls = append(*calls, seenCall{deviceID, outletID, v, sent, ctx.Err(), dl, ok})
+		*calls = append(*calls, seenCall{q, deviceID, outletID, v, sent, ctx.Err(), dl, ok})
 		return err
 	}}
 }

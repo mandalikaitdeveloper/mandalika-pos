@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/ota"
 )
@@ -91,16 +90,27 @@ func (r *Repo) registerPOSDevice(ctx context.Context, deviceID, outletID, userID
 }
 
 // TouchPOSDevice stamps the (device, outlet) row with the time of the tablet's last contact and,
-// when it reported a version (sent), the version too (nil = unknown, stored as NULL). It never
-// inserts: matched is false for an unregistered pair. Without sent the version columns stay as is.
-func (r *Repo) TouchPOSDevice(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool) (matched bool, err error) {
-	var tag pgconn.CommandTag
-	if sent {
-		tag, err = r.Pool.Exec(ctx, `UPDATE pos_devices
-			SET last_seen_at=now(), app_version=$3, native_version_code=$4, version_seen_at=now()
-			WHERE device_id=$1 AND outlet_id=$2`, deviceID, outletID, v.AppVersion, v.NativeVersionCode)
-	} else {
-		tag, err = r.Pool.Exec(ctx, `UPDATE pos_devices SET last_seen_at=now() WHERE device_id=$1 AND outlet_id=$2`, deviceID, outletID)
+// when it reported a version (sent), the version too (nil = unknown, stored as NULL). q is what it
+// said about unsent data: nil keeps the last report, Unknown clears it. It never inserts: matched is
+// false for an unregistered pair. Without sent the version columns stay as is.
+func (r *Repo) TouchPOSDevice(ctx context.Context, deviceID, outletID string, v ota.ReportedVersion, sent bool, q *ota.ReportedQueue) (matched bool, err error) {
+	var count *int
+	var age *float64
+	if q != nil && !q.Unknown {
+		count = &q.Count
+		if q.Count > 0 {
+			seconds := q.OldestAge.Seconds()
+			age = &seconds
+		}
 	}
+	tag, err := r.Pool.Exec(ctx, `UPDATE pos_devices SET last_seen_at=now(),
+		  app_version         = CASE WHEN $3::bool THEN $4::text ELSE app_version END,
+		  native_version_code = CASE WHEN $3::bool THEN $5::int ELSE native_version_code END,
+		  version_seen_at     = CASE WHEN $3::bool THEN now() ELSE version_seen_at END,
+		  queue_count         = CASE WHEN $6::bool THEN $7::int ELSE queue_count END,
+		  queue_oldest_at     = CASE WHEN $6::bool THEN now() - make_interval(secs => $8::float8) ELSE queue_oldest_at END,
+		  queue_seen_at       = CASE WHEN NOT $6::bool THEN queue_seen_at WHEN $7::int IS NOT NULL THEN now() END
+		WHERE device_id=$1 AND outlet_id=$2`,
+		deviceID, outletID, sent, v.AppVersion, v.NativeVersionCode, q != nil, count, age)
 	return tag.RowsAffected() > 0, err
 }

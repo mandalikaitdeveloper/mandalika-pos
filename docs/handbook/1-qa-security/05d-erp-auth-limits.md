@@ -104,7 +104,9 @@ you created after the copy date.
    to arrange one). An outlet code unknown to the ERP is not a dead-letter case: that row is held
    ("Ditahan") with the ERP's text as the reason.
 
-Expected: the row ends **Gagal** with the ERP's error text, and the nav badge "N dokumen ERP gagal" shows.
+Expected: the row ends **Gagal** with the ERP's error text, and the badge on "Integrasi ERP" turns red with the
+label "Dokumen ERP: 1 gagal" (held and waiting documents, if any, are named after it: "1 gagal, 2 ditahan, 40
+menunggu"). Without a failed document or a refused key the badge is amber.
 After the cause is fixed, "Kirim ulang" asks for confirmation, and re-sends. A 400 or 422 case rebuilds the
 body; a 409 case resends the frozen body.
 

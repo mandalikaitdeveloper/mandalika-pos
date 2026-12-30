@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage } from '../lib/uploadImage'
 import { useUnsavedChanges } from '../lib/useUnsavedChanges'
 import { Button } from '../ui/Button'
@@ -22,6 +22,7 @@ import { Switch } from '../ui/Switch'
 import { MessageStrip } from '../ui/MessageStrip'
 import { SAVED_MESSAGE, useSettingsDraft } from './settings/useSettingsDraft'
 import { useAuth } from '../auth'
+import { NavBadgeContext } from '../shell/navBadges'
 import { canEditLoginHistory } from '../lib/navAccess'
 import { CARD_TITLE, changeAt, type TabId } from './settings/settingsDiff'
 
@@ -36,6 +37,8 @@ export default function SettingsScreen() {
   // The section lives in the path (#/pengaturan/transaksi); a bare #/pengaturan is Outlet & Gudang.
   const { strip: sections, tab: routedSection, setTab: setSection } = useScreenTabs<TabId>('settings', null)
   const section: TabId = routedSection ?? 'locations'
+  // The screen opens on another tab, so the Tablet POS tab names the number behind the sidebar badge.
+  const tabletsToCheck = useContext(NavBadgeContext)('settings')?.count
   const settingsRoot = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!loaded) return
@@ -125,7 +128,9 @@ export default function SettingsScreen() {
       <PageHeader
         title="Pengaturan"
         subtitle={subtitle}
-        tabs={<Tabs variant="underline" value={section} onChange={setSection} label="Bagian Pengaturan" tabs={sections.map((t) => ({ ...t, dirty: markers.tabs.has(t.id) }))} />}
+        tabs={<Tabs variant="underline" value={section} onChange={setSection} label="Bagian Pengaturan" tabs={sections.map((t) => ({
+          ...t, label: t.id === 'tabletPos' && tabletsToCheck ? `${t.label} (${tabletsToCheck})` : t.label, dirty: markers.tabs.has(t.id),
+        }))} />}
       />
       {(section === 'locations' || section === 'transaksi') && <MessageStrip tone="info">Tablet mengambil perubahan saat sinkron berikutnya.</MessageStrip>}
 

@@ -88,6 +88,8 @@ server's read cache cleared at once; otherwise lists can lag up to 15 seconds.
   20 seconds, and releases unfinished rows without counting an attempt. Concurrent runs are safe.
 - **Idempotency scope.** `pos:<ERP_BRAND>`; the document id is the `Idempotency-Key`. Never change `ERP_BRAND` after the
   first send: later documents would land in a new scope and replays would not de-duplicate.
+- **Waiting documents.** The outbox list answer carries `waiting` (oldest age, late count, refused key, relay on, off or
+  invalid). The "Integrasi ERP" badge and notice show it (`docs/runbooks/erp-relay.md`). Nothing is moved because of it.
 - **Endpoint:** `POST {ERP_BASE_URL}/stock-documents`; the base URL already ends in `/api/integration/v1`.
 
 | Status | Meaning | Action |

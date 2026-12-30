@@ -16,7 +16,7 @@ module.exports = root => {
     const declared = manifest.dependencies['js-yaml'];
     const rangeSatisfied = rr('semver').satisfies(yaml.version, declared);
     // Redocly publishes an exact legacy pin. Only this tested, scoped override is qualified.
-    assert(rangeSatisfied || (manifest.name === '@redocly/openapi-core' && manifest.version === '1.34.14' && declared === '4.1.1' && yaml.version === '4.3.2'));
+    assert(rangeSatisfied || (manifest.name === '@redocly/openapi-core' && manifest.version === '1.34.14' && declared === '4.1.1' && yaml.version === '4.3.3'));
     const argumentParser = createRequire(file).resolve('argparse/package.json');
     assert(rr('semver').satisfies(JSON.parse(fs.readFileSync(argumentParser)).version, yaml.dependencies.argparse));
     return { parent, name: manifest.name, parentVersion: manifest.version, declared, rangeSatisfied,
