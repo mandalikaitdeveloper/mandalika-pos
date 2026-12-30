@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { unitCostError } from '../../lib/inputRules'
 import type { Ingredient, Outlet, Warehouse } from '@mandalika/api'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { coveredOutlets, outletCoverageOf } from '../../lib/outletCoverage'
 import { loadAllIngredients } from '../../lib/loadAll'
+import { newIdempotencyKey } from '../../lib/inventoryApproval'
+import { isAmbiguousFailure, stockWriteError } from '../warehouses/stockWrite'
+import { useStockWriteGuard } from '../warehouses/useStockWriteGuard'
 import { Button } from '../../ui/Button'
 import { Input, Field, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { useConfirm } from '../../ui/ConfirmDialog'
 
 interface GoodsInItem {
   rowId: number
@@ -48,6 +52,16 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
   const [items, setItems] = useState<GoodsInItem[]>(() => [makeRow()])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // One key for this open, never rotated: a retry (or a double click) of an attempt that may already have been
+  // applied meets the server's claim and cannot add the stock twice. A new open mounts a new form and a new key.
+  const [key] = useState(newIdempotencyKey)
+  const inFlight = useRef(false)
+  // True after an answer that may hide a saved receipt: Batal then asks, as the × does.
+  const [unclear, setUnclear] = useState(false)
+  const confirm = useConfirm()
+  const dirty =
+    supplier !== '' || note !== '' || items.some((it) => it.ingredientId !== '' || it.qty !== '' || it.unitCost !== '')
+  useStockWriteGuard(busy, dirty || unclear)
 
   useEffect(() => {
     const tasks: Promise<unknown>[] = [
@@ -96,6 +110,7 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
     setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev))
 
   const submit = async () => {
+    if (inFlight.current) return
     if (!resolvedLocation) { setErr('Pilih lokasi.'); return }
 
     const validItems = items.filter((it) => it.ingredientId && it.qty.trim())
@@ -115,6 +130,7 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
       }
     }
 
+    inFlight.current = true
     setBusy(true)
     setErr(null)
     try {
@@ -129,14 +145,31 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
             unitCost: it.unitCost.trim() ? Number(it.unitCost) : null,
           })),
         },
+        key,
       )
       onClose()
       await onDone()
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Gagal mencatat stok masuk.')
+      setUnclear(isAmbiguousFailure(e))
+      setErr(stockWriteError(e, 'Gagal mencatat stok masuk.'))
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
+  }
+
+  const cancel = async () => {
+    if (unclear) {
+      const { confirmed } = await confirm({
+        title: 'Buang perubahan?',
+        consequence: 'Perubahan yang belum disimpan akan hilang.',
+        confirmLabel: 'Buang',
+        cancelLabel: 'Lanjut Edit',
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
+    onClose()
   }
 
   const titleSuffix = propLocation ? ` — ${propLocation.name}` : ''
@@ -145,11 +178,12 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
     <Modal
       open
       onClose={onClose}
+      busy={busy}
       size="xl"
       title={`Stok Masuk Bahan${titleSuffix}`}
       footer={
         <>
-          <Button variant="secondary" className="flex-1" onClick={onClose}>
+          <Button variant="secondary" className="flex-1" onClick={() => void cancel()} disabled={busy}>
             Batal
           </Button>
           <Button className="flex-1" onClick={submit} loading={busy} disabled={loading}>
@@ -274,7 +308,7 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
             </p>
           </div>
 
-          {err && <p className="text-sm text-red-600">{err}</p>}
+          {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
         </div>
       )}
     </Modal>

@@ -15,9 +15,9 @@ export function isKeyConflict(e: unknown): boolean {
   return e instanceof ApiError && e.status === 409 && e.message.toLowerCase().startsWith(KEY_CONFLICT_PREFIX)
 }
 
-/** No answer, or a server error: the write may or may not have been applied. */
+/** No answer, an answer we could not read, or a server error: the write may or may not have been applied. */
 export function isAmbiguousFailure(e: unknown): boolean {
-  return e instanceof ApiError && (e.status === 0 || e.status >= 500)
+  return e instanceof ApiError && (e.status === 0 || e.status >= 500 || e.kind === 'invalid_response')
 }
 
 /** Message for a failed stock write. A key conflict is never retried: the first attempt may have been applied. */

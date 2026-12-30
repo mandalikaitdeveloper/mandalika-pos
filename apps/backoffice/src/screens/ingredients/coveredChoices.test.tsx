@@ -23,6 +23,8 @@ vi.mock('react', async (orig) => ({
     return [h.state[i], (v: unknown) => { h.state[i] = typeof v === 'function' ? (v as (p: unknown) => unknown)(h.state[i]) : v }]
   },
   useMemo: (make: () => unknown) => make(),
+  useRef: (v: unknown) => ({ current: v }),
+  useCallback: (f: unknown) => f,
   useEffect: (run: () => void) => {
     const i = h.effectAt++
     if (!h.deps[i]) {

@@ -42,6 +42,8 @@ describe('stockWriteError', () => {
     expect(isAmbiguousFailure(new ApiError(409, 'x'))).toBe(false)
     expect(isAmbiguousFailure(new ApiError(500, 'x'))).toBe(true)
     expect(isAmbiguousFailure(new ApiError(0, 'x', 'timeout'))).toBe(true)
+    // An unreadable answer with a success status: the write was very likely applied.
+    expect(isAmbiguousFailure(new ApiError(200, 'x', 'invalid_response'))).toBe(true)
   })
 })
 
