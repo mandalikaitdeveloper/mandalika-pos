@@ -240,7 +240,10 @@ export function createSession(deps: SessionDeps) {
     const userId = store.userId
     if (key) endOnServer(key)
     const r = read()
-    if (!r || r.userId === null || r.userId === userId) removeAll()
+    // With only the old keys this tab does not know its user, so its signal is for everyone: a session that another tab
+    // stored meanwhile ends too, or a reload would sign in again.
+    if (userId === null && r && r.refresh !== key) endOnServer(r.refresh)
+    if (!r || r.userId === null || userId === null || r.userId === userId) removeAll()
     seenSignOut = JSON.stringify({ userId, at: Date.now() })
     storage.setItem(SIGNED_OUT_KEY, seenSignOut)
     leave()

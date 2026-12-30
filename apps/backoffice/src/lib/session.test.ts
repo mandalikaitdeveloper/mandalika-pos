@@ -409,6 +409,27 @@ describe('signing out', () => {
     other.session.onStorage(signOutEvent())
     expect(other.seen.user).toBeNull()
   })
+
+  it('Keluar while waiting with only the old keys ends the session another tab stored meanwhile', async () => {
+    const oldKey = server.signIn('u1')
+    shared.setItem(OLD_REFRESH, oldKey)
+    shared.setItem(OLD_DATE, day)
+    server.trouble = [503]
+    const waiting = tab()
+    await waiting.start()
+    expect(waiting.seen.phase).toBe('waiting')
+    const other = tab()
+    await other.start()
+    await other.login('u2')
+    const newKey = record()!.refresh
+    waiting.session.logout()
+    await settle()
+    expect([SESSION_KEY, OLD_REFRESH, OLD_DATE].map((k) => shared.getItem(k))).toEqual([null, null, null])
+    expect([server.ended(oldKey), server.ended(newKey)]).toEqual([true, true])
+    const reloaded = tab()
+    await reloaded.start()
+    expect(reloaded.seen).toMatchObject({ user: null, phase: 'ready' })
+  })
 })
 
 /** A stored session of u1 from today, as the last visit left it. */
