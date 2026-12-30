@@ -3,17 +3,25 @@ package service
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
-// The price marks of a sale (orders.price_warning_reason, comma-joined in this order). A mark never
-// refuses a sale and never changes its lines or total.
+// The marks of a sale (orders.price_warning_reason and gift_warning_reason, comma-joined). A mark
+// never refuses a sale and never changes its lines or total.
 const (
 	PriceMarkListDiffers = "list_price_differs" // a line sold at a price other than the price list
 	PriceMarkNotInList   = "not_in_price_list"  // a line whose product or size is not in the price list
+
+	GiftMarkPromoInactive = "gift_promo_inactive"   // promotion switched off or removed
+	GiftMarkPromoMismatch = "gift_promo_mismatch"   // date, hours, outlet, code, item or number does not fit
+	GiftMarkPriceDiffers  = "gift_price_differs"    // entitled, but at another price
+	GiftMarkNoReason      = "gift_no_reason"        // names neither a promotion nor a loyalty condition
+	GiftMarkLoyalty       = "gift_loyalty_unproven" // the loyalty condition does not give this item
+	GiftMarkCustomerGone  = "gift_customer_gone"    // the customer of the loyalty condition is gone
 )
 
 // markListPrices compares each normal line, as captured, with the price list (the outlet price,
@@ -105,4 +113,86 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		reasons = append(reasons, PriceMarkNotInList)
 	}
 	return strings.Join(reasons, ","), nil
+}
+
+// judgeGifts gives the gift reason of a sale: one token per kind, in line order. A line that names a
+// promotion is judged by its resolver. A line that names a loyalty condition is proven by a matched
+// product_reward condition of this sale, for one unit of an item on its menu, once per condition.
+// earned holds, by line index, the proven conditions, for the audit rows.
+func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool) (string, map[int]AppliedCondition) {
+	menu := map[string]AppliedCondition{} // conditionID -> matched product_reward
+	for _, a := range applied {
+		if a.RewardType == "product_reward" {
+			menu[a.ConditionID] = a
+		}
+	}
+	earned := map[int]AppliedCondition{}
+	used := map[string]bool{}
+	var reasons []string
+	for i, it := range items {
+		if !it.IsReward {
+			continue
+		}
+		a, ok := menu[it.RewardConditionID]
+		proven := ok && it.Quantity == 1 && !used[a.ConditionID] && rewardLineAllowed(a.RewardProductIDs, it.ProductID, it.VariantSize)
+		if proven {
+			used[a.ConditionID] = true
+			earned[i] = a
+		}
+		mark := ""
+		switch {
+		case it.RewardPromotionID != "":
+			mark = it.giftMark
+			if mark == "" && !it.giftProven {
+				mark = GiftMarkPromoMismatch // no resolver confirmed the line
+			}
+		case proven:
+		case it.RewardConditionID == "":
+			mark = GiftMarkNoReason
+		case customerGone:
+			mark = GiftMarkCustomerGone
+		default:
+			mark = GiftMarkLoyalty
+		}
+		if mark != "" && !contains(reasons, mark) {
+			reasons = append(reasons, mark)
+		}
+	}
+	return strings.Join(reasons, ","), earned
+}
+
+var sentGiftGroup = regexp.MustCompile(`^(bxgy|bundle|spin):[0-9a-fA-F-]{36}:1$`)
+
+// withSentGiftGroups returns a copy of the refund groups with the group the tablet sent for each
+// promotion gift the server could not confirm: the lines that sent the same key can then only be
+// returned together with it. A group the server built that holds one of those lines moves along
+// whole, so that it is never split. A spin key also takes every bundle line; any other key takes no
+// bundle piece, so no set:<n> group is split.
+func withSentGiftGroups(items []OrderItem, groups []string) []string {
+	out := append([]string(nil), groups...)
+	for i, it := range items {
+		key := it.SentRefundGroup
+		if !it.IsReward || it.RewardPromotionID == "" || it.giftProven || it.spinPrize || !sentGiftGroup.MatchString(key) {
+			continue
+		}
+		spin := strings.HasPrefix(key, "spin:")
+		member := func(j int, other OrderItem) bool {
+			if other.BundleGroup > 0 {
+				return spin
+			}
+			return j == i || other.SentRefundGroup == key
+		}
+		moved := map[string]bool{}
+		for j, other := range items {
+			if member(j, other) && out[j] != "" {
+				moved[out[j]] = true
+			}
+		}
+		for j, other := range items {
+			if member(j, other) || moved[out[j]] {
+				out[j] = key
+			}
+		}
+	}
+	return out
 }

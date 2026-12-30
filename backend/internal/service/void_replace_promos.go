@@ -26,9 +26,8 @@ const manualDiscountLabel = "Diskon Manual"
 // (or some of them) could not be reproduced exactly, so a reviewer sees it next to the correction.
 const warnPromoNotReproduced = "promo_not_reproduced"
 
-// ErrVoidReplacementPromoChanged refuses a Backoffice replacement whose lines the sale path would
-// not keep (a reward line the promotion no longer entitles): a dropped line would leave stock out
-// of step with the goods the customer actually took.
+// ErrVoidReplacementPromoChanged refuses a Backoffice replacement that does not hold the lines of the
+// original, which would leave stock out of step with the goods the customer actually took.
 var ErrVoidReplacementPromoChanged = apperr.New(apperr.Conflict,
 	"Promo pada transaksi ini sudah berubah sehingga item pengganti tidak sama dengan aslinya. Buat penggantinya di POS.")
 
@@ -174,8 +173,8 @@ func recoverPromotionIDs(ctx context.Context, tx pgx.Tx, soldAt time.Time, rewar
 	return ids, unmatched, nil
 }
 
-// rewardPromosStillHold returns the promotions whose flagged reward lines the sale path would now
-// DROP (resolveRewardLines / resolveBundleLines): the promotion is inactive or no longer that kind,
+// rewardPromosStillHold returns the promotions whose flagged reward lines the sale path would not
+// confirm now (resolveRewardLines / resolveBundleLines): the promotion is inactive or no longer that kind,
 // the reward product or size is inactive, or the quota no longer holds under today's config. It
 // mirrors those resolvers' entitlement checks without writing anything.
 func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, items []OrderItem) (map[string]bool, error) {
@@ -205,7 +204,7 @@ func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, item
 	return broken, nil
 }
 
-// promoRewardsHold reports whether every reward line of one promotion would be kept.
+// promoRewardsHold reports whether every reward line of one promotion would be confirmed.
 func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, lines []OrderItem, paid []LineItem) (bool, error) {
 	spec, _, _, _, found, err := (*OrderService)(nil).loadPromoSpec(ctx, tx, promo, PromoEvalContext{})
 	if err != nil || !found {
@@ -246,7 +245,7 @@ func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, li
 
 // applyRecoveredPromotions fills the replacement's promotion ids and reward flags from the stored
 // order. groups is the stored refund_group per line of in.Items. A reward line the sale path would
-// drop today stays a plain line at its stored price (the unit was handed over; the total is forced
+// not confirm today stays a plain line at its stored price (the unit was handed over; the total is forced
 // to the original's), and the replacement is flagged promo_not_reproduced, as is any promotion that
 // cannot be matched.
 func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in CreateOrderInput, groups []string) (CreateOrderInput, error) {
@@ -302,6 +301,10 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 			kept = append(kept, id)
 		}
 	}
+	// The lines still flagged had a grant in the replaced sale.
+	for i := range items {
+		items[i].hadGrant = items[i].IsReward
+	}
 	in.Items, in.PromotionIDs = items, kept
 	return in, nil
 }
@@ -355,9 +358,8 @@ func originalSaleTime(ctx context.Context, tx pgx.Tx, orderID string) (time.Time
 }
 
 // checkReplacementKeepsItems refuses (and so rolls back the whole void) when the replacement sale
-// does not hold exactly the original's lines (product, size, quantity). The sale path drops an
-// offline reward line it no longer entitles; the physical unit was still handed over, so keeping
-// that sale would put stock out of step.
+// does not hold exactly the original's lines (product, size, quantity): the physical units were
+// handed over, so keeping that sale would put stock out of step.
 func checkReplacementKeepsItems(ctx context.Context, tx pgx.Tx, origID, replID string) error {
 	var diff int
 	err := tx.QueryRow(ctx, `

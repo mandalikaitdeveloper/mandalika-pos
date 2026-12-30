@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/write"
@@ -54,15 +55,66 @@ func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size
 	return c, nil
 }
 
-// resolveRewardLines validates each SP-Promo-3b buy_x_get_y reward line in in.Items
-// against its promotion's get-set + earned quota, repricing valid lines to the
-// SERVER net (never the client value) and emitting one grant row each. It mutates
-// in.Items in place: valid reward lines get Price/Subtotal overwritten with the net;
-// offline-invalid lines are removed entirely (not charged, not stocked, not granted).
-// An ONLINE invalid line returns *ErrDiscountRejected{ViolationRewardInvalid} (→422).
-// Returns grants (OrderID left blank for the caller to stamp) and a warn reason
-// (non-empty only when an offline order dropped a line).
-func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) ([]write.RewardGrantRow, string, error) {
+// giftContext is what the promotion of a gift line is judged against: the sale's own time, outlet,
+// subtotal and customer, and the promotions resolvePromos applied to the sale.
+type giftContext struct {
+	ec      PromoEvalContext
+	applied map[string]bool // promotion ids, lower case
+}
+
+// giftPromo is the promotion a gift line names, as it stands for this sale.
+type giftPromo struct {
+	spec         PromoSpec
+	found, holds bool
+}
+
+// loadGiftPromo loads the promotion of a gift line. It holds when it is active, nothing in the sale's
+// context speaks against it and, if it is code-only, a code of this sale reached it. An id that is no
+// uuid is not found, so that this read cannot abort the sale's transaction.
+func (s *OrderService) loadGiftPromo(ctx context.Context, tx pgx.Tx, promoID string, gc giftContext) (giftPromo, error) {
+	if _, err := uuid.Parse(promoID); err != nil {
+		return giftPromo{}, nil
+	}
+	spec, _, codeOnly, vio, found, err := s.loadPromoSpec(ctx, tx, promoID, gc.ec)
+	if err != nil {
+		return giftPromo{}, err
+	}
+	holds := found && len(vio) == 0 && (!codeOnly || gc.applied[strings.ToLower(promoID)])
+	return giftPromo{spec: spec, found: found, holds: holds}, nil
+}
+
+// mark is the gift mark of a line whose promotion does not confirm it.
+func (p giftPromo) mark() string {
+	if !p.found {
+		return GiftMarkPromoInactive
+	}
+	return GiftMarkPromoMismatch
+}
+
+// keepUnproven marks a gift line the server cannot confirm. The line stays as captured and keeps the
+// promotion it names; no grant is written for it. An id that is no uuid cannot be stored and is left
+// out.
+func (it *OrderItem) keepUnproven(mark string) {
+	it.giftMark = mark
+	_, err := uuid.Parse(it.RewardPromotionID)
+	it.rewardPromoOK = err == nil
+}
+
+// canonicalRewardPromos writes the promotion id of every line in the one form the database returns,
+// so that it compares equal as text. An id that is no uuid stays as sent.
+func canonicalRewardPromos(items []OrderItem) {
+	for i := range items {
+		if id, err := uuid.Parse(items[i].RewardPromotionID); err == nil {
+			items[i].RewardPromotionID = id.String()
+		}
+	}
+}
+
+// resolveRewardLines judges each SP-Promo-3b buy_x_get_y reward line in in.Items against its
+// promotion's get-set + earned quota, and emits one grant row per unit it confirms. Every line stays
+// as captured: one it cannot confirm, and one confirmed at another price than the server's, is only
+// marked. Returns grants (OrderID left blank for the caller to stamp).
+func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, gc giftContext) ([]write.RewardGrantRow, error) {
 	// Fast exit: no reward lines reference a promo → nothing to do (common case).
 	any := false
 	for _, it := range in.Items {
@@ -72,7 +124,7 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 		}
 	}
 	if !any {
-		return nil, "", nil
+		return nil, nil
 	}
 
 	// Paid (non-reward) lines drive the earned-quota math (hard contract: reward
@@ -85,69 +137,35 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 		paid = append(paid, LineItem{ProductID: it.ProductID, VariantSize: it.VariantSize, Price: it.Price, Quantity: it.Quantity, Subtotal: it.Subtotal})
 	}
 
-	cfgCache := map[string]*BXGYConfig{} // promoID -> bxgyConfig (nil = absent/invalid promo)
-	cfgLoaded := map[string]bool{}
+	promos := map[string]giftPromo{}
 	honored := map[string]int{} // promoID -> reward UNITS already honored this order
-
-	bxgyFor := func(promoID string) (*BXGYConfig, error) {
-		if cfgLoaded[promoID] {
-			return cfgCache[promoID], nil
-		}
-		spec, _, _, _, found, err := s.loadPromoSpec(ctx, tx, promoID, PromoEvalContext{})
-		if err != nil {
-			return nil, err
-		}
-		var cfg *BXGYConfig
-		if found && spec.Kind == DiscountBuyXGetY {
-			cfg = spec.BXGY
-		}
-		cfgLoaded[promoID] = true
-		cfgCache[promoID] = cfg
-		return cfg, nil
-	}
-
 	var grants []write.RewardGrantRow
-	kept := in.Items[:0] // reuse backing array; drops compact in place (offline only)
-	var warns []PromoViolation
 
-	for _, it := range in.Items {
+	for i := range in.Items {
+		it := &in.Items[i]
 		if !it.IsReward || it.RewardPromotionID == "" || it.spinPrize { // spin prizes: resolveSpinWheelLines
-			kept = append(kept, it)
 			continue
 		}
-		cfg, err := bxgyFor(it.RewardPromotionID)
-		if err != nil {
-			return nil, "", err
+		p, ok := promos[it.RewardPromotionID]
+		if !ok {
+			var err error
+			if p, err = s.loadGiftPromo(ctx, tx, it.RewardPromotionID, gc); err != nil {
+				return nil, err
+			}
+			promos[it.RewardPromotionID] = p
 		}
-		if cfg == nil {
-			// Partition: a reward line whose promo isn't buy_x_get_y (e.g. an
-			// SP-Promo-3b-bundle freed line) belongs to its own resolver
-			// (resolveBundleLines) — pass it through untouched here instead of
-			// treating it as an invalid bxgy reward. A genuinely missing promo
-			// (found=false) or a bxgy promo with a nil config still falls through
-			// to the invalid path below.
-			spec, _, _, _, found, e := s.loadPromoSpec(ctx, tx, it.RewardPromotionID, PromoEvalContext{})
-			if e != nil {
-				return nil, "", e
-			}
-			if found && spec.Kind != DiscountBuyXGetY {
-				kept = append(kept, it)
-				continue
-			}
+		// An SP-Promo-3b-bundle freed line belongs to its own resolver (resolveBundleLines).
+		if p.found && p.spec.Kind == DiscountBundle {
+			continue
 		}
-		if bxgyKeysOverlap(cfg) {
-			if !in.Offline {
-				return nil, "", &ErrDiscountRejected{Violations: []PromoViolation{ViolationRewardInvalid}}
-			}
-			// Already captured physical units: retain original price/quantity and
-			// flag review. Do not fabricate a validated grant or drop the line.
-			kept = append(kept, it)
-			warns = append(warns, ViolationRewardInvalid)
+		cfg := p.spec.BXGY
+		if !(p.holds || p.found && it.hadGrant) || p.spec.Kind != DiscountBuyXGetY || cfg == nil || bxgyKeysOverlap(cfg) {
+			it.keepUnproven(p.mark())
 			continue
 		}
 		cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 
 		ok, net := false, 0.0
@@ -155,75 +173,60 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 			ok, net = rewardLineEntitled(cfg, paid, honored[it.RewardPromotionID], it.ProductID, it.VariantSize, cat.fullPrice)
 		}
 		// Quantity-aware quota: a qty-N reward line needs N units of remaining quota.
-		if ok && cfg != nil && honored[it.RewardPromotionID]+it.Quantity > bxgyRewardDue(cfg, paid) {
-			ok = false
-		}
-		if !ok {
-			if !in.Offline {
-				return nil, "", &ErrDiscountRejected{Violations: []PromoViolation{ViolationRewardInvalid}}
-			}
-			// Offline: drop the line (not charged/stocked/granted) and flag the order.
-			slog.Warn("dropping unfulfillable reward line (offline)",
-				"promotion_id", it.RewardPromotionID, "product_id", it.ProductID,
-				"variant_size", it.VariantSize, "quantity", it.Quantity)
-			warns = append(warns, ViolationRewardInvalid)
+		if !ok || honored[it.RewardPromotionID]+it.Quantity > bxgyRewardDue(cfg, paid) {
+			it.keepUnproven(GiftMarkPromoMismatch)
 			continue
 		}
 
 		honored[it.RewardPromotionID] += it.Quantity
-		// Server-authoritative repricing: never trust the client reward price.
-		it.Price = net
-		it.Subtotal = math.Round(net * float64(it.Quantity))
-		it.rewardPromoOK = true
+		it.giftProven, it.rewardPromoOK = true, true
+		if math.Round(it.Subtotal) != math.Round(net*float64(it.Quantity)) && in.ReplacesOrderID == "" {
+			it.giftMark = GiftMarkPriceDiffers
+		}
 		it.group = &refundGroupInfo{kind: "bxgy", promoID: it.RewardPromotionID, bxgy: cfg}
-		kept = append(kept, it)
 		// Write one grant row per unit (qty-N reward line → N rows) so the audit
 		// table is one-row-per-unit and downstream reporting can count simply.
 		for range it.Quantity {
 			grants = append(grants, write.RewardGrantRow{
 				PromotionID: it.RewardPromotionID, ProductID: it.ProductID,
 				ProductName: cat.name, VariantSize: it.VariantSize,
-				FullPrice: cat.fullPrice, RewardPrice: net, RewardValue: cat.fullPrice - net,
+				FullPrice: cat.fullPrice, RewardPrice: it.Price, RewardValue: max(0, cat.fullPrice-it.Price),
 			})
 		}
 	}
-	in.Items = kept
-
-	warn := ""
-	if len(warns) > 0 {
-		warn = JoinViolations(warns)
-	}
-	return grants, warn, nil
+	return grants, nil
 }
 
-// resolveBundleLines validates each SP-Promo-3b-bundle freed line (IsReward with a
-// bundle-type RewardPromotionID) against its promo's slots, repricing valid lines to
-// the SERVER net (cheapest-first, bundleAllocate) and emitting one grant per unit.
-// Mutates in.Items in place (freed lines' Price/Subtotal only — it NEVER adds or
-// removes physical units, so stock conservation is preserved: the POS already reduced
-// the paid line qty when it added the reward line, and the stock loop decrements each
-// line once regardless of its price). Partitioned from resolveRewardLines by promo
-// type (bundle vs buy_x_get_y). ONLINE invalid → *ErrDiscountRejected{ViolationBundleInvalid};
-// OFFLINE invalid → KEEP the freed line at the client price (it is a physical unit the
-// customer is taking) + warn (never drop). Returns grants (OrderID stamped by caller)
-// and a warn reason (non-empty only for an offline order that kept an unvalidated line).
-func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) ([]write.RewardGrantRow, string, error) {
-	// Discover the bundle promos referenced by reward lines (fast exit if none).
-	bundleIDs := map[string]bool{}
+// resolveBundleLines judges each SP-Promo-3b-bundle freed line (IsReward with a bundle-type
+// RewardPromotionID) against its promo's slots and emits one grant per unit it confirms. It never
+// adds, removes or reprices a line (stock conservation: the POS already reduced the paid line qty
+// when it added the reward line). The captured subtotals of one promo's freed lines are compared with
+// the server's nets as a sum, because the tablet may group the units otherwise; a difference is
+// marked and the grants then take the captured prices. Lines it cannot confirm are marked and get no
+// grant. Partitioned from resolveRewardLines by promo type. Returns grants (OrderID stamped by the
+// caller).
+func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, gc giftContext) ([]write.RewardGrantRow, error) {
+	// Discover the bundle promos referenced by reward lines (fast exit if none), in line order.
+	promos := map[string]giftPromo{}
+	var bundleIDs []string
 	for _, it := range in.Items {
-		if !it.IsReward || it.RewardPromotionID == "" || bundleIDs[it.RewardPromotionID] {
+		if !it.IsReward || it.RewardPromotionID == "" {
 			continue
 		}
-		spec, _, _, _, found, err := s.loadPromoSpec(ctx, tx, it.RewardPromotionID, PromoEvalContext{})
-		if err != nil {
-			return nil, "", err
+		if _, seen := promos[it.RewardPromotionID]; seen {
+			continue
 		}
-		if found && spec.Kind == DiscountBundle {
-			bundleIDs[it.RewardPromotionID] = true
+		p, err := s.loadGiftPromo(ctx, tx, it.RewardPromotionID, gc)
+		if err != nil {
+			return nil, err
+		}
+		promos[it.RewardPromotionID] = p
+		if p.found && p.spec.Kind == DiscountBundle {
+			bundleIDs = append(bundleIDs, it.RewardPromotionID)
 		}
 	}
 	if len(bundleIDs) == 0 {
-		return nil, "", nil
+		return nil, nil
 	}
 
 	// Paid (non-reward) lines are shared across all bundle promos in this order.
@@ -236,14 +239,10 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 	}
 
 	var grants []write.RewardGrantRow
-	var warns []PromoViolation
 
-	for promoID := range bundleIDs {
-		spec, _, _, _, _, err := s.loadPromoSpec(ctx, tx, promoID, PromoEvalContext{})
-		if err != nil {
-			return nil, "", err
-		}
-		cfg := spec.Bundle
+	for _, promoID := range bundleIDs {
+		p := promos[promoID]
+		cfg := p.spec.Bundle
 
 		// Collect this promo's freed lines (index + catalog name/full price) and expand
 		// to per-unit inputs for the pure helper.
@@ -255,7 +254,8 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 		}
 		var lines []freedLine
 		var units []bundleFreedUnit
-		valid := cfg != nil
+		var captured float64
+		valid, hadGrant := cfg != nil, false
 		for i := range in.Items {
 			it := &in.Items[i]
 			if !it.IsReward || it.RewardPromotionID != promoID {
@@ -263,11 +263,13 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 			}
 			cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
 			if !cat.found {
 				valid = false // unfulfillable variant → invalid bundle
 			}
+			hadGrant = hadGrant || it.hadGrant
+			captured += it.Subtotal
 			lines = append(lines, freedLine{idx: i, name: cat.name, fullPrice: cat.fullPrice, qty: it.Quantity})
 			for n := 0; n < it.Quantity; n++ {
 				units = append(units, bundleFreedUnit{ProductID: it.ProductID, VariantSize: it.VariantSize, FullPrice: cat.fullPrice})
@@ -275,57 +277,46 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 		}
 
 		var nets []float64
-		if valid {
-			var ok bool
-			if nets, ok = bundleFreedNets(cfg, paid, units); !ok {
-				valid = false
-			}
+		if valid = valid && (p.holds || hadGrant); valid {
+			nets, valid = bundleFreedNets(cfg, paid, units)
 		}
-
 		if !valid {
-			if !in.Offline {
-				return nil, "", &ErrDiscountRejected{Violations: []PromoViolation{ViolationBundleInvalid}}
-			}
-			// Offline: KEEP the freed lines as-rung (physical units the customer is
-			// taking) and flag the order for admin reconciliation.
-			slog.Warn("keeping unvalidated bundle reward line(s) (offline)", "promotion_id", promoID)
-			warns = append(warns, ViolationBundleInvalid)
 			for _, ln := range lines {
-				in.Items[ln.idx].rewardPromoOK = true
+				in.Items[ln.idx].keepUnproven(GiftMarkPromoMismatch)
 			}
 			continue
 		}
 
-		// Reprice each freed line to the SERVER net (Σ of its units' nets) and emit one
-		// grant per unit. `nets` is aligned to `units` (qty-expanded, lines in order).
+		var sum float64
+		for _, net := range nets {
+			sum += net
+		}
+		differs := math.Round(captured) != math.Round(sum)
+
+		// One grant per unit. `nets` is aligned to `units` (qty-expanded, lines in order).
 		u := 0
 		for _, ln := range lines {
 			it := &in.Items[ln.idx]
-			var sub float64
 			for k := 0; k < ln.qty; k++ {
 				net := nets[u]
 				u++
-				sub += net
+				if differs {
+					net = it.Price
+				}
 				grants = append(grants, write.RewardGrantRow{
 					PromotionID: promoID, ProductID: it.ProductID,
 					ProductName: ln.name, VariantSize: it.VariantSize,
-					FullPrice: ln.fullPrice, RewardPrice: net, RewardValue: ln.fullPrice - net,
+					FullPrice: ln.fullPrice, RewardPrice: net, RewardValue: max(0, ln.fullPrice-net),
 				})
 			}
-			it.group = &refundGroupInfo{kind: "bundle", promoID: promoID, bundle: cfg}
-			it.rewardPromoOK = true
-			it.Subtotal = math.Round(sub)
-			if ln.qty > 0 {
-				it.Price = math.Round(sub / float64(ln.qty))
+			if differs && in.ReplacesOrderID == "" {
+				it.giftMark = GiftMarkPriceDiffers
 			}
+			it.group = &refundGroupInfo{kind: "bundle", promoID: promoID, bundle: cfg}
+			it.giftProven, it.rewardPromoOK = true, true
 		}
 	}
-
-	warn := ""
-	if len(warns) > 0 {
-		warn = JoinViolations(warns)
-	}
-	return grants, warn, nil
+	return grants, nil
 }
 
 // rewardLineEntitled reports whether a reward line (product/size at fullPrice) is

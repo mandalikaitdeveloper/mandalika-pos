@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
+	"math"
 
 	"github.com/jackc/pgx/v5"
 
@@ -120,8 +120,8 @@ func markSpinWheelLines(ctx context.Context, tx pgx.Tx, items []OrderItem) error
 	return nil
 }
 
-// rewardPromotionColumn is the order_items.reward_promotion_id value: the promo only for a reward
-// line the server tied to it (a spin prize, or a BXGY/bundle line it honoured), else NULL.
+// rewardPromotionColumn is the order_items.reward_promotion_id value: the promo of a reward line
+// that names one (a spin prize, or a BXGY/bundle line, confirmed or marked), else NULL.
 func (it OrderItem) rewardPromotionColumn() any {
 	if it.IsReward && (it.spinPrize || it.rewardPromoOK) {
 		return nullStr(it.RewardPromotionID)
@@ -130,14 +130,14 @@ func (it OrderItem) rewardPromotionColumn() any {
 }
 
 // resolveSpinWheelLines validates spin prize lines AFTER resolveSetBundles (it counts the bundle
-// groups that step kept). ec carries the minimum-spend subtotal (prize lines already left out).
-// A valid prize is forced to Rp0 and gets one grant per unit. Invalid: online -> 422
-// (reward_invalid); offline -> the line is kept at its client price (the customer took it) with
-// its refund group and grants (R3), and the sale is flagged spin_wheel_invalid.
-func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, ec PromoEvalContext) ([]write.RewardGrantRow, string, error) {
+// groups that step kept). gc.ec carries the minimum-spend subtotal (prize lines already left out).
+// A prize line stays as captured, with its refund group and grants (R3). One the wheel does not
+// confirm is marked, and so is a confirmed one that was not sold at Rp0.
+func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, gc giftContext) ([]write.RewardGrantRow, error) {
 	type wheel struct {
 		spins int
 		cfg   *SpinWheelConfig
+		promo giftPromo
 	}
 	wheels := map[string]wheel{}
 	honoured := map[string]int{}
@@ -145,20 +145,19 @@ func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in 
 		if w, ok := wheels[promoID]; ok {
 			return w, nil
 		}
-		spec, _, _, vio, found, err := s.loadPromoSpec(ctx, tx, promoID, ec)
+		p, err := s.loadGiftPromo(ctx, tx, promoID, gc)
 		if err != nil {
 			return wheel{}, err
 		}
-		var w wheel
-		if found && len(vio) == 0 && spec.SpinWheel != nil {
-			w = wheel{spins: spinWheelSpins(spec.SpinWheel, nil, 0, countSaleBundles(in.Items)), cfg: spec.SpinWheel}
+		w := wheel{promo: p}
+		if p.holds && p.spec.SpinWheel != nil {
+			w.spins, w.cfg = spinWheelSpins(p.spec.SpinWheel, nil, 0, countSaleBundles(in.Items)), p.spec.SpinWheel
 		}
 		wheels[promoID] = w
 		return w, nil
 	}
 
 	var grants []write.RewardGrantRow
-	warn := ""
 	for i := range in.Items {
 		it := &in.Items[i]
 		if !it.spinPrize {
@@ -166,33 +165,31 @@ func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in 
 		}
 		w, err := wheelOf(it.RewardPromotionID)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		valid := cat.found && it.Quantity > 0 && honoured[it.RewardPromotionID]+it.Quantity <= w.spins &&
 			spinPrizeAllowed(w.cfg, it.ProductID, it.VariantSize)
 		it.group = &refundGroupInfo{kind: "spin", promoID: it.RewardPromotionID}
 		if valid {
 			honoured[it.RewardPromotionID] += it.Quantity
-			it.Price, it.Subtotal = 0, 0
+			it.giftProven = true
+			if math.Round(it.Subtotal) != 0 && in.ReplacesOrderID == "" {
+				it.giftMark = GiftMarkPriceDiffers
+			}
 			for range it.Quantity {
 				grants = append(grants, write.RewardGrantRow{
 					PromotionID: it.RewardPromotionID, ProductID: it.ProductID,
 					ProductName: cat.name, VariantSize: it.VariantSize,
-					FullPrice: cat.fullPrice, RewardPrice: 0, RewardValue: cat.fullPrice,
+					FullPrice: cat.fullPrice, RewardPrice: it.Price, RewardValue: max(0, cat.fullPrice-it.Price),
 				})
 			}
 			continue
 		}
-		if !in.Offline {
-			return nil, "", &ErrDiscountRejected{Violations: []PromoViolation{ViolationRewardInvalid}}
-		}
-		slog.Warn("keeping unvalidated spin wheel prize line (offline)",
-			"promotion_id", it.RewardPromotionID, "product_id", it.ProductID, "variant_size", it.VariantSize)
-		warn = string(ViolationSpinWheelInvalid)
+		it.giftMark = w.promo.mark()
 		name, full := it.ProductName, it.Price
 		if cat.found {
 			name, full = cat.name, cat.fullPrice
@@ -205,5 +202,5 @@ func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in 
 			})
 		}
 	}
-	return grants, warn, nil
+	return grants, nil
 }

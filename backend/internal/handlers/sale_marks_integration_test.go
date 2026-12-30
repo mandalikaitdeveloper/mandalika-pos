@@ -22,8 +22,9 @@ import (
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
-// The price mark of a sale: a normal line sold at a price other than the price list, or one that
-// is not in the price list, is stored as captured and marked, on the direct and the sync route
+// The marks of a sale. A normal line sold at a price other than the price list, or one that is not
+// in the price list, and a gift line the server cannot confirm are stored as captured and marked,
+// on the direct and the sync route
 // (opt-in fresh synthetic cluster, port 26510, prefix SM).
 func TestSaleMarksPostgres(t *testing.T) {
 	pool, ctx := gatePool(t, "SM", 26510)
@@ -38,6 +39,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 		twice  = "00000000-0000-4000-9900-000000000023"
 		gift   = "00000000-0000-4000-9900-000000000024"
 		champ  = "00000000-0000-4000-9900-000000000025"
+		duo    = "00000000-0000-4000-9900-000000000026" // 100000, sold in a bundle promotion
 		size   = "110ml"
 		large  = "120ml EXTRAIT DE PARFUM"
 		atom   = "10ml ATOMIZER"
@@ -65,15 +67,15 @@ func TestSaleMarksPostgres(t *testing.T) {
 	exec(`INSERT INTO outlets(id,name) VALUES($1,'SM outlet')`, outlet)
 	exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id)
 	      VALUES($1,'sm@example.invalid','x','SM cashier','cashier',$2)`, cashier, outlet)
-	exec(`INSERT INTO products(id,name) VALUES($1,'SM priced'),($2,'SM plain'),($3,'SM twice'),($4,'SM gift'),($5,'SM champion')`,
-		priced, plain, twice, gift, champ)
+	exec(`INSERT INTO products(id,name) VALUES($1,'SM priced'),($2,'SM plain'),($3,'SM twice'),($4,'SM gift'),($5,'SM champion'),($6,'SM duo')`,
+		priced, plain, twice, gift, champ, duo)
 	for i, v := range []struct {
 		pid, size, category string
 		price               int
 	}{
 		{priced, size, "OTHER", 100000}, {priced, small, "OTHER", 30000}, {plain, size, "OTHER", 50000},
 		{twice, size, "OTHER", 70000}, {twice, size, "OTHER", 80000}, {gift, size, "OTHER", 40000},
-		{champ, large, "EXT", 1200000}, {champ, atom, "ATOMIZER", 250000}, {champ, vial, "EXT", 60000},
+		{duo, size, "OTHER", 100000}, {champ, large, "EXT", 1200000}, {champ, atom, "ATOMIZER", 250000}, {champ, vial, "EXT", 60000},
 	} {
 		exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
 		      VALUES($1,$2,$3,0,$4,$5,$6)`, v.pid, v.size, v.price, fmt.Sprintf("SMSKU%d", i), fmt.Sprintf("sm-%d", i), v.category)
@@ -100,6 +102,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 	router.Post("/sync/batch", h.SyncBatch)
 	router.Post("/orders", h.CreateOrder)
 	router.Post("/orders/{id}/void", h.VoidOrder)
+	router.Post("/orders/{id}/refund", h.RefundOrder)
 	call := func(path, idem string, body any) (int, map[string]any, string) {
 		t.Helper()
 		raw, err := json.Marshal(body)
@@ -572,5 +575,400 @@ func TestSaleMarksPostgres(t *testing.T) {
 		if got := str(`SELECT arrived_after_close::text FROM orders WHERE id=$1`, orderID(p)); got != "true" {
 			t.Errorf("arrived_after_close = %s", got)
 		}
+	})
+
+	// ── Gifts ────────────────────────────────────────────────
+	// A gift line stays in the sale as captured; one the server cannot confirm is marked.
+	giftLine := func(pid, size string, price float64, qty int, promo string) map[string]any {
+		l := line(pid, size, price, qty)
+		l["isReward"] = true
+		if promo != "" {
+			l["rewardPromotionId"] = promo
+		}
+		return l
+	}
+	newPromo := func(t *testing.T, p write.Promotion) string {
+		t.Helper()
+		p.IsActive = true
+		if p.Name == "" {
+			p.Name = "SM gift " + newID()
+		}
+		id, err := wr.CreatePromotion(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	bxgy := func(t *testing.T, percent float64) string {
+		t.Helper()
+		return newPromo(t, write.Promotion{Type: "buy_x_get_y", BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1,
+			BuyProductIDs: []string{plain}, GetProductIDs: []string{gift}, GetDiscountKind: "percentage", GetDiscountValue: percent}})
+	}
+	bundlePromo := func(t *testing.T, pid string, quantity int, price float64) string {
+		t.Helper()
+		return newPromo(t, write.Promotion{Type: "bundle", BundleConfig: &write.BundleConfigInput{
+			Slots: []write.BundleSlotInput{{ProductKeys: []string{pid}, Quantity: quantity}}, BundlePrice: price}})
+	}
+	spin := func(t *testing.T) string {
+		t.Helper()
+		return newPromo(t, write.Promotion{Type: "spin_wheel", SpinWheelConfig: &write.SpinWheelConfigInput{
+			BundlesPerSpin: 2, Prizes: []write.SpinWheelPrizeInput{{ProductID: gift, VariantSize: size}}}})
+	}
+	twoBundles := func() []map[string]any {
+		var out []map[string]any
+		for group := 1; group <= 2; group++ {
+			for _, l := range []map[string]any{piece(champ, large, "large", 675498, 1200000),
+				piece(champ, atom, "atomizer", 140728, 250000), piece(champ, vial, "vial", 33774, 60000)} {
+				l["bundleGroup"] = group
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	// grants is the sale's reward grants as count/reward price total.
+	grants := func(id string) string {
+		return str(`SELECT count(*)::text||'/'||COALESCE(sum(reward_price),0)::text FROM promo_reward_grants WHERE order_id=$1`, id)
+	}
+	stamps := func(id string) string {
+		return str(`SELECT COALESCE(string_agg(reward_promotion_id::text, ',' ORDER BY line_no),'-') FROM order_items WHERE order_id=$1 AND reward_promotion_id IS NOT NULL`, id)
+	}
+	// gifted checks a stored gift sale: captured total and lines, the marks, no discount warning.
+	gifted := func(t *testing.T, p map[string]any, giftMark string) string {
+		t.Helper()
+		id := orderID(p)
+		if got, want := marks(id), fmt.Sprintf("-|%s|%.2f", giftMark, p["amountPaid"].(float64)); got != want {
+			t.Errorf("marks = %s, want %s", got, want)
+		}
+		var captured []string
+		for _, l := range p["items"].([]map[string]any) {
+			captured = append(captured, fmt.Sprintf("%.2f/%d/%.2f/-", l["price"], l["quantity"], l["subtotal"]))
+		}
+		if got := lines(id); got != strings.Join(captured, " ") {
+			t.Errorf("lines = %s, want %s", got, strings.Join(captured, " "))
+		}
+		if got := str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id); got != "-" {
+			t.Errorf("discount reason = %s", got)
+		}
+		return id
+	}
+
+	t.Run("gift_kept_after_the_promo_changed", func(t *testing.T) {
+		types := []struct {
+			name, column, path, value string
+			sale                      func(t *testing.T) (map[string]any, string)
+		}{
+			{"bxgy", "bxgy_config", "{getProductIds}", `["` + priced + `"]`, func(t *testing.T) (map[string]any, string) {
+				promo := bxgy(t, 100)
+				return sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo)), promo
+			}},
+			{"bundle", "bundle_config", "{slots,0,productKeys}", `["` + priced + `"]`, func(t *testing.T) (map[string]any, string) {
+				promo := bundlePromo(t, gift, 2, 40000)
+				return sale(line(gift, size, 40000, 1), giftLine(gift, size, 0, 1, promo)), promo
+			}},
+			{"spin", "spin_wheel_config", "{prizes}", `[]`, func(t *testing.T) (map[string]any, string) {
+				promo := spin(t)
+				return sale(append(twoBundles(), giftLine(gift, size, 0, 1, promo))...), promo
+			}},
+		}
+		for _, ty := range types {
+			for _, change := range []struct {
+				name, mark string
+				apply      func(promo string)
+			}{
+				{"switched off", "gift_promo_inactive", func(promo string) { exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo) }},
+				{"deleted", "gift_promo_inactive", func(promo string) { exec(`DELETE FROM promotions WHERE id=$1`, promo) }},
+				{"changed", "gift_promo_mismatch", func(promo string) {
+					exec(`UPDATE promotions SET `+ty.column+` = jsonb_set(`+ty.column+`, $2::text[], $3::jsonb) WHERE id=$1`, promo, ty.path, ty.value)
+				}},
+				{"gift product switched off", "gift_promo_mismatch", func(string) { exec(`UPDATE products SET is_active=false WHERE id=$1`, gift) }},
+			} {
+				for _, route := range routes {
+					t.Run(ty.name+" "+change.name+" "+route.name, func(t *testing.T) {
+						defer exec(`UPDATE products SET is_active=true WHERE id=$1`, gift)
+						p, promo := ty.sale(t)
+						change.apply(promo)
+						before := stock(gift, size)
+						units := 0
+						for _, l := range p["items"].([]map[string]any) {
+							if l["productId"] == gift {
+								units += l["quantity"].(int)
+							}
+						}
+						route.sell(t, p)
+						id := gifted(t, p, change.mark)
+						if got := before - stock(gift, size); got != units {
+							t.Errorf("stock moved %d, want %d", got, units)
+						}
+						if got := stamps(id); got != promo {
+							t.Errorf("reward_promotion_id = %s, want %s", got, promo)
+						}
+						// A spin prize keeps its grant as long as the promotion row exists.
+						wantGrants := "0/0"
+						if ty.name == "spin" && change.name != "deleted" {
+							wantGrants = "1/0.00"
+						}
+						if got := grants(id); got != wantGrants {
+							t.Errorf("grants = %s, want %s", got, wantGrants)
+						}
+					})
+				}
+			}
+		}
+	})
+
+	t.Run("gift_at_another_price", func(t *testing.T) {
+		for _, route := range routes {
+			for name, change := range map[string]func(promo string){
+				"percentage changed": func(promo string) {
+					exec(`UPDATE promotions SET bxgy_config = jsonb_set(bxgy_config,'{getDiscountValue}','60') WHERE id=$1`, promo)
+				},
+				"price changed": func(string) { exec(`UPDATE product_variants SET price=44000 WHERE product_id=$1`, gift) },
+			} {
+				t.Run(name+" "+route.name, func(t *testing.T) {
+					defer exec(`UPDATE product_variants SET price=40000 WHERE product_id=$1`, gift)
+					promo := bxgy(t, 50)
+					p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 20000, 1, promo))
+					change(promo)
+					route.sell(t, p)
+					id := gifted(t, p, "gift_price_differs")
+					if got := grants(id) + " " + stamps(id); got != "1/20000.00 "+promo {
+						t.Errorf("grants and stamp = %s", got)
+					}
+				})
+			}
+			t.Run("bundle price changed "+route.name, func(t *testing.T) {
+				promo := bundlePromo(t, duo, 2, 150000)
+				p := sale(line(duo, size, 100000, 1), giftLine(duo, size, 50000, 1, promo))
+				exec(`UPDATE promotions SET bundle_config = jsonb_set(bundle_config,'{bundlePrice}','140000') WHERE id=$1`, promo)
+				route.sell(t, p)
+				if got := grants(gifted(t, p, "gift_price_differs")); got != "1/50000.00" {
+					t.Errorf("grants = %s", got)
+				}
+			})
+			// A paid bottle cheaper than the free one is no bundle any more.
+			t.Run("bundle bottle price rose "+route.name, func(t *testing.T) {
+				defer exec(`UPDATE product_variants SET price=100000 WHERE product_id=$1`, duo)
+				promo := bundlePromo(t, duo, 2, 150000)
+				p := sale(line(duo, size, 100000, 1), giftLine(duo, size, 50000, 1, promo))
+				exec(`UPDATE product_variants SET price=110000 WHERE product_id=$1`, duo)
+				route.sell(t, p)
+				id := orderID(p)
+				// The paid line is compared with the price list like any sale.
+				if got := marks(id) + " " + grants(id); got != "list_price_differs|gift_promo_mismatch|150000.00 0/0" {
+					t.Errorf("marks and grants = %s", got)
+				}
+			})
+			// The free units come back on two lines in another order than the server allocates them.
+			t.Run("bundle lines in another order "+route.name, func(t *testing.T) {
+				promo := bundlePromo(t, gift, 3, 70000)
+				p := sale(line(gift, size, 40000, 1), giftLine(gift, size, 30000, 1, promo), giftLine(gift, size, 0, 1, promo))
+				route.sell(t, p)
+				if got := grants(gifted(t, p, "-")); got != "2/30000.00" {
+					t.Errorf("grants = %s", got)
+				}
+			})
+		}
+		// A replacement keeps the price the gift was sold at, without the price mark of a gift.
+		shift := openShift("open")
+		promo := bxgy(t, 50)
+		defer exec(`UPDATE product_variants SET price=40000 WHERE product_id=$1`, gift)
+		p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 20000, 1, promo))
+		p["shiftId"] = shift
+		synced(t, p)
+		exec(`UPDATE product_variants SET price=44000 WHERE product_id=$1`, gift)
+		repl := voidSale(t, orderID(p), "replace")
+		if got := marks(repl) + " " + grants(repl) + " " + stamps(repl); got != "-|-|70000.00 1/20000.00 "+promo {
+			t.Errorf("replacement = %s", got)
+		}
+	})
+
+	// A promotion the sale does not name is judged in the sale's own context.
+	t.Run("gift_of_a_promo_that_does_not_apply", func(t *testing.T) {
+		local := time.Now().In(time.FixedZone("WIB", 7*3600))
+		for _, c := range []struct {
+			name, set string
+			arg       any
+		}{
+			{"ended", "end_date = current_date - $2::int", 3},
+			{"not started", "start_date = current_date + $2::int", 3},
+			{"wrong day", "active_days = $2::jsonb", fmt.Sprintf("[%d]", (int(local.Weekday())+3)%7)},
+			{"outside hours", "active_from_hour = $2, active_to_hour = '" + local.Add(3*time.Hour).Format("15:04") + "'", local.Add(2 * time.Hour).Format("15:04")},
+			{"other outlet", "outlet_ids = $2::jsonb", `["` + other + `"]`},
+			{"below minimum", "min_purchase = $2::int", 10000000},
+			{"code only without a code", "code_only = $2::boolean", true},
+		} {
+			for _, route := range routes {
+				t.Run(c.name+" "+route.name, func(t *testing.T) {
+					promo := bxgy(t, 100)
+					exec(`UPDATE promotions SET `+c.set+` WHERE id=$1`, promo, c.arg)
+					p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo))
+					route.sell(t, p)
+					if got := grants(gifted(t, p, "gift_promo_mismatch")); got != "0/0" {
+						t.Errorf("grants = %s", got)
+					}
+				})
+			}
+		}
+		for i, route := range routes {
+			t.Run("code only with its code "+route.name, func(t *testing.T) {
+				for name, promo := range map[string]string{"bxgy": bxgy(t, 100), "spin": spin(t)} {
+					exec(`UPDATE promotions SET code_only=true WHERE id=$1`, promo)
+					code := fmt.Sprintf("SM-%s-%d", name, i)
+					exec(`INSERT INTO discount_codes(code,promotion_id,type,value,combinable) VALUES($1,$2,'fixed',1,true)`, code, promo)
+					items := []map[string]any{line(plain, size, 50000, 1)}
+					if name == "spin" {
+						items = twoBundles()
+					}
+					p := sale(append(items, giftLine(gift, size, 0, 1, promo))...)
+					p["discountCodes"] = []string{code}
+					route.sell(t, p)
+					if got := grants(gifted(t, p, "-")); got != "1/0.00" {
+						t.Errorf("%s: grants = %s", name, got)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("gift_without_a_matching_reason", func(t *testing.T) {
+		pct := newPromo(t, write.Promotion{Type: "percentage", Value: 10})
+		for _, route := range routes {
+			for _, c := range []struct{ name, promo, mark, stamp string }{
+				{"percentage promo", pct, "gift_promo_mismatch", pct},
+				{"no id", "", "gift_no_reason", "-"},
+				{"unknown promo", "00000000-0000-4000-9900-0000000000ff", "gift_promo_inactive", "00000000-0000-4000-9900-0000000000ff"},
+				{"id that is no uuid", "bukan-id", "gift_promo_inactive", "-"},
+			} {
+				// A made-up price on such a line is marked too: it never ends without a mark.
+				for _, price := range []float64{0, 12345} {
+					p := sale(line(plain, size, 50000, 1), giftLine(gift, size, price, 1, c.promo))
+					before := stock(gift, size)
+					route.sell(t, p)
+					t.Log(c.name, route.name, price)
+					id := gifted(t, p, c.mark)
+					if got := stamps(id) + " " + grants(id); got != c.stamp+" 0/0" {
+						t.Errorf("%s: stamp and grants = %s", c.name, got)
+					}
+					if got := before - stock(gift, size); got != 1 {
+						t.Errorf("%s: stock moved %d", c.name, got)
+					}
+				}
+			}
+			// The id of an honoured promotion may come in capital letters.
+			promo := bxgy(t, 100)
+			p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, strings.ToUpper(promo)))
+			route.sell(t, p)
+			id := gifted(t, p, "-")
+			if got := stamps(id) + " " + grants(id); got != promo+" 1/0.00" {
+				t.Errorf("capital id: %s", got)
+			}
+		}
+		// One reason per kind, each once, in line order.
+		p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, ""), giftLine(gift, size, 0, 1, "bukan-id"), giftLine(gift, size, 0, 1, ""))
+		synced(t, p)
+		gifted(t, p, "gift_no_reason,gift_promo_inactive")
+	})
+
+	t.Run("loyalty_gift", func(t *testing.T) {
+		defer exec(`UPDATE loyalty_settings SET enabled=false, points_per_thousand=0, redemption_rate=0 WHERE id=1`)
+		defer exec(`UPDATE loyalty_conditions SET is_active=false`)
+		on := func() {
+			exec(`UPDATE loyalty_settings SET enabled=true, points_per_thousand=1, redemption_rate=100 WHERE id=1`)
+		}
+		cond := str(`INSERT INTO loyalty_conditions(name,type,trigger,reward_type,reward_product_ids,minimum_spend)
+			VALUES('SM reward','always_on','spending_threshold','product_reward',jsonb_build_array($1::text),1) RETURNING id::text`, gift)
+		customer := func() string {
+			id := newID()
+			exec(`INSERT INTO customers(id,name,phone) VALUES($1,'SM buyer',$2)`, id, "+62"+id[len(id)-11:])
+			return id
+		}
+		loyal := func(pid string, qty int, condition string) map[string]any {
+			l := giftLine(pid, size, 0, qty, "")
+			l["rewardConditionId"] = condition
+			return l
+		}
+		applications := func(id string) string {
+			return str(`SELECT count(*)::text FROM loyalty_condition_applications WHERE order_id=$1 AND reward_type='product_reward'`, id)
+		}
+		for _, route := range routes {
+			for _, c := range []struct {
+				name, mark, applied string
+				off, noCustomer     bool
+				gifts               []map[string]any
+			}{
+				{name: "earned", mark: "-", applied: "1", gifts: []map[string]any{loyal(gift, 1, cond)}},
+				{name: "unknown condition", mark: "gift_loyalty_unproven", applied: "0", gifts: []map[string]any{loyal(gift, 1, newID())}},
+				{name: "condition that is no uuid", mark: "gift_loyalty_unproven", applied: "0", gifts: []map[string]any{loyal(gift, 1, "x")}},
+				{name: "wrong product", mark: "gift_loyalty_unproven", applied: "0", gifts: []map[string]any{loyal(twice, 1, cond)}},
+				{name: "quantity two", mark: "gift_loyalty_unproven", applied: "0", gifts: []map[string]any{loyal(gift, 2, cond)}},
+				{name: "same condition twice", mark: "gift_loyalty_unproven", applied: "1", gifts: []map[string]any{loyal(gift, 1, cond), loyal(gift, 1, cond)}},
+				{name: "loyalty off", mark: "gift_loyalty_unproven", applied: "0", off: true, gifts: []map[string]any{loyal(gift, 1, cond)}},
+				{name: "no customer", mark: "gift_loyalty_unproven", applied: "0", noCustomer: true, gifts: []map[string]any{loyal(gift, 1, cond)}},
+			} {
+				t.Run(c.name+" "+route.name, func(t *testing.T) {
+					on()
+					if c.off {
+						exec(`UPDATE loyalty_settings SET enabled=false WHERE id=1`)
+					}
+					p := sale(append([]map[string]any{line(plain, size, 50000, 1)}, c.gifts...)...)
+					if !c.noCustomer {
+						p["customerId"] = customer()
+					}
+					route.sell(t, p)
+					if got := applications(gifted(t, p, c.mark)); got != c.applied {
+						t.Errorf("audit rows = %s, want %s", got, c.applied)
+					}
+				})
+			}
+			t.Run("customer deleted "+route.name, func(t *testing.T) {
+				on()
+				gone := customer()
+				exec(`UPDATE customers SET deleted_at=now() WHERE id=$1`, gone)
+				p := sale(line(plain, size, 50000, 1), loyal(gift, 1, cond))
+				p["customerId"] = gone
+				route.sell(t, p)
+				id := gifted(t, p, "gift_customer_gone")
+				if got := str(`SELECT COALESCE(customer_id::text,'-') FROM orders WHERE id=$1`, id) + " " + applications(id); got != "- 0" {
+					t.Errorf("customer and audit rows = %s", got)
+				}
+			})
+		}
+	})
+
+	// The lines a tablet grouped with an unconfirmed gift can only be returned together.
+	t.Run("refund_of_an_unproven_gift", func(t *testing.T) {
+		promo := bxgy(t, 100)
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+		sold := func(t *testing.T, grouped bool) string {
+			t.Helper()
+			paid, free := line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo)
+			if grouped {
+				paid["refundGroup"], free["refundGroup"] = "bxgy:"+promo+":1", "bxgy:"+promo+":1"
+			}
+			p := sale(paid, line(twice, size, 70000, 1), free)
+			synced(t, p)
+			return orderID(p)
+		}
+		refund := func(id string, lineNos ...int) (int, string) {
+			var items []map[string]int
+			for _, n := range lineNos {
+				items = append(items, map[string]int{"lineNo": n, "quantity": 1})
+			}
+			code, _, raw := call("/orders/"+id+"/refund", "", map[string]any{"reason": "rusak", "items": items})
+			return code, raw
+		}
+		ok := func(t *testing.T, id string, lineNos ...int) {
+			t.Helper()
+			if code, raw := refund(id, lineNos...); code != http.StatusCreated {
+				t.Errorf("refund of lines %v: %d %s", lineNos, code, raw)
+			}
+		}
+		id := sold(t, true)
+		if code, raw := refund(id, 0); code < 400 || code >= 500 {
+			t.Errorf("paid line alone: %d %s", code, raw)
+		}
+		ok(t, id, 1)
+		ok(t, id, 0, 2)
+		ok(t, sold(t, false), 0)
 	})
 }
