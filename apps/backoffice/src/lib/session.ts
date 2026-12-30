@@ -107,8 +107,8 @@ export function createSession(deps: SessionDeps) {
     return { any: keys.length > 0, key: keys.length === 1 ? keys[0]! : null }
   }
 
-  function signedOutElsewhere(): boolean {
-    const raw = storage.getItem(SIGNED_OUT_KEY)
+  /** Whether `raw`, a sign-out signal, ends this tab; by default the one stored last. */
+  function signedOutElsewhere(raw = storage.getItem(SIGNED_OUT_KEY)): boolean {
     if (raw === null || raw === seenSignOut || store.refresh === null) return false
     let userId: string | null = null
     try {
@@ -255,8 +255,9 @@ export function createSession(deps: SessionDeps) {
     removeKey(key)
     leave()
   }
-  function onStorage(e: { key: string | null }) {
-    if (e.key === SIGNED_OUT_KEY && signedOutElsewhere()) leave()
+  function onStorage(e: { key: string | null; newValue: string | null }) {
+    // The event's own value: a later sign-out, by anyone, may have replaced the stored one already.
+    if (e.key === SIGNED_OUT_KEY && signedOutElsewhere(e.newValue)) leave()
   }
   function onOnline() {
     if (waiting) void resume()

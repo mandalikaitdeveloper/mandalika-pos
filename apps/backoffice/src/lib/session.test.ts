@@ -142,7 +142,7 @@ function tab() {
 /** Lets every answered request run to its end. */
 const settle = () => vi.advanceTimersByTimeAsync(0)
 const record = () => JSON.parse(shared.getItem(SESSION_KEY) ?? 'null') as { userId: string; refresh: string; loginDate: string } | null
-const signOutEvent = () => ({ key: SIGNED_OUT_KEY })
+const signOutEvent = () => ({ key: SIGNED_OUT_KEY, newValue: shared.getItem(SIGNED_OUT_KEY) })
 
 /** Holds the answers to refresh calls until the returned function runs. */
 function holdRefresh() {
@@ -333,9 +333,23 @@ describe('signing out', () => {
   it('removing the record is not a sign-out', async () => {
     const { b } = await twoTabs()
     shared.removeItem(SESSION_KEY)
-    b.session.onStorage({ key: SESSION_KEY })
-    b.session.onStorage({ key: null })
+    b.session.onStorage({ key: SESSION_KEY, newValue: null })
+    b.session.onStorage({ key: null, newValue: null })
+    b.session.onStorage({ key: SIGNED_OUT_KEY, newValue: null })
     expect(b.seen.user?.id).toBe('u1')
+  })
+
+  it('a sign-out heard late still counts after another person signed out', async () => {
+    const { a, b } = await twoTabs()
+    a.session.logout()
+    const first = signOutEvent()
+    const other = tab()
+    await other.start()
+    await other.login('u2')
+    other.session.logout()
+    await settle()
+    b.session.onStorage(first)
+    expect(b.seen.user).toBeNull()
   })
 
   it('a missed sign-out is found on focus', async () => {
