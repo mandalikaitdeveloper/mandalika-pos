@@ -450,6 +450,10 @@ func TestSaleMarksPostgres(t *testing.T) {
 			original := sold(t, line(plain, size, 50000, 1))
 			check(t, way.name+" other item", way.replace(t, original, line(priced, size, 50000, 1)), original,
 				"list_price_differs|-|50000.00", "50000.00/1/50000.00/90000.00")
+			// The same item at another price is compared again.
+			original = sold(t, line(plain, size, 50000, 1))
+			check(t, way.name+" other price", way.replace(t, original, line(plain, size, 25000, 2)), original,
+				"list_price_differs|-|50000.00", "25000.00/2/50000.00/50000.00")
 		}
 
 		// A half-price gift that an older tablet sends back as a normal line at the same price.
