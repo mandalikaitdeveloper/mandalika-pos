@@ -21,6 +21,8 @@ export type { JournalBootResult, JournalBootNotice, InitJournalDeps } from './jo
 export { parseSentinel } from './journalSentinel'
 export type { JournalSentinel } from './journalSentinel'
 export { SyncedRefunds, SYNCED_VOIDS_KEY, SYNCED_REPLACEMENTS_KEY, SYNCED_REFUNDS_MAX, SYNCED_REFUNDS_TTL_MS } from './syncedRefunds'
+export { PaidRefunds, PAID_REFUNDS_KEY, PAID_REFUNDS_MAX, PAID_REFUNDS_TTL_MS, paidRefundFromPayload } from './paidRefunds'
+export type { PaidRefund } from './paidRefunds'
 export { PartialRefunds, PARTIAL_REFUNDS_KEY, PARTIAL_REFUNDS_MAX, PARTIAL_REFUNDS_TTL_MS, partialRefundFromPayload } from './partialRefunds'
 export type { PartialRefundEntry, PartialRefundLine } from './partialRefunds'
 export { ReceiptArchive, RECEIPT_ARCHIVE_KEY, RECEIPT_RETENTION_MS, RECEIPT_KEEP_NEWEST, prunable, receiptEntryFromItem, lineDataFromItems } from './receiptArchive'

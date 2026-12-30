@@ -31,7 +31,7 @@ const unsent: LocalReceipt = {
 }
 const local = (over: Partial<LocalShiftData> = {}): LocalShiftData => ({
   receipts: [], cashFlows: [], closeWaitingIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
-  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, ...over,
+  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], ...over,
 })
 const render = (headerShift: Shift | null, data: LocalShiftData = local(), blindCount = false) => renderToStaticMarkup(
   <ShiftRecapPanel isOpen onClose={() => {}} paymentMethods={[{ id: 'cash', label: 'Tunai', isEnabled: true, isCash: true }]}

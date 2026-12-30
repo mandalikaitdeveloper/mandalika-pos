@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
-import type { LocalReceipt, QueuedCashFlow, QueuedRefund, QueuedVoid } from '@mandalika/sync'
+import type { LocalReceipt, PaidRefund, QueuedCashFlow, QueuedRefund, QueuedVoid } from '@mandalika/sync'
 import { aggregate } from './recapAggregate'
 import { recapFigures } from './refundRecap'
 import { differenceLines, recapRows } from './recapRows'
@@ -31,7 +31,7 @@ const sale = (uuid: string, total: number, over: Partial<LocalReceipt> = {}): Lo
 })
 const local = (over: Partial<LocalShiftData> = {}): LocalShiftData => ({
   receipts: [], cashFlows: [], closeWaitingIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
-  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, ...over,
+  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], ...over,
 })
 const copy = (s: Shift | null, orders: Order[] = [], flows: CashFlow[] = [], over: Partial<LoadedRecap> = {}): LoadedRecap =>
   ({ shift: s, orders, flows, stale: true, ...over })
@@ -273,6 +273,7 @@ describe('localShiftData', () => {
       syncedVoidOrderIds: () => new Set(['v']),
       syncedRefundOrderIds: () => new Set(['f']),
       partialRefundedAmount: (ids: readonly string[]) => ids.length,
+      paidRefunds: () => [],
     })
     expect(data.closeWaitingIds).toEqual(['A'])
     expect([...data.replacements]).toEqual([['r1', 'o1'], ['r2', '']])
@@ -292,5 +293,73 @@ describe('grey boxes while loading', () => {
     expect(skeleton(true, true, true)).toBe(false)
     expect(skeleton(false, true, false)).toBe(true)
     expect(skeleton(true, false, true, false)).toBe(false)
+  })
+})
+
+describe('refunds the server has confirmed since its figures were read', () => {
+  const paid = (over: Partial<PaidRefund> = {}): PaidRefund =>
+    ({ refundKey: 'dev:r', orderIds: ['yesterday'], shiftId: 'A', saleShiftId: 'OLD', method: 'cash', amount: 100000, at: 2000, ...over })
+  const queued = queuedRefund({ orderId: 'yesterday', payload: { orderId: 'yesterday', paymentMethod: 'cash', total: 100000, saleShiftId: 'OLD' } })
+  const loaded = copy(shift('A'), [order('o1', 500000)], [], { savedAt: 1000 })
+
+  it('of an older sale: the recorded figure is the same queued, confirmed and in a later copy', () => {
+    expect(figures(view(shift('A'), loaded), [queued]).total).toBe(400000)
+    expect(figures(view(shift('A'), loaded, local({ paidRefunds: [paid()] }))).total).toBe(400000)
+    const later = copy(shift('A', { refundsPaidByMethod: { cash: 100000 } }), [order('o1', 500000)], [], { savedAt: 3000 })
+    expect(figures(view(shift('A'), later, local({ paidRefunds: [paid()] }))).byMethod.cash).toBe(400000)
+  })
+
+  it('adds to what the copy already holds, and only for this shift', () => {
+    const held = copy(shift('A', { refundsPaidByMethod: { cash: 30000 } }), [order('o1', 500000)], [], { savedAt: 1000 })
+    const data = local({ paidRefunds: [paid(), paid({ refundKey: 'other', shiftId: 'B' }), paid({ refundKey: 'own', saleShiftId: 'A' })] })
+    expect(figures(view(shift('A'), held, data)).total).toBe(370000)
+  })
+
+  it('without a copy, counts this tablet\'s payouts and not the older figure of the header', () => {
+    const header = shift('A', { refundsPaidByMethod: { cash: 100000 } })
+    const v = view(header, null, local({ receipts: [sale('s1', 500000)], paidRefunds: [paid({ at: 1 })] }))
+    expect(figures(v).total).toBe(400000)
+  })
+
+  it('takes the shift row of the copy, not the one of the header', () => {
+    const held = copy(shift('A', { refundsPaidByMethod: { cash: 30000 } }), [order('o1', 500000)])
+    expect(figures(view(shift('A'), held)).total).toBe(470000)
+  })
+
+  it('of a split sale: the chosen method pays, for a copied and for a local sale', () => {
+    const tenders = [{ method: 'cash', amount: 40000 }, { method: 'qris', amount: 60000 }]
+    const split = order('o1', 100000, { tenders: tenders as Order['tenders'] })
+    const data = local({ refundedIds: new Set(['o1']), paidRefunds: [paid({ orderIds: ['o1'], saleShiftId: 'A', method: 'qris' })] })
+    const v = view(shift('A'), copy(shift('A'), [split], [], { savedAt: 1000 }), data)
+    expect(figures(v).byMethod).toMatchObject({ cash: 40000, qris: -40000 })
+    const own = local({
+      receipts: [sale('s1', 100000, { state: 'synced', serverOrderId: 'o1', refunded: true, tenders: tenders as never })],
+      paidRefunds: [paid({ orderIds: ['o1'], saleShiftId: 'A', method: 'qris', at: 1 })],
+    })
+    expect(figures(view(shift('A'), null, own)).byMethod).toMatchObject({ cash: 40000, qris: -40000 })
+  })
+})
+
+describe('local sales that depend on each other', () => {
+  it('judges a replacement after the sale it replaces, whatever the order of the receipts', () => {
+    const data = local({ receipts: [sale('rep', 70000, { replacesOrderNumber: 'T-orig' }), sale('orig', 50000, { voided: true })] })
+    const v = view(shift('A'), null, data)
+    expect(v.notCounted.count).toBe(0)
+    expect(figures(v).total).toBe(70000)
+  })
+
+  it('cancels an unsent sale whose void is queued, not a sent one', () => {
+    const data = local({ receipts: [sale('u', 50000, { voidQueued: true }), sale('s', 30000, { state: 'synced', serverOrderId: 'so', voidQueued: true })] })
+    expect(view(shift('A'), null, data).orders?.map((o) => o.status).sort()).toEqual(['cancelled', 'completed'])
+  })
+
+  it('does not add a replacement again once its original is cancelled in the figures', () => {
+    const data = local({ receipts: [sale('rep', 70000)], replacements: new Map([['rep', 'o1']]) })
+    const still = view(shift('A'), copy(shift('A'), [order('o1', 50000)]), data)
+    expect(still.notCounted.count).toBe(0)
+    const gone = view(shift('A'), copy(shift('A'), [order('o1', 50000, { status: 'cancelled' })]), data)
+    // Not added a second time through the void, but named.
+    expect(gone.notCounted.count).toBe(1)
+    expect(figures(gone).total).toBe(0)
   })
 })

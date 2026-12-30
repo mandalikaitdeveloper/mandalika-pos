@@ -89,7 +89,7 @@ interface ShiftRecapPanelProps {
 
 const NO_LOCAL_DATA: LocalShiftData = {
   receipts: [], cashFlows: [], closeWaitingIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
-  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0,
+  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [],
 }
 
 const HISTORY_PAGE_SIZE = 20

@@ -1,5 +1,5 @@
 import type { components } from '@mandalika/api'
-import type { LocalReceipt, QueuedCashFlow, SyncEngine } from '@mandalika/sync'
+import type { LocalReceipt, PaidRefund, QueuedCashFlow, SyncEngine } from '@mandalika/sync'
 import { SHIFT_MOVED_MESSAGE } from '../hooks/shiftView'
 import { isSnapshot, localReceiptOrder } from './localReceipts'
 import type { PaymentMethodCfg } from './recapAggregate'
@@ -7,6 +7,7 @@ import type { PaymentMethodCfg } from './recapAggregate'
 type Shift = components['schemas']['Shift']
 type Order = components['schemas']['Order']
 type CashFlow = components['schemas']['CashFlow']
+type OrderRefund = components['schemas']['OrderRefund']
 
 // What the Rekapan tab shows. With a fresh answer of the server it is that answer. Without one the shift of the
 // header decides, and the figures are the stored copy of that shift plus what this tablet itself knows.
@@ -39,6 +40,8 @@ export interface LocalShiftData {
   voidedIds: ReadonlySet<string>
   refundedIds: ReadonlySet<string>
   partialRefunded: (ids: readonly string[]) => number
+  /** What the refunds the server has confirmed paid out, per shift and method. */
+  paidRefunds: readonly PaidRefund[]
 }
 
 type Bucket = { count: number; total: number }
@@ -71,7 +74,7 @@ export function loadedAnswer(
 }
 
 export function localShiftData(engine: Pick<SyncEngine,
-  'localReceipts' | 'queuedCashFlows' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
+  'localReceipts' | 'queuedCashFlows' | 'paidRefunds' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
   const voids = engine.queuedVoids()
   return {
     receipts: engine.localReceipts(),
@@ -83,6 +86,7 @@ export function localShiftData(engine: Pick<SyncEngine,
     voidedIds: engine.syncedVoidOrderIds(),
     refundedIds: engine.syncedRefundOrderIds(),
     partialRefunded: (ids) => engine.partialRefundedAmount(ids),
+    paidRefunds: engine.paidRefunds(),
   }
 }
 
@@ -91,21 +95,51 @@ const addTo = (b: Bucket, total: number) => { b.count += 1; b.total += total }
 const emptyView = (over: Pick<RecapView, 'source' | 'shift' | 'orders' | 'flows' | 'closeWaiting'>): RecapView =>
   ({ ...over, unsent: none(), parked: none(), notCounted: none(), unsentFlows: 0, parkedFlows: 0 })
 
-/** A sale with the refunds the server has acknowledged since its figures were read. */
-function refunded(o: Order, ids: readonly string[], local: LocalShiftData): Order {
+/** A sale with the refunds the server has acknowledged since its figures were read (`since`). Their payout method is
+ *  added as refund rows, so a split sale's money leaves through the method that was chosen. */
+function refunded(o: Order, ids: readonly string[], local: LocalShiftData, since: number, whole = false): Order {
   if (o.status !== 'completed' && o.status !== 'partially_refunded') return o
-  if (ids.some((id) => local.refundedIds.has(id))) return { ...o, status: 'refunded', refundedAmount: o.total }
-  const part = local.partialRefunded(ids)
-  return part > (o.refundedAmount ?? 0) ? { ...o, status: 'partially_refunded', refundedAmount: part } : o
+  const before = o.refundedAmount ?? 0
+  const full = whole || ids.some((id) => local.refundedIds.has(id))
+  const amount = full ? o.total : local.partialRefunded(ids)
+  if (!full && amount <= before) return o
+  let open = amount - before
+  const rows: OrderRefund[] = []
+  for (const p of local.paidRefunds) {
+    if (p.at <= since || !p.orderIds.some((id) => ids.includes(id))) continue
+    const part = Math.min(p.amount, open)
+    if (part <= 0) continue
+    open -= part
+    rows.push({ paymentMethod: p.method, amount: part } as OrderRefund)
+  }
+  return {
+    ...o, status: full ? 'refunded' : 'partially_refunded', refundedAmount: amount,
+    ...(rows.length ? { refunds: [...(o.refunds ?? []), ...rows] } : {}),
+  }
 }
 
-const copiedOrder = (o: Order, local: LocalShiftData): Order =>
-  local.voidedIds.has(o.id) && o.status === 'completed' ? { ...o, status: 'cancelled' } : refunded(o, [o.id], local)
+const copiedOrder = (o: Order, local: LocalShiftData, since: number): Order =>
+  local.voidedIds.has(o.id) && o.status === 'completed' ? { ...o, status: 'cancelled' } : refunded(o, [o.id], local, since)
+
+/** Refunds of sales that are not in the list, paid from this drawer: added to what the shift row says it paid. Only
+ *  those confirmed after the row was read; without a copy its age is unknown, so only this tablet's are counted. */
+function withPaidRefunds(shift: Shift, orders: readonly Order[], local: LocalShiftData, copy: boolean, since: number): Shift {
+  if (!shift.id) return shift
+  const listed = new Set(orders.map((o) => o.id))
+  const byMethod: Record<string, number> = { ...(copy ? shift.refundsPaidByMethod : {}) }
+  for (const p of local.paidRefunds) {
+    // A sale of this shift that is not listed brought no money into these figures, so its refund takes none out.
+    if (p.shiftId !== shift.id || p.saleShiftId === undefined || p.saleShiftId === shift.id) continue
+    if ((copy && p.at <= since) || p.orderIds.some((id) => listed.has(id))) continue
+    byMethod[p.method] = (byMethod[p.method] ?? 0) + p.amount
+  }
+  return { ...shift, refundsPaidByMethod: byMethod }
+}
 
 /** Adds this tablet's sales of the shift that the copy does not hold; the others are only named. */
-function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalShiftData, methods: PaymentMethodCfg[]) {
+function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalShiftData, methods: PaymentMethodCfg[], since: number) {
   const shiftId = view.shift?.id ?? ''
-  const orders = copied.map((o) => copiedOrder(o, local))
+  const orders = copied.map((o) => copiedOrder(o, local, since))
   const ids = new Set(copied.map((o) => o.id))
   const numbers = new Set(copied.map((o) => o.orderNumber))
   const isReplacement = (r: LocalReceipt) => !!r.replacesOrderNumber || local.replacements.has(r.orderUuid)
@@ -141,7 +175,7 @@ function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalSh
     const cancelled = r.voided || (r.voidQueued && !r.serverOrderId) || local.voidedSaleUuids.has(r.orderUuid)
     if (cancelled) { orders.push({ ...base, status: 'cancelled' }); continue }
     const saleIds = r.serverOrderId ? [r.serverOrderId, r.orderUuid] : [r.orderUuid]
-    orders.push(refunded(r.refunded ? { ...base, status: 'refunded', refundedAmount: base.total } : base, saleIds, local))
+    orders.push(refunded(base, saleIds, local, 0, r.refunded))
     if (r.state === 'queued') addTo(view.unsent, r.quotedTotal)
   }
   view.orders = orders
@@ -162,7 +196,10 @@ export function recapView({ header, loaded, local, methods }: {
   const copy = header.id !== '' && loaded?.shift?.id === header.id ? loaded : null
   const view = emptyView({ source: copy ? 'copy' : 'tablet', shift: copy?.shift ?? header, orders: [], flows: [...(copy?.flows ?? [])], closeWaiting: false })
   if (copy?.savedAt !== undefined) view.savedAt = copy.savedAt
-  addLocalSales(view, copy?.orders ?? [], local, methods)
+  // A copy of unknown age may already hold every confirmed refund.
+  const since = copy?.savedAt ?? Number.POSITIVE_INFINITY
+  addLocalSales(view, copy?.orders ?? [], local, methods, since)
+  if (view.shift) view.shift = withPaidRefunds(view.shift, view.orders ?? [], local, !!copy, since)
   for (const f of local.cashFlows) {
     if (f.shiftId !== view.shift?.id) continue
     if (f.parked) { view.parkedFlows += 1; continue }
