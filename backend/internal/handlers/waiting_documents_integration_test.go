@@ -26,6 +26,7 @@ import (
 const (
 	wdOutlet = "00000000-0000-4000-8a3d-00000000000a"
 	wdOther  = "00000000-0000-4000-8a3d-00000000000b"
+	wdClosed = "00000000-0000-4000-8a3d-00000000000c"
 )
 
 func TestWaitingDocumentsPostgres(t *testing.T) {
@@ -236,6 +237,13 @@ func wdErpState(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, false, 0)
 	})
 
+	t.Run("erp_held_is_not_a_refused_key", func(t *testing.T) {
+		clear(t)
+		wdDocument(t, ctx, pool, "held", time.Minute)
+		wdExec(t, ctx, pool, `UPDATE erp_outbox SET last_http_status = 401, next_attempt_at = now() + interval '5 minutes'`)
+		want(t, wdOutbox(t, ctx, pool, wdRelayOn), false, false, 0)
+	})
+
 	t.Run("erp_relay_states", func(t *testing.T) {
 		clear(t)
 		for state, cfg := range map[string]config.ERPRelay{"on": wdRelayOn, "off": wdRelayOff, "invalid": wdRelayInvalid} {
@@ -371,6 +379,9 @@ func wdTablets(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		}
 		m := map[string]listed{}
 		for _, d := range out.Data.Devices {
+			if _, twice := m[d.Code]; twice {
+				t.Errorf("tablet %s is listed twice", d.Code)
+			}
 			m[d.Code] = d
 		}
 		return m
@@ -388,6 +399,18 @@ func wdTablets(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Run("tablet_silent_scope", func(t *testing.T) {
 		silent(t, 5, wdOutlet)
 		silent(t, 6, wdOther)
+		// Closed shifts neither repeat a tablet in the list nor mark one as silent.
+		wdExec(t, ctx, pool, `INSERT INTO outlets (id, name, code) VALUES ($1,'WD Tiga','WD-3')`, wdClosed)
+		register(t, 9, wdClosed)
+		wdExec(t, ctx, pool, `UPDATE pos_devices SET last_seen_at = now() - interval '4 hours',
+			version_seen_at = now() - interval '4 hours' WHERE device_id=$1`, dev(9))
+		for _, outlet := range []string{wdOutlet, wdOutlet, wdClosed} {
+			wdExec(t, ctx, pool, `INSERT INTO shifts (outlet_id, cashier_id, cashier_name, status, opened_at, closed_at)
+				VALUES ($1,$2,'WD','closed', now() - interval '8 hours', now() - interval '1 hour')`, outlet, user)
+		}
+		if d := list(t, "admin")["W9"]; d.Code != "W9" || d.Attention != nil {
+			t.Errorf("quiet tablet with only a closed shift = %+v", d)
+		}
 		own := list(t, "manager")
 		if d := own["W5"]; d.Attention == nil || *d.Attention != "silent" || !d.AttentionCounted {
 			t.Errorf("own silent tablet = %+v", d)
@@ -419,6 +442,10 @@ func wdTablets(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	})
 
 	t.Run("tablet_count_check", func(t *testing.T) {
+		// W8 was in touch after its report and sent none: the saved number is not shown any more.
+		held(t, 8)
+		wdExec(t, ctx, pool, `UPDATE pos_devices SET queue_seen_at = last_seen_at - interval '16 minutes',
+			queue_oldest_at = queue_oldest_at - interval '16 minutes' WHERE device_id=$1`, dev(8))
 		out, err := rd.CountReadiness(ctx, wdOutlet, time.Now())
 		if err != nil {
 			t.Fatal(err)
@@ -443,6 +470,9 @@ func wdTablets(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		}
 		if c, ok := counts["W4"]; !ok || c != nil {
 			t.Errorf("W4 queueCount = %v (listed %v), want not known", c, ok)
+		}
+		if c, ok := counts["W8"]; !ok || c != nil {
+			t.Errorf("W8 queueCount = %v (listed %v), want not known", c, ok)
 		}
 	})
 }

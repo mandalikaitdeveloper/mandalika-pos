@@ -42,6 +42,7 @@ func TestTabletAttention(t *testing.T) {
 		{"no open shift", tablet(4 * time.Hour), "", false},
 		{"spare tablet last seen yesterday", shift(tablet(24*time.Hour), 8*time.Hour), "", false},
 		{"contact 4 minutes before the opening", shift(tablet(4*time.Hour), 4*time.Hour-4*time.Minute), AttentionSilent, true},
+		{"contact 10 minutes before the opening", shift(tablet(4*time.Hour), 4*time.Hour-10*time.Minute), AttentionSilent, true},
 		{"contact 11 minutes before the opening", shift(tablet(4*time.Hour), 4*time.Hour-11*time.Minute), "", false},
 		{"never reported a version", neverReported, "", false},
 		{"silent for 10 days with the shift open", shift(tablet(240*time.Hour), 250*time.Hour), AttentionSilent, true},
