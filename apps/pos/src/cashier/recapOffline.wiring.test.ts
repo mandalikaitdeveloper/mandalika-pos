@@ -63,7 +63,7 @@ describe('Rekapan closes the shift it shows', () => {
   })
 
   it('gives the button back after a refused closing', () => {
-    const refused = between(shiftHook, 'if (r.data?.id !== currentShift.id)', "engine.enqueue('shift_close'")
+    const refused = between(shiftHook, 'if (r.data?.id !== currentShift.id)', 'const otherTabletBlock')
     expect(refused).toContain('setIsClosingShift(false)')
   })
 
