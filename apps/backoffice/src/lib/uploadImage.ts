@@ -7,7 +7,7 @@ export async function uploadImage(
   file: File,
   folder = 'mandalika-pos/products',
 ): Promise<string> {
-  const sig: UploadSignature = await api.signUpload(folder)
+  const sig: UploadSignature = await api.signUpload({ folder })
   const form = new FormData()
   form.append('file', file)
   form.append('api_key', sig.apiKey)

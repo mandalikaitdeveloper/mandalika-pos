@@ -187,6 +187,7 @@ export type TransferReceiveApprovalRequest = S['TransferReceiveApprovalRequest']
 export type TransferReceiveApproval = S['TransferReceiveApproval']
 export type ResetUserPasswordRequest = S['ResetUserPasswordRequest']
 export type ChangeOwnPasswordRequest = S['ChangeOwnPasswordRequest']
+export type UploadSignRequest = S['UploadSignRequest']
 export type UploadSignature = S['UploadSignature']
 export type WarehouseInput = S['WarehouseInput']
 export type GoodsReceiptInput = S['GoodsReceiptInput']
@@ -861,7 +862,7 @@ export interface Api {
   reportSummary: (params?: ReportSummaryParams) => Promise<ReportSummary>
   /** Ringkasan numbers aggregated on the server (windows, trend granularity); a 404 means an older backend. */
   reportDashboard: (params: DashboardAggregateParams) => Promise<DashboardAggregate>
-  signUpload: (folder?: string) => Promise<UploadSignature>
+  signUpload: (body: UploadSignRequest) => Promise<UploadSignature>
 }
 
 export function createClient(opts: ClientOptions): Api {
@@ -1720,7 +1721,7 @@ export function createClient(opts: ClientOptions): Api {
       data<ReportSummary>('GET', `${API}/reports/summary${qs(params)}`),
     reportDashboard: (params) =>
       data<DashboardAggregate>('GET', `${API}/reports/dashboard${qsMulti(params)}`),
-    signUpload: (folder) =>
-      data<UploadSignature>('POST', `${API}/uploads/sign`, { folder }),
+    signUpload: (body) =>
+      data<UploadSignature>('POST', `${API}/uploads/sign`, body),
   }
 }
