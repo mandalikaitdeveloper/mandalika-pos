@@ -1,7 +1,6 @@
 import type { PosDevice, PosDeviceSummary } from '@mandalika/api'
 import { formatCount } from '../../lib/countLabel'
 import { fmtWib } from '../../lib/fmtWib'
-import { countedTablets } from './useTabletAttention'
 
 const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
@@ -104,6 +103,10 @@ const reportIsOld = (d: PosDevice, now: Date): boolean =>
   d.lastSeenAt != null && now.getTime() - Date.parse(d.lastSeenAt) > REPORT_OLD_MS
 
 const wib = (iso: string): string => `${fmtWib(iso)} WIB`
+
+/** Tablets in the number to look at; the server decides which (an old or closed outlet's mark is left out). */
+export const countedTablets = (devices: readonly PosDevice[] | undefined): number =>
+  (devices ?? []).filter((d) => d.attentionCounted === true).length
 
 /** The warning above the table; null when no tablet is in the number. */
 export function attentionNotice(devices: PosDevice[]): string | null {
