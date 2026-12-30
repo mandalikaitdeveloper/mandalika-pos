@@ -35,15 +35,17 @@ describe('Rekapan closes the shift it shows', () => {
     expect(between(panel, 'return startRefresh({', 'const ticket = rekapGate.current.issue()')).toContain('const waitingAtStart = waitingNow()')
   })
 
-  it('reloads after reconnecting only once nothing waits to be sent', () => {
-    expect(panel).toContain("const catchUp = view.source !== 'server' && !!queue?.online && queue.pending === 0 && !isLoading")
-    expect(panel).toContain("&& !local?.unsentShiftIds.includes(view.shift?.id ?? '')")
+  it('reloads after reconnecting only once nothing of the shown shift waits to be sent', () => {
+    expect(panel).toContain('const catchUp = !isLoading && canCatchUp(view, local, queue)')
+    expect(between(panel, 'const catchUp', 'return startRefresh({')).toContain('appliedQueueSignature.current === queueSignature && !catchUp')
   })
 
   it('notes what waits to be sent with every answer, at its start and when it is kept', () => {
     const keep = between(panel, 'const waitingNow', '// Recorded cash net')
     expect(keep).toContain('[...waitingRef.current, ...unsentRef.current]')
     expect(keep).toContain('waiting: [...waitingAtStart, ...waitingNow()]')
+    expect(keep).toContain('savedAt: answer.savedAt')
+    expect(between(panel, 'const loadedRef', 'const waitingNow')).toContain('unsentRef.current = local?.unsentShiftIds ?? []')
     expect(between(panel, 'const loadRekap', 'const loadHistory')).toContain('const waitingAtStart = waitingNow()')
   })
 
@@ -57,6 +59,8 @@ describe('Rekapan closes the shift it shows', () => {
     const applied = between(screen, 'const crossRefund = useCrossOutletRefund({', 'onOrderRefreshed: (o) => setRefundOrder(o)')
     expect(applied).toContain('engine.notePaidRefund(result.refund.id, result.refund.shiftId, {')
     expect(applied).toContain('saleShiftId: null, paymentMethod: result.refund.paymentMethod, refundAmount: result.amount')
+    // Without a condition: also when the server had stored it before, because the answer to the first try was lost.
+    expect(applied).toMatch(/\n {6}void engine\.notePaidRefund\(/)
   })
 
   it('marks the printed slip of provisional figures', () => {

@@ -5,7 +5,7 @@ import { aggregate } from './recapAggregate'
 import { recapFigures } from './refundRecap'
 import { differenceLines, recapRows } from './recapRows'
 import { inRecapShift, voidRecapOverlay } from './void/voidRecap'
-import { loadedAnswer, localShiftData, recapView, showRecapSkeleton, RECAP_WAIT_MS, type LoadedRecap, type LocalShiftData, type RecapView } from './recapView'
+import { canCatchUp, loadedAnswer, localShiftData, recapView, showRecapSkeleton, RECAP_WAIT_MS, type LoadedRecap, type LocalShiftData, type RecapView } from './recapView'
 
 type Shift = components['schemas']['Shift']
 type Order = components['schemas']['Order']
@@ -346,6 +346,17 @@ describe('refunds the server has confirmed since its figures were read', () => {
     expect(figures(v).total).toBe(400000)
   })
 
+  it('without the time of the copy, none is added: it may hold them already', () => {
+    expect(figures(view(shift('A'), copy(shift('A'), [order('o1', 500000)]), local({ paidRefunds: [paid()] }))).total).toBe(500000)
+  })
+
+  it('is not taken off as another shift\'s when the sale is in the list, or when its shift is not known', () => {
+    const own = local({ refundedIds: new Set(['o1']), paidRefunds: [paid({ orderIds: ['o1'], saleShiftId: null })] })
+    expect(figures(view(shift('A'), copy(shift('A'), [order('o1', 100000)], [], { savedAt: 1000 }), own)).total).toBe(0)
+    const { saleShiftId: _, ...unknown } = paid()
+    expect(figures(view(shift('A'), loaded, local({ paidRefunds: [unknown] }))).total).toBe(500000)
+  })
+
   it('takes the shift row of the copy, not the one of the header', () => {
     const held = copy(shift('A', { refundsPaidByMethod: { cash: 30000 } }), [order('o1', 500000)])
     expect(figures(view(shift('A'), held)).total).toBe(470000)
@@ -362,6 +373,53 @@ describe('refunds the server has confirmed since its figures were read', () => {
       paidRefunds: [paid({ orderIds: ['o1'], saleShiftId: 'A', method: 'qris', at: 1 })],
     })
     expect(figures(view(shift('A'), null, own)).byMethod).toMatchObject({ cash: 40000, qris: -40000 })
+  })
+})
+
+describe('a split sale that was refunded before and after the copy', () => {
+  const tenders = [{ method: 'cash', amount: 40000 }, { method: 'qris', amount: 60000 }] as Order['tenders']
+  // Not the method a refund without a choice goes to: that is cash here.
+  const before = { paymentMethod: 'qris', amount: 10000 }
+  const copied = order('o1', 100000, { tenders, status: 'partially_refunded', refundedAmount: 10000, refunds: [before] as Order['refunds'] })
+  const loaded = copy(shift('A'), [copied], [], { savedAt: 1000 })
+  const paid = (refundKey: string, method: string, amount: number, at: number): PaidRefund =>
+    ({ refundKey, orderIds: ['o1'], shiftId: 'A', saleShiftId: 'A', method, amount, at })
+  const first = paid('r1', 'qris', 10000, 500)
+
+  it('adds only the later part, in its own method', () => {
+    const data = local({ partialRefunded: () => 30000, paidRefunds: [first, paid('r2', 'cash', 20000, 2000)] })
+    expect(figures(view(shift('A'), loaded, data))).toMatchObject({ total: 70000, byMethod: { cash: 20000, qris: 50000 } })
+  })
+
+  it('a whole refund pays out only what was left', () => {
+    const data = local({ refundedIds: new Set(['o1']), paidRefunds: [first, paid('r2', 'qris', 100000, 2000)] })
+    expect(figures(view(shift('A'), loaded, data)).byMethod).toEqual({ cash: 40000, qris: -40000 })
+  })
+})
+
+describe('when provisional figures are loaded again', () => {
+  const online = { online: true, pending: 0 }
+  const shown = (over: Partial<RecapView> = {}) => ({ source: 'copy' as const, shift: shift('A'), ...over })
+
+  it('waits only for what belongs to the shown shift', () => {
+    const busy = { online: true, pending: 3 }
+    expect(canCatchUp(shown(), local({ unsentShiftIds: ['OLD'], closeWaitingIds: ['OLDER'] }), busy)).toBe(true)
+    expect(canCatchUp(shown(), local({ unsentShiftIds: ['A'] }), busy)).toBe(false)
+    expect(canCatchUp(shown(), local({ closeWaitingIds: ['A'] }), busy)).toBe(false)
+    expect(canCatchUp(shown(), null, online)).toBe(true)
+  })
+
+  it('waits for the whole queue while the shown shift has no server id, or none is shown', () => {
+    for (const s of [shift(''), null]) {
+      expect(canCatchUp(shown({ source: 'tablet', shift: s }), local(), { online: true, pending: 1 })).toBe(false)
+      expect(canCatchUp(shown({ source: 'tablet', shift: s }), local(), online)).toBe(true)
+    }
+  })
+
+  it('never offline, without a known queue, or for figures of the server', () => {
+    expect(canCatchUp(shown(), local(), { online: false, pending: 0 })).toBe(false)
+    expect(canCatchUp(shown(), local(), null)).toBe(false)
+    expect(canCatchUp(shown({ source: 'server' }), local(), online)).toBe(false)
   })
 })
 

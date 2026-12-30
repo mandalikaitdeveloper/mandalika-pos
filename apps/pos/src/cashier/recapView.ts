@@ -108,7 +108,9 @@ const emptyView = (over: Pick<RecapView, 'source' | 'shift' | 'orders' | 'flows'
   ({ ...over, unsent: none(), parked: none(), notCounted: none(), unsentFlows: 0, parkedFlows: 0 })
 
 /** A sale with the refunds the server has acknowledged since its figures were read (`since`). Their payout method is
- *  added as refund rows, so a split sale's money leaves through the method that was chosen. */
+ *  added as refund rows, so a split sale's money leaves through the method that was chosen. Of partial refunds the larger
+ *  sum counts, the copy's or this tablet's, never both: the copy may hold this tablet's refund already (its answer was
+ *  lost). A part that was refunded after another tablet's is missing until the next load. */
 function refunded(o: Order, ids: readonly string[], local: LocalShiftData, since: number, whole = false): Order {
   if (o.status !== 'completed' && o.status !== 'partially_refunded') return o
   const before = o.refundedAmount ?? 0
@@ -219,6 +221,20 @@ export function recapView({ header, loaded, local, methods }: {
     view.flows.push({ id: f.idempotencyKey, type: f.type, amount: f.amount, description: f.description, createdAt: f.capturedAt } as CashFlow)
   }
   return view
+}
+
+/** Back online, provisional figures can be loaded again: nothing of the shown shift waits to be sent any more (its
+ *  money would drop out while it is on the way). What waits for other shifts does not matter; without a shift that the
+ *  server knows, the whole queue has to be sent. */
+export function canCatchUp(
+  view: Pick<RecapView, 'source' | 'shift'>,
+  local: Pick<LocalShiftData, 'closeWaitingIds' | 'unsentShiftIds'> | null,
+  queue: { online: boolean; pending: number } | null,
+): boolean {
+  if (view.source === 'server' || !queue?.online) return false
+  const id = view.shift?.id ?? ''
+  if (id === '') return queue.pending === 0
+  return !local?.closeWaitingIds.includes(id) && !local?.unsentShiftIds.includes(id)
 }
 
 /** Grey boxes while loading, unless the tablet can show the shift itself: offline at once, online after RECAP_WAIT_MS. */

@@ -42,10 +42,10 @@ it.each(['/api/v1/orders', '/api/v1/cash-flows'])('retains one complete cohort a
   const initial = await loadCurrentRecap(client())
   const saved = storage.get('mandalika.cache.rekap:current')
   fail = endpoint
-  expect(await loadCurrentRecap(client())).toEqual({ data: initial.data, stale: true })
+  expect(await loadCurrentRecap(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
   expect(storage.get('mandalika.cache.rekap:current')).toBe(saved)
   offline = true
-  expect(await loadCurrentRecap(client())).toEqual({ data: initial.data, stale: true })
+  expect(await loadCurrentRecap(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
   expect(storage.get('mandalika.cache.rekap:current')).toBe(saved)
 })
 
@@ -53,16 +53,16 @@ it('preserves selected-shift complete orders AND flows on failure/reconstruction
   const initial = await loadHistoricalRecap(client(), 'past')
   const saved = storage.get('mandalika.cache.rekap:orders:past')
   fail = '/api/v1/cash-flows'
-  expect(await loadHistoricalRecap(client(), 'past')).toEqual({ data: initial.data, stale: true })
+  expect(await loadHistoricalRecap(client(), 'past')).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
   expect(storage.get('mandalika.cache.rekap:orders:past')).toBe(saved)
   offline = true
-  expect(await loadHistoricalRecap(client(), 'past')).toEqual({ data: initial.data, stale: true })
+  expect(await loadHistoricalRecap(client(), 'past')).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
 })
 
 it('reconstructs the complete history from the same storage', async () => {
   const initial = await loadRecapHistory(client())
   offline = true
-  expect(await loadRecapHistory(client())).toEqual({ data: initial.data, stale: true })
+  expect(await loadRecapHistory(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
 })
 
 it('does not cache any prefix when the first complete fetch fails', async () => {
@@ -84,7 +84,7 @@ it('retains a complete multi-page history on page-two failure', async () => {
   const initial = await loadRecapHistory(client())
   const saved = storage.get('mandalika.cache.rekap:history')
   fail = '/api/v1/shifts'
-  expect(await loadRecapHistory(client())).toEqual({ data: initial.data, stale: true })
+  expect(await loadRecapHistory(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
   expect(storage.get('mandalika.cache.rekap:history')).toBe(saved)
 })
 
@@ -97,6 +97,18 @@ it('freshCurrentRecap rejects when the real completeRecap path fell back to the 
   offline = false
   const fresh = await freshCurrentRecap(api)
   expect(fresh.shift?.id).toBe('current')
+})
+
+it('an answer carries its own time, also when the tablet could not store it', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  await loadCurrentRecap(client())
+  clock.mockReturnValue(2000)
+  vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: () => { throw new Error('quota') } })
+  expect(await loadCurrentRecap(client())).toMatchObject({ stale: false, savedAt: 2000 })
+  expect((await freshCurrentRecap(client())).savedAt).toBe(2000)
+  offline = true
+  expect(await loadCurrentRecap(client())).toMatchObject({ stale: true, savedAt: 1000 })
+  clock.mockRestore()
 })
 
 describe('cachedCurrentRecap: the stored copy of the current shift, without asking the server', () => {

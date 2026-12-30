@@ -248,6 +248,7 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
     extraRoute: async (route, path, method, req) => {
       if (method === 'POST' && server.accept && path.endsWith('/sync/batch')) {
         const results = req.postDataJSON().items.map((i: { idempotencyKey: string; type: string; payload: { orderNumber?: string } }) => {
+          if (i.payload.orderNumber === 'SYN-OLD') return { idempotencyKey: i.idempotencyKey, status: 'error', error: 'try again later', retryable: true }
           if (i.type === 'order') orders.push({ ...orders[0], id: 'srv-2', orderNumber: i.payload.orderNumber, paymentMethod: 'qris', total: 100000, subtotal: 100000 })
           return { idempotencyKey: i.idempotencyKey, status: 'ok', ...(i.type === 'order' ? { orderId: 'srv-2' } : {}) }
         })
@@ -272,6 +273,19 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
     page.__a24.netDown = !up
     await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline')
   }
+
+  // A sale of an older shift that the server keeps putting off: it must not hold back the figures of this shift.
+  const queue = () => page.evaluate(() => (JSON.parse(localStorage.getItem('mandalika.pos.outbox') ?? '[]') as { payload: { orderNumber?: string } }[]).map((i) => i.payload.orderNumber))
+  await page.evaluate(({ outletId, cashierId: userId, openedAt: at }) => {
+    const deviceId = localStorage.getItem('mandalika.pos.deviceId'), shiftId = '00000000-0000-4000-8300-000000000079'
+    localStorage.setItem('mandalika.pos.outbox', JSON.stringify([{
+      type: 'order', idempotencyKey: `${deviceId}:old-sale`, seq: 1, status: 'pending', clientCreatedAt: at,
+      payload: { orderUuid: 'old-sale', orderNumber: 'SYN-OLD', shiftId, paymentMethod: 'cash', quotedTotal: 40000, items: [] },
+      envelope: { v: 1, outletId, userId, deviceId, capturedAt: at, shiftId },
+    }]))
+  }, shift)
+  await page.reload()
+  await page.getByRole('button', { name: /^Synthetic Scent/ }).first().waitFor()
 
   await openRecap()
   await page.getByText('Total Tercatat', { exact: true }).waitFor()
@@ -304,6 +318,7 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
   await page.getByTestId('recap-provisional').waitFor({ state: 'detached', timeout: 20000 })
   await page.getByText('Termasuk 1 penjualan belum terkirim').waitFor({ state: 'detached' })
   assert((await text()).includes('Rp 350.000'), 'the sent sale is in the server figures')
+  assert((await queue()).join() === 'SYN-OLD', 'the older sale still waits: ' + (await queue()).join())
   assert((await page.getByLabel('Terhitung').nth(0).inputValue()).replace(/\D/g, '') === '250000', 'the typed count stays')
   return ['unsent sale counted with a fresh answer', 'server figures after sending']
 }

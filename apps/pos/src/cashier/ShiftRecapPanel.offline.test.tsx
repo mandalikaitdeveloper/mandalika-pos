@@ -73,6 +73,11 @@ describe('the Rekapan tab without network', () => {
     expect(render(shift('A'), local({ receipts: [unsent] }))).toContain('87.654')
   })
 
+  it('takes a confirmed refund of an older sale off the recorded money', () => {
+    const paid = { refundKey: 'r', orderIds: ['old'], shiftId: 'A', saleShiftId: 'OLD', method: 'cash', amount: 20000, at: 1 }
+    expect(render(shift('A'), local({ receipts: [unsent], paidRefunds: [paid] }))).toContain('67.654')
+  })
+
   it('keeps the grey boxes while loading online', () => {
     storeCopy(shift('A'))
     state.online = true

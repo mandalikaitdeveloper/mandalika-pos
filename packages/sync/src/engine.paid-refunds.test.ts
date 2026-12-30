@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SyncEngine, type ApiLike } from './engine'
 import { JournalOutboxStore } from './journalOutboxStore'
 import { PAID_REFUNDS_KEY, paidRefundFromPayload } from './paidRefunds'
+import { JOURNAL_KV_KEY } from './journalOutboxStore'
 import { createFakeJournal } from './testFixtures/fakeJournal'
 import { controllableKV } from './testFixtures/controllableKV'
 
@@ -77,6 +78,31 @@ describe('payouts of acknowledged refunds', () => {
     expect(ctl.attempts.some((a) => a.key === PAID_REFUNDS_KEY)).toBe(true)
     expect(engine.outbox.all()).toEqual([])
     expect(engine.syncedRefundOrderIds().has('o1')).toBe(true)
+  })
+
+  it.each([['the payout is stored', false], ['the payout could not be stored either', true]])(
+    'counts a confirmed refund once while its row waits for another write: %s', async (_what, payoutFails) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { kv, store, ctl } = controllableKV()
+      ctl.modeFor = (key) => (key === JOURNAL_KV_KEY || (payoutFails && key === PAID_REFUNDS_KEY) ? 'reject' : undefined)
+      const engine = engineOn(kv)
+      await engine.enqueue('refund', payload)
+      vi.stubGlobal('navigator', { onLine: true })
+      await engine.flushNow()
+      expect(engine.outbox.all().map((i) => i.status)).toEqual(['acked'])
+      expect(store.has(PAID_REFUNDS_KEY)).toBe(!payoutFails)
+      expect(engine.paidRefunds()).toHaveLength(1)
+    })
+
+  it('names the order by the id the server gave, for a sale that was not sent yet', async () => {
+    const withId = (async (_m: string, _p: string, body: Body) => ({
+      data: { processed: body.items.length, version: 0, results: body.items.map((i) => ({ idempotencyKey: i.idempotencyKey, status: 'ok', orderId: 'srv1' })) },
+    })) as unknown as ApiLike['request']
+    const engine = new SyncEngine({ request: withId }, {}, controllableKV().kv, { actor: () => ({ outletId: 'out', userId: 'u', shiftId: 'A' }) })
+    await engine.enqueue('refund', { ...payload, orderId: undefined, saleOrderUuid: 'u1' })
+    vi.stubGlobal('navigator', { onLine: true })
+    await engine.flushNow()
+    expect(engine.paidRefunds().map((p) => [...p.orderIds].sort())).toEqual([['srv1', 'u1']])
   })
 
   it('takes a refund that was sent past the queue (a sale of another outlet)', async () => {

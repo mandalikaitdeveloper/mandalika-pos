@@ -34,7 +34,7 @@ import { RecapLoadGate, ownsFlags, startRefresh, switchTab } from './recapRefres
 import { PENDING_CLOSE_MESSAGE } from '../hooks/shiftView'
 import {
   RECAP_CAN_CLOSE, RECAP_CLOSE_SAVED, RECAP_DIFF_UNSURE, RECAP_FLOWS_MAY_MISS, RECAP_REOPEN_LATER, RECAP_SHIFT_CHANGED,
-  RECAP_TABLET, RECAP_WAIT_MS, loadedAnswer, recapCopyText, recapView, showRecapSkeleton,
+  RECAP_TABLET, RECAP_WAIT_MS, canCatchUp, loadedAnswer, recapCopyText, recapView, showRecapSkeleton,
   type LoadedRecap, type LocalShiftData,
 } from './recapView'
 
@@ -204,8 +204,8 @@ function ShiftRecapPanelBody({
     loadedRef.current = loaded
   })
   const waitingNow = useCallback(() => [...waitingRef.current, ...unsentRef.current], [])
-  const keep = useCallback((answer: Parameters<typeof loadedAnswer>[0], stale: boolean, waitingAtStart: readonly string[]) => {
-    setLoaded(loadedAnswer(answer, { stale, savedAt: cachedCurrentRecap()?.savedAt, waiting: [...waitingAtStart, ...waitingNow()] }))
+  const keep = useCallback((answer: Parameters<typeof loadedAnswer>[0] & { savedAt?: number }, stale: boolean, waitingAtStart: readonly string[]) => {
+    setLoaded(loadedAnswer(answer, { stale, savedAt: answer.savedAt, waiting: [...waitingAtStart, ...waitingNow()] }))
   }, [waitingNow])
 
   // Recorded cash net of refunds paid out of this drawer: other shifts' sales (server snapshot + queued)
@@ -278,12 +278,12 @@ function ShiftRecapPanelBody({
       setError(null)
     }
     try {
-      const { data: { shift, flows, orders }, stale } = await loadCurrentRecap(api)
+      const { data: { shift, flows, orders }, stale, savedAt } = await loadCurrentRecap(api)
       // 'Terhitung' is only ever prefilled by the newest load (a refresh does not prefill it) and only while nothing
       // was typed. A stored copy prefills nothing.
       if (typedFor.current === null && gate.isNewestLoad(ticket)) setCounted((stale ? null : shift?.countedByMethod as Record<string, number> | null | undefined) ?? {})
       if (!gate.canApply(ticket)) return
-      keep({ shift, flows, orders }, gate.apply(ticket, stale), waitingAtStart)
+      keep({ shift, flows, orders, savedAt }, gate.apply(ticket, stale), waitingAtStart)
     } catch (e: unknown) {
       // Swallowed only when newer data already applied; otherwise the cashier must see the failure.
       if (gate.canApply(ticket) && tabRef.current === 'rekapan') setError(e instanceof Error ? e.message : 'Gagal memuat rekap lengkap')
@@ -335,11 +335,9 @@ function ShiftRecapPanelBody({
   // The signature counts as applied only once a refresh succeeded; failures retry with backoff.
   const queueSignature = [...queuedRefunds, ...(queuedVoids ?? [])].map((r) => `${r.idempotencyKey}:${r.orderId}:${r.parked ? 'p' : 'q'}`).join('|')
   const appliedQueueSignature = useRef(queueSignature)
-  // Back online with everything sent, provisional figures are replaced. Not while items still wait: the figures would
-  // drop while their sales are on the way.
+  // Back online with everything of this shift sent, provisional figures are replaced.
   const online = queue?.online ?? true
-  const catchUp = view.source !== 'server' && !!queue?.online && queue.pending === 0 && !isLoading
-    && !local?.unsentShiftIds.includes(view.shift?.id ?? '')
+  const catchUp = !isLoading && canCatchUp(view, local, queue)
   useEffect(() => {
     if (tab !== 'rekapan' || (appliedQueueSignature.current === queueSignature && !catchUp)) return
     return startRefresh({
@@ -351,10 +349,10 @@ function ShiftRecapPanelBody({
         if (outcome === 'retry') throw new Error('superseded by a load that was not fresh')
         return { ticket, outcome, data, waitingAtStart }
       },
-      apply: ({ ticket, outcome, data: { shift, flows, orders }, waitingAtStart }) => {
+      apply: ({ ticket, outcome, data, waitingAtStart }) => {
         // Re-checked here: a newer load may have applied between the fetch resolving and this callback.
         if (outcome === 'apply' && rekapGate.current.resolveRefresh(ticket) === 'apply') {
-          keep({ shift, flows, orders }, rekapGate.current.apply(ticket, false), waitingAtStart)
+          keep(data, rekapGate.current.apply(ticket, false), waitingAtStart)
           setError(null)
         } // 'covered': a newer fresh load already applied
         appliedQueueSignature.current = queueSignature
