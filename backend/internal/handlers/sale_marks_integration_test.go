@@ -478,7 +478,54 @@ func TestSaleMarksPostgres(t *testing.T) {
 		free["isReward"], free["rewardPromotionId"] = true, promo
 		original := sold(t, line(plain, size, 50000, 1), free)
 		check(t, "half-price gift", ways[1].replace(t, original, line(plain, size, 50000, 1), line(gift, size, 20000, 1)), original,
-			"-|-|70000.00", "50000.00/1/50000.00/- 20000.00/1/20000.00/-")
+			"list_price_differs|-|70000.00", "50000.00/1/50000.00/- 20000.00/1/20000.00/40000.00")
+
+		// A price is taken over only for as many units as the replaced sale had at it. The filler
+		// keeps the total of the replaced sale, which the replacement has to match.
+		for _, way := range ways[1:] {
+			sell := func(filler int) (string, map[string]any) {
+				setPrice(50000)
+				f := line(priced, small, 25000, filler)
+				o := sold(t, line(plain, size, 50000, 1), f)
+				setPrice(60000)
+				return o, f
+			}
+			original, filler := sell(2)
+			check(t, way.name+" same units", way.replace(t, original, line(plain, size, 50000, 1), filler), original,
+				"-|-|100000.00", "50000.00/1/50000.00/- 25000.00/2/50000.00/-")
+			original, _ = sell(4)
+			check(t, way.name+" more units", way.replace(t, original, line(plain, size, 50000, 3)), original,
+				"list_price_differs|-|150000.00", "50000.00/3/150000.00/60000.00")
+			original, _ = sell(2)
+			check(t, way.name+" two lines against one unit", way.replace(t, original, line(plain, size, 50000, 1), line(plain, size, 50000, 1)), original,
+				"list_price_differs|-|100000.00", "50000.00/1/50000.00/- 50000.00/1/50000.00/60000.00")
+		}
+
+		// Neither a price of Rp0 nor the share of a bundle piece is taken over.
+		setPrice(50000)
+		original = sold(t, line(plain, size, 0, 1))
+		setPrice(60000)
+		check(t, "rp0 line", ways[1].replace(t, original, line(plain, size, 0, 1)), original,
+			"list_price_differs|-|0.00", "0.00/1/0.00/60000.00")
+		setPrice(50000)
+		bundle := inShift(piece(champ, large, "large", 675498, 1200000), piece(champ, atom, "atomizer", 140728, 250000),
+			piece(champ, vial, "vial", 33774, 60000))
+		bundle["amountPaid"] = 850000
+		synced(t, bundle)
+		original = orderID(bundle)
+		check(t, "bundle shares without bundle fields", ways[1].replace(t, original,
+			line(champ, large, 675498, 1), line(champ, atom, 140728, 1), line(champ, vial, 33774, 1)), original,
+			"list_price_differs|-|850000.00",
+			"675498.00/1/675498.00/1200000.00 140728.00/1/140728.00/250000.00 33774.00/1/33774.00/60000.00")
+
+		// A loyalty gift that the Backoffice copies is not compared.
+		loyal := line(gift, size, 0, 1)
+		loyal["isReward"], loyal["rewardConditionId"] = true, newID()
+		original = sold(t, line(plain, size, 50000, 1), loyal)
+		repl := voidSale(t, original, "replace")
+		if got := str(`SELECT COALESCE(price_warning_reason,'-') FROM orders WHERE id=$1`, repl); got != "-" {
+			t.Errorf("loyalty gift in a replacement: price mark = %s", got)
+		}
 	})
 
 	t.Run("batch_sent_twice", func(t *testing.T) {
