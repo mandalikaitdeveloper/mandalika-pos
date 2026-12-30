@@ -171,9 +171,24 @@ is open (it is refused or the existing shift is reused; record which).
 **QA-SALE-14: no shift, no sale**
 
 1. Sign in without opening a shift. Try to sell and try to refund.
+2. Still without a shift, open "Kas Masuk/Keluar" from the menu.
 
 Expected: selling is blocked until a shift is open (record the exact message); the refund path says "Buka
-shift dulu" (open a shift first).
+shift dulu" (open a shift first). Cash in and out needs an open shift too: "Buka shift dulu, lalu catat kas
+masuk/keluar." A shift whose opening is still waiting to be sent counts as open. Entries that were saved
+without a shift (older app versions) are in no shift recap; the Backoffice lists them under "Laporan" >
+"Shift", "Kas masuk/keluar tanpa shift", for the outlet and period shown.
+
+**QA-SALE-14b: "Buka shift otomatis"**
+
+1. Switch the setting on. Start the app, or sign in, while no shift is open and the tablet is online.
+2. Close the shift and wait a minute. Repeat with the closing done offline, then reconnect.
+
+Expected: step 1 opens one shift with "Kas Awal" Rp0 (record starting money as "Kas masuk"). Step 2: the app
+never opens a shift after a closing. The automatic opening has one chance per app start or sign-in. It is
+used up when a shift is already showing, the setting is off, a closing is saved, a shift is opened by hand,
+or a sale, refund, void or cash entry is saved under a shown shift. It waits only for the settings, the
+server's first answer and a connection.
 
 **QA-SALE-15: double submit and idempotency**
 

@@ -12,6 +12,7 @@
 | 05 | 2026-12-29 | Own password change in the Backoffice, emails in any letter case (3.8, cases QA-AUTH-01 and QA-AUTH-13). | IT Dev |
 | 06 | 2026-12-30 | A refused sign-in is answered at a fixed time (case QA-AUTH-01). | IT Dev |
 | 07 | 2026-12-30 | Tablet updates: admins only, pilot outlet first, open and withdraw, release list (3, 5.10, 6.6). | IT Dev |
+| 08 | 2026-12-30 | Closing a shift offline and with two tablets, cash in and out needs a shift, automatic opening (cases QA-SYNC-04, 04b, QA-SALE-14, 14b). | IT Dev |
 
 ## Related documents
 
