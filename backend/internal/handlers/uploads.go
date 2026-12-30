@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/mandalika/pos-backend/internal/httpx"
+	"github.com/mandalika/pos-backend/internal/uploads"
 )
 
 func (h *Handlers) SignUpload(w http.ResponseWriter, r *http.Request) {
@@ -11,7 +12,11 @@ func (h *Handlers) SignUpload(w http.ResponseWriter, r *http.Request) {
 		Folder string `json:"folder"`
 	}
 	_ = httpx.DecodeLoose(r, &body)
-	sig, err := h.Signer.Sign(body.Folder)
+	folder := body.Folder
+	if folder == "" {
+		folder = uploads.DefaultFolder
+	}
+	sig, err := h.Signer.Sign(folder, false)
 	if err != nil {
 		writeErr(w, r, http.StatusServiceUnavailable, err)
 		return
