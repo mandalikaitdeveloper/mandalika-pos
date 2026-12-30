@@ -48,6 +48,16 @@ def job_keys(lines):
     return {m.group(1): m.group(2).strip() for line in lines if (m := re.match(r"    ([\w-]+):(.*)$", line))}
 
 
+def steps(lines):
+    """The steps of a job, each with its lines."""
+    out = []
+    for line in block(lines, "steps", 4):
+        if line.startswith("      - "):
+            out.append([])
+        out[-1].append(line)
+    return out
+
+
 def events(name):
     return [m.group(1) for line in block(code(WORKFLOWS[name]), "on") if (m := re.match(r"  (\w+):", line))]
 
@@ -70,6 +80,23 @@ class Workflows(unittest.TestCase):
         for name, text in WORKFLOWS.items():
             with self.subTest(file=name):
                 self.assertEqual([line for line in code(text) if re.search(r":\s*write\b|write-all", line)], [])
+
+    def test_every_workflow_states_that_it_only_reads(self):
+        # Without the block, a workflow gets the default rights of the repository.
+        for name, text in WORKFLOWS.items():
+            with self.subTest(file=name):
+                self.assertEqual(block(code(text), "permissions"), ["  contents: read"])
+
+    def test_react_doctor_writes_nothing_on_the_pull_request(self):
+        lines = [line.strip() for line in code(WORKFLOWS["react-doctor.yml"])]
+        for switch in ["comment", "review-comments", "commit-status"]:
+            with self.subTest(switch=switch):
+                self.assertIn(switch + ": false", lines)
+
+    def test_dependabot_proposes_to_staging(self):
+        text = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+        self.assertEqual([line.strip() for line in code(text) if "target-branch" in line],
+                         ["target-branch: staging"])
 
     def test_react_doctor_runs_one_fixed_version(self):
         lines = code(WORKFLOWS["react-doctor.yml"])
@@ -96,6 +123,25 @@ class Workflows(unittest.TestCase):
                 lines = [line.strip() for line in jobs(check + ".yml").get(check, []) if re.match(r"    if:", line)]
                 self.assertEqual(lines, [WEEKLY_CONDITION] if check == "dependency-security" else [])
 
+    def test_no_gate_step_can_be_passed_over(self):
+        # A step that is skipped, or may fail, leaves the check green.
+        for check in RELEASE_GATES:
+            with self.subTest(gate=check):
+                name = check + ".yml"
+                self.assertEqual([line for line in code(WORKFLOWS[name]) if "continue-on-error" in line], [])
+                for step in steps(jobs(name).get(check, [])):
+                    if any(re.match(r"(      - |        )if:", line) for line in step):
+                        # Only the upload of the evidence has a condition.
+                        self.assertIn("uses: actions/upload-artifact@", "\n".join(step))
+
+    def test_only_a_newer_pull_request_push_cancels_a_gate(self):
+        for check in RELEASE_GATES:
+            with self.subTest(gate=check):
+                concurrency = block(code(WORKFLOWS[check + ".yml"]), "concurrency")
+                self.assertIn("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}", concurrency)
+                # Every other run has a group of its own, so it never waits behind another one.
+                self.assertIn("|| github.run_id }}", "\n".join(concurrency))
+
     def test_gates_run_for_every_change(self):
         for check in RELEASE_GATES:
             with self.subTest(gate=check):
@@ -104,6 +150,8 @@ class Workflows(unittest.TestCase):
                 # No filter at all: a change without a result cannot be merged.
                 self.assertIn("  pull_request:", on)
                 self.assertEqual(block(on, "pull_request", 2), [])
+                # The Android build calls each gate.
+                self.assertIn("  workflow_call:", on)
 
     def test_android_build_waits_for_the_release_gates(self):
         script = (ROOT / "scripts/lib/require-green-ci.sh").read_text(encoding="utf-8")
@@ -117,6 +165,17 @@ class Workflows(unittest.TestCase):
         self.assertEqual(sorted(needs), sorted(calls))
         # A condition on the build would let it run after a failed gate.
         self.assertNotIn("if", build)
+
+    def test_release_scripts_ask_for_the_gates_first(self):
+        for script, call, action in [
+            ("deploy-backend.sh", "require_green_ci || exit 1", "gcloud run deploy "),
+            ("promote-backend.sh", 'require_green_ci_for_sha "$SHA" || exit 1', "gcloud run services update-traffic "),
+        ]:
+            with self.subTest(script=script):
+                lines = (ROOT / "scripts" / script).read_text(encoding="utf-8").splitlines()
+                self.assertIn(call, lines)
+                first = next(i for i, line in enumerate(lines) if line.startswith(action))
+                self.assertLess(lines.index(call), first)
 
     def test_fixture_ports_are_reserved(self):
         ranges = []
