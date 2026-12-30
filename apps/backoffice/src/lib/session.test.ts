@@ -912,6 +912,25 @@ describe('what the tab listens to', () => {
     expect(b.seen.user?.id).toBe('u1')
   })
 
+  it("leaving the page does not touch yesterday's session: the request would be lost, the next page ends it", async () => {
+    const t = tab()
+    await t.start()
+    await t.login('u1')
+    const target = page()
+    const doc = Object.assign(target.doc, { visibilityState: 'hidden' })
+    listen(t, target)
+    day = '2027-01-01'
+    doc.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(server.of(LOGOUT_PATH)).toHaveLength(0)
+    expect(record()?.userId).toBe('u1')
+    doc.visibilityState = 'visible'
+    doc.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(server.of(LOGOUT_PATH)).toHaveLength(1)
+    expect(record()).toBeNull()
+  })
+
   it('a storage event carries the sign-out', async () => {
     const { a, b } = await twoTabs()
     const target = page()

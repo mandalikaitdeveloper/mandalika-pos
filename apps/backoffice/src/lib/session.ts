@@ -270,16 +270,18 @@ export function createSession(deps: SessionDeps) {
   }
 
   /** Follows what happens outside this tab. Returns the function that stops listening. */
-  function listen(win: Pick<Window, 'addEventListener' | 'removeEventListener'>, doc: Pick<Document, 'addEventListener' | 'removeEventListener'>) {
-    // A tab that stays open across midnight, or slept through a sign-out, checks when it is looked at again.
+  function listen(win: Pick<Window, 'addEventListener' | 'removeEventListener'>, doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>) {
+    // A tab that stays open across midnight, or slept through a sign-out, checks when it is looked at again. Hiding or
+    // leaving the page is no such look: the request to end a session would be lost with the page.
+    const onVisibility = () => { if (doc.visibilityState !== 'hidden') check() }
     win.addEventListener('focus', check)
-    doc.addEventListener('visibilitychange', check)
+    doc.addEventListener('visibilitychange', onVisibility)
     win.addEventListener('pageshow', check)
     win.addEventListener('storage', onStorage)
     win.addEventListener('online', onOnline)
     return () => {
       win.removeEventListener('focus', check)
-      doc.removeEventListener('visibilitychange', check)
+      doc.removeEventListener('visibilitychange', onVisibility)
       win.removeEventListener('pageshow', check)
       win.removeEventListener('storage', onStorage)
       win.removeEventListener('online', onOnline)
