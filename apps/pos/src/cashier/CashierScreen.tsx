@@ -25,6 +25,7 @@ import { useOfflineData } from '../hooks/useOfflineData'
 import { useOfflineCap } from '../hooks/useOfflineCap'
 import { useIsWide } from '../hooks/useIsWide'
 import { cartColumnShown, catalogTopSlotShown } from './cartColumn'
+import { CASH_NO_SHIFT } from '../lib/cashEntry'
 import { OFFLINE_LOCKED_MESSAGE, offlineLockMessage, offlineLockSoonMessage } from '../lib/offlineCap'
 import { Banner, IconMenu } from '../components/ui'
 import { useShift } from '../hooks/useShift'
@@ -1842,7 +1843,7 @@ export default function CashierScreen() {
         onHistory={() => { setHistoryFocus(null); setShowHistory(true) }}
         onLocalReceipts={() => setShowLocalReceipts(true)}
         onRecap={() => openRecap(false)}
-        onCashFlow={() => openSettings('cashflow')}
+        onCashFlow={() => { if (!ensureShift()) { showToast(CASH_NO_SHIFT); return } openSettings('cashflow') }}
         onSync={() => void offlineData.resync()}
         onPrintSettings={() => openSettings('printer')}
         onProductDisplay={() => openSettings('display')}
