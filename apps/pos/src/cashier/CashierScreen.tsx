@@ -70,6 +70,7 @@ import { WaReceiptSheet } from './waReceipt/WaReceiptSheet'
 import { LocalReceiptsPanel } from './LocalReceiptsPanel'
 import { localReceiptOrder, localSaleRef, newestReprintable, reprintReceiptData } from './localReceipts'
 import { ShiftRecapPanel } from './ShiftRecapPanel'
+import { localShiftData } from './recapView'
 import { SyncStatus } from '../components/SyncStatus'
 import { useParkedBanner } from '../hooks/useParkedBanner'
 import { useOtaUpdate } from '../hooks/useOtaUpdate'
@@ -1808,6 +1809,9 @@ export default function CashierScreen() {
         outletName={snapshot.outletName ?? 'Mandalika'}
         closeIntent={closeIntent}
         receipt={settings.receipt}
+        headerShift={shift.currentShift}
+        onRefreshShift={shift.refreshShift}
+        local={showRecap ? localShiftData(engine) : null}
         onOpenShift={shift.openShift}
         onCloseShift={async (...args) => {
           const closed = await shift.closeShift(...args)

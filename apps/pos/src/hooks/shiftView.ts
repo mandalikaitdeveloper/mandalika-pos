@@ -11,6 +11,8 @@ export const OFFLINE_OPEN_MESSAGE =
 export const PENDING_CLOSE_MESSAGE =
   'Shift baru belum tersinkron ke server. Tunggu hingga online lalu coba tutup lagi.'
 
+export const SHIFT_MOVED_MESSAGE = 'Data shift baru saja berubah. Periksa lagi, lalu tekan Tutup Shift.'
+
 export const shiftCacheKey = (outletId: string): string => `mandalika.pos.shift.${outletId}`
 
 /** Last shift the server told us about for this outlet (null = it said "none"/nothing cached). */

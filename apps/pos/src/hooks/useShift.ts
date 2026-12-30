@@ -19,6 +19,7 @@ import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import {
   OFFLINE_OPEN_MESSAGE,
   PENDING_CLOSE_MESSAGE,
+  SHIFT_MOVED_MESSAGE,
   canOpenShift,
   isPendingOpen,
   overlayShift,
@@ -207,7 +208,14 @@ export function useShift(): ShiftState {
       if (engine.isReachable()) {
         try {
           const r = await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')
-          const otherTabletBlock = r.data?.id === currentShift.id ? pendingVoidReviewBlock(r.data.pendingVoidReviews) : null
+          if (r.data?.id !== currentShift.id) {
+            // Another tablet closed the shift shown here: a closing for it would drop the counts without a word.
+            await refreshShift()
+            setShiftError(SHIFT_MOVED_MESSAGE)
+            setIsClosingShift(false)
+            return false
+          }
+          const otherTabletBlock = pendingVoidReviewBlock(r.data.pendingVoidReviews)
           if (otherTabletBlock) {
             setShiftError(otherTabletBlock)
             setIsClosingShift(false)

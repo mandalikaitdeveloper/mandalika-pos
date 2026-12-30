@@ -282,7 +282,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByText('Historical 60',{exact:true}).first().click();
   await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Rekapan',exact:true}).last().click();
-  await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
+  await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   const failedCache=await page.evaluate(()=>localStorage.getItem('mandalika.cache.rekap:current'));
   if(failedCache!==cache['mandalika.cache.rekap:current'])throw new Error('partial cache overwritten');
   // Unmount/remount the real panel, retaining successful storage and failing every recap request.
@@ -291,7 +291,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByRole('button',{name:'Menu',exact:true}).click();
   await page.getByRole('button',{name:'Rekap Shift',exact:true}).click();
   await page.getByText('201 Uang Masuk',{exact:true}).waitFor();
-  await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
+  await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   await page.getByRole('button',{name:'Riwayat',exact:true}).last().click();
   await page.getByText('Historical 0',{exact:true}).waitFor();
   const finalCache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mandalika.cache.rekap:')).map(k=>[k,localStorage.getItem(k)])));

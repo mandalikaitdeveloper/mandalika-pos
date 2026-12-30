@@ -1,5 +1,6 @@
 import type { components } from '@mandalika/api'
 import type { LocalReceipt, QueuedCashFlow, SyncEngine } from '@mandalika/sync'
+import { SHIFT_MOVED_MESSAGE } from '../hooks/shiftView'
 import { isSnapshot, localReceiptOrder } from './localReceipts'
 import type { PaymentMethodCfg } from './recapAggregate'
 
@@ -20,7 +21,7 @@ export const RECAP_CAN_CLOSE = 'Shift tetap bisa ditutup. Isi jumlah yang benar-
 export const RECAP_REOPEN_LATER = 'Setelah ditutup, shift baru bisa dibuka saat internet kembali.'
 export const RECAP_DIFF_UNSURE = 'Angka di tablet ini masih sementara, jadi selisih ini belum pasti. Jangan ubah hitungan yang sudah benar.'
 export const RECAP_CLOSE_SAVED = 'Tutup Shift sudah tersimpan di tablet dan dikirim otomatis saat terhubung ke server.'
-export const RECAP_SHIFT_CHANGED = 'Data shift baru saja berubah. Periksa lagi, lalu tekan Tutup Shift.'
+export const RECAP_SHIFT_CHANGED = SHIFT_MOVED_MESSAGE
 export const RECAP_FLOWS_MAY_MISS = 'Kas masuk/keluar yang sudah terkirim mungkin belum tampil.'
 
 /** The last recap answer of this panel: from the server just now, or a stored copy (`stale`). */
@@ -53,6 +54,20 @@ export interface RecapView {
   notCounted: Bucket
   unsentFlows: number
   parkedFlows: number
+}
+
+/** How an answer is kept: an open shift whose closing was waiting when it was asked for, or is waiting now, is not fresh
+ *  (the server may have answered before the closing reached it). */
+export function loadedAnswer(
+  answer: { shift: Shift | null; orders: Order[]; flows: CashFlow[] },
+  { stale, savedAt, waiting }: { stale: boolean; savedAt?: number; waiting: readonly string[] },
+): LoadedRecap {
+  const { shift, orders, flows } = answer
+  return {
+    shift, orders: shift ? orders : [], flows,
+    stale: stale || (!!shift && waiting.includes(shift.id)),
+    ...(savedAt === undefined ? {} : { savedAt }),
+  }
 }
 
 export function localShiftData(engine: Pick<SyncEngine,

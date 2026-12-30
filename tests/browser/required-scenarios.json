@@ -68,6 +68,12 @@
       "source": "scripts/a26-browser/pos-recap.js"
     },
     {
+      "id": "POS-RECAP-OFFLINE",
+      "finding": "A26",
+      "description": "Rekapan without a fresh server answer at 1006x601 and 1280x800: copy of the same shift plus unsent sale and cash, no copy, blind count, a closing saved offline, waiting online, no shift, an opening still queued",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
       "id": "POS-AUTOPULL",
       "finding": "AUTOPULL",
       "description": "A version bump raises the chip and is pulled once by itself; with an item in the cart no pull happens; clearing the cart lets exactly one pull through",

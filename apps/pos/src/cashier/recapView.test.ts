@@ -5,7 +5,7 @@ import { aggregate } from './recapAggregate'
 import { recapFigures } from './refundRecap'
 import { differenceLines, recapRows } from './recapRows'
 import { inRecapShift, voidRecapOverlay } from './void/voidRecap'
-import { localShiftData, recapView, showRecapSkeleton, RECAP_WAIT_MS, type LoadedRecap, type LocalShiftData, type RecapView } from './recapView'
+import { loadedAnswer, localShiftData, recapView, showRecapSkeleton, RECAP_WAIT_MS, type LoadedRecap, type LocalShiftData, type RecapView } from './recapView'
 
 type Shift = components['schemas']['Shift']
 type Order = components['schemas']['Order']
@@ -91,6 +91,21 @@ describe('which shift is shown', () => {
   it('a shift whose opening is still queued stays shown when the server says there is none', () => {
     const v = view(shift(''), copy(null, [], [], { stale: false }), local({ receipts: [sale('s1', 90000, { shiftId: null })] }))
     expect(v).toMatchObject({ source: 'tablet', shift: { id: '' }, orders: [], notCounted: { count: 1 } })
+  })
+})
+
+describe('an answer about a shift closed here', () => {
+  const answer = { shift: shift('A'), orders: [order('o1', 50000)], flows: [] }
+
+  it('is not shown as open again once the closing is confirmed', () => {
+    const loaded = loadedAnswer(answer, { stale: false, waiting: ['A'] })
+    expect(loaded.stale).toBe(true)
+    expect(view(null, loaded)).toMatchObject({ source: 'none', shift: null })
+  })
+
+  it('is kept as it is when no closing of that shift waits', () => {
+    expect(loadedAnswer(answer, { stale: false, waiting: ['B'], savedAt: 7 })).toEqual({ ...answer, stale: false, savedAt: 7 })
+    expect(loadedAnswer({ ...answer, shift: null }, { stale: false, waiting: [] }).orders).toEqual([])
   })
 })
 
