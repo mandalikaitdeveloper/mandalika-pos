@@ -16,6 +16,7 @@ function setup(over: Partial<Store> = {}) {
     userId: 'u1',
     onUnauthorized: null,
     onTokens: null,
+    offerRefresh: null,
     ...over,
   }
   const deps = { store, persist: vi.fn(), setUser: vi.fn(), clear: vi.fn() }
@@ -83,6 +84,15 @@ describe('applyRefreshedSession', () => {
     const { store, deps } = setup({ refresh: null, access: null })
     expect(applyRefreshedSession(data(user('manager')), deps)).toBe('ignored')
     expect(store.access).toBeNull()
+    expect(deps.persist).not.toHaveBeenCalled()
+    expect(deps.setUser).not.toHaveBeenCalled()
+    expect(deps.clear).not.toHaveBeenCalled()
+  })
+
+  it('a result for another user is ignored', () => {
+    const { store, deps } = setup({ userId: 'u2' })
+    expect(applyRefreshedSession(data(user('manager')), deps)).toBe('ignored')
+    expect(store.access).toBe('old-access')
     expect(deps.persist).not.toHaveBeenCalled()
     expect(deps.setUser).not.toHaveBeenCalled()
     expect(deps.clear).not.toHaveBeenCalled()

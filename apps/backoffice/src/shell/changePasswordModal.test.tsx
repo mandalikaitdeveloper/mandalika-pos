@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { User } from '@mandalika/api'
 import { ChangePasswordModal } from './ChangePasswordModal'
+
+vi.mock('../auth', () => ({ useAuth: () => ({ currentKey: () => null }) }))
 
 const user = { id: 'u1', displayName: 'MV Admin', role: 'admin', permissions: [] } as unknown as User
 

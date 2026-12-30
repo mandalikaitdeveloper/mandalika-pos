@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError, type User } from '@mandalika/api'
-import { api, authStore } from '../api'
+import { api } from '../api'
+import { useAuth } from '../auth'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Field'
 import { Modal } from '../ui/Modal'
@@ -15,6 +16,7 @@ interface ChangePasswordModalProps {
 /** The signed-in user sets their own new password. Mount only while open (state resets per opening). */
 export function ChangePasswordModal({ user, onClose }: ChangePasswordModalProps) {
   const toast = useToast()
+  const { currentKey } = useAuth()
   const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -38,7 +40,7 @@ export function ChangePasswordModal({ user, onClose }: ChangePasswordModalProps)
     setBusy(true)
     setFailure(null)
     try {
-      await api.changeOwnPassword({ currentPassword: current, newPassword: password, refresh: authStore.refresh ?? '' })
+      await api.changeOwnPassword({ currentPassword: current, newPassword: password, refresh: currentKey() ?? '' })
       toast({ message: 'Kata sandi diganti. Sesi lain sudah diakhiri.', tone: 'ok' })
       onClose()
     } catch (e) {

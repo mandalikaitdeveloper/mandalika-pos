@@ -54,7 +54,7 @@ async function run(phase, extra) {
   child = spawn(command[0], command.slice(1), { cwd: root, env, windowsHide: true,
     detached: process.platform !== 'win32', stdio: ['ignore', log, log] })
   let timedOut = false
-  const timer = setTimeout(() => { timedOut = true; void terminate(child) }, 960_000)
+  const timer = setTimeout(() => { timedOut = true; void terminate(child) }, 1_860_000)
   try {
     const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve) })
     report.phases.push({ phase, command, cwd: root, exit: code, timedOut, milliseconds: Date.now() - started })

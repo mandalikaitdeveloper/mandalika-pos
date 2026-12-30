@@ -15,6 +15,7 @@ POS app builds (APK) and tablet updates (OTA), newest first.
 
 | Date | Kind | Environment | Version | APK build | Commit | SHA-256 | Type | Id |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-30 | OTA | staging | 2.35.0 | 14 | `8dc333bfe8998f154268b9ce102633a7f36c2ca3` | `3f7182f8653d4f99f3d6be006fe40f784eb463068d51ebde63f553e0110b137a` | test | 4e0650a8-4b8a-4701-86d9-79f2a13b10ec |
 | 2026-12-29 | OTA | staging | 2.34.1 (withdrawn the same day, a test of withdrawing) | 14 | `600810d3fb5ebaa0ece1472d269ddb5a01ab3d01` | `6a49134dc3e0eb9aeb1b2f6149d715d23b5f7663a0f127d1d7221a6d26d0165a` | test | 6d32f9cc-7553-41be-a4fb-87f8df899acd |
 | 2026-12-29 | OTA | staging | 2.34.0 | 14 | `600810d3fb5ebaa0ece1472d269ddb5a01ab3d01` | `05abe8024a941c4057a335288ac82900c92b19960b6f9245566ad7795a9de128` | test | 6925b5f1-fb2d-4d91-a980-ff9069decf58 |
 | 2026-12-29 | OTA | staging | 2.33.0 | 14 | `1d1896e9f581b92c5c38265dc097cf5d9ef27163` | `e33990cbfdf31e2826600a32b982739980c305c8ae009aada61eb653b0480c13` | test | 3c8dfe22-9549-4a65-835f-9dcd8da4be99 |

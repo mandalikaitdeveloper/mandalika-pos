@@ -8,6 +8,7 @@
 | 03 | 2026-12-30 | Tablet updates: the app names its outlet and asks while open; pilot first when releasing (5, 13.3, 13.6). | IT Dev |
 | 04 | 2026-12-30 | No CI skip markers, five release gates, Backoffice release steps (8, 12, 13). | IT Dev |
 | 05 | 2026-12-30 | Server before Backoffice for the list of cash entries without a shift (13.2). Tablet storage of sent refund payouts (7). | IT Dev |
+| 06 | 2026-12-30 | Backoffice session shared by all tabs, sign-out signal, waiting screen (6.5). | IT Dev |
 
 ## How to add a row
 

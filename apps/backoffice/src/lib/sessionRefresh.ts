@@ -17,12 +17,14 @@ export interface RefreshDeps {
  * takes effect without a re-login. Outcomes:
  * - "kept": the session continues with the refreshed user (new role, permissions, outlet);
  * - "signed-out": the refreshed role may no longer use the Backoffice (nothing is persisted);
- * - "ignored": the session was already ended (a refresh that lands after logout).
+ * - "ignored": the session was already ended (a refresh that lands after logout), or the result is for
+ *   another user than the one signed in here.
  */
 export function applyRefreshedSession(d: AuthData, deps: RefreshDeps): 'kept' | 'signed-out' | 'ignored' {
   const { store, persist, setUser, clear } = deps
   // A refresh that resolves after logout must not sign the user back in.
   if (store.refresh === null) return 'ignored'
+  if (d.user.id !== store.userId) return 'ignored'
   if (!ALLOWED_ROLES.has(d.user.role)) {
     clear()
     return 'signed-out'
