@@ -7236,12 +7236,16 @@ paths:
       parameters:
         - { name: kind, in: query, required: true, schema: { type: string, enum: [outlet, warehouse] } }
         - { name: id, in: query, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/WriteIdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/IngredientGoodsReceiptInput' }
-      responses: { '201': { description: created } }
+      responses:
+        '201': { description: created }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: "Idempotency-Key reused with a different request, or a conflicting state" }
   /api/v1/inventory/ingredient-adjust:
     post:
       operationId: adjustIngredientLocationStock

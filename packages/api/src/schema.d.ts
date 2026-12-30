@@ -13057,7 +13057,10 @@ export interface operations {
                 kind: "outlet" | "warehouse";
                 id: string;
             };
-            header?: never;
+            header?: {
+                /** @description Optional. One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. */
+                "Idempotency-Key"?: components["parameters"]["WriteIdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13069,6 +13072,14 @@ export interface operations {
         responses: {
             /** @description created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Idempotency-Key reused with a different request, or a conflicting state */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

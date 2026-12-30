@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -14,8 +16,8 @@ import (
 	mw "github.com/mandalika/pos-backend/internal/middleware"
 )
 
-// boKeyedWrites covers the optional Idempotency-Key on the three remaining backoffice
-// writes (plan §3.1): points adjust, cash-flow create and discount-code batch. Run from
+// boKeyedWrites covers the optional Idempotency-Key on the remaining backoffice writes:
+// points adjust, cash-flow create, discount-code batch and raw material receipt. Run from
 // TestOperationReceiptsPostgres. Each: the same key twice is one effect and a
 // byte-identical answer, the same key with another body is a 409 that writes nothing,
 // and no key behaves as before (a fresh effect each call, same status).
@@ -25,6 +27,7 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 	router.Post("/cash-flows", h.CreateCashFlow)
 	router.Post("/discount-codes/batch", h.CreateDiscountCodeBatch)
 	router.Post("/customers/{id}/points/adjust", h.AdjustPoints)
+	router.Post("/inventory/ingredient-goods-receipt", h.CreateIngredientLocationGoodsReceipt)
 	do := func(path, key, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
@@ -138,5 +141,117 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 		}
 		wantCode(do("/discount-codes/batch", "bo-dc-bad", strings.Replace(body, `"count":3`, `"count":0`, 1)), 400)
 		wantCode(do("/discount-codes/batch", "", strings.Replace(body, `"count":3`, `"count":0`, 1)), 400)
+	})
+
+	t.Run("ingredient-goods-receipt", func(t *testing.T) {
+		insert := func(sql string, args ...any) (id string) {
+			t.Helper()
+			if err := pool.QueryRow(ctx, sql, args...).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		warehouse := func(name string) string {
+			return insert(`INSERT INTO warehouses(name) VALUES($1) RETURNING id`, name)
+		}
+		wh1, wh2 := warehouse("BO gudang 1"), warehouse("BO gudang 2")
+		ing := insert(`INSERT INTO ingredients(name,unit) VALUES('BO bahan','ml') RETURNING id`)
+		at := func(kind, id string) string {
+			return "/inventory/ingredient-goods-receipt?kind=" + kind + "&id=" + id
+		}
+		body := `{"supplier":"BO pemasok","items":[{"ingredientId":"` + ing + `","qty":2,"unitCost":100}]}`
+		receipts := func() int {
+			return count(`SELECT count(*) FROM ingredient_goods_receipts WHERE supplier='BO pemasok'`)
+		}
+		items := func() int {
+			return count(`SELECT count(*) FROM ingredient_goods_receipt_items WHERE ingredient_id=$1`, ing)
+		}
+		inWarehouse := func() int {
+			return count(`SELECT COALESCE(sum(qty),0)::int FROM ingredient_warehouse_stock WHERE ingredient_id=$1`, ing)
+		}
+		inOutlet := func() int {
+			return count(`SELECT COALESCE(sum(qty),0)::int FROM ingredient_outlet_stock WHERE ingredient_id=$1`, ing)
+		}
+		state := func() [4]int { return [4]int{receipts(), items(), inWarehouse(), inOutlet()} }
+		wantState := func(want [4]int, why string) {
+			t.Helper()
+			if got := state(); got != want {
+				t.Fatalf("%s: receipts/items/warehouse/outlet = %v, want %v", why, got, want)
+			}
+		}
+
+		// The same key twice books one receipt, at a warehouse and at an outlet.
+		for _, c := range []struct {
+			kind, id, key string
+			want          [4]int
+		}{
+			{"warehouse", wh1, "bo-igr-w", [4]int{1, 1, 2, 0}},
+			{"outlet", outlet, "bo-igr-o", [4]int{2, 2, 2, 2}},
+		} {
+			first := do(at(c.kind, c.id), c.key, body)
+			wantCode(first, 201)
+			again := do(at(c.kind, c.id), c.key, body)
+			wantCode(again, 201)
+			if again.Body.String() != first.Body.String() || !strings.Contains(first.Body.String(), `"data":{"id":"`) {
+				t.Fatalf("%s replay: %s vs %s", c.kind, again.Body.String(), first.Body.String())
+			}
+			wantState(c.want, c.kind+" same key twice")
+		}
+
+		// The key belongs to one request: other quantity, other warehouse, other kind.
+		wantCode(do(at("warehouse", wh1), "bo-igr-w", strings.Replace(body, `"qty":2`, `"qty":3`, 1)), 409)
+		wantCode(do(at("warehouse", wh2), "bo-igr-w", body), 409)
+		wantCode(do(at("warehouse", wh1), "bo-igr-o", body), 409)
+		wantState([4]int{2, 2, 2, 2}, "conflicts")
+
+		var wg sync.WaitGroup
+		var parallel [2]*httptest.ResponseRecorder
+		for i := range parallel {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				r := httptest.NewRequest(http.MethodPost, at("warehouse", wh1), strings.NewReader(body))
+				r.Header.Set("Authorization", "Bearer "+token)
+				r.Header.Set("Idempotency-Key", "bo-igr-par")
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, r)
+				parallel[i] = w
+			}()
+		}
+		wg.Wait()
+		wantCode(parallel[0], 201)
+		wantCode(parallel[1], 201)
+		if parallel[0].Body.String() != parallel[1].Body.String() {
+			t.Fatalf("parallel: %s vs %s", parallel[0].Body.String(), parallel[1].Body.String())
+		}
+		wantState([4]int{3, 3, 4, 2}, "parallel sends")
+
+		// A refused entry leaves the key free for the corrected one.
+		wantCode(do(at("warehouse", wh1), "bo-igr-fix", strings.Replace(body, `"qty":2`, `"qty":0`, 1)), 400)
+		wantCode(do(at("warehouse", wh1), "bo-igr-fix", body), 201)
+		wantState([4]int{4, 4, 6, 2}, "corrected entry")
+
+		// An unknown raw material in the second line saves nothing, not even the key.
+		half := strings.Replace(body, `}]}`, `},{"ingredientId":"00000000-0000-4000-8a00-0000000000fd","qty":1,"unitCost":1}]}`, 1)
+		wantCode(do(at("warehouse", wh1), "bo-igr-half", half), 400)
+		wantState([4]int{4, 4, 6, 2}, "unknown raw material")
+		if n := count(`SELECT count(*) FROM operation_receipts WHERE idempotency_key='bo-igr-half'`); n != 0 {
+			t.Fatalf("failed receipt left %d key rows", n)
+		}
+
+		// No key: every call is a new receipt and the answer keeps its shape.
+		u1, u2 := do(at("warehouse", wh1), "", body), do(at("warehouse", wh1), "", body)
+		wantCode(u1, 201)
+		wantCode(u2, 201)
+		var one, two struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(u1.Body.Bytes(), &one) != nil || json.Unmarshal(u2.Body.Bytes(), &two) != nil ||
+			one.Data.ID == "" || one.Data.ID == two.Data.ID {
+			t.Fatalf("unkeyed: %s %s", u1.Body.String(), u2.Body.String())
+		}
+		wantState([4]int{6, 6, 10, 2}, "no key")
 	})
 }
