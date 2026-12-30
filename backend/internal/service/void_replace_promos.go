@@ -341,9 +341,11 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 	if err != nil {
 		return in, err
 	}
+	// A spin wheel is not named to the sale path: it discounts nothing, its prize line names it, and
+	// naming one that was switched off since would add a discount reason the replaced sale did not have.
 	var rewardPromos []string
 	for _, g := range grants {
-		if !broken[g.PromotionID] && !linked[g.PromotionID] {
+		if !broken[g.PromotionID] && !linked[g.PromotionID] && !spin[g.PromotionID] {
 			rewardPromos = append(rewardPromos, g.PromotionID)
 		}
 	}

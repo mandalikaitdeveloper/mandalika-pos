@@ -1158,6 +1158,18 @@ func TestSaleMarksPostgres(t *testing.T) {
 		}
 	})
 
+	// A spin wheel discounts nothing, so its prize line alone names it: a correction after the wheel
+	// was switched off adds no discount reason.
+	t.Run("correction_of_a_prize_of_a_wheel_switched_off", func(t *testing.T) {
+		promo := spin(t)
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+		id := soldInShift(t, synced, line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo))
+		if got := marks(id) + " " + grants(id); got != "-|gift_promo_inactive|50000.00 1/0.00" {
+			t.Fatalf("original = %s", got)
+		}
+		corrected(t, id)
+	})
+
 	// Nothing on a copied line says that it was a loyalty gift or a gift without a reason, so a
 	// correction carries those marks over.
 	t.Run("correction_keeps_the_marks_of_copied_lines", func(t *testing.T) {
