@@ -157,6 +157,21 @@ describe('a queue that empties after it was reported is reported at once', () =>
     expect(polls()).toHaveLength(1)
   })
 
+  it.each([
+    ['as none waiting', undefined, '&queueCount=0'],
+    ['as unknown', { [OUTBOX_KEY]: 'not json' }, '&queueCount=unknown'],
+  ])('once the empty queue is reported %s, a later send adds no poll', async (_name, seed, reported) => {
+    const { engine, base, polls, batches } = make({ seed })
+    await queue(engine)
+    await engine.checkVersion()
+    await engine.flushNow()
+    expect(polls()[1]).toBe(`${base}${reported}`)
+    await queue(engine)
+    await engine.flushNow()
+    expect(batches()).toHaveLength(2)
+    expect(polls()).toHaveLength(2)
+  })
+
   it('no extra poll while an item still waits', async () => {
     const { s, engine, polls } = make()
     s.batch = () => ({ status: 'error', retryable: true, error: 'coba lagi' })
