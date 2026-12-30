@@ -227,7 +227,10 @@ export function createSession(deps: SessionDeps) {
     store.refresh = d.refresh
     store.userId = d.user.id
     loginDate = today()
+    const before = read()
     write({ userId: d.user.id, refresh: d.refresh, loginDate })
+    // A stored session that this sign-in replaces (same user, or an earlier day) is ended on the server.
+    if (before && (before.userId === d.user.id || before.loginDate !== loginDate)) endOnServer(before.refresh)
     clearCaches()
     setUser(d.user)
   }

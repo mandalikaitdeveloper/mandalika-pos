@@ -402,6 +402,51 @@ function stored(loginDate = day) {
   return key
 }
 
+describe('signing in over a stored session', () => {
+  it('ends the earlier session of the same user, and the other tab goes on with the new key', async () => {
+    const a = tab()
+    await a.start()
+    const b = tab()
+    await b.start()
+    await a.login('u1')
+    const first = a.store.refresh!
+    await b.login('u1')
+    await settle()
+    expect(server.of(LOGOUT_PATH).map((c) => c.refresh)).toEqual([first])
+    await renew(a)
+    expect(a.seen.user?.id).toBe('u1')
+    expect(server.ended(a.store.refresh!)).toBe(false)
+  })
+
+  it('ends a session from an earlier day, whoever it belongs to', async () => {
+    const t = tab()
+    await t.start()
+    const key = stored('2026-03-09')
+    await t.login('u2')
+    await settle()
+    expect(server.of(LOGOUT_PATH).map((c) => c.refresh)).toEqual([key])
+  })
+
+  it("leaves today's session of another user alone", async () => {
+    const t = tab()
+    await t.start()
+    stored()
+    await t.login('u2')
+    await settle()
+    expect(server.of(LOGOUT_PATH)).toHaveLength(0)
+  })
+
+  it("leaves today's session in the old keys alone: it does not say whose it is", async () => {
+    const t = tab()
+    await t.start()
+    shared.setItem(OLD_REFRESH, server.signIn('u1'))
+    shared.setItem(OLD_DATE, day)
+    await t.login('u1')
+    await settle()
+    expect(server.of(LOGOUT_PATH)).toHaveLength(0)
+  })
+})
+
 describe('page load', () => {
   it.each<[string, Trouble]>([
     ['no network', 'network'], ['a timeout', 'timeout'], ['429', 429], ['500', 500], ['503', 503], ['403', 403], ['200 without data', 'no-data'],
