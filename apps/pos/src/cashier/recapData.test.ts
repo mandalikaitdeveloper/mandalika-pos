@@ -1,6 +1,6 @@
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createClient } from '@mandalika/api'
-import { freshCurrentRecap, loadCurrentRecap, loadHistoricalRecap, loadRecapHistory } from './recapData'
+import { cachedCurrentRecap, freshCurrentRecap, loadCurrentRecap, loadHistoricalRecap, loadRecapHistory } from './recapData'
 
 const storage = new Map<string, string>()
 let fail: string | null
@@ -97,4 +97,29 @@ it('freshCurrentRecap rejects when the real completeRecap path fell back to the 
   offline = false
   const fresh = await freshCurrentRecap(api)
   expect(fresh.shift?.id).toBe('current')
+})
+
+describe('cachedCurrentRecap: the stored copy of the current shift, without asking the server', () => {
+  const key = 'mandalika.cache.rekap:current'
+  const data = { shift: { id: 'current' }, orders: [], flows: [] }
+
+  it('returns a complete copy with the time it was taken', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+    const loaded = await loadCurrentRecap(client())
+    calls.length = 0
+    expect(cachedCurrentRecap()).toEqual({ data: loaded.data, savedAt: 1_800_000_000_000 })
+    expect(calls).toHaveLength(0)
+    vi.restoreAllMocks()
+  })
+
+  it('still returns a copy stored before the time was recorded', () => {
+    storage.set(key, JSON.stringify({ completePagination: 1, data }))
+    expect(cachedCurrentRecap()).toEqual({ data })
+  })
+
+  it('returns nothing for an unmarked copy or no copy', () => {
+    expect(cachedCurrentRecap()).toBeNull()
+    storage.set(key, JSON.stringify(data))
+    expect(cachedCurrentRecap()).toBeNull()
+  })
 })

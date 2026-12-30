@@ -24,13 +24,20 @@ export function recapFlows(api: Client, shiftId: string) {
 export async function completeRecap<T>(key: string, fetcher: () => Promise<T>) {
   try {
     const data = await fetcher()
-    cacheWrite(key, { completePagination: 1, data })
+    cacheWrite(key, { completePagination: 1, savedAt: Date.now(), data })
     return { data, stale: false }
   } catch (error) {
     const cached = cacheRead<{ completePagination?: number; data: T }>(key)
     if (cached?.completePagination === 1) return { data: cached.data, stale: true }
     throw error
   }
+}
+
+/** The stored copy of the current shift's recap, or null. `savedAt` is absent on copies from older versions. */
+export function cachedCurrentRecap(): { data: Awaited<ReturnType<typeof loadCurrentRecap>>['data']; savedAt?: number } | null {
+  const cached = cacheRead<{ completePagination?: number; savedAt?: number; data: Awaited<ReturnType<typeof loadCurrentRecap>>['data'] }>('rekap:current')
+  if (cached?.completePagination !== 1) return null
+  return { data: cached.data, ...(typeof cached.savedAt === 'number' ? { savedAt: cached.savedAt } : {}) }
 }
 
 export const loadCurrentRecap = (api: Client) => completeRecap('rekap:current', async () => {
