@@ -368,6 +368,9 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		return in, err
 	}
 	rows.Close()
+	if err = markPlainRp0Lines(ctx, tx, orderID, in.replacedGiftMarks, in.Items); err != nil {
+		return in, err
+	}
 	if in, err = applyRecoveredPromotions(ctx, tx, orderID, in, groups); err != nil {
 		return in, err
 	}
@@ -392,6 +395,38 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		return in, err
 	}
 	return in, nil
+}
+
+// markPlainRp0Lines flags the rebuilt Rp0 lines that name no promotion and that the replaced sale
+// shows no gift for. A Rp0 line is otherwise taken for a gift when the product has a price today,
+// which may have been Rp0 at the time of the sale. A gift shows as a gift mark of the sale, or as the
+// audit row of a loyalty reward, which stays on the sale of the chain that earned it.
+func markPlainRp0Lines(ctx context.Context, tx pgx.Tx, orderID, giftMarks string, items []OrderItem) error {
+	for _, mark := range strings.Split(giftMarks, ",") {
+		if mark == GiftMarkNoReason || mark == GiftMarkLoyalty || mark == GiftMarkCustomerGone {
+			return nil
+		}
+	}
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE chain AS (
+		  SELECT id, replaces_order_id FROM orders WHERE id=$1
+		  UNION ALL
+		  SELECT o.id, o.replaces_order_id FROM orders o JOIN chain c ON o.id = c.replaces_order_id)
+		SELECT jsonb_array_elements_text(a.reward_product_ids)
+		  FROM loyalty_condition_applications a JOIN chain c ON c.id = a.order_id
+		 WHERE a.reward_type = 'product_reward'`, orderID)
+	if err != nil {
+		return fmt.Errorf("load replaced loyalty gifts: %w", err)
+	}
+	rewarded, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("load replaced loyalty gifts: %w", err)
+	}
+	for i := range items {
+		it := &items[i]
+		it.plainAtRp0 = it.soldAsGift && it.storedPromo == "" && !rewardLineAllowed(rewarded, it.ProductID, it.VariantSize)
+	}
+	return nil
 }
 
 // sameCustomerKeeper reports whether the voided sale's customer (already a keeper id, "" = none) and

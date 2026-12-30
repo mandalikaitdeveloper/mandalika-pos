@@ -104,11 +104,14 @@ type OrderItem struct {
 	soldAsGift bool
 	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
 	storedPromo string
+	// plainAtRp0, on a rebuilt Rp0 line that names no promotion: the replaced sale shows no gift for
+	// it, so it was paid for at a list price of Rp0 (markPlainRp0Lines).
+	plainAtRp0 bool
 }
 
 // copiedGift reports whether a rebuilt line was a gift in the replaced sale, so that it is no paid
 // unit of any promotion. A line with a list price was a normal line, also at Rp0.
-func (it OrderItem) copiedGift() bool { return it.soldAsGift && it.listPrice == nil }
+func (it OrderItem) copiedGift() bool { return it.soldAsGift && it.listPrice == nil && !it.plainAtRp0 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).
 type setBundleInfo struct {

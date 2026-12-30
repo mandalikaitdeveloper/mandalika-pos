@@ -1101,6 +1101,29 @@ func TestSaleMarksPostgres(t *testing.T) {
 				}
 				corrected(t, id)
 			})
+			// A gift that a correction copies is no bought product for a loyalty rule either.
+			t.Run("correction earns no points for a copied gift "+route.name, func(t *testing.T) {
+				for _, c := range []struct{ name, condition string }{{"earned", cond}, {"without a reason", ""}} {
+					on()
+					fivefold := str(`INSERT INTO loyalty_conditions(name,type,trigger,reward_type,reward_value,applicable_product_ids)
+						VALUES('SM fivefold','always_on','product_purchase','multiply_points',5,jsonb_build_array($1::text)) RETURNING id::text`, gift)
+					p := sale(line(plain, size, 50000, 1), loyal(gift, 1, c.condition))
+					p["customerId"], p["shiftId"] = customer(), openShift("open")
+					route.sell(t, p)
+					points := func(id string) string { return str(`SELECT points_earned::text FROM orders WHERE id=$1`, id) }
+					id := orderID(p)
+					if got := points(id); got != "50" {
+						t.Fatalf("%s: points = %s", c.name, got)
+					}
+					for n := 1; n <= 2; n++ {
+						id = voidSale(t, id, "replace")
+						if got := points(id); got != "50" {
+							t.Errorf("%s: correction %d: points = %s", c.name, n, got)
+						}
+					}
+					exec(`UPDATE loyalty_conditions SET is_active=false WHERE id=$1`, fivefold)
+				}
+			})
 			t.Run("customer deleted "+route.name, func(t *testing.T) {
 				on()
 				gone := customer()
@@ -1202,6 +1225,20 @@ func TestSaleMarksPostgres(t *testing.T) {
 		if got := marks(id) + " " + grants(id); got != "list_price_differs|-|0.00 1/0.00" {
 			t.Fatalf("original = %s", got)
 		}
+		corrected(t, id)
+	})
+
+	// A line honestly sold at a list price of Rp0 is still a paid bottle after the price rose: it
+	// earns the gift again in every correction.
+	t.Run("correction_after_a_list_price_of_rp0_rose", func(t *testing.T) {
+		defer exec(`UPDATE product_variants SET price=50000 WHERE product_id=$1`, plain)
+		exec(`UPDATE product_variants SET price=0 WHERE product_id=$1`, plain)
+		promo := bxgy(t, 100)
+		id := soldInShift(t, synced, grouped("bxgy", promo, line(plain, size, 0, 1), giftLine(gift, size, 0, 1, promo))...)
+		if got := marks(id) + " " + grants(id); got != "-|-|0.00 1/0.00" {
+			t.Fatalf("original = %s", got)
+		}
+		exec(`UPDATE product_variants SET price=50000 WHERE product_id=$1`, plain)
 		corrected(t, id)
 	})
 
