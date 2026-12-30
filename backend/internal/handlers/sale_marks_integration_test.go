@@ -440,6 +440,17 @@ func TestSaleMarksPostgres(t *testing.T) {
 				l = line(plain, "9ml", 12345, 1)
 				original = sold(t, l)
 				check(t, "not in the list", way.replace(t, original, l), original, "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-")
+
+				// A marked item that left the price list since keeps its mark and gets the other one.
+				gone := newID()
+				exec(`INSERT INTO products(id,name) VALUES($1,'SM gone')`, gone)
+				exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+				      VALUES($1,$2,50000,0,$3,$3,'OTHER')`, gone, size, "sm-gone-"+way.name)
+				l = line(gone, size, 45000, 1)
+				original = sold(t, l)
+				exec(`DELETE FROM product_variants WHERE product_id=$1`, gone)
+				check(t, "marked, then not in the list", way.replace(t, original, l), original,
+					"list_price_differs,not_in_price_list|-|45000.00", "45000.00/1/45000.00/50000.00")
 			})
 		}
 		setPrice(50000)

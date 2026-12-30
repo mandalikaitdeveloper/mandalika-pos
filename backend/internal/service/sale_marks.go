@@ -71,13 +71,12 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		if err := rows.Scan(&n, &known, &taken, &takenList, &same, &list); err != nil {
 			return "", fmt.Errorf("compare list prices: %w", err)
 		}
-		switch {
-		case !known:
-			missing = true
-			continue
-		case taken:
+		if !known {
+			missing = true // in a replacement too; a list price it takes over stays with it
+		}
+		if taken {
 			list = takenList
-		case same:
+		} else if same {
 			continue
 		}
 		if list != nil {
