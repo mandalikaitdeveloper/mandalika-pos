@@ -21,7 +21,8 @@ interface MockCustomer {
   tags: []; segment: null; createdAt: string
 }
 interface Call { method: string; path: string; query: Record<string, string>; body?: unknown }
-interface State { customers: MockCustomer[]; calls: Call[]; failNextSave: boolean; failDelete: boolean }
+interface Adjust { key: string; body: string }
+interface State { customers: MockCustomer[]; calls: Call[]; failNextSave: boolean; failDelete: boolean; adjusts: Adjust[] }
 
 const makeCustomers = (): MockCustomer[] =>
   Array.from({ length: TOTAL }, (_, i) => ({
@@ -51,6 +52,12 @@ async function mockApi(page: ScenarioPage, state: State) {
       const slice = rows.slice((pageNo - 1) * limit, pageNo * limit)
       return json({ data: slice, meta: { total: slice.length === 0 && pageNo > 1 ? 0 : rows.length, page: pageNo, limit } })
     }
+    if (path.endsWith('/points/adjust') && method === 'POST') {
+      state.adjusts.push({ key: req.headers()['idempotency-key'] ?? '', body: req.postData() ?? '' })
+      // The first answer is lost on the way back; every later send succeeds.
+      if (state.adjusts.length === 1) return json({ error: 'layanan tidak tersedia' }, 503)
+      return json({ data: { balanceAfter: 60 } })
+    }
     const detail = path.match(/^\/customers\/(0{8}-0000-4000-8f6b-\d{12})$/)
     if (detail) {
       const customer = state.customers.find((c) => c.id === detail[1])
@@ -79,7 +86,7 @@ const putCalls = (state: State) => state.calls.filter((c) => c.method === 'PUT')
 
 export const customersListFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const state: State = { customers: makeCustomers(), calls: [], failNextSave: false, failDelete: true }
+  const state: State = { customers: makeCustomers(), calls: [], failNextSave: false, failDelete: true, adjusts: [] }
   await mockApi(page, state)
   await openBackoffice(page)
   await navItem(page, 'dashboard').waitFor()
@@ -200,5 +207,51 @@ export const customersListFlow = async (page: ScenarioPage) => {
   await question.waitFor({ state: 'detached' })
   await page.getByText('Pelanggan 4', { exact: true }).waitFor({ state: 'detached' })
   results.push({ step: 'delete-confirm-and-refusal' })
+
+  // (g) a points correction with an unknown answer keeps its form and key: Batal and a tab switch lose nothing, and
+  // saving again sends the same request; the next correction gets a new key
+  await deepLink(page, `#/pelanggan/daftar/${customerId(3)}`)
+  const pointsTab = page.getByRole('tab', { name: 'Poin' })
+  await pointsTab.click()
+  const adjust = page.getByRole('button', { name: 'Sesuaikan Poin' })
+  const amount = page.getByLabel('Jumlah penyesuaian poin')
+  const reason = page.getByLabel('Alasan penyesuaian poin')
+  const save = page.getByRole('button', { name: 'Simpan', exact: true })
+  const hint = page.getByRole('alert').filter({ hasText: 'tekan simpan lagi' })
+  const kept = async (after: string) => check((await amount.inputValue()) === '50' && (await reason.inputValue()) === 'koreksi' && (await hint.count()) === 1, `${after} keeps the form and its message`)
+  await adjust.click()
+  await amount.fill('50')
+  await reason.fill('koreksi')
+  await save.click()
+  await hint.waitFor()
+  check(await adjust.isDisabled(), 'an open form cannot be cleared by Sesuaikan Poin')
+  await page.getByRole('button', { name: 'Batal', exact: true }).click()
+  await amount.waitFor({ state: 'detached' })
+  const customerHash = await hashOf(page)
+  await page.evaluate(() => history.back())
+  await question.getByRole('button', { name: 'Lanjut edit' }).click()
+  await question.waitFor({ state: 'detached' })
+  check((await hashOf(page)) === customerHash, 'an unknown result asks before the page is left')
+  await adjust.click()
+  await kept('Batal')
+  await page.getByRole('tab', { name: 'Pembelian' }).click()
+  await amount.waitFor({ state: 'detached' })
+  await pointsTab.click()
+  await kept('a tab switch')
+  await save.click()
+  await amount.waitFor({ state: 'detached' })
+  const [lost, again] = state.adjusts
+  check(state.adjusts.length === 2 && lost.key !== '' && again.key === lost.key && again.body === lost.body, `the retry is the same request: ${JSON.stringify(state.adjusts)}`)
+  await adjust.click()
+  check((await amount.inputValue()) === '' && (await hint.count()) === 0, 'a saved correction leaves an empty form')
+  await amount.fill('50')
+  await reason.fill('koreksi')
+  await save.click()
+  await amount.waitFor({ state: 'detached' })
+  check(state.adjusts.length === 3 && state.adjusts[2].key !== '' && state.adjusts[2].key !== lost.key, `a new correction has its own key: ${JSON.stringify(state.adjusts)}`)
+  await deepLink(page, '#/pelanggan/daftar')
+  await page.getByText('Pelanggan 5', { exact: true }).waitFor()
+  check((await question.count()) === 0, 'after a saved correction the page is left without a question')
+  results.push({ step: 'points-retry-same-key' })
   return results
 }
