@@ -60,11 +60,13 @@ async function mockApi(page: ScenarioPage, state: State) {
     if (path === '/warehouses') return json({ data: [{ id: WAREHOUSE, name: 'MV Gudang', isActive: true }] })
     if (path === '/inventory/ingredient-goods-receipt' && method === 'POST') {
       state.receipts.push({ key: req.headers()['idempotency-key'] ?? '', body: req.postData() ?? '' })
-      // The first answer waits for the scenario and is then lost on the way back; every later send succeeds.
+      // The first answer waits for the scenario and is then lost on the way back, the second is refused before the key is
+      // looked at; every later send succeeds.
       if (state.receipts.length === 1) {
         await state.answer
         return json({ error: 'layanan tidak tersedia' }, 503)
       }
+      if (state.receipts.length === 2) return json({ error: 'rate limit exceeded' }, 429)
       return json({ data: { id: ingId(999) } }, 201)
     }
     const usage = path.match(/^\/ingredients\/(.+)\/usage$/)
@@ -154,8 +156,9 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
   await table.getByText('Minyak 002', { exact: true }).waitFor({ state: 'detached' })
   results.push({ step: 'delete-confirm-usage-and-refusal' })
 
-  // (e) a raw material receipt: nothing closes the dialog while it is being sent; after a lost answer the x and Batal
-  // ask, saving again sends the same request, and the next receipt gets a new key
+  // (e) a raw material receipt: nothing closes the dialog while it is being sent; after a lost answer the x, Batal and
+  // browser Back ask, also after a refusal that says nothing about the first send; saving again sends the same request,
+  // and the next receipt gets a new key, once however fast it is clicked
   await deepLink(page, '#/inventori/bahan/stok-masuk')
   const form = page.getByRole('dialog', { name: 'Stok Masuk Bahan' })
   const submit = form.getByRole('button', { name: 'Catat Stok Masuk' })
@@ -176,6 +179,8 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
   check((await dialog.count()) === 0 && (await form.count()) === 1, 'the backdrop and Escape do nothing while the receipt is sent')
   answer()
   await form.getByRole('alert').filter({ hasText: 'tekan simpan lagi' }).waitFor()
+  await submit.click()
+  await form.getByRole('alert').filter({ hasText: /rate limit exceeded.*tekan simpan lagi/ }).waitFor()
   for (const [how, button] of [['x', x], ['Batal', form.getByRole('button', { name: 'Batal' })]] as const) {
     await button.click()
     await dialog.getByText('Buang perubahan?').waitFor()
@@ -183,14 +188,20 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
     await dialog.waitFor({ state: 'detached' })
     check((await form.getByLabel('Qty', { exact: true }).inputValue()) === '5', `${how}: Lanjut Edit keeps the entry`)
   }
+  const formHash = await hashOf(page)
+  await page.evaluate(() => history.back())
+  await dialog.getByRole('button', { name: 'Lanjut edit' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  check((await hashOf(page)) === formHash && (await form.count()) === 1, 'browser Back asks before the entry is left')
   await submit.click()
   await form.waitFor({ state: 'detached' })
-  const [lost, again] = state.receipts
-  check(state.receipts.length === 2 && lost.key !== '' && again.key === lost.key && again.body === lost.body, `the retry is the same request: ${JSON.stringify(state.receipts)}`)
+  const [lost, ...retries] = state.receipts
+  check(retries.length === 2 && lost.key !== '' && retries.every((r) => r.key === lost.key && r.body === lost.body), `every retry is the same request: ${JSON.stringify(state.receipts)}`)
   await fill()
-  await submit.click()
+  // two clicks in one tick, before the button can turn itself off
+  await submit.evaluate((button: HTMLElement) => { button.click(); button.click() })
   await form.waitFor({ state: 'detached' })
-  check(state.receipts.length === 3 && state.receipts[2].key !== '' && state.receipts[2].key !== lost.key, `a new receipt has its own key: ${JSON.stringify(state.receipts)}`)
+  check(state.receipts.length === 4 && state.receipts[3].key !== '' && state.receipts[3].key !== lost.key, `one send for a new receipt, with its own key: ${JSON.stringify(state.receipts)}`)
   check((await dialog.count()) === 0, 'a saved receipt closes without a question')
   results.push({ step: 'goods-in-retry-same-key' })
   return results

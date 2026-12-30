@@ -22,7 +22,7 @@ interface MockCustomer {
 }
 interface Call { method: string; path: string; query: Record<string, string>; body?: unknown }
 interface Adjust { key: string; body: string }
-interface State { customers: MockCustomer[]; calls: Call[]; failNextSave: boolean; failDelete: boolean; adjusts: Adjust[] }
+interface State { customers: MockCustomer[]; calls: Call[]; failNextSave: boolean; failDelete: boolean; adjusts: Adjust[]; detail: Promise<void> }
 
 const makeCustomers = (): MockCustomer[] =>
   Array.from({ length: TOTAL }, (_, i) => ({
@@ -54,15 +54,19 @@ async function mockApi(page: ScenarioPage, state: State) {
     }
     if (path.endsWith('/points/adjust') && method === 'POST') {
       state.adjusts.push({ key: req.headers()['idempotency-key'] ?? '', body: req.postData() ?? '' })
-      // The first answer is lost on the way back; every later send succeeds.
+      // The first answer is lost on the way back, the second is refused before the key is looked at; every later send succeeds.
       if (state.adjusts.length === 1) return json({ error: 'layanan tidak tersedia' }, 503)
+      if (state.adjusts.length === 2) return json({ error: 'rate limit exceeded' }, 429)
       return json({ data: { balanceAfter: 60 } })
     }
     const detail = path.match(/^\/customers\/(0{8}-0000-4000-8f6b-\d{12})$/)
     if (detail) {
       const customer = state.customers.find((c) => c.id === detail[1])
       if (!customer) return json({ error: 'pelanggan tidak ditemukan' }, 404)
-      if (method === 'GET') return json({ data: customer })
+      if (method === 'GET') {
+        await state.detail
+        return json({ data: customer })
+      }
       state.calls.push({ method, path, query, body })
       if (method === 'PUT') {
         if (state.failNextSave) { state.failNextSave = false; return json({ error: 'telepon sudah dipakai' }, 409) }
@@ -86,7 +90,7 @@ const putCalls = (state: State) => state.calls.filter((c) => c.method === 'PUT')
 
 export const customersListFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const state: State = { customers: makeCustomers(), calls: [], failNextSave: false, failDelete: true, adjusts: [] }
+  const state: State = { customers: makeCustomers(), calls: [], failNextSave: false, failDelete: true, adjusts: [], detail: Promise.resolve() }
   await mockApi(page, state)
   await openBackoffice(page)
   await navItem(page, 'dashboard').waitFor()
@@ -208,8 +212,9 @@ export const customersListFlow = async (page: ScenarioPage) => {
   await page.getByText('Pelanggan 4', { exact: true }).waitFor({ state: 'detached' })
   results.push({ step: 'delete-confirm-and-refusal' })
 
-  // (g) a points correction with an unknown answer keeps its form and key: Batal and a tab switch lose nothing, and
-  // saving again sends the same request; the next correction gets a new key
+  // (g) a points correction with an unknown answer keeps its form and key: a refusal that says nothing about the first
+  // send, Batal and a tab switch lose nothing, and saving again sends the same request; the next correction gets a new
+  // key, and the page can be left while the lists are still reloading
   await deepLink(page, `#/pelanggan/daftar/${customerId(3)}`)
   const pointsTab = page.getByRole('tab', { name: 'Poin' })
   await pointsTab.click()
@@ -239,19 +244,39 @@ export const customersListFlow = async (page: ScenarioPage) => {
   await pointsTab.click()
   await kept('a tab switch')
   await save.click()
+  await page.getByRole('alert').filter({ hasText: 'rate limit exceeded' }).waitFor()
+  await kept('a refusal that does not settle the first send')
+  await page.getByRole('button', { name: 'Batal', exact: true }).click()
   await amount.waitFor({ state: 'detached' })
-  const [lost, again] = state.adjusts
-  check(state.adjusts.length === 2 && lost.key !== '' && again.key === lost.key && again.body === lost.body, `the retry is the same request: ${JSON.stringify(state.adjusts)}`)
+  await adjust.click()
+  await kept('Batal after that refusal')
+  await save.click()
+  await amount.waitFor({ state: 'detached' })
+  const [lost, ...retries] = state.adjusts
+  check(retries.length === 2 && lost.key !== '' && retries.every((r) => r.key === lost.key && r.body === lost.body), `every retry is the same request: ${JSON.stringify(state.adjusts)}`)
   await adjust.click()
   check((await amount.inputValue()) === '' && (await hint.count()) === 0, 'a saved correction leaves an empty form')
   await amount.fill('50')
   await reason.fill('koreksi')
+  let reload = () => {}
+  state.detail = new Promise<void>((resolve) => { reload = resolve })
   await save.click()
   await amount.waitFor({ state: 'detached' })
-  check(state.adjusts.length === 3 && state.adjusts[2].key !== '' && state.adjusts[2].key !== lost.key, `a new correction has its own key: ${JSON.stringify(state.adjusts)}`)
+  check(state.adjusts.length === 4 && state.adjusts[3].key !== '' && state.adjusts[3].key !== lost.key, `a new correction has its own key: ${JSON.stringify(state.adjusts)}`)
   await deepLink(page, '#/pelanggan/daftar')
   await page.getByText('Pelanggan 5', { exact: true }).waitFor()
-  check((await question.count()) === 0, 'after a saved correction the page is left without a question')
+  check((await question.count()) === 0, 'after a saved correction the page is left at once, without a question')
+  reload()
+  // a customer that is gone leaves nothing to keep: the open entry no longer holds the page
+  await deepLink(page, `#/pelanggan/daftar/${customerId(6)}`)
+  await pointsTab.click()
+  await adjust.click()
+  await amount.fill('50')
+  state.customers = state.customers.filter((c) => c.id !== customerId(6))
+  await page.getByText('Pelanggan tidak ditemukan').waitFor({ timeout: 30_000 })
+  await deepLink(page, '#/pelanggan/daftar')
+  await page.getByText('Pelanggan 5', { exact: true }).waitFor()
+  check((await question.count()) === 0, 'a customer that is gone asks nothing')
   results.push({ step: 'points-retry-same-key' })
   return results
 }
