@@ -19,6 +19,7 @@ import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import {
   OFFLINE_OPEN_MESSAGE,
   PENDING_CLOSE_MESSAGE,
+  SHIFT_GONE_MESSAGE,
   SHIFT_MOVED_MESSAGE,
   canOpenShift,
   isPendingOpen,
@@ -211,7 +212,7 @@ export function useShift(): ShiftState {
           if (r.data?.id !== currentShift.id) {
             // Another tablet closed the shift shown here: a closing for it would drop the counts without a word.
             await refreshShift()
-            setShiftError(SHIFT_MOVED_MESSAGE)
+            setShiftError(r.data ? SHIFT_MOVED_MESSAGE : SHIFT_GONE_MESSAGE)
             setIsClosingShift(false)
             return false
           }

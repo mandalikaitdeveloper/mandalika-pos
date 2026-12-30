@@ -31,6 +31,10 @@ describe('Rekapan closes the shift it shows', () => {
     expect(between(panel, 'if (!saved) return', 'const needsCount')).toContain('rekapGate.current.apply(rekapGate.current.issue(), true)')
   })
 
+  it('notes the waiting closings for every attempt of a refresh, not once', () => {
+    expect(between(panel, 'return startRefresh({', 'const ticket = rekapGate.current.issue()')).toContain('const waitingAtStart = waitingRef.current')
+  })
+
   it('reloads after reconnecting only once nothing waits to be sent', () => {
     expect(panel).toContain("const catchUp = view.source !== 'server' && !!queue?.online && queue.pending === 0 && !isLoading")
   })

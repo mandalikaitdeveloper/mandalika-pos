@@ -12,7 +12,8 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   const out: string[] = []
   const now = new Date().toISOString()
   const shift = { id: SHIFT, outletId: '00000000-0000-4000-8300-000000000090', cashierId: '00000000-0000-4000-8300-000000000091', cashierName: 'Synthetic Cashier', status: 'open', openedAt: now, startingCash: 1100000, totalSales: 0, totalOrders: 0, totalRefunds: 0, cashSales: 0, cardSales: 0, qrisSales: 0, transferSales: 0 }
-  const server: { open: boolean } = { open: true }
+  // The open shift the server reports: another tablet may close it or open the next one.
+  const server: { open: boolean; id: string } = { open: true, id: SHIFT }
   const order = { id: 'srv-1', orderNumber: 'SYN-ZZ0001', status: 'completed', paymentMethod: 'cash', total: 250000, subtotal: 250000, discountAmount: 0, taxAmount: 0, shiftId: SHIFT, createdAt: now, items: [{ productId: 'p', productName: 'Synthetic Scent', variantSize: 'M', quantity: 1, price: 250000, subtotal: 250000 }] }
   await setupPos(page, {
     extraRoute: async (route, path, method) => {
@@ -20,7 +21,7 @@ export const posRecapOffline = async (page: ScenarioPage) => {
       const rows = path.endsWith('/orders') ? [order] : path.endsWith('/cash-flows') ? [{ id: 'flow-1', type: 'in', amount: 75000, description: 'Modal tambahan', createdAt: now }] : null
       if (rows) { await route.fulfill({ json: { data: rows, meta: { total: rows.length, page: 1, limit: 200 } } }); return true }
       if (!path.endsWith('/shifts/current')) return false
-      await route.fulfill({ json: { data: server.open ? shift : null } })
+      await route.fulfill({ json: { data: server.open ? { ...shift, id: server.id } : null } })
       return true
     },
   })
@@ -46,6 +47,14 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   }
   const close = page.getByRole('button', { name: 'Tutup Shift', exact: true })
   const counts = page.getByLabel('Terhitung')
+  const buttonShots = async (name: string) => {
+    for (const viewport of POS_BOTH_SHOT_VIEWPORTS) {
+      await page.setViewportSize(SHOT_VIEWPORTS[viewport])
+      await close.scrollIntoViewIfNeeded()
+      await captureShot(page, `${name}-button`, [viewport])
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 })
+  }
   const sellQris = async () => {
     await page.getByRole('searchbox').fill('SYN-M')
     await page.getByRole('searchbox').press('Enter')
@@ -79,6 +88,7 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await page.getByText('Termasuk 1 kas masuk/keluar belum terkirim.').waitFor()
   assert((await text()).includes('Rp 350.000'), 'copy plus the unsent sale')
   await shots('recap-offline-copy')
+  await buttonShots('recap-offline-copy')
   await counts.nth(0).fill('250000')
   await counts.nth(1).fill('100000')
   assert((await text()).includes('Sesuai'), 'a right count has no difference')
@@ -98,6 +108,7 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   assert((await text()).includes('Rp 100.000') && !(await text()).includes('Rp 250.000'), 'only the tablet sale')
   assert((await page.getByText('Buka Shift Baru').count()) === 0, 'the shift of the header stays')
   await shots('recap-offline-tablet')
+  await buttonShots('recap-offline-tablet')
 
   // Blind count: numbers of items before the counts, money after.
   await page.addInitScript(() => { localStorage.setItem('pos_blindCount', '1') })
@@ -160,6 +171,57 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await page.getByTestId('close-void-block').filter({ hasText: 'belum tersinkron' }).waitFor()
   assert(await close.isDisabled(), 'no closing before the opening is sent')
   await shots('recap-opening-waiting')
+  await buttonShots('recap-opening-waiting')
   out.push('opening waiting')
   return out
+}
+
+/** The recap is open online with counts typed, and another tablet closes the shift, or closes it and opens the next. */
+export const posRecapTwoTablets = async (page: ScenarioPage) => {
+  const assert = (v: unknown, m: string) => { if (!v) throw Error(m) }
+  const NEXT = '00000000-0000-4000-8300-0000000000aa'
+  const server = { id: SHIFT as string | null }
+  const base = { outletId: '00000000-0000-4000-8300-000000000090', cashierId: '00000000-0000-4000-8300-000000000091', cashierName: 'Synthetic Cashier', status: 'open', openedAt: new Date().toISOString(), startingCash: 0, totalSales: 0, totalOrders: 0, totalRefunds: 0, cashSales: 0, cardSales: 0, qrisSales: 0, transferSales: 0 }
+  await setupPos(page, {
+    extraRoute: async (route, path, method) => {
+      if (method !== 'GET') return false
+      if (path.endsWith('/orders') || path.endsWith('/cash-flows')) { await route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 200 } } }); return true }
+      if (!path.endsWith('/shifts/current')) return false
+      await route.fulfill({ json: { data: server.id ? { ...base, id: server.id } : null } })
+      return true
+    },
+  })
+  const counts = page.getByLabel('Terhitung')
+  const closings = () => page.evaluate(() => JSON.parse(localStorage.getItem('mandalika.pos.outbox') || '[]').filter((i: { type: string }) => i.type === 'shift_close').length)
+  const openAndCount = async (cash: string) => {
+    await page.reload()
+    await page.getByRole('button', { name: /^Synthetic Scent/ }).first().waitFor()
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
+    await counts.nth(0).fill(cash)
+    await counts.nth(1).fill('0')
+    await page.getByLabel('Kas Akhir (Rp)').fill('70000')
+  }
+  const tutup = page.getByRole('button', { name: 'Tutup Shift', exact: true })
+
+  // Closed elsewhere, nothing new open.
+  await openAndCount('0')
+  server.id = null
+  await tutup.click()
+  await page.getByText('Buka Shift Baru', { exact: true }).waitFor()
+  await page.getByRole('alert').filter({ hasText: 'Shift ini sudah ditutup dari tempat lain.' }).last().waitFor()
+  assert((await closings()) === 0, 'no closing is queued for a shift that is closed already')
+
+  // Closed and the next one opened while the difference dialog is up.
+  server.id = SHIFT
+  await openAndCount('5000')
+  await tutup.click()
+  await page.getByRole('button', { name: 'Konfirmasi & Tutup Shift' }).waitFor()
+  server.id = NEXT
+  await page.getByRole('button', { name: 'Konfirmasi & Tutup Shift' }).click()
+  await page.getByText('Data shift baru saja berubah', { exact: false }).first().waitFor()
+  await page.getByLabel('Kas Akhir (Rp)').and(page.locator('[value=""]')).waitFor()
+  assert((await counts.nth(0).inputValue()) === '' && (await counts.nth(1).inputValue()) === '', 'the counts of the other shift are gone')
+  assert((await closings()) === 0, 'neither shift is closed with them')
+  return ['closed elsewhere', 'next shift opened elsewhere']
 }

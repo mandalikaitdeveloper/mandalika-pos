@@ -115,8 +115,9 @@ function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalSh
       if (!r.shiftId && r.state === 'queued') addTo(view.notCounted, r.quotedTotal ?? 0)
       continue
     }
-    // Already in the copy: by id, or by number when the answer to the sale was lost.
-    if ((r.serverOrderId && ids.has(r.serverOrderId)) || numbers.has(r.orderNumber)) continue
+    // Already in the copy: by server id; only a sale without one (its answer was lost) is matched by number, which can
+    // repeat between tablets.
+    if (r.serverOrderId ? ids.has(r.serverOrderId) : numbers.has(r.orderNumber)) continue
     if (r.state === 'synced' && !r.serverOrderId) { addTo(view.notCounted, r.quotedTotal ?? 0); continue }
     if (isReplacement(r)) {
       const replacedId = local.replacements.get(r.orderUuid)

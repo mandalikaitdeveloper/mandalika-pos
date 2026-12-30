@@ -338,16 +338,16 @@ function ShiftRecapPanelBody({
   const catchUp = view.source !== 'server' && !!queue?.online && queue.pending === 0 && !isLoading
   useEffect(() => {
     if (tab !== 'rekapan' || (appliedQueueSignature.current === queueSignature && !catchUp)) return
-    const waitingAtStart = waitingRef.current
     return startRefresh({
       fetch: async () => {
+        const waitingAtStart = waitingRef.current // per attempt: a retry may be asked after the closing was confirmed
         const ticket = rekapGate.current.issue()
         const data = await freshCurrentRecap(api) // the cached fallback counts as a failure here
         const outcome = rekapGate.current.resolveRefresh(ticket)
         if (outcome === 'retry') throw new Error('superseded by a load that was not fresh')
-        return { ticket, outcome, data }
+        return { ticket, outcome, data, waitingAtStart }
       },
-      apply: ({ ticket, outcome, data: { shift, flows, orders } }) => {
+      apply: ({ ticket, outcome, data: { shift, flows, orders }, waitingAtStart }) => {
         // Re-checked here: a newer load may have applied between the fetch resolving and this callback.
         if (outcome === 'apply' && rekapGate.current.resolveRefresh(ticket) === 'apply') {
           keep({ shift, flows, orders }, rekapGate.current.apply(ticket, false), waitingAtStart)
@@ -376,14 +376,15 @@ function ShiftRecapPanelBody({
     if ((loaded.shift?.id ?? null) !== (header?.id ?? null)) void onRefreshShift()
   }, [loaded, onRefreshShift])
 
-  // The header moved to another shift than the fresh answer holds: load that one.
+  // The header moved to another shift than the fresh answer holds, or to none: load that. Not while an opening or a
+  // closing of this tablet waits.
   const headerId = headerShift?.id ?? null
   const seenHeaderId = useRef(headerId)
   useEffect(() => {
     if (seenHeaderId.current === headerId) return
     seenHeaderId.current = headerId
     const l = loadedRef.current
-    if (headerId && l && !l.stale && l.shift?.id !== headerId) void loadRekap()
+    if (headerId !== '' && l && !l.stale && waitingRef.current.length === 0 && (l.shift?.id ?? null) !== headerId) void loadRekap()
   }, [headerId, loadRekap])
 
   // Counts typed for one shift never move to another.

@@ -74,6 +74,12 @@
       "source": "tests/browser/pos-recap-offline-scenarios.ts"
     },
     {
+      "id": "POS-RECAP-TWO-TABLETS",
+      "finding": "A26",
+      "description": "With the recap open and counts and Kas Akhir typed, another tablet closes the shift (the new-shift card appears, nothing is queued) or opens the next one under the difference dialog (nothing is queued, the next shift shows with empty counts)",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
       "id": "POS-AUTOPULL",
       "finding": "AUTOPULL",
       "description": "A version bump raises the chip and is pulled once by itself; with an item in the cart no pull happens; clearing the cart lets exactly one pull through",

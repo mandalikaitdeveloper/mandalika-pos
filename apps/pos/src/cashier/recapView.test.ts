@@ -131,6 +131,11 @@ describe('what is counted without a fresh answer', () => {
     expect(v.unsent.count).toBe(0)
   })
 
+  it('counts a sent sale whose number another sale of the copy also carries', () => {
+    const v = view(shift('A'), copy(shift('A'), [order('o1', 50000, { orderNumber: 'T-s1' })]), local({ receipts: [sale('s1', 30000, { state: 'synced', serverOrderId: 'o2' })] }))
+    expect(figures(v).total).toBe(80000)
+  })
+
   it('a sent sale without a server id is skipped if the copy has its number, else named', () => {
     const data = local({ receipts: [sale('a', 50000, { state: 'synced' }), sale('b', 20000, { state: 'synced' })] })
     const v = view(shift('A'), copy(shift('A'), [order('o1', 50000, { orderNumber: 'T-a' })]), data)
