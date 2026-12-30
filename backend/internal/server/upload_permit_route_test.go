@@ -1,8 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,15 +75,34 @@ func TestUploadPermitFollowsTheFolder(t *testing.T) {
 		t.Errorf("unknown folder = %d, want 400", code)
 	}
 
-	code, got := sign(token("manager", "manage_products"), `{}`)
-	if code != http.StatusOK || string(got.Data["folder"]) != `"mandalika-pos/products"` {
-		t.Errorf("no folder = %d %s, want 200 for the products folder", code, got.Data["folder"])
-	}
-	if _, ok := got.Data["fields"]; ok {
-		t.Errorf("answer without forwardsFields lists fields: %s", got.Data["fields"])
+	// The log tells which pages still ask for a permit without the fields.
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	const withoutFields = "upload permit without fields"
+
+	var code int
+	var got answer
+	for _, body := range []string{`{}`, `{"folder":""}`} {
+		logged.Reset()
+		code, got = sign(token("manager", "manage_products"), body)
+		if code != http.StatusOK || string(got.Data["folder"]) != `"mandalika-pos/products"` {
+			t.Errorf("%s = %d %s, want 200 for the products folder", body, code, got.Data["folder"])
+		}
+		if _, ok := got.Data["fields"]; ok {
+			t.Errorf("answer without forwardsFields lists fields: %s", got.Data["fields"])
+		}
+		if n := strings.Count(logged.String(), withoutFields); n != 1 || !strings.Contains(logged.String(), "folder=mandalika-pos/products") {
+			t.Errorf("%s logged %d lines, want one with the folder: %s", body, n, logged.String())
+		}
 	}
 
+	logged.Reset()
 	code, got = sign(admin, `{"folder":"mandalika-pos/settings","forwardsFields":true}`)
+	if strings.Contains(logged.String(), withoutFields) {
+		t.Errorf("permit with fields is logged as without: %s", logged.String())
+	}
 	var fields map[string]string
 	_ = json.Unmarshal(got.Data["fields"], &fields)
 	if code != http.StatusOK || len(fields) != 5 {
