@@ -26,6 +26,9 @@ the named test must emit RUN and PASS, the package must PASS, and no test may
 FAIL or SKIP. Infrastructure errors fail the gate. Readiness defaults to45s;
 commands, process trees and cleanup also have bounded deadlines.
 
+The workflow and `scripts/ci/runner-provision.sh` reserve the whole block 26439-26599, more than the fixtures use now,
+so that a new fixture port inside it needs no change to either file. `scripts/ci/test_workflows.py` checks this.
+
 Owned fixtures are stopped/removed in `finally` on success, failure or handled
 termination. Cleanup checks ownership and confirms absence plus a closed port.
 Uncertain cleanup fails the gate and stops subsequent fixtures. Container data

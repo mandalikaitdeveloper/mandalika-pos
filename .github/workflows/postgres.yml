@@ -46,9 +46,9 @@ jobs:
           # GitHub-hosted: sudo is passwordless. Self-hosted runners have no sudo; scripts/ci/runner-provision.sh
           # sets the same reservation at boot, so a refused sudo is fine there.
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-            sudo sysctl -w net.ipv4.ip_local_reserved_ports=26439-26483
+            sudo sysctl -w net.ipv4.ip_local_reserved_ports=26439-26599
           else
-            grep -q 26439-26483 /proc/sys/net/ipv4/ip_local_reserved_ports
+            grep -q 26439-26599 /proc/sys/net/ipv4/ip_local_reserved_ports
           fi
       - name: Backup and restore scripts on a throwaway PostgreSQL 18.3
         # The same pinned image as the fixtures below, without network. The tests make their own server inside it.
@@ -60,8 +60,8 @@ jobs:
               --user postgres --mount "type=bind,source=$PWD,target=/repo,readonly" --workdir /repo "$image" \
               timeout -k 15 600 bash "scripts/db-$script.test.sh"
           done
-      - name: Forty-five mandatory fresh PostgreSQL 18.3 fixtures (race enabled)
-        # Fixture ports 26439-26483 are host-global and the gate is CPU-heavy: one host-wide flock serialises it with the other
+      - name: Mandatory fresh PostgreSQL 18.3 fixtures (race enabled)
+        # Fixture ports 26439-26599 are host-global and the gate is CPU-heavy: one host-wide flock serialises it with the other
         # heavy gates across every runner process on the self-hosted VM (both repos). No contention on GitHub-hosted runners.
         # Under the lock, first remove fixture containers left by a hard-killed earlier run.
         run: flock /tmp/mandalika-ci-heavy.lock sh -c 'docker ps -aq --filter label=mandalika-ci | xargs -r docker rm -f; python3 scripts/ci/postgres_gate.py --output artifacts/postgres/result.json'
