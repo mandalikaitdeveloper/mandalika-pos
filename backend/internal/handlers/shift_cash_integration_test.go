@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -412,6 +413,42 @@ func TestShiftCashPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("a sale that arrives after its shift was opened and closed is late", func(t *testing.T) {
+		exec(`UPDATE shifts SET status='closed', closed_at=now() WHERE outlet_id=$1 AND status='open'`, outletA)
+		envelope := func() map[string]any {
+			return map[string]any{"v": 1, "outletId": outletA, "userId": cashier, "deviceId": device,
+				"capturedAt": time.Now().UTC().Format(time.RFC3339)}
+		}
+		opened := send(map[string]any{"type": "shift_open", "idempotencyKey": device + ":open-closed", "envelope": envelope(),
+			"payload": map[string]any{"startingCash": 0, "outletName": "SHC outlet A"}})
+		if opened.Status != "ok" {
+			t.Fatalf("opened=%+v", opened)
+		}
+		closeShift(opened.OrderID)
+		before := snapshot(opened.OrderID)
+		late := envelope()
+		late["shiftOpenKey"] = device + ":open-closed"
+		sold := send(map[string]any{"type": "order", "idempotencyKey": device + ":after-close", "envelope": late,
+			"payload": map[string]any{"orderUuid": newID(), "paymentMethod": "cash", "amountPaid": 100000,
+				"items": []map[string]any{{"productId": product, "productName": "SHC product", "variantSize": size,
+					"price": 100000, "quantity": 1, "subtotal": 100000}}}})
+		if sold.Status != "ok" {
+			t.Fatalf("sold=%+v", sold)
+		}
+		if got := str(`SELECT COALESCE(shift_id::text,'none') FROM orders WHERE id=$1`, sold.OrderID); got != opened.OrderID {
+			t.Fatalf("shift = %s, want %s", got, opened.OrderID)
+		}
+		if got := mark(sold.OrderID); got != "true" {
+			t.Fatalf("mark = %s, want true", got)
+		}
+		if got := snapshot(opened.OrderID); got != before {
+			t.Fatalf("recap changed: %s, was %s", got, before)
+		}
+		if got := voidSale(sold.OrderID); got != "false" || corrections(opened.OrderID) != "" {
+			t.Fatalf("counted=%s corrections=%q", got, corrections(opened.OrderID))
+		}
+	})
+
 	t.Run("an item without an envelope never enters another outlet's shift", func(t *testing.T) {
 		mine, theirs := openShift(outletA), openShift(outletB)
 		saleItem := func(key, shift string) map[string]any {
@@ -528,6 +565,26 @@ func TestShiftCashPostgres(t *testing.T) {
 			if w := direct("", entry(open, kind, 5, "shc-direct-ok")); w.Code != 201 {
 				t.Fatalf("%s: %d %s", kind, w.Code, w.Body.String())
 			}
+		}
+	})
+
+	t.Run("a direct entry names an open shift of its own outlet", func(t *testing.T) {
+		theirs := openShift(outletB)
+		for name, c := range map[string]struct {
+			shift string
+			want  error
+		}{
+			"another outlet's shift": {theirs, service.ErrShiftNotInOutlet},
+			"no shift":               {"", service.ErrCashFlowNoShift},
+		} {
+			_, err := svc.AddCashFlow(ctx, service.CashFlowInput{OutletID: outletA, ShiftID: c.shift, Type: "in", Amount: 5,
+				Description: "shc-direct-shift", CashierID: cashier, CashierName: "SHC cashier"})
+			if !errors.Is(err, c.want) {
+				t.Errorf("%s: %v, want %v", name, err, c.want)
+			}
+		}
+		if got := flows("shc-direct-shift"); got != "0" {
+			t.Fatalf("refused entries wrote %s rows", got)
 		}
 	})
 
