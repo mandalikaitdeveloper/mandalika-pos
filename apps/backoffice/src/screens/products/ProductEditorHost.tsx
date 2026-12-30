@@ -94,6 +94,7 @@ export function ProductEditorHost({ productId, categories, closeEditor, refetchL
         dirty={editor.dirty}
         busy={editor.busy}
         err={editor.err}
+        imageErr={editor.imageErr}
         errors={editor.shownErrors}
         onSave={() => void editor.save()}
         form={editor.form}

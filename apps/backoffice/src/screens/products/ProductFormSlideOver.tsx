@@ -26,6 +26,8 @@ interface ProductFormSlideOverProps {
   busy: boolean
   /** A refused save (server message). */
   err: string | null
+  /** A refused or failed photo. */
+  imageErr: string | null
   /** Field problems after a save attempt; empty until then. */
   errors: readonly ProductFormError[]
   onSave: () => void
@@ -55,7 +57,7 @@ interface ProductFormSlideOverProps {
 }
 
 export function ProductFormSlideOver({
-  catalogueLocked = false, onClose, editing, load, loadError, dirty, busy, err, errors, onSave,
+  catalogueLocked = false, onClose, editing, load, loadError, dirty, busy, err, imageErr, errors, onSave,
   form, setForm, categories, uploading, onImage, removeImage, makeMainImage,
   recipesEnabled, recipeVariantIds, onUpdVariant, onAddVariant, onRemoveVariant, setRecipeFor,
   ocfgLoading, ocfgOutlets, ocGet, ocSet, setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
@@ -98,7 +100,8 @@ export function ProductFormSlideOver({
         <div className="product-editor space-y-5">
           {catalogueLocked && <CatalogueLockedNote />}
           <Field label={`Foto produk (maks. ${MAX_IMAGES}, foto pertama menjadi foto utama)`}
-            hint={catalogueLocked ? undefined : 'JPG, PNG, atau WebP, maksimal 5 MB per foto.'}>
+            hint={catalogueLocked ? undefined : 'JPG, PNG, atau WebP, maksimal 5 MB per foto.'}
+            error={imageErr && <span role="alert">{imageErr}</span>}>
             <div className="flex flex-wrap gap-2">
               {form.images.map((url, i) => (
                 <div key={url} className="relative w-20 h-20 rounded-2xl overflow-hidden border border-paper-2 group">

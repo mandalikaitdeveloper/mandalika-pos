@@ -32,6 +32,10 @@ describe('Operasional', () => {
     expect(html).toContain('Belum disimpan')
   })
 
+  it('offers only the logo formats that can be uploaded', () => {
+    expect(render()).toMatch(/<input[^>]*accept="image\/png,image\/jpeg,image\/webp"[^>]*aria-label="Unggah logo"/)
+  })
+
   it('previews multiline document identity and treats entered markup as text', () => {
     const html = render({ documents: { brandName: 'A & B', addressLines: 'Surabaya\nJawa Timur', phone: '031', npwp: '123' } })
     expect(html).toContain('<strong>A &amp; B</strong>')
