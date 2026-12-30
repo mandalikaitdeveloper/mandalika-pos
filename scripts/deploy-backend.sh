@@ -12,7 +12,7 @@
 # revision is labelled commit-sha=<sha>, which promote-backend.sh re-verifies against CI.
 # Production deploys only commits on the deploy branch, main (origin's default branch).
 #
-# Gate (A34): refuses unless HEAD is a clean, pushed commit whose four CI gates passed.
+# Gate (A34): refuses unless HEAD is a clean, pushed commit whose required CI gates passed.
 # This script never shifts traffic; promote with scripts/promote-backend.sh <tag> after
 # smoking the tag URL.
 set -euo pipefail

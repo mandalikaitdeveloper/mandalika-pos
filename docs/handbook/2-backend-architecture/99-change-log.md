@@ -12,7 +12,8 @@
 | 05 | 2026-12-29 | The receipt number is a label and can repeat; the unique keys of an order (4.3, 6.4). | IT Dev |
 | 06 | 2026-12-29 | Own password route, emails in lower case, limit on password work (4.6, 5.1, 5.2, 5.3). | IT Dev |
 | 07 | 2026-12-30 | Tablet updates: admin-only publishing, server bucket, pilot and withdrawn stages, release list (4, 5, 7.6, 8, 9, 12.1, 12.5, 12.6, 13.4). | IT Dev |
-| 08 | 2026-12-30 | Sales saved after a close are marked; checks of cash entries; items without an envelope and the shift (4, 6, 12). | IT Dev |
+| 08 | 2026-12-30 | Five release gates, every change tested, release with a tested marker and publish commit, actions fixed to a commit (2, 7, 9, 10, 12.2). | IT Dev |
+| 09 | 2026-12-30 | Sales saved after a close are marked; checks of cash entries; items without an envelope and the shift (4, 6, 12). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a
@@ -35,7 +36,7 @@ row above. Chapter 13.8 lists the facts that still need an owner's confirmation;
 | `docs/runbooks/outlet-go-live.md` | Outlet go-live opening stock |
 | `docs/runbooks/brand-builds.md` | Brand selection at build time |
 | `docs/integration/2026-10-21-serah-terima-erp-pos.md` | ERP and POS contract |
-| `scripts/ci/README.md` | CI runners and the PostgreSQL gate (fixed 2026-12-21, PR #233; the fixture port lines are still stale, see 13.7) |
+| `scripts/ci/README.md` | CI runners and the PostgreSQL gate (fixed 2026-12-21, PR #233) |
 | `scripts/deploy-backend.sh`, `scripts/promote-backend.sh`, `scripts/ota-release.sh`, `scripts/lib/` | Release tooling |
 | `backend/api/openapi.yaml`, `backend/api/oapi-codegen.yaml` | API contract and generator configuration |
 | `docs/qa/2026-11-10-load-test-local.md`, `loadtest/README.md` | Load-test results and harness |

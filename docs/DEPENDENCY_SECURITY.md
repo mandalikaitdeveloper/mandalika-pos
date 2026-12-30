@@ -4,14 +4,35 @@ Policy: **DEPSEC-INITIAL-20260922**. Authority: AUTH-MANDALIKA-20260919-01,
 CG-A34D-HOSTED-PROOF-20260922-01-R1. A34/A38 remain open.
 
 The reusable `dependency-security.yml` runs on pushes to `main`, `staging` and
-`gate/**`, on pull requests except docs-only ones, on workflow calls, and weekly on
+`gate/**`, on every pull request, on workflow calls, and weekly on
 Monday 08:17 WIB on the default branch. GitHub pauses schedules in a public repository
 after 60 days without activity, and a failure mail goes to the person who last edited
 the schedule. The private mirror skips the weekly run while its `CI_RUNS_ON` variable is
 set. It checks out the caller SHA and receives no provider/signing secrets. A failed or
 unavailable scan fails the job. This gate does not deploy or dispatch Android.
-Android's existing four prerequisites remain unchanged until the dependency
-baseline is clean or exact reviewed exceptions exist, as required by the review.
+The release scripts (`scripts/lib/require-green-ci.sh`) and the Android build need this
+check, like the quality, backend, PostgreSQL and browser gates. They read push runs only.
+
+## When this check stops a release
+
+1. Upgrade the package if a fixed version exists.
+2. If not, and the release cannot wait: with the owner's written approval, add one entry to `security` in
+   `scripts/ci/dependency-exceptions.json`. Copy `id`, `ecosystem`, `package`, `scope` and `reachability` from
+   `blocking` in `policy-result.json` of the run (artifact `dependency-security-<sha>`), one entry for each
+   combination. Use the exact version as `version_range`. Also fill in `reason`, `compensating_control`, `owner`,
+   `reviewer`, `created`, `expires` (at most 14 days), `remediation` and `review_reference`. The file is public: keep
+   the text neutral. A licence blocker is not covered by this list: it needs a licence review in `licenses`.
+3. `created` and `expires` are UTC dates. Before 07:00 in Jakarta the UTC date is still yesterday. The `expires` day
+   itself no longer counts.
+4. The entry is a new commit and goes through a gate branch.
+5. Delete the entry in the same commit as the upgrade. An entry without a matching finding also fails the check.
+6. If an advisory service does not answer, start the failed run again. There is no exception for that.
+
+Moving traffic back to an earlier revision does not ask for this check
+(`docs/handbook/2-backend-architecture/12-rollback.md`).
+
+Review dates: 2027-03-26 (SheetJS), 2027-06-23 (rgbcolor licence). Renew a week earlier: the check turns red only on
+the day itself, and then every release stops.
 
 ## Contract
 

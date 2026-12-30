@@ -103,7 +103,7 @@ Never build a release APK on a laptop. The release APK is built by GitHub Action
 | Browser POS on Cloudflare Pages | None documented (the Android app is production; the browser POS is for dev and QA) | Project `mandalika-kasir-staging`, production branch `staging`, variables `VITE_API_URL`, `VITE_APP_ENV=staging`, `VITE_BACKOFFICE_URL` |
 | Tablets | App `com.mandalika.pos` | App `com.mandalika.pos.staging` |
 
-The Cloudflare build settings live in the Cloudflare dashboard and are not in the repository. A merge into `staging` builds both staging sites unless the head commit carries the marker `[CF-Pages-Skip]`. A push to `main` builds the production Backoffice the same way. Use `[CF-Pages-Skip] [skip ci]` on commits that must not deploy (docs-only commits, release markers).
+The Cloudflare build settings live in the Cloudflare dashboard and are not in the repository. A merge into `staging` builds both staging sites unless the head commit carries the marker `[CF-Pages-Skip]`. A push to `main` builds the production Backoffice the same way. Use `[CF-Pages-Skip]` on commits that must not deploy (docs-only commits, release markers).
 
 ## 8.6 Brand builds
 

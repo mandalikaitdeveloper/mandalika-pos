@@ -1,10 +1,9 @@
 # 10. CI gates and the private mirror
 
-In short: five push-triggered workflows guard the code, and four of them (`quality`, `backend`, `postgres`, `browser`)
-are the release gate: the deploy and OTA scripts refuse any commit that does not have a successful push run of each.
-Push runs happen only on `main`, `staging` and `gate/<name>` branches. Pull-request runs give early feedback but do
-not count for releases. A private mirror repository exists for CI history; the origin repo is public and uses
-GitHub-hosted runners.
+In short: five workflows (`quality`, `backend`, `postgres`, `browser`, `dependency-security`) are the release gate:
+the deploy and OTA scripts refuse any commit that does not have a successful push run of each. Push runs happen only on
+`main`, `staging` and `gate/<name>` branches. Pull-request runs cover every change, documents included, but do not count
+for releases. A private mirror repository exists for CI history; the origin repo is public and uses GitHub-hosted runners.
 
 ## 10.1 Workflows
 
@@ -12,10 +11,10 @@ All files are in `.github/workflows/`.
 
 | Workflow | Name in GitHub | Triggers | What it does |
 |---|---|---|---|
-| `quality.yml` | JS/TS Quality | Push on `main`, `staging`, `gate/**`; pull request (docs-only skipped); reusable call | Secret scan and its unit tests; Node 22 and pnpm 9.15.0; `corepack pnpm quality:ci` (vendor byte check, frozen install, dependency consumer tests, release-debug and app-env guard tests, app and package tests, type checks for apps, packages and tests, builds of POS and Backoffice, OpenAPI TypeScript drift check); then the DSN-label, staging copy guard, release-gate and Cloud Run helper shell tests and the runtime account check tests; the backup set-up and check tests with made-up answers, `ops/backup/context.test.sh` and `ops/backup/setup.test.sh` (a dry run of the set-up against a stand-in for `gcloud`) |
-| `backend.yml` | backend | Same; pull requests only when `backend/**` or the workflow changed | Go 1.26.12: `make gen-check` (OpenAPI drift), `go vet`, gofmt, `go build`, the codegen and contract gate, bounded x/mod consumer regressions, `go test ./... -race` |
+| `quality.yml` | JS/TS Quality | Push on `main`, `staging`, `gate/**`; pull request; reusable call | Secret scan and its unit tests; Node 22 and pnpm 9.15.0; `corepack pnpm quality:ci` (vendor byte check, frozen install, dependency consumer tests, release-debug and app-env guard tests, app and package tests, type checks for apps, packages and tests, builds of POS and Backoffice, OpenAPI TypeScript drift check); then the DSN-label, staging copy guard, release-gate and Cloud Run helper shell tests and the runtime account check tests; the backup set-up and check tests with made-up answers, `ops/backup/context.test.sh` and `ops/backup/setup.test.sh` (a dry run of the set-up against a stand-in for `gcloud`) |
+| `backend.yml` | backend | Same as quality | Go 1.26.12: `make gen-check` (OpenAPI drift), `go vet`, gofmt, `go build`, the codegen and contract gate, bounded x/mod consumer regressions, `go test ./... -race` |
 | `postgres.yml` | Mandatory PostgreSQL integration | Same as quality | Runner fail-closed unit tests, the backup and restore script tests in the same pinned PostgreSQL image (`scripts/db-backup.test.sh`, `scripts/db-restore.test.sh`, `scripts/db-after-restore.test.sh`), then 65 mandatory fixtures (ports 26439 to 26508) on fresh PostgreSQL 18.3 containers with `-race` through `scripts/ci/postgres_gate.py`; sanitised evidence uploaded |
-| `backup.yml` | Backup job | Same as quality; not one of the release gates of the server, but `ops/backup/setup.sh --apply` requires it | Builds the image of the backup job and runs `ops/backup/backup.test.sh` inside it, without network, with throwaway keys; no artifact |
+| `backup.yml` | Backup job | Same, but pull requests skip docs-only changes; not one of the release gates of the server, but `ops/backup/setup.sh --apply` requires it | Builds the image of the backup job and runs `ops/backup/backup.test.sh` inside it, without network, with throwaway keys; no artifact |
 | `browser.yml` | Mandatory Chromium browser gate | Same as quality | Vendor verification, frozen install, Chromium install, `typecheck:browser`, required synthetic Chromium scenarios (`browser:ci`) |
 | `dependency-security.yml` | dependency-security | Same as quality, plus weekly (Monday 08:17 WIB, default branch) | Pinned parsers and Go scanners, a policy check with dated exceptions, full baseline and PR delta, evidence upload |
 | `react-doctor.yml` | React Doctor | Pull requests only | Advisory scan for React issues; not blocking |
@@ -23,18 +22,17 @@ All files are in `.github/workflows/`.
 
 ### The release gate versus the other checks
 
-`scripts/lib/require-green-ci.sh` lists exactly four workflows: `quality.yml backend.yml postgres.yml browser.yml`. A
-release commit needs a successful, completed **push-event** run of each. `dependency-security.yml` is the fifth gate:
-required by team practice and by merge reviews, but not read by the release script.
+`scripts/lib/require-green-ci.sh` lists five workflows: `quality.yml backend.yml postgres.yml browser.yml
+dependency-security.yml`. A release commit needs a successful, completed **push-event** run of each, and the Android
+build waits for the same five. `backup.yml` is not one of them; `ops/backup/setup.sh` asks for it in addition. When the
+dependency check stops a release, see `docs/DEPENDENCY_SECURITY.md`, "When this check stops a release".
 
-Docs-only pull requests (only `*.md` files) skip the gates; push runs never skip. A commit with `[skip ci]` in its
-subject starts no push runs, so it cannot be released.
+A commit with `[skip ci]` or another skip marker in its message starts no runs, so it cannot be released.
 
 ## 10.2 Why pull-request runs do not count
 
 The release script reads push runs only. A PR run could be cancelled by a newer push and runs untrusted branch code.
-That is why merges are **gated**: push the merge commit to a `gate/<name>` branch, wait for the four gates (plus
-dependency-security) to be green on that exact commit, then fast-forward the target branch to it. HANDOFF entries
+That is why merges are **gated**: push the merge commit to a `gate/<name>` branch, wait for the five gates to be green on that exact commit, then fast-forward the target branch to it. HANDOFF entries
 call this a "gated merge". Merging several PRs is done as no-fast-forward merges in sequence on one gate branch,
 gated once, then one fast-forward push.
 
@@ -54,6 +52,7 @@ gated once, then one fast-forward push.
 | App-environment guard | A staging build cannot carry production addresses, and the reverse |
 | Dependency policy | Every accepted advisory is in `scripts/ci/dependency-exceptions.json` with an owner, reviewer and an expiry date; the policy fails on expired (or not yet valid) entries. Renew only after a new review |
 | Vendor byte check | Reviewed local copies under `vendor/` match their recorded hashes |
+| Workflow tests (`scripts/ci/test_workflows.py`, run by `postgres.yml`) | Every outside action is fixed to one commit, no workflow asks for a write right, the gates keep their names and run for every change, the Android build waits for them, and the fixture ports are inside the reserved block |
 
 ## 10.4 Running the heavy gates locally
 
@@ -95,6 +94,10 @@ gated once, then one fast-forward push.
 - Admin-only changes (settings, rulesets, secrets, collaborators, the Cloudflare GitHub app) are made signed in as the
   organization admin account. The Android signing keystore and its passwords belong in the environment `android-signing`;
   they are used only by `android-release.yml`.
+- Every outside action is written as a full commit with its version in a comment. A monthly pull request from Dependabot
+  (`.github/dependabot.yml`, into `staging`, active once the file is on `main`) brings new versions of the GitHub
+  Actions. In the same pull request set `version` in `react-doctor.yml` to a release at least 7 days old. When
+  `android-release.yml` changes, build a staging app before the change goes to `main`.
 
 ## 10.7 When a gate fails
 

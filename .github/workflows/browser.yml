@@ -1,13 +1,11 @@
 name: Mandatory Chromium browser gate
 
 on:
-  # Push only on the branches that matter: PR pushes are covered by pull_request (no double runs).
-  # require-green-ci.sh and the merge gates read PUSH runs, so main and gate/<name> keep them.
-  # Docs-only PRs skip (no branch protection exists to require these checks); push runs never skip.
+  # Push runs on main, staging and gate/<name>: the release scripts read PUSH runs.
+  # Pull requests run without path filters, so that every change reports a result, documents too.
   push:
     branches: [main, staging, 'gate/**']
   pull_request:
-    paths-ignore: ['**/*.md']
   workflow_call:
 
 permissions:
@@ -26,10 +24,10 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON(vars.CI_RUNS_ON_PR || '"ubuntu-latest"') || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 120  # includes time queued on the host-wide port lock
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Enable repository pnpm
@@ -52,7 +50,7 @@ jobs:
         run: flock /tmp/mandalika-ci-heavy.lock corepack pnpm browser:ci
       - name: Synthetic failure evidence
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-failure-${{ github.sha }}
           path: |
@@ -68,7 +66,7 @@ jobs:
 
       - name: Synthetic completion summary (including successful runs)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-summary-${{ github.sha }}
           path: |

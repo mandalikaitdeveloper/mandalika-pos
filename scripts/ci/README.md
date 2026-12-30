@@ -26,6 +26,9 @@ the named test must emit RUN and PASS, the package must PASS, and no test may
 FAIL or SKIP. Infrastructure errors fail the gate. Readiness defaults to45s;
 commands, process trees and cleanup also have bounded deadlines.
 
+The workflow and `scripts/ci/runner-provision.sh` reserve the whole block 26439-26599, more than the fixtures use now,
+so that a new fixture port inside it needs no change to either file. `scripts/ci/test_workflows.py` checks this.
+
 Owned fixtures are stopped/removed in `finally` on success, failure or handled
 termination. Cleanup checks ownership and confirms absence plus a closed port.
 Uncertain cleanup fails the gate and stops subsequent fixtures. Container data
@@ -56,8 +59,8 @@ for `gcloud` run in `quality.yml`; none of them reaches Google.
 
 `.github/workflows/postgres.yml` runs on push (only `main`, `staging` and `gate/**`), PR and reusable workflow calls.
 Android build/signing needs JS/TS quality, this database workflow, the existing
-backend gen/vet/fmt/build/race workflow, and the synthetic Chromium browser gate
-at the caller commit (see `tests/browser/README.md`). No signing secrets
+backend gen/vet/fmt/build/race workflow, the synthetic Chromium browser gate and
+the dependency-security check at the caller commit (see `tests/browser/README.md`). No signing secrets
 are forwarded to quality jobs. Hosted execution, branch protection and business
 concurrency scenarios remain separate qualifications: the six current fixtures
 exercise sequential transactions/replays, not A13/A42 overlapping operations.
@@ -137,8 +140,7 @@ project for the VM, harden the idle check against a job faking `Runner.Worker`.
 
 ## Dedupe rules
 
-`push` triggers only on `main` and `gate/**`; PR pushes run once via `pull_request`. PR runs cancel the superseded
-run of the same PR (`cancel-in-progress`); push and gate runs never cancel. Docs-only PRs (`**/*.md`) skip the gates; push runs
-never skip, so `require-green-ci.sh` (newest PUSH run per workflow for the sha) is unchanged: a release sha must have been pushed
-to `main` or a `gate/<name>` branch. Branch protection is unavailable on these private free-plan repos (API 403), so
-no check is "required" and skipping docs-only PRs cannot block a merge.
+`push` triggers only on `main`, `staging` and `gate/**`; PR pushes run once via `pull_request`. PR runs cancel the superseded
+run of the same PR (`cancel-in-progress`); push and gate runs never cancel. Pull requests run every gate without path
+filters, documents too. `require-green-ci.sh` reads the newest PUSH run per workflow for the sha, so a release sha must have
+been pushed to `main`, `staging` or a `gate/<name>` branch.

@@ -28,11 +28,13 @@ Operator guide: [`docs/runbooks/staging.md`](docs/runbooks/staging.md).
 
 ## Backend release (gated)
 
-1. Commit, then `git push` to `main`. CI must be green on that exact
-   commit: `quality.yml`, `backend.yml`, `postgres.yml`, `browser.yml`.
+1. The commit is on `origin/main` and CI is green on that exact commit:
+   `quality.yml`, `backend.yml`, `postgres.yml`, `browser.yml`,
+   `dependency-security.yml`. The order of a release is in
+   `docs/runbooks/staging.md`, "Production, backend first".
 2. `scripts/deploy-backend.sh <tag> [--env KEY=VALUE]`
    - Refuses unless the tree is clean, HEAD is on origin/main and all
-     four gates are green. Uploads a clean export of that commit.
+     five gates are green. Uploads a clean export of that commit.
    - Revision gets `commit-sha` and `deploy-tag` labels. **0% traffic.**
    - Prints the tag URL and the current 100% revision (your rollback target).
    - `MAX_INSTANCES` env, default **4**.

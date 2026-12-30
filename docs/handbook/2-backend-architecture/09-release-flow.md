@@ -1,7 +1,7 @@
 # 9. Release flow
 
 In short: server, database and POS changes go to staging first, then to production, backend first. Releases are done
-with scripts that refuse to run unless the commit is clean, pushed, on the right branch and green in all four CI
+with scripts that refuse to run unless the commit is clean, pushed, on the right branch and green in all five CI
 gates. A backend deploy creates a revision with 0 percent traffic; you smoke it, then promote it. Every push to
 `main`, every deploy and every database write needs the System Analyst's go-ahead.
 
@@ -10,7 +10,7 @@ gates. A backend deploy creates a revision with 0 percent traffic; you smoke it,
 | Change | Path |
 |---|---|
 | Server, database, POS web layer or native app | Feature PR into `staging`, test on staging, then production |
-| Backoffice-only fix, docs | May go straight to `main` with the SA's OK; afterwards merge `main` back into `staging` |
+| Backoffice-only fix, docs | May go to `main` without the staging test, with the SA's OK: a pull request, or a gate branch and then a fast-forward; afterwards merge `main` back into `staging` |
 | Migration | Always through staging (it runs at boot of the first revision that contains it) |
 | Anything touching sync, stock, outbox, generated types, auth, payments or client-IP trust | Needs a careful second review before merge, even for a one-line diff (project rule) |
 
@@ -21,23 +21,23 @@ a schema contract), soak the backend for 24 hours before the client that can use
 ```mermaid
 flowchart TD
     A["Feature branch"] --> B["Pull request into staging"]
-    B --> C["CI gates: quality, backend, postgres, browser"]
+    B --> C["CI gates: quality, backend, postgres, browser, dependency-security"]
     C --> D["Merge into staging, the push CI run on the merge commit must be green"]
     D --> E["deploy-backend.sh stg-tag --target staging: revision at 0 percent"]
     E --> F["Smoke the tag URL: readyz, livez, 401 without token, CORS"]
     F --> G["promote-backend.sh stg-tag --target staging"]
     G --> H["Staging Backoffice via Cloudflare Pages, staging OTA via make ota-release VERSION=x.y.z TARGET=staging, staging APK if native"]
     H --> I["QA tests on staging"]
-    I --> J["SA go-ahead: fast-forward main to the tested commit plus a marker commit"]
+    I --> J["SA go-ahead: test marker M and publish commit P on gate branches, then fast-forward main to M"]
     J --> K["deploy-backend.sh tag from the tested commit: revision at 0 percent"]
     K --> L["Smoke the tag URL, then promote-backend.sh tag"]
-    L --> M["Backoffice: a push to main, Cloudflare Pages builds"]
+    L --> M["Backoffice: fast-forward main to P, Cloudflare Pages builds"]
     M --> N["POS web layer: make ota-release VERSION=x.y.z"]
     N --> O["Native change only: android-release.yml builds the APK"]
 ```
 
-Figure 1: the release path for a server, database or POS change. A Backoffice-only fix or docs may go straight to
-`main` with the SA's OK, and `main` is then merged back into `staging`.
+Figure 1: the release path for a server, database or POS change. A Backoffice-only fix or docs may go to `main`
+without the staging test, with the SA's OK, and `main` is then merged back into `staging`.
 
 ## 9.2 The scripts
 
@@ -45,7 +45,7 @@ Figure 1: the release path for a server, database or POS change. A Backoffice-on
 |---|---|
 | `scripts/deploy-backend.sh <tag> [--target <production or staging>] [--env KEY=VALUE]` | Builds from a clean export of the tested commit, deploys a **0 percent** revision with a traffic tag, prints the tag URL and the rollback revision |
 | `scripts/promote-backend.sh <tag> [--target ...]` | Re-checks CI for the revision's commit and `/readyz`, then moves 100 percent traffic to the tag |
-| `scripts/lib/require-green-ci.sh` | The release gate: clean tracked tree, commit on origin, push-event runs green for `quality.yml`, `backend.yml`, `postgres.yml`, `browser.yml`. No bypass flag. |
+| `scripts/lib/require-green-ci.sh` | The release gate: clean tracked tree, commit on origin, push-event runs green for `quality.yml`, `backend.yml`, `postgres.yml`, `browser.yml`, `dependency-security.yml`. No bypass flag. |
 | `scripts/lib/cloudrun.sh` | Target selection (`production` or `staging`), `stg-` tag rule, staging service assertions |
 | `scripts/ota-release.sh` (`make ota-release`) | Builds, zips, uploads and registers a POS web-layer bundle |
 | `scripts/lib/ota-journal-guard.sh` | Refuses journal-adjacent changes since the APK build unless acknowledged |
@@ -70,9 +70,9 @@ Figure 1: the release path for a server, database or POS change. A Backoffice-on
 
 ## 9.3 Procedure: staging leg
 
-1. Open the feature PR into `staging`. Wait for the PR checks, get the review, merge. Do not put `[skip ci]` on a
-   merge commit you intend to deploy: the release gate needs push-event runs on that exact commit.
-2. In a clean checkout, put HEAD on the merge commit and wait for the four gates to finish green on that commit:
+1. Open the feature PR into `staging`. Wait for the PR checks, get the review, merge. Write no skip marker in the
+   merge text (9.4): the release gate needs push-event runs on that exact commit.
+2. In a clean checkout, put HEAD on the merge commit and wait for the five gates to finish green on that commit:
 
 ```bash
 git fetch origin
@@ -125,43 +125,64 @@ gh workflow run android-release.yml --ref staging -f app_env=staging -f api_url=
 
 ## 9.4 Procedure: production leg
 
-Needs the System Analyst's explicit go-ahead, once for the push and once per deploy.
+Needs the System Analyst's explicit go-ahead, once for the push and once per deploy. Every commit of a release is
+tested on a gate branch before `main` moves to it. Three commits are involved: T, the tested tip of `staging`, which
+contains `main`; M, a marker commit on T; and P, an empty publish commit on M.
 
-1. Pick the tested staging commit `<sha>`. Fast-forward `main` to it and add **one marker commit** whose subject starts
-   with `[CF-Pages-Skip] [skip ci]` (it carries the release note and the `HANDOFF.md` update). Push both together. The
-   marker commit starts no CI and no Cloudflare build, so `main`'s tip has no push runs.
-2. Because the tip has no CI runs, deploy from a detached checkout of the **tested commit**, which is an ancestor of
-   `origin/main` and has green runs:
+1. On top of T make M, whose subject starts with `[CF-Pages-Skip] release <date>` (it carries the release note and the
+   `HANDOFF.md` update), and push it to a gate branch:
+
+```bash
+git push origin HEAD:refs/heads/gate/release-<date>-server
+```
+
+2. On top of M make P and push it to a second gate branch:
+
+```bash
+git commit --allow-empty -m "release <date>: publish the Backoffice"
+git push origin HEAD:refs/heads/gate/release-<date>-backoffice
+```
+
+3. Wait until all gates are green on M and on P (`gh run list --commit <sha> --event push`).
+4. Fast-forward `main` to M: `git push origin <M>:refs/heads/main`. Cloudflare does not build.
+5. Deploy from a detached checkout of **T**, which is an ancestor of `origin/main` and keeps its green runs. M gets new
+   runs after the push to `main` and is not green until they finish.
 
 ```bash
 git fetch origin
-git checkout --detach <sha>
+git checkout --detach <T>
 scripts/deploy-backend.sh <tag>
 ```
 
    Production tags must not start with `stg-`. The script refuses unless HEAD is an ancestor of `origin/main` (origin's default branch).
-3. Smoke the tag URL as in 9.3 (`/readyz`, `/livez`, an authenticated route returns 401, production Backoffice origin
-   allowed, staging origin refused), plus the path you changed.
-4. Promote and smoke again:
+6. Smoke the tag URL as in 9.3 (`/readyz`, `/livez`, an authenticated route returns 401, production Backoffice origin
+   allowed, staging origin refused), plus the path you changed. Then promote and smoke again:
 
 ```bash
 scripts/promote-backend.sh <tag>
 ```
 
-5. Publish the Backoffice: push a commit to `main` that carries **neither** `[CF-Pages-Skip]` nor `[skip ci]` (Cloudflare
-   builds on that push). Check the live page loads as production, with no STAGING label. The Cloudflare build result is seen in the
-   dashboard; the repo does not report it.
-6. Production OTA if the POS web layer changed: `make ota-release VERSION=<x.y.z>` (add `OTA_RELEASE_TYPE=production`
-   for a production-grade bundle). It reaches the pilot outlet first; open it after the check and add the row to
-   `docs/RELEASES.md`. Release soak: see 9.1.
-7. Production APK only for native changes (9.6).
-8. Record the new revision, tag, commit and migration number in `HANDOFF.md`. After a straight-to-`main` change, merge
-   `main` back into `staging`.
+7. Publish the Backoffice: `git push origin <P>:refs/heads/main` (Cloudflare builds on that push). Nothing else goes to
+   `main` between M and P. Check the live page loads as production, with no STAGING label. The Cloudflare build result is
+   seen in the dashboard; the repo does not report it.
+8. Production OTA from T if the POS web layer changed: `make ota-release VERSION=<x.y.z>` (add
+   `OTA_RELEASE_TYPE=production` for a production-grade bundle). It reaches the pilot outlet first; open it after the
+   check and add the row to `docs/RELEASES.md`. Release soak: see 9.1.
+9. Production APK only for native changes (9.6).
+10. When the new runs on the tip of `main` are green, bring `staging` up to it
+    (`git push origin <tip>:refs/heads/staging`; if `staging` moved on, merge through a gate branch). Then delete the
+    gate branches.
+11. Record the new revision, tag, commit and migration number in `HANDOFF.md`.
+
+Never write `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks` line in a
+commit message, a merge text or a pull request title: the commit gets no
+result, the release scripts refuse it, and it must not go to `main` or `staging`. Open no pull request from a `gate/`
+branch.
 
 ### What the gate checks
 
 `require_green_ci` refuses when tracked files are dirty, HEAD is not on any origin branch, `gh` is missing, or any of the
-four workflows lacks a successful **push-event** run for the commit. Push runs exist only for commits pushed to `main`,
+five workflows lacks a successful **push-event** run for the commit. Push runs exist only for commits pushed to `main`,
 `staging` or a `gate/<name>` branch. `promote-backend.sh` repeats the CI check for the commit named in the revision's
 `commit-sha` label, verifies the `deploy-tag` label matches, and for staging also checks the commit is on `origin/staging`.
 For a staging target the deploy also asserts the service runs as the staging account, `APP_ENV=staging` and the
@@ -171,13 +192,13 @@ staging database secret.
 
 | Release type | Steps |
 |---|---|
-| Backend only | 9.3 or 9.4 steps 1 to 4 and 8 |
+| Backend only | 9.3, or 9.4 without steps 2, 7, 8 and 9 |
 | Backend with a migration | Same; the migration runs when the 0 percent revision boots. Check logs before promote. Additive only (chapter 4.6) |
-| Backoffice only | PR to `main` (SA OK), merge, Cloudflare builds on push, then merge `main` into `staging` |
+| Backoffice only | PR to `main` (SA OK), green checks, merge, Cloudflare builds on push, then merge `main` into `staging` |
 | POS web layer | Backend first, soak if risky, then OTA to staging, test on the staging APK, then OTA to production |
 | Native change | New APK with a higher `versionCode`; OTA cannot carry it |
 | ERP change (flags, key, mapping) | Config-only revision or label refresh (chapter 7.5); check the outbox counts after |
-| Docs | Straight to `main` with `[CF-Pages-Skip] [skip ci]` |
+| Docs | A pull request, or a gate branch and then a fast-forward; the subject of the merge starts with `[CF-Pages-Skip]` |
 
 ## 9.6 APK
 
@@ -201,9 +222,9 @@ gh workflow run android-release.yml --ref main -f api_url=<production server add
 
 ## 9.7 Common mistakes
 
-- Deploying from `main`'s marker tip (no CI runs, the gate refuses): deploy from the tested commit.
+- Deploying from the marker M right after it was pushed to `main` (new runs, not green yet): deploy from T.
 - Using a production tag name for staging or the reverse: the script refuses; do not edit the script.
 - Forgetting that a no-traffic revision already migrated the database.
 - Changing a `package.json` without regenerating `pnpm-lock.yaml`: Cloudflare fails, the backend stays green.
 - Releasing the client before the server it calls.
-- Leaving `[skip ci]` on a commit that you later want to deploy.
+- Writing a skip marker in a commit message: that commit can never be released.

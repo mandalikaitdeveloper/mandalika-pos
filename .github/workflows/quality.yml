@@ -1,14 +1,11 @@
 name: JS/TS Quality
 
-# No path filters on push (all changes run); pull_request skips docs-only (*.md) changes.
 on:
-  # Push only on the branches that matter: PR pushes are covered by pull_request (no double runs).
-  # require-green-ci.sh and the merge gates read PUSH runs, so main and gate/<name> keep them.
-  # Docs-only PRs skip (no branch protection exists to require these checks); push runs never skip.
+  # Push runs on main, staging and gate/<name>: the release scripts read PUSH runs.
+  # Pull requests run without path filters, so that every change reports a result, documents too.
   push:
     branches: [main, staging, 'gate/**']
   pull_request:
-    paths-ignore: ['**/*.md']
   workflow_call:
 
 permissions:
@@ -27,14 +24,14 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON(vars.CI_RUNS_ON_PR || '"ubuntu-latest"') || fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 120  # includes time queued on the host-wide heavy-gate lock
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
       - name: Secret scan (tracked files) and its unit tests
         run: |
           python3 scripts/ci/secret_scan.py
           python3 -m unittest discover -s scripts/ci -p test_secret_scan.py
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Enable repository pnpm

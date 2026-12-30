@@ -14,7 +14,7 @@
 # Each bundle targets exactly ONE APK build (native versionCode): /ota/check only
 # offers it to devices on that build (min-version guard, backend mig 0049).
 #
-# Gate: refuses unless HEAD is a clean, pushed commit whose four CI gates passed; the
+# Gate: refuses unless HEAD is a clean, pushed commit whose required CI gates passed; the
 # release is bound to that commit (commitSha). OTA_RELEASE_TYPE=test (default) |
 # production (production also runs scripts/ci/release_debug_gate_cli.mjs).
 #
@@ -75,7 +75,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 ROOT="$REPO_ROOT"
 cd "$ROOT"
 
-# --- Release gate (A34): clean, pushed commit with all four CI gates green ---
+# --- Release gate (A34): clean, pushed commit with all required CI gates green ---
 # shellcheck source=lib/require-green-ci.sh
 source "$REPO_ROOT/scripts/lib/require-green-ci.sh"
 require_green_ci || exit 1

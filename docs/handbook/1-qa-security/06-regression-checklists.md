@@ -16,11 +16,10 @@ goes straight to `main`, QA verifies on staging after `main` is merged back into
 - Backend goes first. The Backoffice and the POS wait for a backend that serves the API they need.
 - The release scripts (`scripts/deploy-backend.sh`, `scripts/promote-backend.sh`, `scripts/ota-release.sh`) call
   `scripts/lib/require-green-ci.sh`. It refuses unless the tree is clean, HEAD is pushed, and the latest push
-  runs of **four** workflows are green on that exact commit: `quality.yml`, `backend.yml`, `postgres.yml`,
-  `browser.yml`. There is no bypass flag.
-- A fifth gate, `dependency-security.yml`, runs on pushes to `main`, `staging` and `gate/**`, on pull requests,
-  when called and once a week on `main`, but is **not** part of that release check.
-  Past release notes say "five gates green". Check the dependency gate yourself before you sign off.
+  runs of **five** workflows are green on that exact commit: `quality.yml`, `backend.yml`, `postgres.yml`,
+  `browser.yml`, `dependency-security.yml`. There is no bypass flag.
+- Cloudflare publishes on a push and does not ask for CI results: before a push to `main` that publishes the
+  Backoffice, check that all five are green on the commit, the dependency check included.
 - The staging backend tag must start with `stg-`; production tags must not.
 - The deploy creates a revision with 0 percent traffic. The new revision already runs migrations on the shared
   database at start, so a no-traffic revision is not free of risk. Migrations are forward only.
@@ -62,7 +61,7 @@ For CORS, send an `Origin` header.
 
 ## 6.3 Backend release (no migration)
 
-Preconditions: the four gates green on the release commit; the previous revision name recorded as the
+Preconditions: the five gates green on the release commit; the previous revision name recorded as the
 rollback target; "env var names identical to the previous revision" confirmed by the SA.
 
 | # | Check | Expected | Done |
@@ -118,8 +117,8 @@ repo, so this table is the proposal that matches what past releases did (check t
 
 ## 6.6 POS OTA release (web layer)
 
-Gate: `make ota-release VERSION=x.y.z [TARGET=staging]` (clean, pushed, four green gates, commit on the target
-branch, a version the server accepts). One bundle targets one native versionCode. A new release reaches the pilot
+Gate: `make ota-release VERSION=x.y.z [TARGET=staging]` (clean, pushed, five green gates with dependency-security
+among them, commit on the target branch, a version the server accepts). One bundle targets one native versionCode. A new release reaches the pilot
 outlet only, until an admin opens it.
 
 | # | Check | Expected | Done |
@@ -145,7 +144,7 @@ outlet only, until an admin opens it.
 |---|---|---|---|
 | A1 | The release commit is pushed to origin (the workflow builds from origin) | yes | |
 | A2 | `versionCode` is higher than the previous build | yes | |
-| A3 | The four workflows were green for the build | yes | |
+| A3 | The five workflows were green for the build | yes | |
 | A4 | `release-manifest.json`: commit, app environment, application id, server address, checksum | match the intent | |
 | A5 | `release_type=production` only for a real release; `test` keeps debug settings | as intended | |
 | A6 | `apksigner verify --print-certs` shows the project certificate | yes | |

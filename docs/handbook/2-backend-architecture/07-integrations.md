@@ -181,7 +181,7 @@ The POS web bundle can be updated without a new APK, using the self-hosted Capgo
 - **Buckets.** `mandalika-pos-ota` and `mandalika-pos-ota-staging`; they never mix. The release script refuses a
   production release whose server address looks like staging, and a staging release whose address is not the staging
   service.
-- **Gates.** A clean pushed commit with the four CI gates green on it, on `origin/main` (production) or
+- **Gates.** A clean pushed commit with the required CI gates green on it, on `origin/main` (production) or
   `origin/staging`. `OTA_RELEASE_TYPE=production` also runs the release debug gate. A journal guard refuses
   journal-adjacent file changes since the target APK's build commit unless `OTA_JOURNAL_CHANGE_ACK=1`.
 - **Limits.** Each bundle targets one APK versionCode, so never reuse a versionCode across builds. Native changes need

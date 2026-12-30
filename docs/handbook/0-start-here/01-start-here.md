@@ -143,7 +143,7 @@ In short: the repo is public, so keep secrets and weakness detail out of it. Pro
 
 **Commits and branches.**
 
-- A docs-only commit that must not deploy starts its subject with `[CF-Pages-Skip] [skip ci]`. A push to `main` or `staging` rebuilds the Cloudflare sites unless the head commit's subject starts with a Cloudflare skip flag. `[skip ci]` at the start also stops Cloudflare, so to publish the Backoffice without running GitHub Actions use `[skip actions]` instead.
+- A docs-only commit that must not deploy starts its subject with `[CF-Pages-Skip]`. A push to `main` or `staging` rebuilds the Cloudflare sites unless the head commit's subject starts with a Cloudflare skip flag. Never write `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks` line in a commit message, a merge text or a pull request title: the commit gets no CI result and the release scripts refuse it.
 - Any `package.json` change must come with an updated `pnpm-lock.yaml`. Otherwise the Cloudflare deploy breaks silently.
 - Work on short branches, open a pull request, let CI pass. Merging to `main` needs the SA's go-ahead.
 - APK builds use the code on origin. Push before you trigger a build.

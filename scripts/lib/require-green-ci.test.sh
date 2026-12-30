@@ -86,12 +86,38 @@ expect "all green succeeds" 0
 # require_green_ci must run in the caller's shell for RELEASE_SHA to be exported.
 reset_stubs; require_green_ci >/dev/null 2>&1
 if [ "${RELEASE_SHA:-}" = "$SHA40" ]; then echo "PASS: RELEASE_SHA set on success"; else echo "FAIL: RELEASE_SHA not set"; FAILS=$((FAILS + 1)); fi
-case "$LAST_OUT" in *"CI green on 0123456 (main): quality, backend, postgres, browser"*) echo "PASS: success message";; *) echo "FAIL: success message: $LAST_OUT"; FAILS=$((FAILS + 1));; esac
+case "$LAST_OUT" in *"CI green on 0123456 (main): quality, backend, postgres, browser, dependency-security") echo "PASS: success message";; *) echo "FAIL: success message: $LAST_OUT"; FAILS=$((FAILS + 1));; esac
 
 reset_stubs; _rgc_tree_clean() { return 1; }; require_green_ci >/dev/null 2>&1
 [ -z "${RELEASE_SHA:-}" ] && echo "PASS: RELEASE_SHA unset on failure" || { echo "FAIL: RELEASE_SHA set on failure"; FAILS=$((FAILS + 1)); }
 
-# --- require_green_ci_for_sha: no tree/branch requirement, just the four gates ---
+# --- every required workflow, written out: one that leaves the list turns this red ---
+for gate in quality.yml backend.yml postgres.yml browser.yml dependency-security.yml; do
+  reset_stubs; _rgc_run_state() { [ "$1" = "$gate" ] && printf 'completed|failure|u\n' || printf 'completed|success|u\n'; }
+  expect "$gate failed is refused" 1
+  case "$LAST_OUT" in *"$gate on 0123456 is status=completed"*) echo "PASS: refusal names $gate";; *) echo "FAIL: refusal does not name $gate: $LAST_OUT"; FAILS=$((FAILS + 1));; esac
+  reset_stubs; _rgc_run_state() { [ "$1" = "$gate" ] && return 0 || printf 'completed|success|u\n'; }
+  expect "$gate without a run is refused" 1
+  case "$LAST_OUT" in *"no $gate push run"*) echo "PASS: missing run names $gate";; *) echo "FAIL: missing run does not name $gate: $LAST_OUT"; FAILS=$((FAILS + 1));; esac
+done
+
+# the package check can stop a release that changed nothing: its refusal says where to read what to do
+reset_stubs; _rgc_run_state() { [ "$1" = dependency-security.yml ] && printf 'completed|failure|u\n' || printf 'completed|success|u\n'; }
+expect "a red package check is refused" 1
+case "$LAST_OUT" in *'docs/DEPENDENCY_SECURITY.md, "When this check stops a release"'*) echo "PASS: package check refusal points to the document";; *) echo "FAIL: no pointer to the document: $LAST_OUT"; FAILS=$((FAILS + 1));; esac
+reset_stubs; _rgc_run_state() { [ "$1" = quality.yml ] && printf 'completed|failure|u\n' || printf 'completed|success|u\n'; }
+expect "a red quality gate is refused" 1
+case "$LAST_OUT" in *DEPENDENCY_SECURITY*) echo "FAIL: the pointer shows for another gate: $LAST_OUT"; FAILS=$((FAILS + 1));; *) echo "PASS: no pointer for another gate";; esac
+
+# a caller may add a workflow of its own (ops/backup/setup.sh does); the message names it too
+out=$(
+  reset_stubs
+  REQUIRED_CI_WORKFLOWS="$REQUIRED_CI_WORKFLOWS backup.yml"
+  require_green_ci 2>&1
+)
+case "$out" in *"quality, backend, postgres, browser, dependency-security, backup") echo "PASS: an added workflow is named";; *) echo "FAIL: added workflow message: $out"; FAILS=$((FAILS + 1));; esac
+
+# --- require_green_ci_for_sha: no tree/branch requirement, just the required gates ---
 expect_sha() {
   local name="$1" want="$2" sha="$3" rc
   require_green_ci_for_sha "$sha" >/dev/null 2>&1; rc=$?
@@ -108,6 +134,11 @@ reset_stubs; _rgc_run_state() { [ "$1" = quality.yml ] && printf "completed|fail
 expect_sha "for_sha fails when a gate failed" 1 "$SHA40"
 reset_stubs; _rgc_have_gh() { return 1; }
 expect_sha "for_sha fails without gh" 1 "$SHA40"
+reset_stubs; _rgc_run_state() { [ "$1" = dependency-security.yml ] && printf 'completed|failure|u\n' || printf 'completed|success|u\n'; }
+expect_sha "for_sha fails when only the package check failed" 1 "$SHA40"
+reset_stubs
+out=$(require_green_ci_for_sha "$SHA40" 2>&1)
+case "$out" in *"CI green on 0123456: quality, backend, postgres, browser, dependency-security") echo "PASS: for_sha success message";; *) echo "FAIL: for_sha success message: $out"; FAILS=$((FAILS + 1));; esac
 
 # --- deploy_branch: origin's default branch, only main ---
 # expect_branch <name> <expected branch, or empty when deploy_branch must refuse>

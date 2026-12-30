@@ -41,8 +41,8 @@ bucket).
 
 ## Release flow
 
-Staging first for server, database and POS changes. Backoffice-only fixes and docs go straight
-to `main` (then merge `main` back into `staging`).
+Staging first for server, database and POS changes. Backoffice-only fixes and docs may go to
+`main` without the staging test (then merge `main` back into `staging`).
 
 1. Open the feature PR into `staging` and merge it once CI is green.
 2. Backend: `scripts/deploy-backend.sh stg-<tag> --target staging`, then smoke `/readyz`, then
@@ -53,14 +53,30 @@ to `main` (then merge `main` back into `staging`).
 4. Staging APK: push first (the workflow builds from origin), then
    `gh workflow run android-release.yml --ref staging -f app_env=staging -f api_url=<staging address>`.
 
-Production, backend first:
+Production, backend first. Every commit of a release is tested before `main` moves to it.
 
-1. Fast-forward `main` to the tested staging commit, plus one `[CF-Pages-Skip] [skip ci]` commit,
-   pushed together.
-2. `scripts/deploy-backend.sh <tag>` (production tags must not start with `stg-`).
-3. Smoke `/readyz`, then `scripts/promote-backend.sh <tag>`.
-4. Push a commit that triggers the Cloudflare Pages build.
-5. Production OTA (`make ota-release`) if the POS changed.
+1. T is the tested tip of `staging` and contains `main`. On top of T make M, subject `[CF-Pages-Skip] release <date>`
+   (release note, `HANDOFF.md`), and push it: `git push origin HEAD:refs/heads/gate/release-<date>-server`.
+2. On top of M make P: `git commit --allow-empty -m "release <date>: publish the Backoffice"`, and push it to
+   `gate/release-<date>-backoffice`.
+3. Wait until all gates are green on M and P: `gh run list --commit <sha> --event push`.
+4. `git push origin <M>:refs/heads/main`. Cloudflare does not build.
+5. `git checkout --detach <T>`, then `scripts/deploy-backend.sh <tag>` (production tags must not start with `stg-`),
+   smoke `/readyz`, `scripts/promote-backend.sh <tag>`. Deploy from T: M gets new runs after the push and is not green
+   until they finish.
+6. `git push origin <P>:refs/heads/main`. Cloudflare publishes the Backoffice. Nothing else goes to `main` between M
+   and P.
+7. Production OTA (`make ota-release`) from T, if the POS changed.
+8. When the new runs on P are green: `git push origin <P>:refs/heads/staging`. If `staging` moved on, merge through a
+   gate branch. Then delete the gate branches.
+
+Documents and Backoffice-only changes: a pull request, or a gate branch and then a fast-forward. The subject of a
+documents-only merge starts with `[CF-Pages-Skip]`.
+
+Never write `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks` line in a
+commit message, a merge text or a pull request title: the commit gets no
+result, the release scripts refuse it, and it must not go to `main` or `staging`. Open no pull request from a `gate/`
+branch.
 
 Staging tags must start with `stg-`. A reused production tag could otherwise promote an old
 production revision.

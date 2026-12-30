@@ -75,6 +75,9 @@ The Sep 2026 Codex audit is kept as a **backlog, not a process**:
   short branches off it) from now on. Live backend and backoffice both run the merged code (see `HANDOFF.md`).
 - APK builds use the code on **origin**: push before triggering a build.
 - Commits that must not trigger a Cloudflare deploy start with `[CF-Pages-Skip]`.
+- Never write `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or a `skip-checks` line in a
+  commit message, a merge text or a pull request title: the commit gets no
+  CI result, the release scripts refuse it, and it must not go to `main` or `staging`.
 - Staging exists (branch `staging`, own Cloud Run service, database and OTA bucket): server, database and POS
   changes go to `staging` first, then production; see `RUNBOOK.md` and `docs/runbooks/staging.md`.
 - Deploys, APK builds, OTA releases and pushes to `main` need the owner's go-ahead
