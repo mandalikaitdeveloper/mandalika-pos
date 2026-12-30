@@ -3,7 +3,18 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { OrderFilters } from '../reports/orderQuery'
 
-const h = vi.hoisted(() => ({ filters: undefined as unknown, buttons: new Map<string, () => void>() }))
+const h = vi.hoisted(() => ({
+  filters: undefined as unknown, buttons: new Map<string, () => void>(),
+  selects: new Map<string, (e: { target: { value: string } }) => void>(),
+}))
+vi.mock('../../ui/Field', () => ({
+  Input: () => null,
+  ListSearch: () => null,
+  Select: (p: { id: string; onChange: (e: { target: { value: string } }) => void }) => {
+    h.selects.set(p.id, p.onChange)
+    return null
+  },
+}))
 vi.mock('../../auth', () => ({ useAuth: () => ({ user: { role: 'admin', permissions: [] } }) }))
 vi.mock('../../outlet', () => ({ useOutlet: () => ({ outletId: '' }) }))
 vi.mock('../../api', () => ({ api: {} }))
@@ -34,6 +45,17 @@ describe('the mark filter', () => {
   it('goes from the URL to the list and summary requests', () => {
     renderToStaticMarkup(<OrdersPanel outlets={[]} />)
     expect((h.filters as OrderFilters).mark).toBe('gift')
+  })
+
+  it('is set by its own field and named in the filter summary', () => {
+    const onChange = vi.fn()
+    const html = renderToStaticMarkup(
+      <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: 'gift', dateFrom: '', dateTo: '', semua: true }}
+        today="2026-12-31" payments={[]} onChange={onChange} />,
+    )
+    expect(html).toContain('Semua tanggal · Hadiah perlu dicek')
+    h.selects.get('orders-tanda')!({ target: { value: 'price' } })
+    expect(onChange).toHaveBeenCalledWith({ tanda: 'price' })
   })
 
   it('is cleared by "Atur ulang"', () => {
