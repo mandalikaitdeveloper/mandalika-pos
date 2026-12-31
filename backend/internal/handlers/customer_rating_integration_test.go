@@ -634,6 +634,10 @@ func TestCustomerRatingPostgres(t *testing.T) {
 	if w := do(http.MethodPost, voidedPath, "", url.Values{"stars": {"4"}}.Encode(), "192.0.2.10", nil); w.Code != 303 {
 		t.Errorf("rating a cancelled sale = %d", w.Code)
 	}
+	// The handler refuses before it reads the form: an empty one is not shown again with an error.
+	if w := do(http.MethodPost, voidedPath, "", "", "192.0.2.10", nil); w.Code != 303 {
+		t.Errorf("empty rating of a cancelled sale = %d", w.Code)
+	}
 	// A page opened before the void: the insert itself refuses.
 	var bd, linkID string
 	if err := pool.QueryRow(ctx, `SELECT o.business_date::text, l.id::text FROM orders o JOIN receipt_links l ON l.order_id = o.id WHERE o.id = $1`, voided).Scan(&bd, &linkID); err != nil {
