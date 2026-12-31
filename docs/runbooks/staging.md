@@ -22,7 +22,8 @@ Design history: `docs/plans/2026-12-20-staging-plan.md`.
 
 Service environment variables: `APP_ENV=staging`, `ENV=production` (the boot safety checks run only
 when `ENV=production`), `SENTRY_ENVIRONMENT=staging`, `PUBLIC_LINK_BASE_URL` set to the staging
-address above, `ERP_OUTLET_PUSH_ENABLED=false`, `OTA_BUCKET=mandalika-pos-ota-staging` (without it
+address above, `BROWSER_POS_ORIGINS=https://mandalika-kasir-staging.pages.dev` (the login history then names a sign-in
+from the browser POS "POS"), `ERP_OUTLET_PUSH_ENABLED=false`, `OTA_BUCKET=mandalika-pos-ota-staging` (without it
 the server refuses to publish a tablet update; a staging server refuses to start with production's
 bucket).
 
