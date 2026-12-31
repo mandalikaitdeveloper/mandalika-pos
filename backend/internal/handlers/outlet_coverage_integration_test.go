@@ -503,6 +503,153 @@ func TestOutletCoveragePostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("a save from a form that another admin has overtaken is refused", func(t *testing.T) {
+		const changed = "Akses pengguna ini baru saja diubah. Tutup formulir, lalu buka lagi untuk melihat akses terbaru."
+		// opened is what a form holds: the rights exactly as GET /users/{id} shows them.
+		opened := func(id string) map[string]any {
+			t.Helper()
+			w := httptest.NewRecorder()
+			api.ServeHTTP(w, httptest.NewRequest("GET", "/users/"+id, nil))
+			var out struct{ Data map[string]any }
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
+				t.Fatalf("GET user = %d %s", w.Code, w.Body.String())
+			}
+			base := map[string]any{}
+			for _, k := range []string{"role", "permissions", "outletId", "outletIds", "allOutlets"} {
+				base[k] = out.Data[k]
+			}
+			return base
+		}
+		put := func(id string, body map[string]any) (int, string) {
+			t.Helper()
+			code, errText, _ := send("PUT", "/users/"+id, body)
+			return code, errText
+		}
+		mustPut := func(label, id string, body map[string]any) {
+			t.Helper()
+			if code, errText := put(id, body); code != 200 {
+				t.Fatalf("%s = %d %q", label, code, errText)
+			}
+		}
+		state := func(id string) string {
+			t.Helper()
+			var s string
+			if err := pool.QueryRow(ctx, `SELECT concat_ws('|', display_name, role, outlet_id::text, all_outlets::text, perm_version::text,
+			  (SELECT string_agg(permission, ',' ORDER BY permission) FROM user_permissions WHERE user_id=u.id),
+			  (SELECT string_agg(outlet_id::text, ',' ORDER BY outlet_id) FROM user_outlets WHERE user_id=u.id))
+			  FROM users u WHERE id=$1`, id).Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		refused := func(label, id string, body map[string]any) {
+			t.Helper()
+			before := state(id)
+			code, errText := put(id, body)
+			wantErr(label, code, errText, 409, changed)
+			if after := state(id); after != before {
+				t.Fatalf("%s wrote something: %s -> %s", label, before, after)
+			}
+		}
+
+		m := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA, outB}, "permissions": []string{"view_reports", "process_refund"}})
+		base := opened(m.ID)
+		first := map[string]any{"permissions": []string{"view_reports"}, "basedOn": base}
+		mustPut("first save", m.ID, first)
+		// The second admin opened before that: the refund right must not come back, and the name is not written either.
+		refused("second save from the same base", m.ID, map[string]any{
+			"displayName": "Second", "permissions": []string{"view_reports", "process_refund", "view_dashboard"}, "basedOn": base})
+		// A resend of the first save, after its answer was lost: what it asks for is already there.
+		before := state(m.ID)
+		mustPut("resend of the first save", m.ID, first)
+		if after := state(m.ID); after != before {
+			t.Fatalf("the resend changed the account: %s -> %s", before, after)
+		}
+		// Without basedOn (an older page) the later save wins, as before.
+		mustPut("without basedOn", m.ID, map[string]any{"permissions": []string{"view_reports", "process_refund"}})
+
+		// Only the order of the lists and the case of the ids differ.
+		x := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA, outB, outC}, "permissions": []string{"view_reports", "process_refund"}})
+		turned := opened(x.ID)
+		turned["permissions"] = []string{"process_refund", "view_reports"}
+		turned["outletIds"] = []string{strings.ToUpper(outC), strings.ToUpper(outB), strings.ToUpper(outA)}
+		turned["outletId"] = strings.ToUpper(outA)
+		mustPut("order and case only", x.ID, map[string]any{"permissions": []string{}, "basedOn": turned})
+
+		// Accounts whose row has empty parts: an admin, an all-outlets manager, a manager without an outlet.
+		adm := create("admin", nil)
+		mustPut("admin base", adm.ID, map[string]any{"role": "manager", "outletId": outA, "outletIds": []string{outA}, "basedOn": opened(adm.ID)})
+		all := create("manager", map[string]any{"allOutlets": true})
+		mustPut("all-outlets base", all.ID, map[string]any{"permissions": []string{"view_reports"}, "basedOn": opened(all.ID)})
+		const bare = "00000000-0000-4000-8f20-0000000000c2"
+		exec(`INSERT INTO users(id,email,password_hash,display_name,role)
+		      VALUES($1,'ocv-bare@example.invalid','x','Bare','manager')`, bare)
+		mustPut("manager without an outlet", bare, map[string]any{"outletId": outB, "outletIds": []string{outB}, "basedOn": opened(bare)})
+
+		// Only the home outlet was moved by the other admin: the covered set is the same.
+		h2 := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA, outB}})
+		old := opened(h2.ID)
+		mustPut("move home", h2.ID, map[string]any{"outletId": outB, "outletIds": []string{outA, outB}})
+		refused("home moved", h2.ID, map[string]any{"permissions": []string{"view_reports"}, "basedOn": old})
+		a2 := create("admin", map[string]any{"outletId": outA})
+		oldAdmin := opened(a2.ID)
+		mustPut("move an admin's home", a2.ID, map[string]any{"outletId": outB})
+		refused("admin home moved", a2.ID, map[string]any{"outletId": outA, "basedOn": oldAdmin})
+
+		// A base with a part missing is not compared as if that part were empty.
+		partial := opened(a2.ID)
+		delete(partial, "permissions")
+		before = state(a2.ID)
+		if code, errText := put(a2.ID, map[string]any{"displayName": "Partial", "basedOn": partial}); code != 400 || errText != "basedOn is incomplete" {
+			t.Fatalf("incomplete basedOn = %d %q", code, errText)
+		}
+		if after := state(a2.ID); after != before {
+			t.Fatalf("incomplete basedOn wrote something: %s -> %s", before, after)
+		}
+	})
+
+	t.Run("basedOn is compared with what is there once the user row is locked", func(t *testing.T) {
+		// The other admin changes only the extra outlets and has not committed when this save starts.
+		m := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA, outB}})
+		adminTx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer adminTx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+		for _, q := range []string{`SELECT 1 FROM users WHERE id=$1 FOR NO KEY UPDATE`, `DELETE FROM user_outlets WHERE user_id=$1`} {
+			if _, err := adminTx.Exec(ctx, q, m.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		base := &auth.UserRights{Role: "manager", OutletID: outA, OutletIDs: []string{outA, outB}, Permissions: []string{}}
+		extras := []string{outA, outB, outC}
+		done := make(chan error, 1)
+		go func() { done <- store.UpdateUser(ctx, m.ID, nil, nil, nil, nil, nil, &extras, nil, base) }()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			var n int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			  WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the save never waited on the user-row lock")
+			}
+		}
+		if err := adminTx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; !errors.Is(err, auth.ErrRightsChanged) {
+			t.Fatalf("save = %v, want ErrRightsChanged", err)
+		}
+		var rows int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM user_outlets WHERE user_id=$1`, m.ID).Scan(&rows); err != nil || rows != 0 {
+			t.Fatalf("the refused save wrote extras: %d %v", rows, err)
+		}
+	})
+
 	// ---- sync, approvals and receive follow coverage (Task 5) ---------------------
 	const (
 		outD     = "00000000-0000-4000-8f20-000000000004"

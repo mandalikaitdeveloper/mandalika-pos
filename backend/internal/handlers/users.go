@@ -123,13 +123,18 @@ func (h *Handlers) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		ids := uuidStrings(*req.OutletIds)
 		outletIDs = &ids
 	}
+	basedOn, ok := rightsBase(req.BasedOn)
+	if !ok {
+		httpx.Err(w, http.StatusBadRequest, "basedOn is incomplete")
+		return
+	}
 	if err := h.Store.UpdateUser(r.Context(), id, name, role, outlet,
-		photo, req.Permissions, outletIDs, req.AllOutlets); err != nil {
+		photo, req.Permissions, outletIDs, req.AllOutlets, basedOn); err != nil {
 		if errors.Is(err, auth.ErrNotFound) {
 			httpx.Err(w, http.StatusNotFound, "not found")
 			return
 		}
-		if errors.Is(err, auth.ErrOpenShiftMove) {
+		if errors.Is(err, auth.ErrOpenShiftMove) || errors.Is(err, auth.ErrRightsChanged) {
 			httpx.Err(w, http.StatusConflict, safeDomainText(r, http.StatusConflict, err))
 			return
 		}
@@ -224,6 +229,23 @@ func writeUserErr(w http.ResponseWriter, r *http.Request, prefix string, err err
 		msg = prefix + msg
 	}
 	httpx.Err(w, status, msg)
+}
+
+// rightsBase turns the optional basedOn of an update into the store's form. ok is false when a part is missing, which
+// must not be compared as if that part were empty.
+func rightsBase(in *api.UserRightsBase) (*auth.UserRights, bool) {
+	if in == nil {
+		return nil, true
+	}
+	if in.Role == "" || in.Permissions == nil || in.OutletIds == nil || !in.OutletId.IsSpecified() {
+		return nil, false
+	}
+	home := ""
+	if v, err := in.OutletId.Get(); err == nil {
+		home = v.String()
+	}
+	return &auth.UserRights{Role: string(in.Role), OutletID: home, OutletIDs: uuidStrings(in.OutletIds),
+		AllOutlets: in.AllOutlets, Permissions: in.Permissions}, true
 }
 
 func uuidStrings(ids []openapi_types.UUID) []string {

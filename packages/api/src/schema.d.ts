@@ -4451,6 +4451,20 @@ export interface components {
             allOutlets?: boolean;
             photoURL?: string | null;
             permissions?: string[];
+            basedOn?: components["schemas"]["UserRightsBase"];
+        };
+        /** @description The rights a form was opened with, as User shows them. A save that differs from them and from what is there now answers 409 and writes nothing. */
+        UserRightsBase: {
+            /** @enum {string} */
+            role: "admin" | "manager" | "cashier";
+            permissions: string[];
+            outletIds: string[];
+            allOutlets: boolean;
+            /**
+             * Format: uuid
+             * @description The home outlet.
+             */
+            outletId: string | null;
         };
         Outlet: {
             /** Format: uuid */
@@ -9928,6 +9942,15 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            /** @description The rights were changed since basedOn, or an open shift blocks the move */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     deleteUser: {
