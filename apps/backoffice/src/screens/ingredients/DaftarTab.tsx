@@ -158,7 +158,12 @@ export default function DaftarTab() {
           label="Kategori"
           value={categoryFilter}
           onChange={handleCategoryChange}
-          options={[{ value: '', label: 'Semua kategori' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
+          options={[
+            { value: '', label: 'Semua kategori' },
+            ...categories.map((c) => ({ value: c.id, label: c.name })),
+            // The category in the address keeps its own option while the list does not hold it.
+            ...(categoryFilter && !categories.some((c) => c.id === categoryFilter) ? [{ value: categoryFilter, label: 'Kategori terpilih' }] : []),
+          ]}
         />
       </FilterBar>
 

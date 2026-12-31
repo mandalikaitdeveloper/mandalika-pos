@@ -118,7 +118,7 @@ export function VoidOrderForm({ order, methods, guard, onDone, onBack }: Props) 
         setPreviewErr(null)
       },
       (e: unknown) => {
-        if (!isStale()) setPreviewErr(errorText(e, 'Pratinjau pembatalan gagal dimuat.'))
+        if (!isStale()) setPreviewErr(errorText(e, 'Gagal memuat data.'))
       },
     )
   useEffect(() => {
@@ -185,7 +185,7 @@ export function VoidOrderForm({ order, methods, guard, onDone, onBack }: Props) 
     <div className="space-y-4">
       {previewErr && (
         <MessageStrip tone="error">
-          {previewErr}{' '}
+          Pratinjau pembatalan gagal dimuat. {previewErr}{' '}
           <Button variant="secondary" size="sm" onClick={() => void loadPreview()}>Coba lagi</Button>
         </MessageStrip>
       )}

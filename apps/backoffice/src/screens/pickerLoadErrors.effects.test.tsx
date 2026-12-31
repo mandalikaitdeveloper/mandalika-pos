@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 
 // No DOM here: state and effects run on a small stand-in for React's hooks.
 const h = vi.hoisted(() => {
-  const state = { calls: [] as string[], fail: true }
+  const state = { calls: [] as string[], fail: true, found: [] as unknown[] }
   const read = (name: string, data: unknown) => () => {
     state.calls.push(name)
     return state.fail ? Promise.reject(new Error('gangguan')) : Promise.resolve(data)
@@ -21,7 +21,7 @@ vi.mock('../api', () => ({
     listIngredientCategories: h.read('listIngredientCategories', []),
     getVariantRecipe: h.read('getVariantRecipe', null),
     listRecipeVersions: h.read('listRecipeVersions', []),
-    lookupCustomers: h.read('lookupCustomers', []),
+    lookupCustomers: (...args: unknown[]) => h.read('lookupCustomers', h.found)(...(args as [])),
   },
 }))
 vi.mock('../lib/loadAll', () => ({ loadAllIngredients: h.read('loadAllIngredients', []) }))
@@ -113,6 +113,11 @@ describe('a recipe that did not load', () => {
     expect(render()).toMatchObject({ loaded: true, loadFailed: false, err: null })
   })
 
+  it('names no cost and takes no note while it is still loading', () => {
+    const render = mount(() => RecipeSlideOver({ productId: 'p', variantId: 'v', variantLabel: 'x', onClose: () => {} }))
+    expect(((render() as El).props.footer as El).props.disabled).toBe(true)
+  })
+
   it('shows no lines, offers no save and tries again', async () => {
     const render = mount(() => RecipeSlideOver({ productId: 'p', variantId: 'v', variantLabel: 'x', onClose: () => {} }))
     render()
@@ -121,6 +126,7 @@ describe('a recipe that did not load', () => {
     expect(words(strips(tree))).toContain('Resep gagal dimuat. gangguan')
     expect(words(tree)).not.toContain('Belum ada bahan.')
     expect((tree.props.footer as El).props.disabled).toBe(true)
+    expect(words(tree.props.footer)).not.toContain('Estimasi biaya bahan')
     h.fail = false
     h.calls = []
     pressRetry(tree)
@@ -144,5 +150,24 @@ describe('the customer search of a discount code', () => {
     await settled(300)
     expect(h.calls).toEqual(['lookupCustomers', 'lookupCustomers'])
     expect(words(render())).toContain('Tidak ada pelanggan cocok.')
+  })
+
+  it('searches anew, without an old answer, for the same term after a pick was taken back', async () => {
+    h.fail = false
+    const form = {} as { customerId?: string }
+    const render = mount(() => CustomerPicker({ form: form as never, customerName: 'Rina', phoneOnly: false, onCustomerChange: (id) => { form.customerId = id } }))
+    h.found = [{ id: 'c1', name: 'Rina', phone: '08' }]
+    type(render(), 'Cari pelanggan', 'rina')
+    render()
+    await settled(300)
+    const row = all(render(), (el) => el.type === 'button' && words(el).includes('Rina'))[0]
+    ;(row.props.onClick as () => void)()
+    render()
+    const clear = all(render(), (el) => el.props['aria-label'] === 'Hapus pelanggan terpilih')[0]
+    ;(clear.props.onClick as () => void)()
+    h.found = []
+    type(render(), 'Cari pelanggan', 'rina')
+    expect(words(render())).toContain('Mencari pelanggan…')
+    expect(words(render())).not.toContain('Tidak ada pelanggan cocok.')
   })
 })

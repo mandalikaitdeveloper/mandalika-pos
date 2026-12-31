@@ -122,7 +122,7 @@ export function CustomerPicker({ form, customerName, phoneOnly, onCustomerChange
               <button
                 key={c.id}
                 type="button"
-                onClick={() => { onCustomerChange(c.id, c.name); setQuery(''); setSubmitted(''); setResults([]) }}
+                onClick={() => { onCustomerChange(c.id, c.name); setQuery(''); setSubmitted(''); setResults([]); setAnswered(null) }}
                 className="flex w-full items-center justify-between border-b border-paper-1 px-3 py-2 text-left text-sm last:border-0 hover:bg-paper-1"
               >
                 <span className="font-medium text-ink-900">{c.name}</span>

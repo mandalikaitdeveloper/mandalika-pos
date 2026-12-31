@@ -61,7 +61,7 @@ export function RecipeSlideOver({ productId, variantId, variantLabel, onClose, o
       width="md"
       dirty={r.dirty}
       footer={
-        r.loadFailed ? (
+        !r.loaded ? (
           <Button className="w-full" disabled title="Resep belum dimuat.">Simpan versi baru</Button>
         ) : !readOnly && (
           <div className="space-y-3">
