@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ApiError } from '@mandalika/api'
 import { countCreateTarget, countErrorMessage, freezeSummary, newestFirst, withCountScope } from './countScope'
 
 describe('withCountScope', () => {
@@ -54,6 +55,11 @@ describe('withCountScope', () => {
 })
 
 describe('countErrorMessage', () => {
+  it('reads the server text of a translated not found', () => {
+    const e = new ApiError(404, 'Data tidak ditemukan.')
+    e.serverMessage = 'not found'
+    expect(countErrorMessage(e, 'x')).toMatch(/^Opname tidak ditemukan/)
+  })
   it('rewrites a bare not found', () => {
     expect(countErrorMessage(new Error('not found'), 'x')).toMatch(/^Opname tidak ditemukan/)
   })

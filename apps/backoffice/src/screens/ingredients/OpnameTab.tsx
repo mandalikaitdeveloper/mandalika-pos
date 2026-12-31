@@ -21,6 +21,7 @@ import { OPNAME_STATUS } from '../../lib/labels/opname'
 import { labelOf } from '../../lib/labels/types'
 import { IconButton } from '../../ui/IconButton'
 import { EmptyState } from '../../ui/EmptyState'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { ListTitle } from '../../ui/ListTitle'
 import { Pagination } from '../../ui/Pagination'
 import { useConfirm } from '../../ui/ConfirmDialog'
@@ -364,9 +365,15 @@ export default function OpnameTab() {
       )}
 
       <div className="space-y-3">
-        {scq.loading ? (
+        {scq.error && (
+          <MessageStrip tone="error">
+            Daftar opname bahan gagal dimuat. {scq.error}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void scq.refetch()}>Coba lagi</Button>
+          </MessageStrip>
+        )}
+        {scq.loading && !scq.data ? (
           <TableSkeleton />
-        ) : stockCounts.length === 0 ? (
+        ) : stockCounts.length === 0 && scq.error ? null : stockCounts.length === 0 ? (
           <Card>
             <EmptyState icon={<ClipboardList />} title="Belum ada opname bahan" />
           </Card>
@@ -490,14 +497,16 @@ export default function OpnameTab() {
         )}
       </div>
 
-      <Pagination
-        page={page}
-        totalPages={scTotalPages}
-        total={scTotal}
-        onChange={setPage}
-        pageSize={pageSize}
-        onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
-      />
+      {scq.data && (
+        <Pagination
+          page={page}
+          totalPages={scTotalPages}
+          total={scTotal}
+          onChange={setPage}
+          pageSize={pageSize}
+          onPageSizeChange={(s) => { setPageSize(s); setPage(1) }}
+        />
+      )}
 
       {/* Create modal */}
       <Modal
@@ -535,6 +544,12 @@ export default function OpnameTab() {
               </option>
             ))}
           </Select>
+          {(ouq.error || wq.error) && (
+            <MessageStrip tone="error">
+              Daftar lokasi gagal dimuat. {ouq.error ?? wq.error}{' '}
+              <Button variant="secondary" size="sm" onClick={() => { void ouq.refetch(); void wq.refetch() }}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           <Input
             label="Tanggal Rencana"
             type="date"

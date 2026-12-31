@@ -1,6 +1,8 @@
 // D-4 blind count and D-5 denomination counter at Tutup Shift. Display rules only: nothing here changes what
 // is closed, stored or printed.
 
+import { DRAWER_ROW_ID } from './recapDrawer'
+
 /** Banknotes the denomination counter lists, largest first; coins are one free amount (D-5). */
 export const DENOMINATIONS = [100_000, 50_000, 20_000, 10_000, 5_000, 2_000, 1_000] as const
 
@@ -26,3 +28,12 @@ export function isCountRevealed(blind: boolean, fieldIds: readonly string[], cou
 
 /** Owner decision 2026-11-05: blind count at Tutup Shift is ON until a manager turns it off in Pengaturan. */
 export const BLIND_COUNT_DEFAULT = true
+
+/** Counted income is mandatory for the drawer, for every listed method that took money, and for every listed method
+ *  with blind count or without a fresh answer (a missing figure must not read as "no money in this method"). */
+export function needsCount(
+  row: { id: string; recorded: number },
+  { blind, fresh, liveByMethod }: { blind: boolean; fresh: boolean; liveByMethod?: Readonly<Record<string, number>> },
+): boolean {
+  return row.id === DRAWER_ROW_ID || blind || !fresh || row.recorded !== 0 || (liveByMethod?.[row.id] ?? 0) > 0
+}

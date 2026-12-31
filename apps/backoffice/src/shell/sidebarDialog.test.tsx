@@ -21,6 +21,12 @@ describe('Sidebar as the phone menu', () => {
     expect(html).not.toContain('role="dialog"')
     expect(html).not.toContain('aria-modal')
   })
+  it('shows a grey question mark for a count that is not known', () => {
+    const groups = [{ section: 'Menu', routes: [{ id: 'approvals', label: 'Persetujuan Stok', path: 'persetujuan', icon: () => null }] }]
+    const html = renderToStaticMarkup(<Sidebar groups={groups as never} activeId={null} badgeOf={() => ({ count: null, tone: 'neutral', label: 'Belum diketahui' })}
+      user={user} onLogout={async () => {}} onChangePassword={() => {}} compact={false} open={false} onClose={() => {}} />)
+    expect(html).toMatch(/<span aria-label="Belum diketahui" title="Belum diketahui"[^>]*bg-paper-1 text-ink-900[^>]*>\?<\/span>/)
+  })
   afterEach(() => vi.unstubAllGlobals())
   it('shows Ctrl K on Windows and Linux, not the Mac symbol', () => {
     vi.stubGlobal('navigator', { platform: 'Win32' })

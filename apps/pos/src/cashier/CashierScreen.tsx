@@ -93,6 +93,7 @@ import { bundleReceiptLine, collapseBundleLines, fromOrderItem } from './bundleR
 import { advanceSwapFlow, buildBundleLines, nextBundleGroup, offerLabel, pieceOut, swapCandidates, type BundleOffer, type SwapFlow, type SwapOption } from './setBundles'
 import { resolveConfirmGuard } from './confirmGuard'
 import { cashierBackLayer } from './backGuard'
+import { useOpeningWindow } from './openingWindow'
 import { customerAttachImpact, customerAttachMessage } from './customerAttachImpact'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Button } from '../components/ui/Button'
@@ -477,6 +478,8 @@ export default function CashierScreen() {
   const isCashId = cashPredicate(settings.paymentMethods)
   const methodLabel = (id: string): string => tenderLabel(id, settings.paymentMethods)
   const successPayment = lastPayment.current ?? { paymentMethod: state.paymentMethod, amountPaid: tender.amountPaid, change: tender.change }
+
+  const openingWindow = useOpeningWindow({ shift, pickerOpen: pendingFulfillment !== null, show: () => setShiftPrompt(true), showToast })
 
   // A shift must be open before anything can be sold. Returns false (and
   // pops the open-shift modal) when there is no active shift.
@@ -1452,6 +1455,7 @@ export default function CashierScreen() {
       })
       if (layer === 'ignore-busy') return true
       if (layer === 'close-confirm') { confirm?.onCancel?.(); setConfirm(null); return true }
+      if (openingWindow.backRef.current?.()) return true
       if (heldOpen) { setHeldOpen(false); return true }
       if (profileCustomer) { setProfileCustomer(null); return true }
       if (showCustomerSheet) { closeCustomerSheet(); return true }
@@ -1541,6 +1545,7 @@ export default function CashierScreen() {
           error={shift.shiftError}
           onRequestClose={() => openRecap(true)}
           promptOpen={shiftPrompt} onPromptConsumed={() => setShiftPrompt(false)}
+          onOpened={shift.takeOpenAsked} onOpenedElsewhere={openingWindow.onOpenedElsewhere} backRef={openingWindow.backRef}
         />
           <SyncStatus
             open={showConnection} onOpenChange={setShowConnection}

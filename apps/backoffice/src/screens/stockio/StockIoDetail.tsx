@@ -11,6 +11,7 @@ import { labelOf } from '../../lib/labels/types'
 import { newIdempotencyKey } from '../../lib/inventoryApproval'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { useConfirm } from '../../ui/ConfirmDialog'
 import { PageHeader } from '../../ui/PageHeader'
 import { StatusBadge } from '../../ui/StatusBadge'
@@ -118,7 +119,12 @@ export function StockIoDetail({ id, outletId, onBack, onEdit }: StockIoDetailPro
     return (
       <div className="space-y-5">
         <PageHeader title="Stok Masuk/Keluar" actions={<Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onBack}>Kembali ke Stok Masuk/Keluar</Button>} />
-        <Card className="p-8">{q.error ? <p className="text-sm text-danger">{q.error}</p> : <TableSkeleton />}</Card>
+        {q.error ? (
+          <MessageStrip tone="error">
+            Dokumen gagal dimuat. {q.error}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>Coba lagi</Button>
+          </MessageStrip>
+        ) : <Card className="p-8"><TableSkeleton /></Card>}
       </div>
     )
   }
@@ -189,6 +195,12 @@ export function StockIoDetail({ id, outletId, onBack, onEdit }: StockIoDetailPro
           </>
         }
       />
+      {q.error && (
+        <MessageStrip tone="error">
+          Data terbaru dokumen gagal dimuat. {q.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {err && <p className="text-sm text-danger">{err}</p>}
       {draftBackdated && <p className="text-sm font-bold text-warn-strong">{BACKDATED_HINT}</p>}
       <StockIoDetailBody doc={doc} />

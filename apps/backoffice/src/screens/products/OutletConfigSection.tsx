@@ -1,12 +1,17 @@
 import type { ProductVariant } from '@mandalika/api'
 import { variantLabel } from '@mandalika/types'
 import { ChevronDown, ChevronRight, Store } from 'lucide-react'
+import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { MoneyField } from './MoneyField'
 import type { OcRow, OcfgOutlet } from './types'
 
 interface OutletConfigSectionProps {
   variants: ProductVariant[]
   ocfgLoading: boolean
+  /** The prices and availability did not load. */
+  ocfgFailed?: boolean
+  onRetry?: () => void
   ocfgOutlets: OcfgOutlet[]
   ocGet: (oid: string, size: string) => OcRow
   ocSet: (oid: string, size: string, patch: Partial<OcRow>) => void
@@ -17,7 +22,7 @@ interface OutletConfigSectionProps {
 }
 
 export function OutletConfigSection({
-  variants, ocfgLoading, ocfgOutlets, ocGet, ocSet,
+  variants, ocfgLoading, ocfgFailed = false, onRetry, ocfgOutlets, ocGet, ocSet,
   setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
 }: OutletConfigSectionProps) {
   return (
@@ -25,6 +30,11 @@ export function OutletConfigSection({
       <h3>Harga dan ketersediaan per outlet</h3>
       {ocfgLoading ? (
         <p className="text-sm text-ink-700 py-3">Memuat data outlet…</p>
+      ) : ocfgFailed ? (
+        <MessageStrip tone="error" className="mt-2">
+          Harga per outlet gagal dimuat. Menyimpan produk tidak mengubahnya.{' '}
+          <Button variant="secondary" size="sm" onClick={onRetry}>Coba lagi</Button>
+        </MessageStrip>
       ) : ocfgOutlets.length === 0 ? (
         <p className="text-sm text-ink-700 py-3">Tidak ada outlet aktif.</p>
       ) : (

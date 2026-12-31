@@ -142,6 +142,42 @@ export interface RecapData {
   totalSales: number
   totalOrders: number
   generatedAt: Date
+  /** The whole drawer. With it `methods` holds only the methods outside the drawer, and the totals count both. */
+  drawer?: {
+    startingCash: number
+    /** Before refunds. */
+    cashSales: number
+    cashIn: number
+    cashOut: number
+    cashRefunds: number
+    expected: number
+    /** Null when the drawer was not counted. */
+    counted: number | null
+  }
+  /** How far the sales have moved since the shift was closed. */
+  changedAfterClose?: number
+}
+
+const signedMoney = (n: number): string => (n > 0 ? '+' : '') + money(n)
+
+/** Label and amount on one line; on two when both do not fit, so that the label stays whole. */
+function fitted(b: Buf, label: string, value: string): void {
+  if (label.length + value.length < COLS) b.line(pad(label, value))
+  else b.line(label).line(pad('', value))
+}
+
+function drawerBlock(b: Buf, d: NonNullable<RecapData['drawer']>): void {
+  b.raw(BOLD_ON).line('LACI KAS').raw(BOLD_OFF)
+  b.line(pad('Kas Awal', money(d.startingCash)))
+  b.line(pad('Penjualan Tunai', money(d.cashSales)))
+  b.line(pad('Kas Masuk', money(d.cashIn)))
+  b.line(pad('Kas Keluar', money(d.cashOut)))
+  b.line(pad('Refund Tunai', money(d.cashRefunds)))
+  b.line(pad('Seharusnya', money(d.expected)))
+  if (d.counted != null) {
+    b.line(pad('Dihitung', money(d.counted)))
+    b.line(pad('Selisih', signedMoney(d.counted - d.expected)))
+  }
 }
 
 /** Build the ESC/POS payload for a shift recap slip (one copy). */
@@ -163,11 +199,17 @@ export function buildRecap(data: RecapData, settings: ReceiptSettings): Uint8Arr
   b.line(pad('Kasir', data.cashierName))
   if (data.openedAt) b.line(pad('Buka', dt(data.openedAt)))
   if (data.closedAt) b.line(pad('Tutup', dt(data.closedAt)))
-  if (data.startingCash != null) b.line(pad('Kas Awal', money(data.startingCash)))
-  if (data.closingCash != null) b.line(pad('Kas Akhir', money(data.closingCash)))
+  if (!data.drawer) {
+    if (data.startingCash != null) b.line(pad('Kas Awal', money(data.startingCash)))
+    if (data.closingCash != null) b.line(pad('Kas Akhir', money(data.closingCash)))
+  }
   b.divider()
 
-  b.raw(BOLD_ON).line('PEMBAYARAN').raw(BOLD_OFF)
+  if (data.drawer) {
+    drawerBlock(b, data.drawer)
+    b.divider()
+  }
+  if (!data.drawer || data.methods.length > 0) b.raw(BOLD_ON).line(data.drawer ? 'NON-TUNAI' : 'PEMBAYARAN').raw(BOLD_OFF)
   for (const m of data.methods) {
     b.line(m.label.slice(0, COLS))
     b.line(pad('  Tercatat', money(m.recorded)))
@@ -177,7 +219,7 @@ export function buildRecap(data: RecapData, settings: ReceiptSettings): Uint8Arr
       if (diff !== 0) b.line(pad('  Selisih', (diff > 0 ? '+' : '') + money(diff)))
     }
   }
-  b.raw(BOLD_ON).line(pad('Total Tercatat', money(data.totalRecorded))).raw(BOLD_OFF)
+  b.raw(BOLD_ON).line(pad(data.drawer ? 'Total Seharusnya' : 'Total Tercatat', money(data.totalRecorded))).raw(BOLD_OFF)
   if (data.crossShiftRefunds) b.line(pad('Refund transaksi shift lain', '-' + money(data.crossShiftRefunds)))
   if (data.unsyncedRefunds) b.line(pad('Refund belum tersinkron', '-' + money(data.unsyncedRefunds)))
   if (data.unknownRefundDetailCount) {
@@ -195,7 +237,7 @@ export function buildRecap(data: RecapData, settings: ReceiptSettings): Uint8Arr
   }
   b.divider()
 
-  if (data.cashIn != null || data.cashOut != null) {
+  if (!data.drawer && (data.cashIn != null || data.cashOut != null)) {
     b.raw(BOLD_ON).line('UANG MASUK/KELUAR').raw(BOLD_OFF)
     b.line(pad('Uang Masuk', money(data.cashIn ?? 0)))
     b.line(pad('Uang Keluar', money(data.cashOut ?? 0)))
@@ -213,6 +255,7 @@ export function buildRecap(data: RecapData, settings: ReceiptSettings): Uint8Arr
   b.line(pad('Penjualan Bersih', money(data.net)))
   if (data.tax > 0) b.line(pad('Pajak', money(data.tax)))
   b.raw(BOLD_ON).line(pad('TOTAL', money(data.totalSales))).raw(BOLD_OFF)
+  if (data.changedAfterClose) fitted(b, 'Berubah setelah tutup', signedMoney(data.changedAfterClose))
   b.divider()
 
   b.raw(ALIGN_CENTER).line('Dicetak ' + dt(data.generatedAt))

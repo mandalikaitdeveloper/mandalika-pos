@@ -24,8 +24,9 @@
 | 17 | 2026-12-31 | A tablet update that failed to start is not tried again; the app file's updater contacts only our server (5.10, cases QA-OTA-06 and QA-APK-09, 10.2). | IT Dev |
 | 18 | 2026-12-31 | Stock counts: refunds, voids and deliveries stored after a count are marked like late sales (5.4, case QA-STK-06). | IT Dev |
 | 19 | 2026-12-31 | A deleted customer leaves the tablet (case QA-SYNC-12). | IT Dev |
-| 20 | 2026-12-31 | A birthday or anniversary gift is given once a year; 29 February counts on 1 March (cases QA-SALE-11 and QA-REF-10). | IT Dev |
-| 21 | 2026-12-31 | Loyalty points are confirmed by the server; a paid sale keeps its points and total; only the balance minus the points debt can be spent; a point is worth at least Rp1 (cases QA-SALE-11 and QA-REF-10). | IT Dev |
+| 20 | 2026-12-31 | Closing a shift counts the whole cash drawer on the tablet, the money rules of the drawer, and the automatic opening asks for the opening cash (5.1 and 5.3, cases QA-SALE-13 and 14b). | IT Dev |
+| 21 | 2026-12-31 | A birthday or anniversary gift is given once a year; 29 February counts on 1 March (cases QA-SALE-11 and QA-REF-10). | IT Dev |
+| 22 | 2026-12-31 | Loyalty points are confirmed by the server; a paid sale keeps its points and total; only the balance minus the points debt can be spent; a point is worth at least Rp1 (cases QA-SALE-11 and QA-REF-10). | IT Dev |
 
 ## Related documents
 

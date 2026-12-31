@@ -7,7 +7,7 @@ import { formatRupiah } from './pricing'
 import { DENOMINATIONS, denominationTotal } from './countRules'
 
 interface Props {
-  /** Fills Terhitung Tunai with the total; the parent closes the sheet. */
+  /** Fills the drawer count with the total; the parent closes the sheet. */
   onApply: (total: number) => void
   onClose: () => void
   /** Android Back closes this sheet before the recap behind it (returns true when it did). */
@@ -16,7 +16,7 @@ interface Props {
 
 const STEP_BUTTON = 'touch press inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-control bg-paper-1 text-lg font-semibold text-ink-900 active:bg-paper-2 disabled:opacity-40'
 
-/** D-5 denomination counter: notes × count plus coins, live total, "Pakai" writes it into Terhitung Tunai. Display aid only. */
+/** D-5 denomination counter: notes × count plus coins, live total, "Pakai" writes it into the drawer count. Display aid only. */
 export function DenominationSheet({ onApply, onClose, backRef }: Props) {
   const [counts, setCounts] = useState<Record<number, number>>({})
   const [coins, setCoins] = useState(0)
@@ -37,7 +37,7 @@ export function DenominationSheet({ onApply, onClose, backRef }: Props) {
       panelClassName="flex flex-col" testId="denomination-sheet"
     >
       <div className="flex flex-shrink-0 items-start justify-between gap-3 px-5 py-2">
-        <p className="text-sm text-ink-500">Alat bantu hitung uang fisik di laci. Ketuk "Pakai Hasil Hitung" untuk mengisi kolom Terhitung Tunai.</p>
+        <p className="text-sm text-ink-500">Alat bantu hitung uang fisik di laci. Ketuk "Pakai Hasil Hitung" untuk mengisi Uang di laci.</p>
         <Button variant="ghost" disabled={!hasInput} onClick={() => { setCounts({}); setCoins(0) }} className="min-h-11 flex-shrink-0 px-3">Reset</Button>
       </div>
       <div className="flex-1 overflow-y-auto px-5">

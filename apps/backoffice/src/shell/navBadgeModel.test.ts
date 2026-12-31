@@ -28,6 +28,17 @@ describe('badgeFor (D-71 colours)', () => {
     expect(badgeFor('products', counts)).toBeNull()
   })
 
+  it.each([
+    ['approvals', 'approval', 'Jumlah persetujuan yang menunggu belum diketahui'],
+    ['syncReview', 'review', 'Jumlah item tinjauan belum diketahui'],
+    ['reports', 'oversell', 'Jumlah stok minus belum diketahui'],
+    ['erpOutbox', 'erp', 'Jumlah dokumen ERP belum diketahui'],
+    ['warehouses', 'lateSales', 'Jumlah baris opname belum diketahui'],
+    ['settings', 'tablets', 'Jumlah tablet yang perlu dicek belum diketahui'],
+  ] as const)('%s: an unknown count gets a neutral badge', (id, key, label) => {
+    expect(badgeFor(id, { ...counts, [key]: null })).toEqual({ count: null, tone: 'neutral', label })
+  })
+
   it('counts held and late ERP documents too, amber while nothing failed', () => {
     expect(erpBadge({ dead: 0, held: 2 })).toEqual({ count: 2, tone: 'warn', label: 'Dokumen ERP: 2 ditahan' })
     expect(erpBadge({ dead: 0, late: 40 })).toEqual({ count: 40, tone: 'warn', label: 'Dokumen ERP: 40 menunggu' })

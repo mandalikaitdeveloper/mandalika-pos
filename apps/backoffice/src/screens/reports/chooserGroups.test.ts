@@ -37,6 +37,8 @@ describe('chooserLabel', () => {
   it('adds the open count to Stok Minus only', () => {
     expect(chooserLabel(oversell, 3)).toBe('Stok Minus (3)')
     expect(chooserLabel(oversell, 0)).toBe('Stok Minus')
+    expect(chooserLabel(oversell, null)).toBe('Stok Minus (?)')
+    expect(chooserLabel(all[0], null)).toBe('Transaksi')
     expect(chooserLabel(all[0], 3)).toBe('Transaksi')
   })
 })

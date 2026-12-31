@@ -19,6 +19,7 @@ import { DataTable, type Column } from '../../ui/DataTable'
 import { EmptyState } from '../../ui/EmptyState'
 import { ExportButton } from '../../ui/ExportButton'
 import { FilterBar } from '../../ui/FilterBar'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { KIND_GROUPS, daysAgoDay, formatMovementTime, isRecordedLate, movementKindTone, movementReason, refTypeLabel, signedQty, skuSearchStart } from './stockCardFormat'
 import {
@@ -185,6 +186,12 @@ export function StockCard({ exportSlot }: { exportSlot?: HTMLElement | null }) {
       {/* The download lives in the page header (portal) when the host gives a slot; otherwise it sits in the filter row. */}
       {exportSlot && createPortal(exportButton, exportSlot)}
       <div className="space-y-4">
+        {loc.error && (
+          <MessageStrip tone="error">
+            Daftar lokasi gagal dimuat. {loc.error}{' '}
+            <Button variant="secondary" size="sm" onClick={loc.retry}>Coba lagi</Button>
+          </MessageStrip>
+        )}
         <FilterBar
           onReset={() => setState({ lokasi: '', sku: '', dari: '', sampai: '', jenis: '' })}
           activeCount={activeCount}
@@ -285,10 +292,10 @@ export function StockCard({ exportSlot }: { exportSlot?: HTMLElement | null }) {
           rows={rows}
           rowKey={(m) => m.id}
           rowHeight={ROW_HEIGHT}
-          loading={loading && rows.length === 0}
+          loading={(!loc.location && loc.loading) || (loading && rows.length === 0)}
           error={error}
           onRetry={() => void load()}
-          empty={<EmptyState icon={<Search />} title="Tidak ada pergerakan stok untuk filter ini" />}
+          empty={<EmptyState icon={<Search />} title={loc.location ? 'Tidak ada pergerakan stok untuk filter ini' : 'Pilih lokasi untuk melihat pergerakan.'} />}
           footer={
             nextCursor ? (
               <div className="flex justify-center">

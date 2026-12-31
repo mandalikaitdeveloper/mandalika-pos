@@ -8,6 +8,7 @@ import { KVOutboxStore, type OutboxStore } from './outboxStore'
 import { SyncedRefunds, SYNCED_REPLACEMENTS_KEY, SYNCED_VOIDS_KEY } from './syncedRefunds'
 import { PartialRefunds, partialRefundFromPayload, type PartialRefundEntry } from './partialRefunds'
 import { PaidRefunds, paidRefundFromPayload, type PaidRefund } from './paidRefunds'
+import { SentCashFlows, type SentCashFlow } from './sentCashFlows'
 import { queueReport, type QueueReport } from './queueReport'
 import { ReceiptArchive, receiptEntryFromItem, salePayloadOf, tendersFromPayload, type ArchivedDiscount, type ArchivedTender, type ReceiptContext, type ReceiptEntry } from './receiptArchive'
 import { PendingCredits, applyCredits, type CreditLine } from './pendingCredits'
@@ -429,6 +430,7 @@ export class SyncEngine {
   private readonly partialRefunds: PartialRefunds
   /** What acknowledged refunds paid out, for the recap only: in the app storage, never in the journal. */
   private readonly paidRefundStore: PaidRefunds
+  private readonly sentCashFlowStore: SentCashFlows
   /** Refund keys the server acked as leaving the order fully refunded: the outbox row cannot carry that (guarded file), so a
    *  retried fold in the SAME session reads it here. In memory only: a crash between the ack and a failed memory write
    *  loses it (the quantities still exhaust the order; the server read corrects the label). */
@@ -544,6 +546,7 @@ export class SyncEngine {
     this.syncedReplacements = new SyncedRefunds(store.kv, SYNCED_REPLACEMENTS_KEY)
     this.partialRefunds = new PartialRefunds(store.kv)
     this.paidRefundStore = new PaidRefunds(kv)
+    this.sentCashFlowStore = new SentCashFlows(kv)
     this.receiptArchive = new ReceiptArchive(store.kv)
     // Self-heal: an acked refund still in the queue means a crash hit between its ack and the
     // synced-refund write; fold it into the memory now.
@@ -568,8 +571,9 @@ export class SyncEngine {
     voidIds.delete('')
     const replacementIds = new Set([...extraReplacement, ...this.ackedQueuedReplacementIds()])
     replacementIds.delete('')
-    if (!ids.size && !partial.length && !queued.paid.length && !voidIds.size && !replacementIds.size) return Promise.resolve(true)
-    return Promise.all([this.syncedRefunds.addMany([...ids]), this.partialRefunds.addMany(partial), this.keepPaidRefunds(queued.paid), this.syncedVoids.addMany([...voidIds]), this.syncedReplacements.addMany([...replacementIds])]).then(
+    const cashFlows = this.ackedQueuedCashFlows()
+    if (!ids.size && !partial.length && !queued.paid.length && !voidIds.size && !replacementIds.size && !cashFlows.length) return Promise.resolve(true)
+    return Promise.all([this.syncedRefunds.addMany([...ids]), this.partialRefunds.addMany(partial), this.keepPaidRefunds(queued.paid), this.keepSentCashFlows(cashFlows), this.syncedVoids.addMany([...voidIds]), this.syncedReplacements.addMany([...replacementIds])]).then(
       () => true,
       (err) => {
         console.error('[sync] synced-refund memory write failed; acked refund rows are kept', err)
@@ -581,6 +585,29 @@ export class SyncEngine {
   /** Best effort: only provisional figures read it, so a failed write must not hold the acked rows back. */
   private keepPaidRefunds(paid: readonly PaidRefund[]): Promise<void> {
     return this.paidRefundStore.addMany(paid).catch((err) => console.error('[sync] refund payout write failed', err))
+  }
+
+  /** Best effort, like {@link keepPaidRefunds}: a failed write must never hold the queue. */
+  private keepSentCashFlows(flows: readonly SentCashFlow[]): Promise<void> {
+    return this.sentCashFlowStore.addMany(flows).catch((err) => console.error('[sync] sent cash entry write failed', err))
+  }
+
+  /** The acknowledged cash entries still sitting in the queue. One without the server's id cannot be matched. */
+  private ackedQueuedCashFlows(): SentCashFlow[] {
+    return this.outbox.all().flatMap((i) => {
+      if (i.type !== 'cash_flow' || i.status !== 'acked' || !i.ackedOrderId) return []
+      const { type, amount, description } = i.payload
+      return [{
+        key: i.idempotencyKey,
+        flowId: i.ackedOrderId,
+        shiftId: i.envelope?.shiftId ?? null,
+        type: typeof type === 'string' ? type : '',
+        amount: typeof amount === 'number' && Number.isFinite(amount) ? amount : 0,
+        description: typeof description === 'string' ? description : '',
+        capturedAt: i.clientCreatedAt,
+        at: Date.now(),
+      }]
+    })
   }
 
   /** A refund that was sent past the queue (a sale of another outlet), so that {@link paidRefunds} knows it too. */
@@ -688,6 +715,7 @@ export class SyncEngine {
     await this.syncedReplacements.idle()
     await this.partialRefunds.idle()
     await this.paidRefundStore.idle()
+    await this.sentCashFlowStore.idle()
     await this.receiptArchive.idle()
     await this.settling.idle()
     await this.refundMemory
@@ -1441,6 +1469,13 @@ export class SyncEngine {
     return [...stored, ...this.ackedQueuedRefunds().paid.filter((e) => !keys.has(e.refundKey))]
   }
 
+  /** The cash entries this tablet saw the server acknowledge: stored, plus acked ones still queued (one per key). */
+  sentCashFlows(): SentCashFlow[] {
+    const stored = this.sentCashFlowStore.entries()
+    const keys = new Set(stored.map((e) => e.key))
+    return [...stored, ...this.ackedQueuedCashFlows().filter((e) => !keys.has(e.key))]
+  }
+
   /** Unacknowledged cash entries (queued, retrying or parked for review), oldest first. Read-only. */
   queuedCashFlows(): QueuedCashFlow[] {
     const parked = new Set(this.outbox.deadLettered().map((i) => i.idempotencyKey))
@@ -2178,8 +2213,9 @@ export class SyncEngine {
     for (const res of data.results) {
       const type = typeByKey.get(res.idempotencyKey)
       if (res.status === 'ok' || res.status === 'duplicate') {
-        // Only order/refund results carry an order id; other types return their own ids (shift, customer...).
-        updates.push({ key: res.idempotencyKey, op: 'ack', ...((type === 'order' || type === 'refund') && res.orderId
+        // Order and refund results carry an order id, a cash entry's its own id; other types return ids nothing reads
+        // (shift, customer...).
+        updates.push({ key: res.idempotencyKey, op: 'ack', ...((type === 'order' || type === 'refund' || type === 'cash_flow') && res.orderId
           ? { orderId: res.orderId }
           // A void's own id is the voided sale's; the one the tablet keeps is the replacement sale's (absent: mode none).
           : type === 'void' && res.replacementOrderId ? { orderId: res.replacementOrderId } : {}) })

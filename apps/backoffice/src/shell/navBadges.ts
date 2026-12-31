@@ -24,6 +24,6 @@ export function useNavBadges(visible: readonly RouteDef[], user: NavUser | null,
     user?.role === 'admin' || (user?.permissions ?? []).includes('view_reports'),
     outletId,
   )
-  const lateSales = useLateSalesCount(visible.some((r) => r.id === 'warehouses') && canCountStock(user), outletId)
+  const { count: lateSales } = useLateSalesCount(visible.some((r) => r.id === 'warehouses') && canCountStock(user), outletId)
   return (id) => badgeFor(id, { review, approval, oversell, erp, lateSales, tablets })
 }

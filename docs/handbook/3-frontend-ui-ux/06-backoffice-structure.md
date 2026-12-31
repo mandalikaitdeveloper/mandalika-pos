@@ -93,10 +93,25 @@ through `titleFor`, which keeps the STAGING prefix).
 
 All server calls go through `@mandalika/api` (chapter 7). Do not call `fetch` directly from a screen.
 
+When a request fails, the Backoffice client has already put an English text into Indonesian (`src/api.ts`, chapter
+7), so a screen shows `e.message`. A screen that compares a server text reads `serverMessage ?? message`. An error
+made in the browser never passes the client: `usePolledQuery` and `useCachedList` use `errorText` for it.
+
+A read that failed never looks like an empty answer. In this order: the message with "Coba lagi" (`DataTable`
+`error`/`onRetry`, else `MessageStrip` with a button) whenever there is an error; a skeleton while loading without
+data; the empty text only after an answer and without an error; rows whenever there are rows, also old ones. A count,
+a total or a pagination shows only once the data is there. A form keeps what was typed, holds the load error apart
+from the error of a refused save, and shows no choice or figure it does not have (a dash for an unknown stock, no
+outlet select before the outlet list).
+
+`usePolledQuery` takes `{ retryFast: true }` for a cheap read with a long interval (the menu counts, the choices of the
+Stok Masuk/Keluar form): after no answer, a timeout, 429 or 5xx it tries again after 15, 30, 60 seconds and so on up to
+the interval, not before the server's `Retry-After`, and when the tab becomes visible. Do not use it for a report.
+
 The sidebar badges poll on their own (`shell/navBadges.ts`), slower than the screens they point to. The "Integrasi ERP"
 badge refreshes every minute (and after a retry or a send), the tablet badge on "Pengaturan" and the number on its
 "Tablet POS" tab every 5 minutes; the screens themselves every 12 seconds, or once a minute where they load a full list. A badge and its screen can differ for a short
-time.
+time. A count that was never loaded and whose last try failed shows as a grey "?"; a number loaded earlier stays.
 
 ## 6.7 List state in the URL
 

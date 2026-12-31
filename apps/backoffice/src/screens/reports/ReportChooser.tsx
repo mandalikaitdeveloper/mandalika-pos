@@ -30,7 +30,7 @@ interface ReportChooserProps {
   base: string
   /** The report opened last in this session; its link is the highlighted one. */
   lastKey: string | null
-  oversellOpen: number
+  oversellOpen: number | null
 }
 
 /** "#/laporan" with no report named: three grouped cards of links to the reports. */
