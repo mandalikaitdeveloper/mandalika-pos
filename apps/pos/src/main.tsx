@@ -14,7 +14,7 @@ import { bootStorage } from './bootStorage'
 import { claimActiveTab } from './tabGuard'
 import { TabBlocked } from './TabBlocked'
 import { TabGuardUnavailableNotice } from './TabGuardUnavailableNotice'
-import { sweepOrderHistoryCache } from './lib/offlineCache'
+import { dropLegacyOfflineCache, sweepOrderHistoryCache } from './lib/offlineCache'
 import { dropLegacyPinLockout } from './lib/legacyPinLockout'
 import { installKeyboardInset } from './keyboardInset'
 import { getKV } from '@mandalika/sync'
@@ -81,6 +81,8 @@ async function boot(): Promise<void> {
   installGlobalErrorHandler()
   // A30: drop history-cache keys older builds wrote per typed search term, and bound the rest.
   sweepOrderHistoryCache()
+  // What older builds cached had no outlet and was copied into the permanent storage.
+  dropLegacyOfflineCache(getKV())
   // Deleted customers (the list of the last pull) and expired held orders leave the storage.
   applyStoredDeletions(getKV())
   // A08: the receive-PIN lockout is server-side now; drop the old local copy.

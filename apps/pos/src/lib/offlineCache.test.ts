@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ORDER_HISTORY_CACHE_MAX, cacheRead, cacheWrite, sweepOrderHistoryCache } from './offlineCache'
+import { CapacitorPreferencesKV } from '../../../../packages/sync/src/storage'
+import { authStore } from '../api'
+import { ORDER_HISTORY_CACHE_MAX, cacheRead, cacheWrite, clearOfflineCache, dropLegacyOfflineCache, sweepOrderHistoryCache } from './offlineCache'
 
 // A41/A30: the history cache must never hold a typed search (phone or name) in a key or a row, and must
 // stay bounded. The boot sweep removes what older builds wrote.
 
-const P = 'mandalika.cache.'
+const P = 'poscache.o1.'
 let store: Map<string, string>
 
 beforeEach(() => {
@@ -67,5 +69,50 @@ describe('cacheWrite / cacheRead are unchanged', () => {
     cacheWrite('k', { a: 1 }, 'alias')
     expect(cacheRead('k')).toEqual({ a: 1 })
     expect(cacheRead('missing', 'alias')).toEqual({ a: 1 })
+  })
+})
+
+describe('the cache belongs to one outlet and stays out of the permanent storage', () => {
+  afterEach(() => { authStore.outletId = null })
+
+  it('does not show the copy of another outlet', () => {
+    authStore.outletId = 'o1'
+    cacheWrite('orders:bd:x', { a: 1 }, 'orders:last')
+    expect([...store.keys()]).toEqual(['poscache.o1.orders:bd:x', 'poscache.o1.orders:last'])
+    authStore.outletId = 'o2'
+    expect(cacheRead('orders:bd:x', 'orders:last')).toBeNull()
+    expect(cacheRead('orders:last')).toBeNull()
+    authStore.outletId = 'o1'
+    expect(cacheRead('orders:last')).toEqual({ a: 1 })
+  })
+
+  it('clearOfflineCache removes every outlet copy and nothing else', () => {
+    store.set('poscache.o1.orders:last', '1')
+    store.set('poscache.o2.rekap:current', '1')
+    store.set('mandalika.pos.knownCustomers', '[]')
+    clearOfflineCache()
+    expect([...store.keys()]).toEqual(['mandalika.pos.knownCustomers'])
+  })
+
+  it('leaves no copy of an older build behind after two starts', async () => {
+    const disk = new Map<string, string>([['mandalika.cache.orders:last', 'old'], ['mandalika.cache.rekap:current', 'old']])
+    const prefs = {
+      keys: async () => ({ keys: [...disk.keys()] }),
+      get: async ({ key }: { key: string }) => ({ value: disk.get(key) ?? null }),
+      set: async ({ key, value }: { key: string; value: string }) => { disk.set(key, value) },
+      remove: async ({ key }: { key: string }) => { disk.delete(key) },
+    }
+    store.set('mandalika.cache.orders:last', 'old')
+    store.set('mandalika.cache.orders:bd:2026-10-19:2026-10-19:1:', 'old')
+    store.set('mandalika.pos.deviceId', 'd1')
+    for (let start = 0; start < 2; start++) {
+      const kv = new CapacitorPreferencesKV(prefs)
+      await kv.hydrate()
+      dropLegacyOfflineCache(kv)
+      cacheWrite('orders:last', { a: 1 })
+    }
+    const left = [...disk.keys(), ...store.keys()].filter((k) => k.startsWith('mandalika.cache.'))
+    expect(left).toEqual([])
+    expect([...disk.keys()]).toEqual(['mandalika.pos.deviceId'])
   })
 })
