@@ -91,6 +91,8 @@ func TestFreeQuantities(t *testing.T) {
 		{"BOGO and half price, three lines", []LineItem{line("a", p, 2), line("b", p, 1), line("c", p, 1)}, []PromoSpec{pct(50), bogo()}, []int{1, 0, 0}},
 		{"buy 1 get 1 and half price", []LineItem{line("a", p, 4), line("b", p, 1)}, []PromoSpec{pct(50), bxgy(1, 1, DiscountPercentage, 100, 0)}, []int{2, 0}},
 		{"two halves make one bottle free", []LineItem{line("a", p, 1), line("b", p, 1)}, []PromoSpec{pct(50), bxgy(1, 1, DiscountPercentage, 50, 0)}, []int{1, 0}},
+		{"two halves on one line", []LineItem{line("a", p, 2), line("b", p, 2)}, []PromoSpec{pct(50), bxgy(2, 2, DiscountPercentage, 50, 0)}, []int{2, 0}},
+		{"two halves, four single lines", []LineItem{line("a", p, 1), line("a", p, 1), line("b", p, 1), line("b", p, 1)}, []PromoSpec{pct(50), bxgy(2, 2, DiscountPercentage, 50, 0)}, []int{1, 1, 0, 0}},
 		{"the next line must be in the promo", []LineItem{line("a", p, 1), line("b", p, 1), line("c", p, 1)}, []PromoSpec{pct(100, "a"), bogo("a", "c")}, []int{1, 0, 1}},
 		{"no unit left on a line with a rupiah to pay", []LineItem{line("a", 100.4, 2)}, []PromoSpec{bogo(), bogo(), bogo()}, []int{2}},
 

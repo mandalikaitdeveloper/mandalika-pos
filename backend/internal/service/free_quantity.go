@@ -1,5 +1,7 @@
 package service
 
+import "slices"
+
 // freeQuantities is, per line, how many units the customer got for free: a gift line at Rp0, a unit whose whole price
 // a cheapest-unit promotion took off, and every unit of a line that promotions and codes together bring to Rp0. A
 // manual discount, points and rounding free nothing. It only counts: it never changes or refuses the sale.
@@ -49,11 +51,16 @@ func freeQuantities(items []OrderItem, pin PricingInput) []int {
 
 // takeCheapestUnits takes each unit of the cheapest-unit promotions off one line: the line of the unit while it has
 // something to pay and a unit left, else the lowest such line of the same price the promotion counts, else none. A unit
-// takes at most its own share of what the line has left to pay, so the other units of a line never pay for it. It
-// counts into free the units whose whole price came off.
+// takes at most its own share of what the line had left to pay before its promotion, so the other units of a line never
+// pay for it. It counts into free the units whose whole price came off.
 func takeCheapestUnits(promos []*PromoSpec, items []LineItem, left []int64, free []int) {
-	open := func(i int) bool { return left[i] > 0 && free[i] < items[i].Quantity }
 	for _, p := range promos {
+		// What the units this promotion has not taken yet have left to pay, and how many they are.
+		pool, rest := slices.Clone(left), make([]int64, len(items))
+		for i := range rest {
+			rest[i] = int64(items[i].Quantity - free[i])
+		}
+		open := func(i int) bool { return left[i] > 0 && rest[i] > 0 }
 		idx := promoEligibleLines(p, items)
 		counted := make([]bool, len(items))
 		for i := range counted {
@@ -78,8 +85,10 @@ func takeCheapestUnits(promos []*PromoSpec, items []LineItem, left []int64, free
 				}
 				line = next
 			}
-			rest := int64(items[line].Quantity - free[line])
-			left[line] -= min(roundRupiah(u.off), (left[line]+rest-1)/rest)
+			share := (pool[line] + rest[line] - 1) / rest[line]
+			pool[line] -= share
+			rest[line]--
+			left[line] -= min(roundRupiah(u.off), share)
 			if u.off >= u.price {
 				free[line]++
 			}
