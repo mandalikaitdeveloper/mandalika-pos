@@ -131,3 +131,9 @@ describe('the notice that the shift changed elsewhere', () => {
     expect(hook.slice(hook.indexOf('const refreshShift ='), hook.indexOf('// On mount.'))).toContain('setShiftError(withoutShiftNotice)')
   })
 })
+
+describe('the history of a marked shift', () => {
+  it('compares its stored sales only with sales loaded just now', () => {
+    expect(panel).toContain('liveSalesTotal({ loading: loadingSelected, failed: !!selectedError, stale: selectedStale }, b.totalSales)')
+  })
+})

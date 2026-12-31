@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import type { QueuedVoid } from '@mandalika/sync'
 import { aggregate, type PaymentMethodCfg } from './recapAggregate'
-import { closedRecap, closedRows, closingOf, drawerFigures, drawerMethodIds, drawerRows, DRAWER_ROW_ID } from './recapDrawer'
+import { closedRecap, liveSalesTotal, closedRows, closingOf, drawerFigures, drawerMethodIds, drawerRows, DRAWER_ROW_ID } from './recapDrawer'
 import { recapRows } from './recapRows'
 import { recapFigures } from './refundRecap'
 import { inRecapShift, voidRecapOverlay } from './void/voidRecap'
@@ -184,5 +184,14 @@ describe('the figures of a closed shift', () => {
   it('name no change when the sales are the same or not loaded', () => {
     expect(closedRecap(closed, methods, 300000).changedAfterClose).toBeUndefined()
     expect(closedRecap(closed, methods, undefined).changedAfterClose).toBeUndefined()
+  })
+})
+
+describe('how far the sales have moved since the closing', () => {
+  const fresh = { loading: false, failed: false, stale: false }
+
+  it('is measured only against sales that were loaded just now', () => {
+    expect(liveSalesTotal(fresh, 300000)).toBe(300000)
+    for (const load of [{ loading: true }, { failed: true }, { stale: true }]) expect(liveSalesTotal({ ...fresh, ...load }, 100000)).toBeUndefined()
   })
 })

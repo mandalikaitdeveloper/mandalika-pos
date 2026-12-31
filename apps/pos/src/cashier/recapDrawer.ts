@@ -136,8 +136,13 @@ export function closedRows(shift: Shift, methods: readonly PaymentMethodCfg[]): 
 
 const sumOf = (values: number[]): number => cents(values.reduce((a, b) => a + b, 0))
 
+/** The sales of a shift as loaded now, to compare with those stored at its closing. Unknown while they load, after a
+ *  failed load and from an older saved copy: such a figure says nothing about what changed. */
+export const liveSalesTotal = (load: { loading: boolean; failed: boolean; stale: boolean }, total: number): number | undefined =>
+  load.loading || load.failed || load.stale ? undefined : total
+
 /** What the history and the slip show of such a shift: the stored figures, and how far its sales have moved since
- *  (`liveTotalSales` is undefined while the sales are not loaded). A method with money and no count counts as 0. */
+ *  (`liveTotalSales` is undefined while the sales are not known, see liveSalesTotal). A method with money and no count counts as 0. */
 export function closedRecap(shift: Shift, methods: readonly PaymentMethodCfg[], liveTotalSales: number | undefined) {
   const rows = closedRows(shift, methods)
   const { startingCash, cashSales, cashIn, cashOut, cashRefunds, expected, counted } = shift.drawer!

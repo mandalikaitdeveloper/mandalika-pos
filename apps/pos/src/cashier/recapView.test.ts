@@ -474,6 +474,13 @@ describe('cash entries this tablet has sent', () => {
     expect(view(shift('A'), null, local({ sentFlows: [later, earlier] })).notCountedFlows).toBe(1)
   })
 
+  it('still names an entry typed shortly before the server opened the shift', () => {
+    const before = (key: string, capturedAt: string) => sent(key, { shiftId: null, capturedAt })
+    const data = local({ sentFlows: [before('s', '2026-12-28T00:59:59.000Z'), before('m', '2026-12-28T00:54:00.000Z')] })
+    expect(view(shift('A'), null, data).notCountedFlows).toBe(1)
+    expect(view(shift('A'), copy(shift('A'), [], [{ id: 'srv-s', type: 'in', amount: 5000 } as CashFlow]), data).notCountedFlows).toBe(0)
+  })
+
   it('gives nothing for a sent entry without a shift that the copy holds, also in the next shift', () => {
     const data = local({ sentFlows: [sent('k1', { shiftId: null })] })
     expect(view(shift('A'), copy(shift('A'), [], [inCopy]), data).notCountedFlows).toBe(0)

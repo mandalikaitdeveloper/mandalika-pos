@@ -200,8 +200,12 @@ function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalSh
   view.orders = orders
 }
 
+/** A shift opens on the server some time after this tablet asked for it, and the tablet's clock may run behind: an
+ *  entry this close before the opening is still named. It only decides a note, never a figure. */
+const OPENING_SLACK_MS = 5 * 60_000
+
 /** Cash entries of this tablet that are in no figure of the shown shift: parked for review, or without a known shift.
- *  A sent one without a shift counts only if the list (`held`) does not have it and it is newer than the shift. */
+ *  A sent one without a shift counts only if the list (`held`) does not have it and it is not older than the shift. */
 function countUncountedFlows(view: RecapView, held: ReadonlySet<string>, local: LocalShiftData) {
   const shift = view.shift
   if (!shift) return
@@ -209,7 +213,7 @@ function countUncountedFlows(view: RecapView, held: ReadonlySet<string>, local: 
     if (f.parked) { if (f.shiftId === shift.id) view.parkedFlows += 1 }
     else if (f.shiftId === null) view.notCountedFlows += 1
   }
-  const opened = Date.parse(shift.openedAt)
+  const opened = Date.parse(shift.openedAt) - OPENING_SLACK_MS
   view.notCountedFlows += local.sentFlows.filter((f) => f.shiftId === null && !held.has(f.flowId) && Date.parse(f.capturedAt) > opened).length
 }
 

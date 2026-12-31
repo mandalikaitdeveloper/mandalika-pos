@@ -22,7 +22,7 @@ import { useQueueCounts } from '../hooks/useQueueCounts'
 import { Button } from '../components/ui/Button'
 import { DenominationSheet } from './DenominationSheet'
 import { isCountRevealed } from './countRules'
-import { closedRecap, closingOf, drawerFigures, drawerRows, isCashOut, DRAWER_ROW_ID, type ShiftClosing } from './recapDrawer'
+import { closedRecap, liveSalesTotal, closingOf, drawerFigures, drawerRows, isCashOut, DRAWER_ROW_ID, type ShiftClosing } from './recapDrawer'
 import { applyRefundRecap, recapFigures, refundRecap, type RefundRecap } from './refundRecap'
 import { aggregate, splitRefundMoves, type Breakdown, type PaymentMethodCfg } from './recapAggregate'
 import { recapRows, differenceLines } from './recapRows'
@@ -1137,7 +1137,7 @@ function ShiftRecapPanelBody({
             const hasCounted = Object.keys(countedMap).length > 0
             // A shift closed with the whole drawer counted shows what was stored at its closing.
             const marked = selected.drawer && selected.salesByMethod
-              ? closedRecap(selected, paymentMethods, loadingSelected || selectedError ? undefined : b.totalSales)
+              ? closedRecap(selected, paymentMethods, liveSalesTotal({ loading: loadingSelected, failed: !!selectedError, stale: selectedStale }, b.totalSales))
               : null
             const shownRows = marked
               ? marked.rows.map((r) => ({ id: r.id, label: r.label, recorded: r.recorded, counted: r.counted }))
