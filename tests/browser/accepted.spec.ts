@@ -351,9 +351,9 @@ test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and 
   await evidence(info, result)
 })
 
-test('BO-BAHAN-DAFTAR Bahan Daftar sends the category as a server parameter so the filter covers every page (60 matching rows over three pages, later pages keep it), the category is URL state that survives a reload, and delete blocks a used ingredient with its variants listed and keeps a refusal reason in the dialog, and a raw material receipt with an unknown answer is sent again with the same key', async ({ page }, info) => {
+test('BO-BAHAN-DAFTAR Bahan Daftar sends the category as a server parameter so the filter covers every page (60 matching rows over three pages, later pages keep it), the category is URL state that survives a reload, and delete blocks a used ingredient with its variants listed and keeps a refusal reason in the dialog, and a raw material receipt with an unknown answer is sent again with the same key, and a location stock that could not be read says so and loads on retry', async ({ page }, info) => {
   const result = await bahanDaftarFlow(page as ScenarioPage)
-  expect(result).toHaveLength(5)
+  expect(result).toHaveLength(6)
   await evidence(info, result)
 })
 
@@ -383,9 +383,9 @@ test('BO-SPIN-WHEEL-GRANTS Hadiah Promo filtered by Jenis Spin Wheel sends promo
   await evidence(info, result)
 })
 
-test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once', async ({ page }, info) => {
+test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once, and a new transfer whose source stock could not be read says so and shows no other source rows', async ({ page }, info) => {
   const result = await transferConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(11)
+  expect(result).toHaveLength(12)
   await evidence(info, result)
 })
 
