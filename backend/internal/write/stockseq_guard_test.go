@@ -343,6 +343,7 @@ var stockSQLPins = map[string][2]int{
 	// guarded zero-stock delete), availability, cleanup (D13: only stock = 0 rows of sizes
 	// without a variant), DeleteProduct (D13: guarded zero-stock delete before the cascade)
 	"internal/write/catalog.go":         {6, 0},
+	"internal/changelog/kinds.go":       {0, 1}, // the followed columns of the change log, only a name; writes nothing
 	"internal/write/import_products.go": {0, 1}, // rename only (no quantity change; D13 refuses a stocked key)
 }
 

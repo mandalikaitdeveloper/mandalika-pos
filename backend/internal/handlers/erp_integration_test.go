@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -14,11 +15,13 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/cache"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/integration/erp"
 	"github.com/mandalika/pos-backend/internal/integration/erp/erpstub"
@@ -735,6 +738,95 @@ func TestErpIntegrationPostgres(t *testing.T) {
 			t.Fatalf("run error = %q", got)
 		}
 		erWant(t, "watermark still advances", erStr(t, ctx, pool, `SELECT to_char(watermark AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM integration_watermarks WHERE resource='finished_goods'`), e.clock.Now().Format(time.RFC3339))
+	})
+
+	// Riwayat Perubahan: a run writes one row per page that changed something, plus one for the
+	// sizes switched off because the ERP no longer lists them.
+	t.Run("change-log", func(t *testing.T) {
+		e := newErEnv(t, ctx, pool, 0)
+		var admin string
+		if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash, display_name, role)
+			VALUES ('er-log@example.test','x','ER Admin','admin') RETURNING id::text`).Scan(&admin); err != nil {
+			t.Fatal(err)
+		}
+		// rows is what the run since the last call wrote, one text per row.
+		rows := func() []string {
+			t.Helper()
+			got, err := pool.Query(ctx, `
+				SELECT concat_ws(' ', source, COALESCE(actor_id::text, '-'), actor_name, entity_type, action,
+				       change_count::text, changes::text)
+				  FROM change_log WHERE source = 'erp' ORDER BY entity_type, changes::text`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := pgx.CollectRows(got, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM change_log WHERE source = 'erp'`); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		want := func(what string, lines ...string) {
+			t.Helper()
+			got := rows()
+			if len(got) != len(lines) || (len(got) > 0 && !reflect.DeepEqual(got, lines)) {
+				t.Fatalf("%s:\n got %q\nwant %q", what, got, lines)
+			}
+		}
+		items := func(field string, names ...string) string {
+			return `[{"key": null, "new": ["` + strings.Join(names, `", "`) + `"], "old": null, "field": "` + field + `"}]`
+		}
+		rows()
+
+		e.ctx = changelog.WithActor(ctx, admin)
+		byAdmin := "erp " + admin + " ER Admin "
+		e.outlet("bsd", "BSD", "Mandalika BSD", "")
+		e.fg("x30", "X30", "Santal 30ml", "EDP", 30, "ACTIVE", "")
+		e.fg("x50", "X50", "Santal 50ml", "EDP", 50, "ACTIVE", "")
+		e.mustComplete(erp.ModeFull)
+		want("first run", byAdmin+"outlet pulled 1 "+items("items", "BSD Mandalika BSD"),
+			byAdmin+"product pulled 2 "+items("items", "X30 Santal 30ml", "X50 Santal 50ml"))
+
+		e.clock.Advance(time.Hour)
+		e.mustComplete(erp.ModeFull)
+		want("a run without changes")
+
+		// The scheduler has no person. An item that fails is not named.
+		e.ctx = ctx
+		if _, err := pool.Exec(ctx, `INSERT INTO product_variants (product_id, size, price, sku)
+			SELECT id, 'POS', 1000, 'CLASH' FROM products LIMIT 1`); err != nil {
+			t.Fatal(err)
+		}
+		e.clock.Advance(time.Hour)
+		e.fg("x50", "X50", "Santal 50ml", "EDP", 50, "DISCONTINUE", "")
+		e.fg("x100", "X100", "Santal 100ml", "EDP", 100, "ACTIVE", "")
+		e.fg("clash", "CLASH", "Santal 10ml", "EDP", 10, "ACTIVE", "")
+		e.mustComplete(erp.ModeIncremental)
+		want("a new and a switched-off item",
+			"erp -  product pulled 2 "+items("items", "X100 Santal 100ml", "X50 Santal 50ml (nonaktif)"))
+
+		e.clock.Advance(time.Hour)
+		e.fg("x30", "X30", "Santal 30ml", "EDP", 30, "ACTIVE", `,"deleted_at":"2026-06-01T03:00:00Z"`)
+		e.ctx = changelog.WithActor(ctx, admin)
+		rep := e.mustComplete(erp.ModeFull)
+		if r := e.resource(rep, erp.ResourceFinishedGoods); r.Deactivated != 1 {
+			t.Fatalf("deactivated = %d", r.Deactivated)
+		}
+		want("reconcile", byAdmin+"product pulled 1 "+items("deactivated", "X30"))
+
+		// A page with more names than a row lists keeps the real number.
+		e.clock.Advance(time.Hour)
+		for i := 0; i < 305; i++ {
+			e.fg(fmt.Sprintf("m%03d", i), fmt.Sprintf("M%03d", i), fmt.Sprintf("Mu %03d", i), "EDP", 0, "ACTIVE", "")
+		}
+		e.syncer.PageSize = 500
+		e.mustComplete(erp.ModeIncremental)
+		if got := erStr(t, ctx, pool, `SELECT change_count::text || ' ' || jsonb_array_length(changes->0->'new')::text
+			FROM change_log WHERE source = 'erp'`); got != "305 300" {
+			t.Fatalf("large page = %q, want 305 names, 300 listed", got)
+		}
 	})
 
 	t.Run("zero-server-time-fails-the-run", func(t *testing.T) {

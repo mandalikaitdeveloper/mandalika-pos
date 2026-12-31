@@ -103,6 +103,15 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("customer_delete", g.customerDelete)
 	t.Run("customer_delete_without_the_log", g.customerDeleteWithoutTheLog)
 	t.Run("sale_writes_nothing", g.saleWritesNothing)
+	t.Run("settings_from_three_places", g.settingsFromThreePlaces)
+	t.Run("loyalty_and_outlets", g.loyaltyAndOutlets)
+	t.Run("templates_and_layouts", g.templatesAndLayouts)
+	t.Run("pilot_outlet", g.pilotOutlet)
+	t.Run("two_settings_saves_at_once", g.twoSettingsSavesAtOnce)
+	t.Run("settings_fail_when_the_log_fails", g.settingsFailWhenTheLogFails)
+	t.Run("import_is_one_row", g.importIsOneRow)
+	t.Run("sku_mapping_and_product_save", g.skuMappingAndProductSave)
+	t.Run("columns_are_decided", g.columnsAreDecided)
 }
 
 func (g *clGate) exec(sql string, args ...any) {
