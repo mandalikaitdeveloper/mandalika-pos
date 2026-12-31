@@ -105,7 +105,7 @@ func (g *clGate) prices(t *testing.T) {
 
 	g.do("PUT", "/products/"+id+"/outlet-config", clConfig("110000"), tok, 200)
 	g.expect(g.last(id, 3), "user", boss, "CL Harga", "outlet_price", "updated", "CL Harga Parfum",
-		"price["+clLabelB+" · 50ml] >115000", "price["+clLabelA+" · 50ml] >110000", "unavailable[] >"+clLabelB+" 100ml")
+		"price["+clLabelA+" · 50ml] >110000", "price["+clLabelB+" · 50ml] >115000", "unavailable[] >"+clLabelB+" 100ml")
 
 	// A renamed size takes its outlet prices with it.
 	renamed := strings.Replace(clProduct("CL Harga Parfum", "CLH", "120000"), `"50ml"`, `"55ml"`, 1)
@@ -506,7 +506,7 @@ func (g *clGate) saleWritesNothing(t *testing.T) {
 	product := g.do("POST", "/products", clProduct("CL Jual Parfum", "CLJ", "100000"), tok, 201)
 	code := g.do("POST", "/discount-codes", clCode("CLJUAL", ""), tok, 201)
 	cashier, err := g.store.CreateUser(g.ctx, "cl-kasir@example.test", clPW, "CL Kasir Jual", "cashier",
-		clOutletA, []string{clOutletA}, []string{"create_order"}, false)
+		clOutletA, []string{"create_order"}, []string{clOutletA}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
