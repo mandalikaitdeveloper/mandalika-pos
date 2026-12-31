@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -113,6 +114,8 @@ func isInfraErr(err error) bool {
 	case errors.As(err, &pg), errors.As(err, &conn), errors.As(err, &scan), errors.As(err, &nerr):
 		return true
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, pgx.ErrTxClosed):
+		return true
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF): // the connection ended mid-answer
 		return true
 	case pgconn.Timeout(err):
 		return true

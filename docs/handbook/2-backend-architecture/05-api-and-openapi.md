@@ -50,7 +50,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 | `/reports/*`, `/refund-report`, `/void-report`, `/bundle-report`, `/oversell-*`, bottle targets | about 20 | `view_reports` (bottle target writes also catalogue-wide) |
 | `/orders`, `/shifts`, `/cash-flows`, `/receipt-links`, `/error-logs` | about 15 | Any authenticated role, with outlet scope; refund and void routes need `process_refund` / `void_any`; reading `/error-logs` is admin only |
 | `/users`, `/custom-roles`, `/admin/*` | about 20 | Admin only |
-| `/auth/*` | 5 | Login, refresh and logout are public in the strict `auth` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
+| `/auth/*` | 5 | Login, refresh and logout are public: login is in the strict `auth` bucket, refresh and logout share the `session` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
 | `/account/password` | 1 | Any signed-in role changes their own password; it shares the sign-in's limits |
 | `/ota/*`, `/internal/erp/*`, `/r/*`, health | 9 | See chapter 3 |
 
@@ -83,6 +83,8 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
   guard keep generated types safe.
 - **Idempotency.** Writes that can be retried take an `Idempotency-Key` header (allowed by CORS) or, in sync items,
   an `idempotencyKey` field.
+  The Backoffice makes one key per opened form and sends it again on a retry; points corrections and raw material
+  receipts work this way too.
 - **Outlet.** `X-Outlet-Id` names the active outlet; `?outletId=` narrows a read (chapter 3.3).
 - **Public routes are few and rate limited.** Do not add a public route without the System Analyst's review.
 

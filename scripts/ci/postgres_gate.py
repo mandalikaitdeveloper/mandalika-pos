@@ -95,6 +95,7 @@ GATES = (
     ("OTR", "TestOtaReleasesPostgres", 26506, "otr"),
     ("SI", "TestSignInPostgres", 26507, "si"),
     ("SHC", "TestShiftCashPostgres", 26508, "shc"),
+    ("SM", "TestSaleMarksPostgres", 26510, "sm"),
     ("WD", "TestWaitingDocumentsPostgres", 26513, "wd"),
     ("WR", "TestTableRightsPostgres", 26517, "wr"),
 )

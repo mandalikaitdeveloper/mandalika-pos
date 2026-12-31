@@ -100,7 +100,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 127 files from `0001_init.sql` to `0133_waiting_signals.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 128 files from `0001_init.sql` to `0133_waiting_signals.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that

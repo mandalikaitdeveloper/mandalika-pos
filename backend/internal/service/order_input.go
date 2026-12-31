@@ -16,6 +16,10 @@ import (
 // not business spending caps. Decimal input remains supported by the schema.
 const maxSaleMoney = 999_999_999_999.99
 
+// maxSaleUnits bounds the quantities of all lines of one sale together: the sale path writes some
+// rows per unit. No real sale comes near it.
+const maxSaleUnits = 10_000
+
 var ErrSaleInput = apperr.New(apperr.Rejected, "Data penjualan belum dapat diproses; simpan catatan asli. Jika pembayaran sudah diterima, jangan tagih ulang")
 
 func saleInputError(field, reason string) error {
@@ -57,10 +61,14 @@ func saleMoney(field string, value float64) error {
 // Only that server-derived phase omits price*quantity equality.
 func validateSaleItems(items []OrderItem, captured bool) error {
 	var subtotal float64
+	var units int64
 	for i, it := range items {
 		field := fmt.Sprintf("items[%d]", i)
 		if it.Quantity <= 0 || int64(it.Quantity) > math.MaxInt32 {
 			return saleInputError(field+".quantity", "harus bilangan bulat positif dalam rentang integer")
+		}
+		if units += int64(it.Quantity); units > maxSaleUnits {
+			return saleInputError("items", "jumlah barang melebihi batas yang didukung")
 		}
 		if err := saleMoney(field+".price", it.Price); err != nil {
 			return err

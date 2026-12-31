@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -26,9 +28,8 @@ const manualDiscountLabel = "Diskon Manual"
 // (or some of them) could not be reproduced exactly, so a reviewer sees it next to the correction.
 const warnPromoNotReproduced = "promo_not_reproduced"
 
-// ErrVoidReplacementPromoChanged refuses a Backoffice replacement whose lines the sale path would
-// not keep (a reward line the promotion no longer entitles): a dropped line would leave stock out
-// of step with the goods the customer actually took.
+// ErrVoidReplacementPromoChanged refuses a Backoffice replacement that does not hold the lines of the
+// original, which would leave stock out of step with the goods the customer actually took.
 var ErrVoidReplacementPromoChanged = apperr.New(apperr.Conflict,
 	"Promo pada transaksi ini sudah berubah sehingga item pengganti tidak sama dengan aslinya. Buat penggantinya di POS.")
 
@@ -36,28 +37,53 @@ var ErrVoidReplacementPromoChanged = apperr.New(apperr.Conflict,
 type rewardGrantUnits struct {
 	PromotionID, ProductID, VariantSize string
 	Units                               int
+	Prices                              map[int64]int // units granted at each price, in whole rupiah
 }
 
 // markRewardLines flags, in a copy of items, the lines that carried a reward grant (a BXGY free or
 // discounted unit, a bundle-freed unit) so the sale path re-validates and re-grants them. groups
-// is the stored refund_group per line. A grant's lines are the ones in that promotion's group
-// ("bxgy:<promo>:n" / "bundle:<promo>:n") for the same product and size, cheapest first (the
-// reward is priced below its paid anchors) until the grant's units are covered exactly. A grant
-// that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
+// is the stored refund_group per line. A grant's lines are, for the same product and size, the ones
+// that name that promotion, under whatever group they are stored (promotions that share a paid line
+// share one), and the ones without a name in the promotion's group ("bxgy:<promo>:n" /
+// "bundle:<promo>:n"): first the lines that name it, among them those sold at a price the grants
+// have (for as many units as were granted at it), then those in its own group, then the cheapest
+// (the reward is priced below its paid anchors), until the grant's units are covered exactly. The
+// price only orders the lines: a grant's price can differ from its line's, as in a bundle. A grant that cannot be covered exactly is returned in unrecovered and its lines stay plain (their stored
 // prices still count, but no grant row or reward group is written for them).
 func markRewardLines(items []OrderItem, groups []string, grants []rewardGrantUnits) ([]OrderItem, []rewardGrantUnits) {
 	out := append([]OrderItem(nil), items...)
 	var unrecovered []rewardGrantUnits
 	for _, g := range grants {
+		inGroup := func(i int) bool {
+			return strings.HasPrefix(groups[i], "bxgy:"+g.PromotionID+":") || strings.HasPrefix(groups[i], "bundle:"+g.PromotionID+":")
+		}
 		var cand []int
 		for i, it := range out {
-			grp := groups[i]
-			inGroup := strings.HasPrefix(grp, "bxgy:"+g.PromotionID+":") || strings.HasPrefix(grp, "bundle:"+g.PromotionID+":")
-			if inGroup && !it.IsReward && it.ProductID == g.ProductID && it.VariantSize == g.VariantSize {
+			mine := it.storedPromo == g.PromotionID || it.storedPromo == "" && inGroup(i)
+			if mine && !it.IsReward && it.ProductID == g.ProductID && it.VariantSize == g.VariantSize {
 				cand = append(cand, i)
 			}
 		}
-		sort.SliceStable(cand, func(a, b int) bool { return out[cand[a]].Price < out[cand[b]].Price })
+		sort.SliceStable(cand, func(a, b int) bool {
+			x, y := out[cand[a]], out[cand[b]]
+			if named := x.storedPromo == g.PromotionID; named != (y.storedPromo == g.PromotionID) {
+				return named
+			}
+			if own := inGroup(cand[a]); own != inGroup(cand[b]) {
+				return own
+			}
+			return x.Price < y.Price
+		})
+		left := maps.Clone(g.Prices)
+		atPrice := map[int]bool{}
+		for _, i := range cand {
+			price := int64(math.Round(out[i].Price))
+			if out[i].storedPromo == g.PromotionID && out[i].Quantity <= left[price] {
+				atPrice[i] = true
+				left[price] -= out[i].Quantity
+			}
+		}
+		sort.SliceStable(cand, func(a, b int) bool { return atPrice[cand[a]] && !atPrice[cand[b]] })
 		remaining := g.Units
 		var chosen []int
 		for _, i := range cand {
@@ -103,8 +129,8 @@ func breakdownLabels(breakdown []byte, codes []string) []string {
 // loadRewardGrantUnits reads the order's reward grants, one row per unit, grouped.
 func loadRewardGrantUnits(ctx context.Context, tx pgx.Tx, orderID string) ([]rewardGrantUnits, error) {
 	rows, err := tx.Query(ctx,
-		`SELECT promotion_id::text, product_id::text, variant_size, count(*)::int
-		   FROM promo_reward_grants WHERE order_id=$1 GROUP BY 1,2,3 ORDER BY 1,2,3`, orderID)
+		`SELECT promotion_id::text, product_id::text, variant_size, round(reward_price)::bigint, count(*)::int
+		   FROM promo_reward_grants WHERE order_id=$1 GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`, orderID)
 	if err != nil {
 		return nil, fmt.Errorf("load reward grants: %w", err)
 	}
@@ -112,10 +138,19 @@ func loadRewardGrantUnits(ctx context.Context, tx pgx.Tx, orderID string) ([]rew
 	var out []rewardGrantUnits
 	for rows.Next() {
 		var g rewardGrantUnits
-		if err := rows.Scan(&g.PromotionID, &g.ProductID, &g.VariantSize, &g.Units); err != nil {
+		var price int64
+		var units int
+		if err := rows.Scan(&g.PromotionID, &g.ProductID, &g.VariantSize, &price, &units); err != nil {
 			return nil, err
 		}
-		out = append(out, g)
+		last := len(out) - 1
+		if last < 0 || out[last].PromotionID != g.PromotionID || out[last].ProductID != g.ProductID || out[last].VariantSize != g.VariantSize {
+			g.Prices = map[int64]int{}
+			out = append(out, g)
+			last++
+		}
+		out[last].Units += units
+		out[last].Prices[price] += units
 	}
 	return out, rows.Err()
 }
@@ -174,20 +209,63 @@ func recoverPromotionIDs(ctx context.Context, tx pgx.Tx, soldAt time.Time, rewar
 	return ids, unmatched, nil
 }
 
-// rewardPromosStillHold returns the promotions whose flagged reward lines the sale path would now
-// DROP (resolveRewardLines / resolveBundleLines): the promotion is inactive or no longer that kind,
+// spinPromotions is the set of spin wheel promotions the rebuilt lines name.
+func spinPromotions(ctx context.Context, tx pgx.Tx, items []OrderItem) (map[string]bool, error) {
+	probe := append([]OrderItem(nil), items...)
+	for i := range probe {
+		probe[i].IsReward, probe[i].RewardPromotionID = probe[i].storedPromo != "", probe[i].storedPromo
+	}
+	if err := markSpinWheelLines(ctx, tx, probe); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, it := range probe {
+		if it.spinPrize {
+			out[it.RewardPromotionID] = true
+		}
+	}
+	return out, nil
+}
+
+// restoreGiftLines returns a copy of the rebuilt lines in which every line that named a promotion in
+// the replaced sale is a gift again. A line matched to a grant already is one (hadGrant). The lines
+// of a promotion whose grant could not be recovered stay plain.
+func restoreGiftLines(items []OrderItem, unrecovered []rewardGrantUnits) []OrderItem {
+	lost := map[string]bool{}
+	for _, g := range unrecovered {
+		lost[g.PromotionID] = true
+	}
+	out := append([]OrderItem(nil), items...)
+	for i := range out {
+		out[i].hadGrant = out[i].IsReward
+		if p := out[i].storedPromo; p != "" && !out[i].IsReward && !lost[p] {
+			out[i].IsReward, out[i].RewardPromotionID = true, p
+		}
+	}
+	return out
+}
+
+// rewardPromosStillHold returns the promotions whose flagged reward lines the sale path would not
+// confirm now (resolveRewardLines / resolveBundleLines): the promotion is inactive or no longer that kind,
 // the reward product or size is inactive, or the quota no longer holds under today's config. It
-// mirrors those resolvers' entitlement checks without writing anything.
+// mirrors those resolvers' entitlement checks without writing anything. Only lines that had a grant
+// are checked; a gift without one, named or not, is neither checked nor counted as a paid unit.
 func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, items []OrderItem) (map[string]bool, error) {
 	var paid []LineItem
 	byPromo := map[string][]OrderItem{}
 	var order []string
 	for _, it := range items {
 		if it.IsReward && it.RewardPromotionID != "" {
+			if !it.hadGrant {
+				continue
+			}
 			if _, seen := byPromo[it.RewardPromotionID]; !seen {
 				order = append(order, it.RewardPromotionID)
 			}
 			byPromo[it.RewardPromotionID] = append(byPromo[it.RewardPromotionID], it)
+			continue
+		}
+		if it.soldAsGift {
 			continue
 		}
 		paid = append(paid, LineItem{ProductID: it.ProductID, VariantSize: it.VariantSize, Price: it.Price, Quantity: it.Quantity, Subtotal: it.Subtotal})
@@ -205,7 +283,7 @@ func rewardPromosStillHold(ctx context.Context, tx pgx.Tx, outletID string, item
 	return broken, nil
 }
 
-// promoRewardsHold reports whether every reward line of one promotion would be kept.
+// promoRewardsHold reports whether every reward line of one promotion would be confirmed.
 func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, lines []OrderItem, paid []LineItem) (bool, error) {
 	spec, _, _, _, found, err := (*OrderService)(nil).loadPromoSpec(ctx, tx, promo, PromoEvalContext{})
 	if err != nil || !found {
@@ -238,15 +316,17 @@ func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, li
 		honored += it.Quantity
 	}
 	if spec.Kind == DiscountBundle {
-		_, ok := bundleFreedNets(spec.Bundle, paid, units)
-		return ok, nil
+		sets, _ := bundleSets(spec.Bundle, paid, units, 0)
+		return sets > 0, nil
 	}
 	return true, nil
 }
 
 // applyRecoveredPromotions fills the replacement's promotion ids and reward flags from the stored
-// order. groups is the stored refund_group per line of in.Items. A reward line the sale path would
-// drop today stays a plain line at its stored price (the unit was handed over; the total is forced
+// order. groups is the stored refund_group per line of in.Items. A gift line that had no reward grant
+// (the sale could not confirm it) comes back as a gift of its promotion, so the sale path marks it
+// again. A spin prize always comes back as one: the sale path judges it and never drops its grant.
+// A reward line with a grant that the sale path would not confirm today stays a plain line at its stored price (the unit was handed over; the total is forced
 // to the original's), and the replacement is flagged promo_not_reproduced, as is any promotion that
 // cannot be matched.
 func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in CreateOrderInput, groups []string) (CreateOrderInput, error) {
@@ -254,13 +334,23 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 	if err != nil {
 		return in, err
 	}
-	items, unrecovered := markRewardLines(in.Items, groups, grants)
+	spin, err := spinPromotions(ctx, tx, in.Items)
+	if err != nil {
+		return in, err
+	}
+	var matched []rewardGrantUnits // the grants whose lines the stored groups identify
+	for _, g := range grants {
+		if !spin[g.PromotionID] {
+			matched = append(matched, g)
+		}
+	}
+	items, unrecovered := markRewardLines(in.Items, groups, matched)
+	items = restoreGiftLines(items, unrecovered)
 	broken, err := rewardPromosStillHold(ctx, tx, in.OutletID, items)
 	if err != nil {
 		return in, err
 	}
 	if len(broken) > 0 {
-		items = append([]OrderItem(nil), items...)
 		for i := range items {
 			if broken[items[i].RewardPromotionID] {
 				items[i].IsReward, items[i].RewardPromotionID = false, ""
@@ -277,9 +367,11 @@ func applyRecoveredPromotions(ctx context.Context, tx pgx.Tx, orderID string, in
 	if err != nil {
 		return in, err
 	}
+	// A spin wheel is not named to the sale path: it discounts nothing, its prize line names it, and
+	// naming one that was switched off since would add a discount reason the replaced sale did not have.
 	var rewardPromos []string
 	for _, g := range grants {
-		if !broken[g.PromotionID] && !linked[g.PromotionID] {
+		if !broken[g.PromotionID] && !linked[g.PromotionID] && !spin[g.PromotionID] {
 			rewardPromos = append(rewardPromos, g.PromotionID)
 		}
 	}
@@ -355,9 +447,8 @@ func originalSaleTime(ctx context.Context, tx pgx.Tx, orderID string) (time.Time
 }
 
 // checkReplacementKeepsItems refuses (and so rolls back the whole void) when the replacement sale
-// does not hold exactly the original's lines (product, size, quantity). The sale path drops an
-// offline reward line it no longer entitles; the physical unit was still handed over, so keeping
-// that sale would put stock out of step.
+// does not hold exactly the original's lines (product, size, quantity): the physical units were
+// handed over, so keeping that sale would put stock out of step.
 func checkReplacementKeepsItems(ctx context.Context, tx pgx.Tx, origID, replID string) error {
 	var diff int
 	err := tx.QueryRow(ctx, `

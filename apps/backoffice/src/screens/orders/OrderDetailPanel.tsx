@@ -14,6 +14,7 @@ import { isSplitOrder, orderMethodText, paymentLineRows } from '../../lib/splitP
 import { Button } from '../../ui/Button'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { refundedByLine } from '../refundDisplay'
+import { saleMarkNotes } from '../../lib/saleMarks'
 import { receiptTotalLine } from '../quoteDisplay'
 import { OrderRefundSection } from './OrderRefundSection'
 import { AdminRefundForm } from './AdminRefundForm'
@@ -70,6 +71,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   const [action, setAction] = useState<'receipt' | 'refund' | 'void'>('receipt')
   const heading = useRef<HTMLHeadingElement>(null)
   const time = orderTimeLabels(o)
+  const marks = saleMarkNotes(o)
   const legacy = o.items.some(item => item.lineNo == null)
   const previousRefund = !!o.refunds?.length || o.status === 'partially_refunded'
   const refundable = canRefund && canPartialRefundStatus(o.status) && !(legacy && previousRefund)
@@ -135,6 +137,11 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
         ) : voiding ? (
           <VoidOrderForm order={o} methods={methods} guard={fresh.guard} onDone={done} onBack={back} />
         ) : <>
+          {marks.length > 0 && (
+            <MessageStrip tone="warning" title="Perlu dicek">
+              {marks.map((mark) => <p key={mark.label}>{mark.label}: {mark.text}</p>)}
+            </MessageStrip>
+          )}
           <section>
             <h3 className="mb-2 text-base font-semibold">Item transaksi ({o.items.reduce((n, item) => n + item.quantity, 0)})</h3>
             <div className="divide-y divide-paper-2">
@@ -142,6 +149,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
                 <div key={`${i}|${it.productId}|${it.variantSize}`} className="flex justify-between gap-4 py-3">
                   <span className="text-ink-900">{it.productName}{variantLabel(it.variantSize) ? ` ${variantLabel(it.variantSize)}` : ''}
                     <span className="block mt-0.5 text-xs text-ink-500">{it.quantity}{Number.isFinite(it.price) && ` × ${BRAND.currency.format(it.price)}`}</span>
+                    {it.listPrice != null && <span className="block text-xs text-warn-strong">Harga daftar {BRAND.currency.format(it.listPrice)}</span>}
                   </span>
                   <span className="font-semibold text-ink-900">{BRAND.currency.format(it.subtotal)}</span>
                 </div>

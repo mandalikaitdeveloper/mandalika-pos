@@ -273,6 +273,18 @@ func TestPromoLinkedParityPostgres(t *testing.T) {
 			if c.GrantFull != 0 && (d.grantFull != c.GrantFull || l.grantFull != c.GrantFull) {
 				t.Fatalf("grant full price direct=%v linked=%v want %v", d.grantFull, l.grantFull, c.GrantFull)
 			}
+			// A valid sale carries no price or gift mark; the gift line that names no reason does.
+			wantMarks := "|"
+			if c.Name == "bogo_next_to_gift" {
+				wantMarks = "|gift_no_reason"
+			}
+			for _, o := range []outcome{d, l} {
+				var got string
+				if err := pool.QueryRow(ctx, `SELECT COALESCE(price_warning_reason,'')||'|'||COALESCE(gift_warning_reason,'')
+					FROM orders WHERE order_uuid=$1`, o.key).Scan(&got); err != nil || got != wantMarks {
+					t.Fatalf("marks = %q, want %q (%v)", got, wantMarks, err)
+				}
+			}
 			// A honoured reward/bundle-freed line stores its promotion id and joins the refund group of
 			// its kind; every other line, and every non-reward promo, stores NULL.
 			wantGroup := ""

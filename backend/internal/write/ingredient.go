@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -159,6 +160,25 @@ type IngredientGoodsReceipt struct {
 // CreateIngredientGoodsReceipt records a goods receipt and credits the location's stock atomically.
 // Ingredients are NOT POS-synced, so no content_version bump is needed regardless of location kind.
 func (r *Repo) CreateIngredientGoodsReceipt(ctx context.Context, caller string, in IngredientGoodsReceipt) (string, error) {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	rid, err := r.CreateIngredientGoodsReceiptTx(ctx, tx, caller, in)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("commit tx: %w", err)
+	}
+	return rid, nil
+}
+
+// CreateIngredientGoodsReceiptTx is CreateIngredientGoodsReceipt inside the caller's transaction
+// (an idempotency receipt claim). It neither begins, commits nor retries.
+func (r *Repo) CreateIngredientGoodsReceiptTx(ctx context.Context, tx pgx.Tx, caller string, in IngredientGoodsReceipt) (string, error) {
 	if err := validateIngredientGoodsReceipt(in.LocKind, in.Items); err != nil {
 		return "", err
 	}
@@ -168,11 +188,6 @@ func (r *Repo) CreateIngredientGoodsReceipt(ctx context.Context, caller string, 
 	} else {
 		outID = in.LocID
 	}
-	tx, err := r.Pool.Begin(ctx)
-	if err != nil {
-		return "", fmt.Errorf("begin tx: %w", err)
-	}
-	defer tx.Rollback(ctx)
 
 	var rid string
 	if err := tx.QueryRow(ctx,
@@ -212,9 +227,6 @@ func (r *Repo) CreateIngredientGoodsReceipt(ctx context.Context, caller string, 
 				return "", fmt.Errorf("upsert outlet stock: %w", err)
 			}
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", fmt.Errorf("commit tx: %w", err)
 	}
 	return rid, nil
 }

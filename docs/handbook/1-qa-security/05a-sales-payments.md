@@ -133,6 +133,13 @@ Stock drops for every unit including the free one. A bundle consumes the stock o
 buy-one-get-one or for a buy-X-get-Y on the same products. Gift and bundle promotions use the outlet's own
 price where it has one.
 
+3. Switch a gift promotion off (or change it) on the server while a tablet is offline, then sell with the gift and
+   let the tablet send.
+
+Expected: the gift stays in the sale at the captured price, its stock moves and the total does not change. In
+"Laporan" > "Transaksi" the sale carries the mark "Hadiah", and the detail says why. The same holds for a loyalty
+gift that cannot be proven.
+
 **QA-SALE-10: stacking and discount codes**
 
 1. Apply a discount code in the promotion panel ("Masukkan kode…"). Try a valid code, an expired code, a
@@ -213,12 +220,17 @@ Expected: the page shows the receipt (no script on the page) and accepts one rat
 1. Through the API, post an order with: a negative quantity, quantity 0, a price field that differs from the
    catalog price, a non-existent product, a very large quantity, an unknown JSON field, an empty cart.
 
-Expected: a bad quantity, unknown product or empty cart is refused with 400 or 422 and no order or stock
-movement is written. An unknown JSON field is ignored, not refused: `POST /orders` decodes its body loosely
-(`decodeWrite` in `backend/internal/handlers/writes.go`), so check only that it changes nothing. A differing
-price field is either refused or accepted at the **server's**
-catalog price, never at the client's (the server recomputes all money). (The audit backlog item about malformed financial bodies is marked fixed;
-treat any accepted zero or default value as a high severity bug.)
+The units of all lines of one sale together may not exceed 10,000; more is wrong data on both routes, and a
+tablet's sale goes to "Tinjauan Sinkron".
+
+Expected: a bad quantity or empty cart is refused with 400 or 422 and no order or stock movement is written. So
+is a missing or malformed `orderUuid` (400). An unknown JSON field is ignored, not refused: `POST /orders` decodes
+its body loosely (`decodeWrite` in `backend/internal/handlers/writes.go`), so check only that it changes nothing.
+A product or size that does not exist is accepted: it is listed in "Stok Minus" and the sale gets the mark "Harga".
+A price that differs from the price list (the outlet's price first) is accepted as sent: the line and the total
+stay as captured and the sale gets the mark "Harga", with the list price under the line. The filter "Tanda" on
+"Laporan" > "Transaksi" finds the marked sales. (The audit backlog item about malformed financial bodies is marked
+fixed; treat any accepted zero or default value without a mark as a high severity bug.)
 
 ### Negative and edge cases to add
 

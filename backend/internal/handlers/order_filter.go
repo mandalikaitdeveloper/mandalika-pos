@@ -13,6 +13,11 @@ func validOrderStatus(s string) bool {
 	return s == "" || s == "completed" || s == "partially_refunded" || s == "refunded" || s == "cancelled"
 }
 
+// validOrderMark names the marks the list and the summary can be filtered by ("" = no filter).
+func validOrderMark(s string) bool {
+	return s == "" || s == "discount" || s == "price" || s == "gift"
+}
+
 // dayRange validates the business-day pair shared by /orders, /shifts, the summary and the
 // day-filtered reports (A28: a business day is the day in the outlet's zone, decided in SQL).
 // It writes the 400 itself and reports whether the request may continue.
@@ -45,6 +50,10 @@ func ordersFilter(w http.ResponseWriter, r *http.Request) (read.OrderFilter, boo
 		httpx.Err(w, http.StatusBadRequest, "status tidak valid")
 		return read.OrderFilter{}, false
 	}
+	if !validOrderMark(q.Get("mark")) {
+		httpx.Err(w, http.StatusBadRequest, "tanda tidak valid")
+		return read.OrderFilter{}, false
+	}
 	basis := q.Get("dateBasis")
 	if basis != "" && basis != "sale" && basis != "refund" {
 		httpx.Err(w, http.StatusBadRequest, "dateBasis tidak valid")
@@ -62,6 +71,7 @@ func ordersFilter(w http.ResponseWriter, r *http.Request) (read.OrderFilter, boo
 		Status:        q.Get("status"),
 		PaymentMethod: q.Get("paymentMethod"),
 		Q:             q.Get("q"),
+		Mark:          q.Get("mark"),
 		// Customer-name and phone-substring search only for callers who may browse customers (A30).
 		CustomerSearch: customerScope(r) == CustomerAll,
 	}, true
@@ -79,6 +89,10 @@ func summaryFilter(w http.ResponseWriter, r *http.Request) (read.OrderFilter, bo
 		httpx.Err(w, http.StatusBadRequest, "status tidak valid")
 		return read.OrderFilter{}, false
 	}
+	if !validOrderMark(q.Get("mark")) {
+		httpx.Err(w, http.StatusBadRequest, "tanda tidak valid")
+		return read.OrderFilter{}, false
+	}
 	f := read.OrderFilter{
 		Scope:         scope(r),
 		DateFrom:      q.Get("dateFrom"),
@@ -86,6 +100,7 @@ func summaryFilter(w http.ResponseWriter, r *http.Request) (read.OrderFilter, bo
 		Status:        q.Get("status"),
 		PaymentMethod: q.Get("paymentMethod"),
 		Q:             q.Get("q"),
+		Mark:          q.Get("mark"),
 		// Customer-name and phone-substring search only for callers who may browse customers (A30).
 		CustomerSearch: customerScope(r) == CustomerAll,
 	}
