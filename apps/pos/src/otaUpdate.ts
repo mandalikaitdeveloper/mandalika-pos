@@ -150,7 +150,7 @@ export async function startupOta(): Promise<void> {
     const { CapacitorUpdater } = mod
     await bounded(armWith(CapacitorUpdater), STEP_TIMEOUT_MS, undefined)
     const probe = Promise.all([CapacitorUpdater.getNextBundle(), CapacitorUpdater.current()]).then(([next, cur]) => ({ next, current: cur.bundle }))
-    // Asked alongside the probe, so it adds no time to the start; not asked while the answer could not be kept.
+    // Asked alongside the probe under the same limit, so the longest start stays as it was; not asked while the answer could not be kept.
     const remembered = readTried() === undefined ? undefined : bounded(rememberFailedUpdate(CapacitorUpdater), STEP_TIMEOUT_MS, undefined)
     const [seen] = await Promise.all([bounded(probe, STEP_TIMEOUT_MS, null), remembered])
     const triedId = readTried()
