@@ -29,7 +29,8 @@ export function renameMatrix(
   current: readonly ProductVariant[],
 ): Record<string, OcRow> {
   const nowById = new Map(current.flatMap((v) => (v.id ? [[v.id, v.size] as const] : [])))
-  const taken = new Set(current.map((v) => v.size))
+  // Only a loaded variant takes a name over: a size removed and typed in again keeps its row.
+  const taken = new Set(current.flatMap((v) => (v.id ? [v.size] : [])))
   const out: Record<string, OcRow> = {}
   for (const [key, row] of Object.entries(matrix)) {
     const sep = key.indexOf('|')
