@@ -155,12 +155,12 @@ export const posWindows = async (page: ScenarioPage) => {
   await gone('Rekap Shift');
   // With a count typed, leaving asks first.
   await open('Rekap Shift');
-  await page.getByLabel('Kas Akhir (Rp)').fill('5000');
+  await page.getByLabel('Terhitung').nth(0).fill('5000');
   await page.keyboard.press('Escape');
   await page.getByText('Hitungan belum disimpan. Tutup?').waitFor();
   await page.keyboard.press('Escape');
   await page.getByText('Hitungan belum disimpan. Tutup?').waitFor({ state: 'detached' });
-  assert(await page.getByLabel('Kas Akhir (Rp)').inputValue() !== '', 'the typed amount stays');
+  assert(await page.getByLabel('Terhitung').nth(0).inputValue() !== '', 'the typed amount stays');
   await page.getByRole('button', { name: 'Kembali ke Kasir' }).click();
   await page.getByRole('button', { name: 'Tutup', exact: true }).last().click();
   await gone('Rekap Shift');

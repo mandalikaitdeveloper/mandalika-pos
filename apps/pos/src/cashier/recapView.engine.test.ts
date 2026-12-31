@@ -59,3 +59,25 @@ describe('a refund paid out of this drawer after the stored copy', () => {
     expect(r.confirmed).toEqual({ cash: 40000, qris: -40000 })
   })
 })
+
+describe('two equal cash entries, one sent and one waiting', () => {
+  it('count twice together, the sent one once although the copy holds it', async () => {
+    const answered = (async (_m: string, _p: string, body: { items: { idempotencyKey: string }[] }) => ({
+      data: { processed: body.items.length, version: 0, results: body.items.map((i) => ({ idempotencyKey: i.idempotencyKey, status: 'ok', orderId: 'flow-1' })) },
+    })) as unknown as ApiLike['request']
+    const engine = new SyncEngine({ request: answered }, {}, memoryKV(), { actor: () => ({ outletId: 'out', userId: 'u', shiftId: 'A' }) })
+    const entry = { shiftId: 'A', type: 'in', amount: 5000, description: 'parkir' }
+    await engine.enqueue('cash_flow', entry)
+    vi.stubGlobal('navigator', { onLine: true })
+    await engine.flushNow()
+    await engine.idle()
+    vi.stubGlobal('navigator', { onLine: false })
+    await engine.enqueue('cash_flow', entry)
+    const loaded: LoadedRecap = { shift, orders: [], flows: [{ id: 'flow-1', type: 'in', amount: 5000 } as never], stale: true, savedAt: Date.now() }
+    const v = recapView({ header: shift, loaded, local: localShiftData(engine), methods })
+    expect(v.flows.reduce((n, f) => n + f.amount, 0)).toBe(10000)
+    // A copy made before the sent one arrived: it is added from what the tablet remembers.
+    const older = recapView({ header: shift, loaded: { ...loaded, flows: [] }, local: localShiftData(engine), methods })
+    expect(older.flows.reduce((n, f) => n + f.amount, 0)).toBe(10000)
+  })
+})

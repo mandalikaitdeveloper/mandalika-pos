@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { pastedCashInput } from '../cashier/cashInput'
 
 // Source checks, as in offlineCap.gates.test.ts: the screens are too heavy to mount in unit tests.
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -23,4 +24,16 @@ describe('cash in/out needs an open shift', () => {
     const cashier = read('../cashier/CashierScreen.tsx')
     expect(cashier).toMatch(/onCashFlow=\{\(\) => \{ if \(!ensureShift\(\)\) \{ showToast\(CASH_NO_SHIFT\); return \} openSettings\('cashflow'\) \}\}/)
   })
+})
+
+describe('the cash amount is read like every other money field', () => {
+  const settings = read('../screens/SettingsScreen.tsx')
+
+  it('has no number field, which reads "5.000" as 5', () => {
+    expect(settings).not.toContain('parseFloat')
+    expect(settings).not.toContain('type="number"')
+    expect(settings).toMatch(/<CashAmountInput[\s\S]*?aria-label="Jumlah kas \(Rp\)"/)
+  })
+
+  it('takes a pasted "5.000" as 5000', () => expect(pastedCashInput('', '5.000')).toBe('5000'))
 })

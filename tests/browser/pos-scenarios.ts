@@ -31,6 +31,8 @@ export interface PosSetupOpts {
   fillerProducts?: number;
   /** Spin Wheel: a bundle-able product (Synthetic Champion) plus one Otomatis spin promotion (2 bundles per spin, prizes = the two Tester sizes). */
   spinWheel?: boolean;
+  /** The outlet asks for the opening cash by itself (app_settings.autoOpenShift). The scenario answers /shifts/current. */
+  autoOpenShift?: boolean;
 }
 
 export const setupPos = async (page: ScenarioPage, opts: PosSetupOpts = {}) => {
@@ -56,6 +58,7 @@ export const setupPos = async (page: ScenarioPage, opts: PosSetupOpts = {}) => {
   const settings={taxEnabled:false,taxRate:0,roundingEnabled:false,roundingType:'none',allowNegativeStock:true,autoOpenShift:false,paymentMethods:[{id:'cash',label:'Tunai',isEnabled:true},{id:'qris',label:'QRIS',isEnabled:true}],receipt:{headerText:'Synthetic receipt',footerText:'Test only',showTax:false,showCashier:true}};
   if (opts.fiveMethods) (settings as any).paymentMethods=[{id:'cash',label:'Tunai',isEnabled:true},...['BCA','BRI','MAYBANK','NEOBANK'].map(l=>({id:l.toLowerCase(),label:l,isEnabled:true}))];
   if (opts.splitTender !== undefined) (settings as any).splitTenderEnabled=opts.splitTender;
+  if (opts.autoOpenShift) settings.autoOpenShift=true;
   const user={id:'00000000-0000-4000-8300-000000000091',displayName:'Synthetic Cashier',role:'admin',outletId:'00000000-0000-4000-8300-000000000090',permissions:['create_order','manage_promotions'],...opts.user};
   const snapshot: any={...snapshot0,version:1,products,categories:[],bundles:[],customers:[customer],promotions,discountCodes:codes,loyaltyConditions:[],loyaltySettings:{enabled:true,tierEnabled:false,pointsPerThousand:1,redemptionRate:100},appSettings:settings,outletName:'Synthetic Outlet',outletCode:'SYN',salesmen:[]};
   if (opts.giveaway) {
@@ -97,7 +100,7 @@ export const setupPos = async (page: ScenarioPage, opts: PosSetupOpts = {}) => {
   await passTerminalPicker(page);
   await page.getByRole('button',{name:/^Synthetic Scent/}).first().waitFor();
   // Nothing can be sold before the open shift is known, so no scenario starts (or cuts the network) before that.
-  await page.getByRole('button',{name:/^Shift aktif/}).waitFor();
+  if (!opts.autoOpenShift) await page.getByRole('button',{name:/^Shift aktif/}).waitFor();
   return {fixture:'real apps; synthetic intercepted APIs; all external hosts blocked',products:products.length};
 }
 
@@ -706,7 +709,7 @@ export const posHeldOrders = async (page: ScenarioPage) => {
   assert(await inView(), 'Simpan is inside the viewport with the refusal shown')
   await captureShot(page, 'cash-dialog-refused', ['pos-a9'])
   await page.getByRole('textbox', { name: 'Keterangan kas', exact: true }).fill('Kas awal')
-  await page.getByRole('spinbutton', { name: 'Jumlah kas (Rp)', exact: true }).fill('50000')
+  await page.getByRole('textbox', { name: 'Jumlah kas (Rp)', exact: true }).fill('50000')
   await save.click()
   await page.getByText('Berhasil disimpan (akan terkirim)', { exact: true }).waitFor()
   assert(await inView(), 'Simpan is inside the viewport after saving')
