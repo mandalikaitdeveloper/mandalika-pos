@@ -411,6 +411,11 @@ describe('codes and promotions that are lost on the way are named', () => {
       expect(got.notes).toContain('Promo Paket: harga bundling berbeda dari transaksi asal')
       expect(got.notes.join()).not.toContain('tidak terpasang')
     })
+    it(`two equal bundle bottles of a promotion switched off are both counted (${source})`, () => {
+      const original = ring([add('a', 2), add('b', 2), fulfil(pair)])
+      const got = restore(original, source, env([bundle({ isActive: false })]))
+      expect(got.notes).toContain('Harga bundling tidak terpasang, harga biasa: P-b S \u00d72')
+    })
     it(`a bundle bottle whose size is no longer sold is named once (${source})`, () => {
       const original = ring([add('a'), add('b'), fulfil(pair)])
       const got = restore(original, source, { ...env([pair]), products: products.filter((p) => p.id !== 'b') })
