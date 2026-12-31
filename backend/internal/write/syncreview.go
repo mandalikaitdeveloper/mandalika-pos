@@ -46,8 +46,8 @@ type DifferentSale struct {
 // already names a sale with other contents. A resend adds nothing, and a closed entry stays closed.
 func (r *Repo) RecordDifferentSale(ctx context.Context, d DifferentSale) error {
 	var owner any // an item without an envelope has no owner
-	if _, err := uuid.Parse(d.OwnerUserID); err == nil {
-		owner = d.OwnerUserID
+	if id, err := uuid.Parse(d.OwnerUserID); err == nil {
+		owner = id.String() // the column does not take every form the parser does
 	}
 	_, err := r.Pool.Exec(ctx, `
 		INSERT INTO sync_review_items (idempotency_key, outlet_id, captured_outlet_id, op_type, review_code,
