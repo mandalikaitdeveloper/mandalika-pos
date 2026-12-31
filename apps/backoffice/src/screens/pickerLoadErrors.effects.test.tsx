@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 
 // No DOM here: state and effects run on a small stand-in for React's hooks.
 const h = vi.hoisted(() => {
-  const state = { calls: [] as string[], fail: true, found: [] as unknown[] }
+  const state = { calls: [] as string[], fail: true, found: [] as unknown[], categories: [] as unknown[] }
   const read = (name: string, data: unknown) => () => {
     state.calls.push(name)
     return state.fail ? Promise.reject(new Error('gangguan')) : Promise.resolve(data)
@@ -18,7 +18,7 @@ vi.mock('../api', () => ({
   api: {
     listOutlets: h.read('listOutlets', [{ id: 'o', name: 'Outlet A', isActive: true }]),
     listWarehouses: h.read('listWarehouses', [{ id: 'w', name: 'Pusat', isActive: true }]),
-    listIngredientCategories: h.read('listIngredientCategories', []),
+    listIngredientCategories: () => h.read('listIngredientCategories', h.categories)(),
     getVariantRecipe: h.read('getVariantRecipe', null),
     listRecipeVersions: h.read('listRecipeVersions', []),
     lookupCustomers: (...args: unknown[]) => h.read('lookupCustomers', h.found)(...(args as [])),
@@ -32,6 +32,7 @@ vi.mock('./warehouses/useStockWriteGuard', () => ({ useStockWriteGuard: () => {}
 import { Button } from '../ui/Button'
 import { MessageStrip } from '../ui/MessageStrip'
 import { mount } from '../testing/hookHarness'
+import { CategoryManager } from './ingredients/CategoryManager'
 import { IngredientAdjustModal } from './ingredients/IngredientAdjustModal'
 import { IngredientFormModal } from './ingredients/IngredientFormModal'
 import { IngredientGoodsInModal } from './ingredients/IngredientGoodsInModal'
@@ -62,6 +63,7 @@ const type = (tree: unknown, label: string, value: string) =>
 beforeEach(() => {
   h.calls = []
   h.fail = true
+  h.categories = []
 })
 
 describe('the ingredient dialogs without their choices', () => {
@@ -98,6 +100,40 @@ describe('the ingredient dialogs without their choices', () => {
     pressRetry(render())
     await settled()
     expect(strips(render())).toEqual([])
+  })
+})
+
+describe('the stored category of an ingredient', () => {
+  const editing = { id: 'i1', name: 'Oil', unit: 'g', categoryId: 'c1', categoryName: 'Fragrance Oil', isActive: true }
+  const options = (tree: unknown) => all(tree, (el) => el.type === 'option' && el.props.value === 'c1').map(words)
+  const open = async () => {
+    const render = mount(() => IngredientFormModal({ editing: editing as never, onClose: () => {}, onDone: () => {} }))
+    render()
+    await settled()
+    return render
+  }
+
+  it('can be chosen again after "Tanpa kategori" while the list is missing', async () => {
+    const render = await open()
+    type(render(), 'Kategori', '')
+    expect(options(render())).toEqual(['Fragrance Oil'])
+    expect(words(strips(render()))).toContain('Daftar kategori gagal dimuat.')
+    expect(words(strips(render()))).not.toContain('tidak berubah')
+    type(render(), 'Kategori', 'c1')
+    expect(words(strips(render()))).toContain('Kategori bahan ini tidak berubah.')
+  })
+
+  it('is not offered again once it was deleted here, also when another choice was selected', async () => {
+    h.fail = false
+    h.categories = [{ id: 'c1', name: 'Fragrance Oil' }]
+    const render = await open()
+    type(render(), 'Kategori', '')
+    const toggle = all(render(), (el) => el.type === 'button' && words(el) === 'Kelola kategori')[0]
+    ;(toggle.props.onClick as () => void)()
+    // What the panel reports after the delete.
+    const panel = all(render(), (el) => el.type === CategoryManager)[0].props
+    ;(panel.onCategoriesChange as (next: unknown[]) => void)([])
+    expect(options(render())).toEqual([])
   })
 })
 

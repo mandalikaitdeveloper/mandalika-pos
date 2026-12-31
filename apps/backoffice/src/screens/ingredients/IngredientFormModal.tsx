@@ -62,6 +62,9 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
   const [showManageCats, setShowManageCats] = useState(false)
 
   const [catsErr, setCatsErr] = useState<string | null>(null)
+  // The stored category keeps its own option while the list does not hold it, unless it was deleted here.
+  const [storedDeleted, setStoredDeleted] = useState(false)
+  const storedCategoryId = storedDeleted ? '' : editing?.categoryId ?? ''
   const loadCategories = useCallback(
     () => api.listIngredientCategories()
       .then(
@@ -188,9 +191,8 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
             disabled={catsLoading}
           >
             <option value="">— Tanpa kategori —</option>
-            {/* The stored category keeps its own option while the list does not hold it. */}
-            {form.categoryId && !categories.some((c) => c.id === form.categoryId) && (
-              <option value={form.categoryId}>{editing?.categoryName ?? 'Kategori tersimpan'}</option>
+            {storedCategoryId && !categories.some((c) => c.id === storedCategoryId) && (
+              <option value={storedCategoryId}>{editing?.categoryName ?? 'Kategori tersimpan'}</option>
             )}
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -200,7 +202,7 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
           </Select>
           {catsErr && (
             <MessageStrip tone="error" className="mt-2">
-              Daftar kategori gagal dimuat. {editing ? 'Kategori bahan ini tidak berubah. ' : ''}{catsErr}{' '}
+              Daftar kategori gagal dimuat. {editing && form.categoryId === (editing.categoryId ?? '') ? 'Kategori bahan ini tidak berubah. ' : ''}{catsErr}{' '}
               <Button variant="secondary" size="sm" onClick={() => void loadCategories()}>Coba lagi</Button>
             </MessageStrip>
           )}
@@ -269,7 +271,11 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
             <CategoryManager
               categories={categories}
               selectedCategoryId={form.categoryId}
-              onCategoriesChange={setCategories}
+              onCategoriesChange={(next) => {
+                setCategories(next)
+                // The panel reports the list only after a delete.
+                if (!next.some((c) => c.id === editing?.categoryId)) setStoredDeleted(true)
+              }}
               onCategoryDeleted={() => setField('categoryId', '')}
             />
           )}
