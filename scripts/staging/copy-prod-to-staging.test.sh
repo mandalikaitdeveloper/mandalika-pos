@@ -28,7 +28,9 @@ INSERT INTO promotions (name, type, value) VALUES ('Promo Gajian', 'percentage',
 INSERT INTO discount_codes (id, code, type, value, customer_id, is_active, retired_code_hash) VALUES
  ('00000000-0000-0000-0000-0000000000d1','HEMAT10','percentage',10,NULL,true,NULL),
  ('00000000-0000-0000-0000-0000000000d2','RAHASIASATU','percentage',10,'00000000-0000-0000-0000-000000000001',true,NULL),
- ('00000000-0000-0000-0000-0000000000d3','deleted-00000000-0000-0000-0000-0000000000d3','percentage',10,'00000000-0000-0000-0000-000000000004',false,encode(sha256('RAHASIAEMPAT'),'hex'));
+ ('00000000-0000-0000-0000-0000000000d3','deleted-00000000-0000-0000-0000-0000000000d3','percentage',10,'00000000-0000-0000-0000-000000000004',false,encode(sha256('RAHASIAEMPAT'),'hex')),
+ ('00000000-0000-0000-0000-0000000000d4','deleted-00000000-0000-0000-0000-0000000000d4','percentage',10,'00000000-0000-0000-0000-000000000004',false,encode(sha256('RAHASIAENAM'),'hex')),
+ ('00000000-0000-0000-0000-0000000000d5','deleted-00000000-0000-0000-0000-0000000000d5','percentage',10,'00000000-0000-0000-0000-000000000004',false,encode(sha256('HEMAT10'),'hex'));
 INSERT INTO orders (id, order_number, order_uuid, idempotency_key, outlet_id, cashier_id, cashier_name, customer_id, customer_name, subtotal, total, payment_method, status, shift_id, created_at, notes, discount_code, discount_label, discount_breakdown, applied_discount_codes, applied_discount_code_rows, receipt_snapshot, quoted_total) VALUES
  ('00000000-0000-0000-0000-0000000000e1','AA-1',gen_random_uuid(),'k1',:o,:u,'Kasir Uji','00000000-0000-0000-0000-000000000001','Rahasia Satu (lama)',1,1,'cash','completed','00000000-0000-0000-0000-0000000000c1','2026-02-01','antar ke Rahasia 08127777001','RAHASIASATU','RAHASIASATU','[{"label":"RAHASIASATU","amount":1},{"label":"HEMAT10","amount":2}]','["RAHASIASATU","HEMAT10"]','{"RAHASIASATU":"00000000-0000-0000-0000-0000000000d2","HEMAT10":"00000000-0000-0000-0000-0000000000d1"}','{"x":"Rahasia"}',1),
  ('00000000-0000-0000-0000-0000000000e2','AA-2',gen_random_uuid(),'k2',:o,:u,'Kasir Uji',NULL,'Rahasia Empat',1,1,'cash','completed',NULL,'2026-02-02',NULL,'RAHASIAEMPAT','Promo Gajian','[{"label":"Diskon Manual"},{"label":"Promo Gajian"},{"label":"RAHASIAEMPAT"},{"label":"KODERAHASIA"}]','["RAHASIAEMPAT"]',NULL,NULL,NULL),
@@ -45,10 +47,12 @@ INSERT INTO sync_review_items (idempotency_key, outlet_id, op_type, payload, cli
 INSERT INTO cross_outlet_lookups (user_id, outlet_id, query_kind, query_value) VALUES (:u, :o, 'phone', '7001');
 INSERT INTO error_logs (source, message) VALUES ('sync', 'gagal untuk Rahasia');
 INSERT INTO login_events (result, app, email) VALUES ('success', 'pos', 'kasir@uji.invalid');
+INSERT INTO change_log (source, entity_type, action, entity_label) VALUES ('user', 'discount_code', 'update', 'RAHASIASATU');
 -- Stored answers: a whole document kept as text, and the receipt of a new customer.
 INSERT INTO operation_receipts (idempotency_key, op_type, scope, fingerprint, outcome) VALUES
  ('k-dokumen', 'stock_io', 's', 'sidik-dokumen', to_jsonb('{"note":"untuk Ibu Rahasia 08127777001"}'::text)),
- ('dev:00000000-0000-0000-0000-000000000001', 'customer_create', 's', 'sidik-pelanggan', '{"orderId":"00000000-0000-0000-0000-0000000000e1","name":"Rahasia Satu"}');
+ ('dev:00000000-0000-0000-0000-000000000001', 'customer_create', 's', 'sidik-pelanggan', '{"orderId":"00000000-0000-0000-0000-0000000000e1","name":"Rahasia Satu"}'),
+ ('k-batal', 'void', 's', 'sidik-batal', '{"orderId":"o1","refundState":"full","replacementOrderId":"o2","ok":true,"name":"Rahasia Satu"}');
 INSERT INTO processed_keys (idempotency_key, order_id, sale_fingerprint) VALUES ('k1', '00000000-0000-0000-0000-0000000000e1', 'sidik-penjualan');
 INSERT INTO import_runs (kind, idempotency_key, file_name, file_sha256, delimiter, total_rows, summary, result)
  VALUES ('customers', 'imp-1', 'pelanggan Rahasia.csv', 'sidik-berkas', ',', 1, '{}', '{"fileSha256":"sidik-berkas","kind":"customers"}');
@@ -78,7 +82,7 @@ STUB
 # A pg_restore from before protected mode: its help does not name --restrict-key.
 cat >"$WORK/oldpg/pg_restore" <<'STUB'
 #!/usr/bin/env bash
-[ "${1:-}" != --help ] || { echo "old pg_restore"; exit 0; }
+[ "${1:-}" != --help ] || { umask >"$UMASK_SEEN"; echo "old pg_restore"; exit 0; }
 exec "$REAL_PG_RESTORE" "$@"
 STUB
 chmod +x "$WORK/bin/gcloud" "$WORK/oldpg/pg_restore"
@@ -102,6 +106,7 @@ copy staging restore "$WORK/prod.dump"; check "restore works" worked
 list_matches() { worked && ! said "not in this database"; }
 check "the list of mask.sql matches the migrations" list_matches
 check "no readable work file is left behind" no_leftover
+check "the rows that were replaced are cleared away" is "$(sql staging "SELECT last_vacuum IS NOT NULL, last_analyze IS NOT NULL FROM pg_stat_user_tables WHERE relname = 'customers'")" "t|t"
 
 MARKERS='rahasia|8127777'
 text_of prod "$WORK/prod.txt"; text_of staging "$WORK/staging.txt"
@@ -135,6 +140,9 @@ check "the same text in every place" is "$(sql staging "SELECT concat_ws(' ', di
 check "a code for everybody stays" is "$(order 1 "discount_breakdown->1->>'label'")/$(order 1 "applied_discount_codes->>1")" "HEMAT10/HEMAT10"
 check "a retired code is still recognised" is "$(sql staging "SELECT retired_code_hash = encode(sha256(convert_to((SELECT discount_code FROM orders WHERE order_number = 'AA-2'), 'UTF8')), 'hex')
   FROM discount_codes WHERE id = '00000000-0000-0000-0000-0000000000d3'")" t
+retired() { sql staging "SELECT retired_code_hash = encode(sha256(convert_to($2, 'UTF8')), 'hex') FROM discount_codes WHERE id = '00000000-0000-0000-0000-0000000000$1'"; }
+check "a retired code that no sale carries gets a new hash" is "$(retired d4 id::text)" t
+check "a retired code whose text is a code for everybody keeps its hash" is "$(retired d5 "'HEMAT10'")" t
 check "a code that stands only in a label is replaced" grep -qE '^PRIBADI-[0-9]{7}$' <<<"$(order 2 "discount_breakdown->3->>'label'")"
 check "manual discount and promotion names stay" is "$(order 2 "concat_ws('/', discount_breakdown->0->>'label', discount_breakdown->1->>'label', discount_label)")/$(order 4 discount_label)" \
   "Diskon Manual/Promo Gajian/Promo Gajian/Diskon Manual"
@@ -143,6 +151,7 @@ check "manual discount and promotion names stay" is "$(order 2 "concat_ws('/', d
 receipt() { sql staging "SELECT $2 FROM operation_receipts WHERE op_type = '$1'"; }
 check "a stored document becomes a plain ok" is "$(receipt stock_io outcome::text)" '{"ok": true}'
 check "a stored answer keeps only the ids the server reads" is "$(receipt customer_create outcome::text)" '{"orderId": "00000000-0000-0000-0000-0000000000e1"}'
+check "all four ids the server reads stay" is "$(receipt void "outcome = '{\"orderId\":\"o1\",\"refundState\":\"full\",\"replacementOrderId\":\"o2\",\"ok\":true}'::jsonb")" t
 check "a receipt's fingerprint comes from its key" is "$(receipt customer_create "fingerprint = encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex')")" t
 check "a sale's fingerprint is cleared" is "$(sql staging "SELECT count(*), count(sale_fingerprint) FROM processed_keys")" "1|0"
 check "other fingerprints of typed text are replaced" is "$(sql staging "SELECT (SELECT count(*) FROM import_runs WHERE file_sha256 = 'sidik-berkas') + (SELECT count(*) FROM transfer_receive_approvals WHERE fingerprint = 'sidik-transfer')")" 0
@@ -152,8 +161,8 @@ check "typed notes become one sentence" is "$(sql staging "SELECT string_agg(DIS
   UNION ALL SELECT discrepancy_reason FROM transfer_receive_requests UNION ALL SELECT note FROM order_voids
   UNION ALL SELECT reference FROM order_tenders UNION ALL SELECT reason FROM point_transactions) x")" "Catatan disamarkan"
 check "an empty note stays empty" is "$(order 3 "notes = ''")" t
-check "logs, links and parked items arrive empty" is "$(sql staging "SELECT (SELECT count(*) FROM cross_outlet_lookups) + (SELECT count(*) FROM error_logs)
-  + (SELECT count(*) FROM login_events) + (SELECT count(*) FROM receipt_links) + (SELECT count(*) FROM sync_review_items)")" 0
+check "logs, links, the change history and parked items arrive empty" is "$(sql staging "SELECT (SELECT count(*) FROM cross_outlet_lookups) + (SELECT count(*) FROM error_logs)
+  + (SELECT count(*) FROM change_log) + (SELECT count(*) FROM login_events) + (SELECT count(*) FROM receipt_links) + (SELECT count(*) FROM sync_review_items)")" 0
 check "ratings stay, without their link" is "$(sql staging "SELECT count(*), count(link_id) FROM order_ratings")" "1|0"
 
 # ── Nothing lost by loading in sections ───────────────────────────────────────────────────────────────
@@ -191,17 +200,21 @@ check "and keeps no file" test ! -e "$WORK/old2.dump"
 sql prod "INSERT INTO schema_migrations (name) VALUES ('0121_order_customer_warning.sql')"
 
 target oldtools
+umask 022; export UMASK_SEEN="$WORK/umask"
 PATH="$WORK/oldpg:$PATH" copy oldtools restore "$WORK/prod.dump"; check "PostgreSQL programs without protected mode are refused" refused_saying "17.6 or newer"
 check "before anything is written" untouched oldtools
+check "restore keeps its files to the operator" is "$(cat "$UMASK_SEEN")" 0077
 
 # ── Something new that nobody decided about ───────────────────────────────────────────────────────────
-sql prod "ALTER TABLE outlets ADD COLUMN contact_person text; CREATE TABLE loyal_friends (id uuid); GRANT SELECT ON loyal_friends TO \"postgres.prodref\""
+sql prod "ALTER TABLE outlets ADD COLUMN contact_person text, ADD COLUMN contact_birthday date, ADD COLUMN contact_extra jsonb; CREATE TABLE loyal_friends (id uuid); GRANT SELECT ON loyal_friends TO \"postgres.prodref\""
 copy none dump "$WORK/new.dump"; target undecided
 copy undecided restore "$WORK/new.dump"; check "an undecided column stops the copy" refused_saying "outlets.contact_person"
+check "and an undecided date column" said "outlets.contact_birthday"
+check "and an undecided JSON column" said "outlets.contact_extra"
 check "and an undecided table" said "loyal_friends (the whole table)"
 check "no table arrives" empty_target undecided
 check "no readable work file is left behind after a refusal" no_leftover
-sql prod "ALTER TABLE outlets DROP COLUMN contact_person; DROP TABLE loyal_friends"
+sql prod "ALTER TABLE outlets DROP COLUMN contact_person, DROP COLUMN contact_birthday, DROP COLUMN contact_extra; DROP TABLE loyal_friends"
 
 # ── A production that is older than this checkout ─────────────────────────────────────────────────────
 sql prod "DROP TABLE outlet_bottle_targets; ALTER TABLE processed_keys DROP COLUMN sale_fingerprint"
@@ -331,6 +344,14 @@ marked >"$WORK/before"
 # retired_code_hash starts empty here; the sample rows above cover it.
 sql every "SELECT count(*) FROM t.decided d CROSS JOIN LATERAL unnest(string_to_array(concat_ws(' ', nullif(d.note, ''), nullif(d.own, '')), ' ')) w" >"$WORK/listed"
 check "each listed column held the marker before" is "$(($(wc -l <"$WORK/before") + 1))" "$(cat "$WORK/listed")"
+# Both refusals undo their transaction, so the real run below starts from the same rows.
+run psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$MASK" "$(url every)"
+check "mask.sql refuses a database without the marker" refused_saying "this is not a copy for staging"
+sed "s/'0840' ||/'0841' ||/" "$MASK" >"$WORK/other-prefix.sql"
+differs() { ! cmp -s "$MASK" "$WORK/other-prefix.sql"; }
+check "the changed copy of mask.sql differs" differs
+run psql -X -q -v ON_ERROR_STOP=1 --single-transaction -c "CREATE TABLE public._staging_copy (restored_at timestamptz)" -f "$WORK/other-prefix.sql" "$(url every)"
+check "a phone number that was not replaced stops the copy" refused_saying "a phone number was not replaced"
 run psql -X -q -v ON_ERROR_STOP=1 --single-transaction -c "CREATE TABLE public._staging_copy (restored_at timestamptz)" -f "$MASK" "$(url every)"
 check "mask.sql runs over a row in every table" worked
 check "no listed column keeps the marker" is "$(marked | tr '\n' ' ')" ""
