@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError, fetchAllPages, type Customer, type Order, type RewardGrant } from '@mandalika/api'
+import { ApiError, type Customer, type RewardGrant } from '@mandalika/api'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import {
@@ -11,6 +11,9 @@ import { useOutlet } from '../../outlet'
 import { useAuth } from '../../auth'
 import { localDay } from '../../lib/businessDay'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../../hooks/fullListPoll'
+import { useLastKnown } from '../../lib/useLastKnown'
+import { pageToClamp } from '../reports/reportFilters'
 import { TableSkeleton } from '../../components/Skeleton'
 import { Button } from '../../ui/Button'
 import { Tabs } from '../../ui/Tabs'
@@ -47,6 +50,8 @@ const fmtDate = (d?: string | null) =>
 
 const todayISO = () => localDay()
 
+const ORDERS_PER_PAGE = 25
+
 export default function CustomerDetail({
   customerId, loyaltyEnabled, onBack, onEdit, onDelete,
 }: CustomerDetailProps) {
@@ -60,10 +65,23 @@ export default function CustomerDetail({
     }),
     [customerId],
   )
-  const oq = usePolledQuery<Order[]>(
-    () => fetchAllPages((page, limit) => api.listOrders({ customerId, page, limit })),
-    [customerId, outletId],
+  // The purchases come one page at a time; another outlet starts again on page 1.
+  const [oPage, setOPage] = useState(1)
+  const [oOutlet, setOOutlet] = useState(outletId)
+  if (oOutlet !== outletId) { setOOutlet(outletId); setOPage(1) }
+  const oq = usePolledQuery(
+    () => api.listOrders({ customerId, page: oPage, limit: ORDERS_PER_PAGE }),
+    [customerId, outletId, oPage],
+    FULL_LIST_POLL_MS,
   )
+  const oMeta = oq.data?.meta
+  // Kept while another page loads, so the pager stays.
+  const oTotal = useLastKnown(oMeta?.total, `${customerId}|${outletId}`, oq.data) ?? 0
+  // A page past the end goes back to the last one, only on an answer for this page.
+  if (oMeta?.page === oPage && !oq.error) {
+    const target = pageToClamp(oPage, oMeta.total, ORDERS_PER_PAGE)
+    if (target !== null) setOPage(target)
+  }
   const tagsQ = usePolledQuery<TagType[]>(() => api.listTags(), [])
   const allTags = tagsQ.data ?? []
   const [tagModalOpen, setTagModalOpen] = useState(false)
@@ -219,7 +237,7 @@ export default function CustomerDetail({
     )
   }
 
-  const orders = oq.data ?? []
+  const orders = oq.data?.data ?? []
   const cTags = c.tags ?? []
 
   return (
@@ -252,8 +270,12 @@ export default function CustomerDetail({
         <div className="min-w-0 space-y-4 lg:col-span-2">
           <Tabs label="Aktivitas pelanggan" scope="activity" variant="underline" value={section} onChange={setSection}
             tabs={[{ id: 'orders', label: 'Pembelian' }, { id: 'notes', label: 'Interaksi' }, { id: 'points', label: 'Poin' }]} />
-          {section === 'orders' && <PurchaseHistoryCard orders={orders} error={oq.error} onRetry={() => void oq.refetch()}
-            loading={oq.loading} expanded={expanded} setExpanded={setExpanded} />}
+          {section === 'orders' && <PurchaseHistoryCard orders={orders} total={oTotal} error={oq.error} onRetry={() => void oq.refetch()}
+            loading={oq.loading} expanded={expanded} setExpanded={setExpanded}
+            footer={oTotal > ORDERS_PER_PAGE && <div className="border-t border-paper-2 px-4 py-2">
+              <Pagination page={oPage} totalPages={Math.ceil(oTotal / ORDERS_PER_PAGE)} total={oTotal} onChange={setOPage}
+                pageSize={ORDERS_PER_PAGE} pageSizes={[ORDERS_PER_PAGE]} onPageSizeChange={() => { /* fixed 25 */ }} />
+            </div>} />}
 
           {section === 'notes' && <Card className="overflow-clip">
             <div className="border-b border-paper-2 px-5 py-3">

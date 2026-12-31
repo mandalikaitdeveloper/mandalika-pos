@@ -4,6 +4,7 @@ import { ChevronDown, Edit2, Users as UsersIcon, Shield, Plus, Trash2 } from 'lu
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { usePolledQuery } from '../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../hooks/fullListPoll'
 import { exportToCSV } from '../lib/csvUtils'
 import { Button } from '../ui/Button'
 import { Field, Input, ListSearch, Select } from '../ui/Field'
@@ -154,7 +155,7 @@ export default function Users() {
   const { user: me } = useAuth()
   const toast = useToast()
   const confirm = useConfirm()
-  const uq = usePolledQuery<User[]>(() => fetchAllPages((page, limit) => api.listUsers(page, limit)), [])
+  const uq = usePolledQuery<User[]>(() => fetchAllPages((page, limit) => api.listUsers(page, limit)), [], FULL_LIST_POLL_MS)
   const rq = usePolledQuery<CustomRole[]>(() => api.listCustomRoles(), [])
   const oq = usePolledQuery<Outlet[]>(() => api.listOutlets(), [])
   const users = uq.data ?? []
@@ -353,6 +354,8 @@ export default function Users() {
       setPinOpen(false)
       setUnlockNote(null)
       setSaveError(null)
+      // The list is asked once a minute: the lost-access question must compare with a fresh row.
+      void uq.refetch()
       dispatch({ type: 'OPEN_EDIT', user: u })
     },
   })

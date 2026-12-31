@@ -32,6 +32,7 @@ vi.mock('../api', () => ({ api: {} }))
 vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('../lib/productCatalogue', () => ({ productCatalogue: {}, activeProducts: () => [] }))
 
+import type { Order } from '@mandalika/api'
 import Customers from './Customers'
 import { CustomerAvatar } from './customers/CustomerAvatar'
 import { PurchaseHistoryCard } from './customers/CustomerDetailSections'
@@ -100,12 +101,22 @@ describe('Customer profile and filters', () => {
   })
 
   it('distinguishes unavailable purchase history from a customer without purchases', () => {
-    const props = { orders: [], loading: false, onRetry: () => {}, expanded: null, setExpanded: () => {} }
+    const props = { orders: [], total: 0, loading: false, onRetry: () => {}, expanded: null, setExpanded: () => {} }
     const failed = renderToStaticMarkup(<PurchaseHistoryCard {...props} error="offline" />)
     expect(failed).toContain('Coba lagi')
     expect(failed).not.toContain('Belum ada transaksi')
     const empty = renderToStaticMarkup(<PurchaseHistoryCard {...props} error={null} />)
     expect(empty).toContain('Belum ada transaksi')
     expect(empty).not.toContain('Coba lagi')
+  })
+
+  it('counts every purchase in the heading, not only the rows on this page', () => {
+    const orders = Array.from({ length: 25 }, (_, i) => ({
+      id: `o${i}`, orderNumber: `ORD-${i}`, status: 'completed', total: 1, createdAt: '2026-12-01T03:00:00Z', paymentMethod: 'cash', items: [],
+    })) as unknown as Order[]
+    const html = renderToStaticMarkup(
+      <PurchaseHistoryCard orders={orders} total={60} error={null} loading={false} onRetry={() => {}} expanded={null} setExpanded={() => {}} />,
+    )
+    expect(html).toContain('Riwayat Pembelian (60)')
   })
 })

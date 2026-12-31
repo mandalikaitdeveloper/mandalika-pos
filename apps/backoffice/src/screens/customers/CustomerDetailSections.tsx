@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Customer, Order, RewardGrant, Tag as TagType } from '@mandalika/api'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
@@ -134,17 +135,20 @@ export function CustomerStatsCards({ customer: c, loyaltyEnabled }: CustomerStat
 interface PurchaseHistoryCardProps {
   error: string | null
   onRetry: () => void
+  /** One page of the purchases; `total` counts all of them. */
   orders: Order[]
+  total: number
+  footer?: ReactNode
   loading: boolean
   expanded: string | null
   setExpanded: (id: string | null) => void
 }
 
-export function PurchaseHistoryCard({ orders, error, onRetry, loading, expanded, setExpanded }: PurchaseHistoryCardProps) {
+export function PurchaseHistoryCard({ orders, total, footer, error, onRetry, loading, expanded, setExpanded }: PurchaseHistoryCardProps) {
   return (
     <Card className="overflow-clip">
       <div className="px-5 py-3 border-b border-paper-2 flex items-center gap-2">
-        <h2 className="text-base font-semibold">Riwayat Pembelian{!loading && !error && ' (' + formatCount(orders.length) + ')'}</h2>
+        <h2 className="text-base font-semibold">Riwayat Pembelian{!loading && !error && ' (' + formatCount(total) + ')'}</h2>
       </div>
       {error ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-danger">
@@ -201,6 +205,7 @@ export function PurchaseHistoryCard({ orders, error, onRetry, loading, expanded,
           ))}
         </div>
       )}
+      {footer}
     </Card>
   )
 }
