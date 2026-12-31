@@ -204,7 +204,7 @@ export function createSession(deps: SessionDeps) {
       } catch (e) {
         if (mine !== run) return
         if (!isRefused(e)) {
-          // Slow steps: the sign-in calls of one address share a small limit.
+          // Slow steps: the server limits renewals per address, and many tabs may share one.
           const step = RETRY_STEPS_MS[Math.min(tries++, RETRY_STEPS_MS.length - 1)]!
           waiting = true
           setPhase('waiting')

@@ -18,6 +18,7 @@
 | 12 | 2026-12-31 | Picture upload permits: four folders, each with its own permission; a permit for one new picture (3, 7.8). | IT Dev |
 | 13 | 2026-12-31 | Queue report on the version check, waiting ERP documents and tablets to look at (4, 6, 7, 11). | IT Dev |
 | 14 | 2026-12-31 | Points corrections and raw material receipts keep one Idempotency-Key per opened form (5.3). | IT Dev |
+| 15 | 2026-12-31 | Sign-in, and renewal with sign-out, are limited separately (3.3). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a
