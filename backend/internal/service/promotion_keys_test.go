@@ -8,7 +8,7 @@ func TestSemanticPromotionRuntimeRegression(t *testing.T) {
 	if n := bundleApplications(cfg, paid); n != 0 {
 		t.Errorf("invalid semantic overlap matched %d applications", n)
 	}
-	if nets, ok := bundleFreedNets(cfg, paid, []bundleFreedUnit{{ProductID: "Q", VariantSize: "M", FullPrice: 20}}); ok {
+	if nets, ok := freedNets(cfg, paid, []bundleFreedUnit{{ProductID: "Q", VariantSize: "M", FullPrice: 20}}); ok {
 		t.Errorf("first-slot assignment accepted invalid rule: %v", nets)
 	}
 	c := &BXGYConfig{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{"P"}, GetProductIDs: []string{"P|M"}, GetDiscountKind: DiscountPercentage, GetDiscountValue: 100}

@@ -3096,6 +3096,86 @@ func TestVoidPostgres(t *testing.T) {
 		}
 	})
 
+	// A gift the sale could not confirm has no reward grant; the replacement keeps it a gift all the
+	// same, so it is marked again and stays in one refund group with the line bought for it.
+	t.Run("replacement_keeps_an_unconfirmed_gift", func(t *testing.T) {
+		shift := openShift()
+		buy, get := product(5), product(5)
+		promo := newID("8")
+		exec(`INSERT INTO promotions(id,name,type,value,combinable,end_date,bxgy_config) VALUES($1,'VD OVER','buy_x_get_y',0,true,current_date - 2,$2::jsonb)`, promo,
+			fmt.Sprintf(`{"buyQuantity":1,"getQuantity":1,"buyProductIds":["%s"],"getProductIds":["%s"],"getDiscountKind":"percentage","getDiscountValue":100}`, buy, get))
+		key := "bxgy:" + promo + ":1"
+		paid, reward := ln(buy, 1, 100000), ln(get, 1, 0)
+		paid.SentRefundGroup, reward.SentRefundGroup = key, key
+		reward.IsReward, reward.RewardPromotionID = true, promo
+		orig := promoOrder(shift, []service.OrderItem{paid, reward}, func(*service.CreateOrderInput) {})
+		stored := func(id string) string {
+			return str(`SELECT concat_ws('|', COALESCE(o.gift_warning_reason,'-'), COALESCE(o.price_warning_reason,'-'), o.total::bigint::text, o.correction_amount::bigint::text,
+			       (SELECT count(*) FROM promo_reward_grants WHERE order_id=o.id)::text,
+			       (SELECT string_agg(COALESCE(refund_group,'-')||'/'||COALESCE(reward_promotion_id::text,'-'), ' ' ORDER BY line_no) FROM order_items WHERE order_id=o.id))
+			  FROM orders o WHERE o.id=$1`, id)
+		}
+		want := "gift_promo_mismatch|-|100000|0|0|" + key + "/- " + key + "/" + promo
+		if got := stored(orig); got != want {
+			t.Fatalf("fixture: %s, want %s", got, want)
+		}
+		res, err := payFix(orig, service.ReplacementOverride{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		repl := res.ReplacementOrderID
+		if got := stored(repl); got != want {
+			t.Fatalf("replacement = %s, want %s", got, want)
+		}
+		refund := func(lineNos ...int) error {
+			items := make([]service.RefundItemInput, len(lineNos))
+			for i, n := range lineNos {
+				items[i] = service.RefundItemInput{LineNo: n, Quantity: 1}
+			}
+			return svc.Refund(ctx, service.RefundInput{OutletID: outlet, OrderID: repl, Reason: "rusak", UserID: adminU, UserName: "VD Admin", Items: items})
+		}
+		if err := refund(0); !errors.Is(err, service.ErrRefundGroupSplit) {
+			t.Fatalf("refund of the paid line alone = %v, want the group refusal", err)
+		}
+		if err := refund(0, 1); err != nil {
+			t.Fatalf("refund of both lines: %v", err)
+		}
+	})
+
+	// A gift with a grant keeps it, though its promotion would not apply to that sale after an edit.
+	t.Run("replacement_keeps_a_grant_after_the_promo_was_edited", func(t *testing.T) {
+		for _, c := range []struct{ kind, column, config, edit string }{
+			{"buy_x_get_y", "bxgy_config", `{"buyQuantity":1,"getQuantity":1,"buyProductIds":["%[1]s"],"getProductIds":["%[2]s"],"getDiscountKind":"percentage","getDiscountValue":100}`,
+				"end_date = current_date - 2"},
+			{"bundle", "bundle_config", `{"slots":[{"productKeys":["%[1]s","%[2]s"],"quantity":2}],"bundlePrice":100000}`,
+				`outlet_ids = '["00000000-0000-4000-9100-0000000000ff"]'`},
+		} {
+			shift := openShift()
+			buy, get := product(5), product(5)
+			promo := newID("8")
+			exec(`INSERT INTO promotions(id,name,type,value,combinable,`+c.column+`) VALUES($1,$2,$3,0,true,$4::jsonb)`,
+				promo, "VD GRANT "+c.kind, c.kind, fmt.Sprintf(c.config, buy, get))
+			reward := ln(get, 1, 0)
+			reward.IsReward, reward.RewardPromotionID = true, promo
+			orig := promoOrder(shift, []service.OrderItem{ln(buy, 1, 100000), reward}, func(*service.CreateOrderInput) {})
+			grants := func(id string) int {
+				return one(`SELECT count(*)::int FROM promo_reward_grants WHERE order_id=$1 AND promotion_id=$2`, id, promo)
+			}
+			if grants(orig) != 1 {
+				t.Fatalf("%s fixture: grants %d", c.kind, grants(orig))
+			}
+			exec(`UPDATE promotions SET `+c.edit+` WHERE id=$1`, promo)
+			res, err := payFix(orig, service.ReplacementOverride{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			repl := res.ReplacementOrderID
+			if grants(repl) != 1 || str(`SELECT COALESCE(gift_warning_reason,'-') FROM orders WHERE id=$1`, repl) != "-" || booked3(repl) != booked3(orig) {
+				t.Fatalf("%s replacement: grants %d, %s", c.kind, grants(repl), booked3(repl))
+			}
+		}
+	})
+
 	t.Run("replacement_promo_tiered_code_and_manual_zero_correction", func(t *testing.T) {
 		shift := openShift()
 		tier := newID("8")

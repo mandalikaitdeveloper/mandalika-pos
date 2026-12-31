@@ -5907,10 +5907,15 @@ export interface components {
              * @description What the customer paid for the line after discounts; null on pre-C4a orders.
              */
             readonly netAmount?: number | null;
-            /** @description Lines sharing a key (bundle / buy-X-get-Y) refund all-or-nothing. */
+            /** @description Lines sharing a key (bundle / buy-X-get-Y) refund all-or-nothing. As sale input it is read only for a gift the server could not confirm. */
             readonly refundGroup?: string | null;
             /** @description Units of the line refunded so far. */
             readonly refundedQty?: number;
+            /**
+             * Format: double
+             * @description List price when the sale arrived; present only when the line was sold at another price.
+             */
+            readonly listPrice?: number;
         };
         OrderRefundItem: {
             /** Format: uuid */
@@ -6160,6 +6165,10 @@ export interface components {
             discountWarning?: boolean;
             discountWarningReason?: string | null;
             stockWarning?: boolean;
+            /** @description Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none. */
+            priceWarningReason?: string | null;
+            /** @description Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone. Absent when none. */
+            giftWarningReason?: string | null;
             /** @description Loyalty points spent on this order (0 when none) */
             pointsRedeemed?: number;
             /**
@@ -9444,6 +9453,8 @@ export interface components {
         WIBDateTo: string;
         /** @description `partially_refunded` (C4a): orders with at least one per-line refund that are not yet fully refunded. */
         OrderStatusFilter: "completed" | "partially_refunded" | "refunded" | "cancelled";
+        /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value. */
+        OrderMarkFilter: "discount" | "price" | "gift";
         /**
          * @description `sale` (default) bounds dateFrom/dateTo on the sale business day. `refund` bounds them on the
          *     refund business day, returns only refunded rows and orders them by refundedAt (newest first).
@@ -14067,6 +14078,8 @@ export interface operations {
                 paymentMethod?: components["parameters"]["OrderPaymentMethodFilter"];
                 /** @description Substring match on order number, cashier name, customer name, or linked customer phone/name. */
                 q?: components["parameters"]["OrderSearch"];
+                /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value. */
+                mark?: components["parameters"]["OrderMarkFilter"];
             };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */
@@ -14768,6 +14781,8 @@ export interface operations {
                 paymentMethod?: components["parameters"]["OrderPaymentMethodFilter"];
                 /** @description Substring match on order number, cashier name, customer name, or linked customer phone/name. */
                 q?: components["parameters"]["OrderSearch"];
+                /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value. */
+                mark?: components["parameters"]["OrderMarkFilter"];
             };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */

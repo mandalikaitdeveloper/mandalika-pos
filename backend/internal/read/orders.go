@@ -56,13 +56,15 @@ const orderObjBase = `json_build_object('id',o.id,'orderNumber',o.order_number,
      || CASE WHEN it.bundle_group IS NULL THEN '{}'::jsonb ELSE jsonb_strip_nulls(jsonb_build_object(
           'bundleGroup',it.bundle_group,'bundleRole',it.bundle_role,'bundleLine',it.bundle_line,
           'bundleSize',it.bundle_size,'bundleDiscount',it.bundle_discount,
-          'bundlePromotionId',it.bundle_promotion_id)) END))
+          'bundlePromotionId',it.bundle_promotion_id)) END
+     || CASE WHEN it.list_price IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('listPrice',it.list_price) END))
      FROM order_items it WHERE it.order_id=o.id),'[]'::json))`
 
 // orderObj is the order JSON every order read returns. json_build_object takes at most 100 arguments
 // (50 pairs) and orderObjBase is at the cap, so the void fields (migration 0092) and the customer
 // mark (0121) are a second object merged in with jsonb ||. The void fields are absent (null, dropped
-// by omitempty) when the order was never voided; the customer mark is absent when there is none.
+// by omitempty) when the order was never voided; the customer mark and the price and gift marks are
+// absent when there is none.
 const orderObj = `((` + orderObjBase + `)::jsonb || jsonb_build_object(
   'void',(SELECT jsonb_build_object('id',v.id,'reasonCode',v.reason_code,'note',v.note,'voidedAt',v.voided_at,
      'voidedByName',v.voided_by_name,'source',v.source,'afterClose',v.after_close,'mode',v.mode,
@@ -74,7 +76,8 @@ const orderObj = `((` + orderObjBase + `)::jsonb || jsonb_build_object(
   'replacesOrderId',o.replaces_order_id,
   'replacesOrderNumber',(SELECT ro.order_number FROM orders ro WHERE ro.id = o.replaces_order_id),
   'deviceId',o.device_id)
-  || jsonb_strip_nulls(jsonb_build_object('customerWarningReason',o.customer_warning_reason)))::json`
+  || jsonb_strip_nulls(jsonb_build_object('customerWarningReason',o.customer_warning_reason,
+     'priceWarningReason',o.price_warning_reason,'giftWarningReason',o.gift_warning_reason)))::json`
 
 // refundOrderKey is the refund-basis sort key: the latest refund row (C4a), because a part
 // refund leaves orders.refunded_at NULL. Computed once per candidate row in the id-first CTE.
@@ -145,8 +148,8 @@ func (r *Repo) Orders(ctx context.Context, f OrderFilter, page, limit int) ([]ap
 	}
 	where, args := buildOrderWhere(f)
 	args = append(args, limit, off(page, limit))
-	// A q or payment-method filter has no index to walk: evaluate it once, not twice.
-	materialize := f.Q != "" || f.PaymentMethod != ""
+	// A q, payment-method or mark filter has no index to walk: evaluate it once, not twice.
+	materialize := f.Q != "" || f.PaymentMethod != "" || f.Mark != ""
 	sql := orderPageSQL(f, where, "", fmt.Sprintf("$%d OFFSET $%d", len(args)-1, len(args)), "", materialize)
 	return pagedCountJSON[api.Order](ctx, r.Pool, sql, args...)
 }

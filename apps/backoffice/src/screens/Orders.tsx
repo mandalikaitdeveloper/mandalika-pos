@@ -8,6 +8,7 @@ import { useOutlet } from '../outlet'
 import { BRAND } from '../lib/brand'
 import { paymentFilterOptions } from '../lib/paymentOptions'
 import { customerWarningTitle } from '../lib/customerWarning'
+import { SALE_MARKS, saleMarkText } from '../lib/saleMarks'
 import { methodLabel, orderMethodText, orderPaymentCsv, tenderWarningTitle } from '../lib/splitPayment'
 import { exportToXLSX, buildExportName } from '../lib/csvUtils'
 import { exportScopeOf } from '../lib/outletCoverage'
@@ -44,6 +45,7 @@ interface OrdersListState {
   q: string
   status: string
   bayar: string
+  tanda: string
   dari: string
   sampai: string
   semua: boolean
@@ -57,6 +59,7 @@ const ORDERS_SCHEMA: ListSchema<OrdersListState> = {
   q: { key: 'q', default: '' },
   status: { key: 'status', default: '' },
   bayar: { key: 'bayar', default: '' },
+  tanda: { key: 'tanda', default: '' },
   dari: { key: 'dari', default: '' },
   sampai: { key: 'sampai', default: '' },
   semua: { key: 'semua', default: false },
@@ -74,6 +77,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
   const backToRingkasan = backToRingkasanHash(useRoute().query)
   const fStatus = enumOf<string>(state.status, TRANSAKSI_STATUSES, '')
   const fPay = paymentOf(state.bayar)
+  const fMark = enumOf<string>(state.tanda, SALE_MARKS.map(([code]) => code), '')
   // Default window: today (D-108); "Semua tanggal" lifts the date bounds (search then spans all dates).
   // A cleared date input stays cleared (unbounded) rather than snapping back to the default.
   // Once per mount: rolling over at midnight would change the query under an open refund form.
@@ -90,7 +94,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
   const [exportCutoff, setExportCutoff] = useState<{ scope: string; label: string } | null>(null)
 
   const rangeError = allDates || debouncedQuery.trim() !== '' ? null : dateRangeError(range.dateFrom, range.dateTo)
-  const filters = transaksiFilters(range, allDates, { status: fStatus, payment: fPay, q: debouncedQuery })
+  const filters = transaksiFilters(range, allDates, { status: fStatus, payment: fPay, q: debouncedQuery, mark: fMark })
   const showSummary = canViewSummary(user?.role === 'admin', user?.permissions ?? [])
   const { summary: sq, list: q } = useOrderReport(filters, page, pageSize, outletId, showSummary, !rangeError)
   const orders = q.data?.data ?? []
@@ -123,7 +127,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
   }
 
   // The cut-off belongs to the filters it was exported with: drop it as soon as they change.
-  const exportScope = JSON.stringify([range.dateFrom, range.dateTo, allDates, fStatus, fPay, query, outletId])
+  const exportScope = JSON.stringify([range.dateFrom, range.dateTo, allDates, fStatus, fPay, fMark, query, outletId])
 
   // Detailed export for analysts: one row per order with the discount source
   // (promotion name / code / manual) and structured discount fields. Pages the whole
@@ -134,7 +138,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
     try {
       // The live search text, not the 300 ms debounced one, so Export matches what was typed.
       if (query.trim() === '' && !allDates && dateRangeError(range.dateFrom, range.dateTo)) return
-      const params = orderFilterParams(transaksiFilters(range, allDates, { status: fStatus, payment: fPay, q: query }))
+      const params = orderFilterParams(transaksiFilters(range, allDates, { status: fStatus, payment: fPay, q: query, mark: fMark }))
       const { rows: all, asOf } = await orderExportPager(api, params)
       const cutoff = exportCutoffLabel(asOf)
       setExportCutoff(cutoff ? { scope: exportScope, label: cutoff } : null)
@@ -160,7 +164,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
         Total: o.total,
       }))
       const scope = exportScopeOf(activeOutletId, activeOutletName)
-      const name = buildExportName('transaksi', [scope, fStatus || undefined, fPay || undefined, query.trim() || undefined])
+      const name = buildExportName('transaksi', [scope, fStatus || undefined, fPay || undefined, SALE_MARKS.find(([code]) => code === fMark)?.[1], query.trim() || undefined])
       exportToXLSX(rows, name)
     } catch (e: unknown) {
       setExportError(e instanceof Error ? e.message : 'Gagal mengekspor data lengkap.')
@@ -218,7 +222,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
       {exportError && <p role="alert" className="text-sm text-danger">{exportError}</p>}
       {exportCutoff?.scope === exportScope && !exportError && <p role="status" className="text-sm text-ink-500">{exportCutoff.label}</p>}
       <TransactionFilters
-        value={{ ...range, q: query, status: fStatus, bayar: fPay, semua: allDates }}
+        value={{ ...range, q: query, status: fStatus, bayar: fPay, tanda: fMark, semua: allDates }}
         today={defaultRange.dateFrom}
         payments={payOptions}
         onChange={({ q: search, dateFrom, dateTo, ...rest }) => {
@@ -315,7 +319,9 @@ export function OrderStatusCell({ order: o }: { order: Order }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Badge tone={badgeTone(o.status)}>{label(o.status)}</Badge>
-      {o.discountWarning && <span title={o.discountWarningReason ?? undefined} className={warn}>⚠ Diskon</span>}
+      {o.discountWarning && <span title={saleMarkText(o.discountWarningReason) || undefined} className={warn}>⚠ Diskon</span>}
+      {o.priceWarningReason && <span title={saleMarkText(o.priceWarningReason)} className={warn}>⚠ Harga</span>}
+      {o.giftWarningReason && <span title={saleMarkText(o.giftWarningReason)} className={warn}>⚠ Hadiah</span>}
       {o.stockWarning && (
         <span title="Ada baris yang melebihi stok atau varian tidak ditemukan saat dijual (lihat Laporan → Stok Minus)" className={warn}>⚠ Stok</span>
       )}

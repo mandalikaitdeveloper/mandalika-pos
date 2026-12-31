@@ -382,7 +382,8 @@ type refundGroupInfo struct {
 // lexicographically smallest of the merged keys, so a paid anchor can never be returned
 // while any reward line it helped earn is kept. Conservative by design: extra paid units
 // of the same product are in the group too, which only makes a return stricter. Loyalty
-// reward lines carry no group and stay independent (D-35); the C3 giveaway is not a line.
+// reward lines carry no group and stay independent (D-35), also when a Backoffice correction copies
+// them; the C3 giveaway is not a line.
 func refundGroups(items []OrderItem) []string {
 	out := make([]string, len(items))
 	// A bundle is its own all-or-nothing group, keyed by its per-order number. Set before the
@@ -425,7 +426,7 @@ func refundGroups(items []OrderItem) []string {
 	// matches[i] = groups a paid line i belongs to; union every group it touches.
 	matches := make([][]int, len(items))
 	for i, it := range items {
-		if it.IsReward {
+		if it.IsReward || it.soldAsGift {
 			continue
 		}
 		for gi, g := range groups {

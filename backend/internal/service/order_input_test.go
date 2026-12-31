@@ -136,6 +136,15 @@ func TestSaleInputDomainsBeforeEffects(t *testing.T) {
 		change func(*CreateOrderInput)
 	}{
 		{"quantity int4 overflow", func(in *CreateOrderInput) { in.Items[0].Quantity = math.MaxInt32 + 1 }},
+		{"more units than a sale holds", func(in *CreateOrderInput) {
+			in.Items[0].Price, in.Items[0].Subtotal, in.Items[0].Quantity = 0, 0, 10_001
+		}},
+		{"more units than a sale holds over two lines", func(in *CreateOrderInput) {
+			in.Items[0].Price, in.Items[0].Subtotal, in.Items[0].Quantity = 0, 0, 5_000
+			second := in.Items[0]
+			second.Quantity = 5_001
+			in.Items = append(in.Items, second)
+		}},
 		{"negative price", func(in *CreateOrderInput) { in.Items[0].Price = -1 }},
 		{"negative subtotal", func(in *CreateOrderInput) { in.Items[0].Subtotal = -1 }},
 		{"line mismatch", func(in *CreateOrderInput) { in.Items[0].Subtotal = 99999 }},
@@ -235,9 +244,9 @@ func TestSaleInputSupportedShapes(t *testing.T) {
 			in.Items[0].Quantity = 3
 			in.Items[0].Subtotal = 30.75
 		}},
-		{"schema quantity upper bound free", func(in *CreateOrderInput) {
+		{"units upper bound free", func(in *CreateOrderInput) {
 			in.Items[0].Price = 0
-			in.Items[0].Quantity = math.MaxInt32
+			in.Items[0].Quantity = 10_000
 			in.Items[0].Subtotal = 0
 		}},
 	}

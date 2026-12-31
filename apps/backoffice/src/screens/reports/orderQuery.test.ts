@@ -49,3 +49,9 @@ it('explains the per-method total only under a single payment method filter', ()
   expect(transaksiTotalNote('qris')).toContain(method)
   expect(transaksiTotalNote('qris')).toContain('refund sudah dikurangi')
 })
+
+it('sends the mark filter, and leaves it out when none is chosen', () => {
+  const base = { status: '', payment: '', q: '' }
+  expect(orderFilterParams(transaksiFilters(range, true, { ...base, mark: 'gift' }))).toEqual({ mark: 'gift' })
+  expect(orderFilterParams(transaksiFilters(range, true, base))).toEqual({})
+})

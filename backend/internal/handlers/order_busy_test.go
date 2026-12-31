@@ -14,7 +14,8 @@ import (
 )
 
 // An unclassified error (e.g. a database error) answers a sanitized 500 that never
-// carries its text; a classified (apperr) refusal keeps its 400 and message.
+// carries its text; a classified (apperr) refusal keeps its 400 and message. A missing or
+// malformed id (22P02) is the sale's own data: 400, without database text.
 func TestCreateOrderErrorMapping(t *testing.T) {
 	body := `{"orderUuid":"u","paymentMethod":"cash","items":[{"productId":"p","variantSize":"s","price":1,"quantity":1,"subtotal":1}]}`
 	run := func(err error) *httptest.ResponseRecorder {
@@ -30,6 +31,15 @@ func TestCreateOrderErrorMapping(t *testing.T) {
 	w := run(fmt.Errorf("check shift: %w", &pgconn.PgError{Code: "08006", Message: "connection failure host=db.internal"}))
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "db.internal") || strings.Contains(w.Body.String(), "08006") {
 		t.Fatalf("unclassified error: %d %s", w.Code, w.Body.String())
+	}
+	w = run(fmt.Errorf("insert order: %w", &pgconn.PgError{Code: "23502", Message: "null value in column secret_column"}))
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "secret_column") {
+		t.Fatalf("not-null violation: %d %s", w.Code, w.Body.String())
+	}
+	w = run(fmt.Errorf("insert order: %w", &pgconn.PgError{Code: "22P02", Message: `invalid input syntax for type uuid: ""`}))
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Data penjualan tidak valid") ||
+		strings.Contains(w.Body.String(), "uuid:") || strings.Contains(w.Body.String(), "22P02") {
+		t.Fatalf("malformed id: %d %s", w.Code, w.Body.String())
 	}
 	w = run(service.ErrShiftNotInOutlet)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), service.ErrShiftNotInOutlet.Error()) {

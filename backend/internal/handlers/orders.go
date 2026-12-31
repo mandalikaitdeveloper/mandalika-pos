@@ -116,6 +116,11 @@ func (h *Handlers) createOrder(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		if _, coded := apperr.CodeOf(err); !coded {
+			var pg *pgconn.PgError
+			if errors.As(err, &pg) && pg.Code == "22P02" { // an id in the sale is missing or not a uuid
+				httpx.Err(w, http.StatusBadRequest, "Data penjualan tidak valid. Periksa nomor unik transaksi, produk, dan pelanggan.")
+				return
+			}
 			// Unclassified (e.g. a database error): never echo its text to the client.
 			slog.Error("create order failed", "idempotencyKey", idem, "err", err)
 			httpx.Err(w, http.StatusInternalServerError, "Terjadi kesalahan server, silakan coba lagi")
