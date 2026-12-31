@@ -98,6 +98,7 @@ describe('receiptEntryFromItem', () => {
       orderUuid: 'u1', deviceId: 'dev', orderNumber: 'ORD-1', paymentMethod: 'qris', quotedTotal: 250000,
       customerId: 'c1', customerName: 'Budi', notes: 'rahasia', salesmanId: 's1', salesmanName: 'Sari',
       items: [{ productId: 'p', quantity: 1 }], receiptSnapshot: { total: 250000, lines: [] },
+      discountBreakdown: [{ label: 'Diskon Manual', amount: 1000, customerId: 'c1' }],
     },
     ...over,
   } as OutboxItem)
@@ -321,5 +322,57 @@ describe('C6 tenders from the sale payload', () => {
     const [a, b] = new ReceiptArchive(kv).entries()
     expect(a.tenders).toEqual(good)
     expect(b).not.toHaveProperty('tenders')
+  })
+})
+
+describe('gift promotions and discounts from the sale payload', () => {
+  const sale = (over: Record<string, unknown>): OutboxItem => ({
+    seq: 1, idempotencyKey: 'dev:u1', type: 'order', status: 'queued', attempts: 0, clientCreatedAt: iso(NOW),
+    payload: { orderUuid: 'u1', orderNumber: 'N1', paymentMethod: 'cash', quotedTotal: 100, ...over },
+  } as unknown as OutboxItem)
+  const discounts = [
+    { label: 'Diskon Manual', kind: 'percentage', value: 10, amount: 5000 },
+    { label: 'BELI1', kind: 'buy_x_get_y', value: null, amount: 0, promotionId: 'p1', promotionVersion: 3, codeVersion: 2 },
+  ]
+
+  it('copies the promotion of each gift line, whether or not the lines carry nets', () => {
+    const e = receiptEntryFromItem(sale({ items: [
+      { netAmount: 100 },
+      { isReward: true, rewardPromotionId: 'p1' },
+      { isReward: true, rewardConditionId: 'loyalty' },
+      // Not a gift: the id alone does not make one.
+      { rewardPromotionId: 'p1' },
+    ] }))
+    expect(e?.lineRewards).toEqual([null, 'p1', null, null])
+    expect(e?.lineNets).toBeUndefined()
+  })
+  it('keeps no gift data when no line is a promotion gift', () => {
+    for (const items of [[{ rewardPromotionId: 'p1' }], [{ isReward: true }], [null], [], undefined]) {
+      expect(receiptEntryFromItem(sale({ items })), JSON.stringify(items)).not.toHaveProperty('lineRewards')
+    }
+  })
+  it('copies the discounts field by field; a sale without one stores an empty list', () => {
+    const e = receiptEntryFromItem(sale({ discountBreakdown: [discounts[0], { ...discounts[1], customerName: 'Budi' }] }))
+    expect(e?.discountBreakdown).toStrictEqual(discounts)
+    expect(receiptEntryFromItem(sale({ discountBreakdown: null }))?.discountBreakdown).toEqual([])
+    expect(receiptEntryFromItem(sale({ discountBreakdown: [] }))?.discountBreakdown).toEqual([])
+  })
+  it('leaves the discounts unknown when the key is absent or anything in it is malformed', () => {
+    expect(receiptEntryFromItem(sale({}))).not.toHaveProperty('discountBreakdown')
+    const good = discounts[1]
+    for (const bad of [
+      'x', {}, [null], [good, { amount: 1 }], [{ label: 'a' }], [{ label: 'a', amount: '5' }], [{ ...good, kind: 1 }],
+      [{ ...good, value: '1' }], [{ ...good, promotionId: 7 }], [{ ...good, promotionId: '' }],
+      [{ ...good, promotionVersion: '3' }], [{ ...good, codeVersion: null }],
+    ]) expect(receiptEntryFromItem(sale({ discountBreakdown: bad })), JSON.stringify(bad)).not.toHaveProperty('discountBreakdown')
+  })
+  it('both survive the archive round trip, also for the replacement sale of a void', async () => {
+    const kv = controllableKV().kv
+    const replacement = sale({ items: [{ isReward: true, rewardPromotionId: 'p1' }], discountBreakdown: discounts }).payload
+    const e = receiptEntryFromItem({ ...sale({}), type: 'void', payload: { orderNumber: 'N0', replacement } } as unknown as OutboxItem)!
+    await new ReceiptArchive(kv).addMany([e], () => noCtx, NOW)
+    const [stored] = new ReceiptArchive(kv).entries()
+    expect(stored.lineRewards).toEqual(['p1'])
+    expect(stored.discountBreakdown).toEqual(discounts)
   })
 })

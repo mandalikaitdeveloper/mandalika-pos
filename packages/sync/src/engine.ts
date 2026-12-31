@@ -9,7 +9,7 @@ import { SyncedRefunds, SYNCED_REPLACEMENTS_KEY, SYNCED_VOIDS_KEY } from './sync
 import { PartialRefunds, partialRefundFromPayload, type PartialRefundEntry } from './partialRefunds'
 import { PaidRefunds, paidRefundFromPayload, type PaidRefund } from './paidRefunds'
 import { queueReport, type QueueReport } from './queueReport'
-import { ReceiptArchive, receiptEntryFromItem, salePayloadOf, tendersFromPayload, type ArchivedTender, type ReceiptContext, type ReceiptEntry } from './receiptArchive'
+import { ReceiptArchive, receiptEntryFromItem, salePayloadOf, tendersFromPayload, type ArchivedDiscount, type ArchivedTender, type ReceiptContext, type ReceiptEntry } from './receiptArchive'
 import { PendingCredits, applyCredits, type CreditLine } from './pendingCredits'
 import { SettlingDebits, type DebitLine, type PulledSeq } from './settlingDebits'
 import { AutoPullScheduler, AUTO_PULL, type PullKind } from './autoPull'
@@ -365,6 +365,10 @@ export interface LocalReceipt {
   lineGroups?: (string | null)[]
   /** C6: the sale's payment lines (amount = captured); absent on single-method sales from before C6. */
   tenders?: { method: string; amount: number; reference?: string }[]
+  /** Per sale line, the promotion that gave it as a gift (see ReceiptEntry.lineRewards). */
+  lineRewards?: (string | null)[]
+  /** The discounts of the sale; [] = none, absent = not known (see ReceiptEntry.discountBreakdown). */
+  discountBreakdown?: ArchivedDiscount[]
   /** Phase 3 (void): set when this receipt is the replacement sale of a void; the number of the sale it replaces. */
   replacesOrderNumber?: string
   /** A void of this sale is queued and not parked (nothing else may start on it). */
@@ -1647,6 +1651,8 @@ export class SyncEngine {
           paymentMethod: e.paymentMethod, quotedTotal: e.quotedTotal, receiptSnapshot: e.receiptSnapshot, state: 'synced',
           ...(e.lineNets ? { lineNets: e.lineNets } : {}), ...(e.lineGroups ? { lineGroups: e.lineGroups } : {}),
           ...(e.tenders ? { tenders: e.tenders } : {}),
+          ...(e.lineRewards ? { lineRewards: e.lineRewards } : {}),
+          ...(e.discountBreakdown ? { discountBreakdown: e.discountBreakdown } : {}),
           ...(e.replacesOrderNumber ? { replacesOrderNumber: e.replacesOrderNumber } : {}),
           ...flags(e.orderUuid, e.serverOrderId),
         },
@@ -1668,6 +1674,8 @@ export class SyncEngine {
           state: acked ? 'synced' : i.status === 'failed' && (i.attempts ?? 0) >= MAX_ATTEMPTS ? 'parked' : 'queued',
           ...(e.lineNets ? { lineNets: e.lineNets } : {}), ...(e.lineGroups ? { lineGroups: e.lineGroups } : {}),
           ...(e.tenders ? { tenders: e.tenders } : {}),
+          ...(e.lineRewards ? { lineRewards: e.lineRewards } : {}),
+          ...(e.discountBreakdown ? { discountBreakdown: e.discountBreakdown } : {}),
           ...(e.replacesOrderNumber ? { replacesOrderNumber: e.replacesOrderNumber } : {}),
           ...flags(e.orderUuid, e.serverOrderId),
         },
