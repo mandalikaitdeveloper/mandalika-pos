@@ -165,7 +165,7 @@ func TestAllApprovedOptionalAdapters(t *testing.T) {
 	// simply be ignored by unrelated body types.
 	bodies := map[string][2]string{
 		"OpenShift":            {`{"startingCash":0}`, `{"startingCash":25,"outletName":"Owned outlet"}`},
-		"CloseShift":           {`{"closingCash":0,"countedByMethod":{}}`, `{"closingCash":25,"countedByMethod":{"cash":25}}`},
+		"CloseShift":           {`{"closingCash":0,"countedByMethod":{}}`, `{"closingCash":25,"countedByMethod":{"cash":25},"drawerMethods":["cash"]}`},
 		"CompleteStockCount":   {`{"items":[]}`, `{"items":[{"actualQty":0,"difference":0,"frozenQty":0,"productId":"owned","productName":"Owned item","sku":"OWNED","variantSize":"M"}]}`},
 		"Logout":               {`{"refresh":""}`, `{"refresh":"synthetic"}`},
 		"RestoreRecipeVersion": {`{"expectedCurrentVersionId":"00000000-0000-0000-0000-000000000000"}`, `{"expectedCurrentVersionId":"00000000-0000-4000-8000-000000000001"}`},

@@ -122,3 +122,13 @@ describe('URL filters', () => {
     expect(outletOf('abc')).toBe('')
   })
 })
+
+describe('payloadSummary shift_close', () => {
+  it('names the count by what the tablet counted', () => {
+    expect(payloadSummary('shift_close', { closingCash: 5000 })[0][0]).toBe('Kas akhir')
+    expect(payloadSummary('shift_close', { closingCash: 5000, drawerMethods: ['cash'] })[0][0]).toBe('Uang di laci')
+    expect(payloadSummary('shift_close', { closingCash: 5000, drawerMethods: [] })[0][0]).toBe('Uang di laci')
+    expect(payloadSummary('shift_close', { closingCash: 5000, drawerMethods: 'cash' })[0][0]).toBe('Kas akhir')
+    expect(payloadSummary('shift_close', { closingCash: 5000, drawerMethods: [1] })[0][0]).toBe('Kas akhir')
+  })
+})

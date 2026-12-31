@@ -6475,6 +6475,10 @@ export interface components {
             refundsPaidByMethod?: {
                 [key: string]: number;
             } | null;
+            salesByMethod?: {
+                [key: string]: number;
+            } | null;
+            drawer?: components["schemas"]["ShiftDrawer"];
             corrections?: components["schemas"]["ShiftCorrections"];
             /** Format: double */
             correctedTotalSales?: number;
@@ -6491,6 +6495,49 @@ export interface components {
                 /** @description The sale's transaction number as the tablet reported it; empty when the report carries none. */
                 orderNumber: string;
             }[];
+        };
+        /** @description What the cash drawer should have held at the closing, stored once and never changed afterwards. expected = startingCash + cashSales + cashIn - cashOut - cashRefunds. */
+        ShiftDrawer: {
+            /** Format: double */
+            startingCash: number;
+            /**
+             * Format: double
+             * @description Cash payment lines of this shift's sales, after change and before refunds. Voided sales are not in it.
+             */
+            cashSales: number;
+            /** Format: double */
+            cashIn: number;
+            /** Format: double */
+            cashOut: number;
+            /**
+             * Format: double
+             * @description Cash refunds this shift paid out of the drawer.
+             */
+            cashRefunds: number;
+            /**
+             * Format: double
+             * @description Cash refunds on this shift's sales that this shift did not pay, for example from the Backoffice. They left no drawer, so expected does not subtract them although cashSales is before refunds.
+             */
+            officeRefunds: number;
+            /** Format: double */
+            expected: number;
+            /**
+             * Format: double
+             * @description closingCash: the drawer as counted.
+             */
+            counted: number;
+            /**
+             * Format: double
+             * @description counted - expected.
+             */
+            difference: number;
+            /** @description The payment methods whose money lay in the drawer. The first one carries the cash entry of countedByMethod. */
+            cashMethodIds: string[];
+            /**
+             * Format: date-time
+             * @description When the tablet captured a queued closing. Absent when not known.
+             */
+            countedAt?: string;
         };
         ShiftCorrectionItem: {
             /** Format: uuid */
@@ -7796,6 +7843,8 @@ export interface components {
             countedByMethod?: {
                 [key: string]: number;
             } | null;
+            /** @description The payment methods whose money lies in the drawer. A list of texts, also an empty one, says that closingCash is the whole drawer as counted (opening cash and cash entries included), and the server then stores Shift.drawer. Its first id carries the cash entry of countedByMethod, which keeps the meaning "cash sales as counted": closingCash - opening cash - cash in + cash out - refunds that left no drawer. The server calculates that entry again from its own figures. Absent, null or anything else means a closing that only compares the sales; it never refuses the closing. */
+            drawerMethods?: string[];
         };
         CashFlowRequest: {
             /** @description the open shift of the outlet */
