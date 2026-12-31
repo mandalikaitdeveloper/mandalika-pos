@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 // spinWheelLinkError refuses a discount code linked to a Spin Wheel promotion: spin promos are direct only (spec 8a).
@@ -85,7 +88,7 @@ func (r *Repo) CreateDiscountCode(ctx context.Context, d DiscountCode) (string, 
 				return err
 			}
 		}
-		return t.QueryRow(ctx, `
+		if err := t.QueryRow(ctx, `
 			INSERT INTO discount_codes (code, promotion_id, type, value,
 			  min_purchase, usage_limit, is_active, start_date, end_date, combinable,
 			  per_customer_limit, customer_id)
@@ -93,7 +96,10 @@ func (r *Repo) CreateDiscountCode(ctx context.Context, d DiscountCode) (string, 
 			d.Code, nullUUID(d.PromotionID), d.Type, d.Value, d.MinPurchase,
 			d.UsageLimit, d.IsActive, nullDate(d.StartDate), nullDate(d.EndDate), d.Combinable,
 			d.PerCustomerLimit, nullUUID(d.CustomerID)).
-			Scan(&id)
+			Scan(&id); err != nil {
+			return err
+		}
+		return changelog.Created(ctx, t, changelog.Code, id)
 	})
 	return id, err
 }
@@ -233,7 +239,27 @@ func (r *Repo) insertDiscountCodeBatch(ctx context.Context, t pgx.Tx, b Discount
 		}
 		out = append(out, CreatedCode{ID: id, Code: code, CreatedAt: createdAt})
 	}
+	if err := logCodeBatch(ctx, t, prefix, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// logCodeBatch writes one row for a whole batch: its prefix, the number of codes and the settings
+// they share. It names no single code, so deleting a customer who is later given one of them does
+// not empty it.
+func logCodeBatch(ctx context.Context, t pgx.Tx, prefix string, codes []CreatedCode) error {
+	_, shared, err := changelog.Fields(ctx, t, changelog.Code, codes[0].ID)
+	if err != nil {
+		return err
+	}
+	changes := []changelog.Change{{Field: "count", New: []string{strconv.Itoa(len(codes))}}}
+	for _, c := range shared {
+		if c.Field != "code" {
+			changes = append(changes, c)
+		}
+	}
+	return changelog.Event(ctx, t, changelog.Entry{Type: changelog.Code.Type, Action: "bulk_created", Label: prefix, Changes: changes})
 }
 
 func (r *Repo) UpdateDiscountCode(ctx context.Context, id string, d DiscountCode) error {
@@ -253,6 +279,11 @@ func (r *Repo) UpdateDiscountCode(ctx context.Context, id string, d DiscountCode
 				return err
 			}
 		}
+		// After the two locks above: this one adds none that they do not hold.
+		logged, err := changelog.Begin(ctx, t, changelog.Code, id)
+		if err != nil {
+			return err
+		}
 		ct, e := t.Exec(ctx, `
 			UPDATE discount_codes SET code=$1, promotion_id=$2, type=$3, value=$4,
 			  min_purchase=$5, usage_limit=$6, is_active=$7, start_date=$8,
@@ -264,17 +295,27 @@ func (r *Repo) UpdateDiscountCode(ctx context.Context, id string, d DiscountCode
 		if e == nil && ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }
 
 // DeleteDiscountCode removes a code. The row kept for a deleted customer's code is not one.
 func (r *Repo) DeleteDiscountCode(ctx context.Context, id string) error {
 	return r.tx(ctx, "discountCodes", func(t pgx.Tx) error {
+		logged, err := changelog.BeginDelete(ctx, t, changelog.Code, id)
+		if err != nil {
+			return err
+		}
 		ct, e := t.Exec(ctx, `DELETE FROM discount_codes WHERE id=$1 AND retired_code_hash IS NULL`, id)
 		if e == nil && ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }

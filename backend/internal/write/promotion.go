@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/promotionkeys"
 )
 
@@ -335,7 +336,7 @@ func (r *Repo) CreatePromotion(ctx context.Context, p Promotion) (string, error)
 			b, _ := jsonb(p.SpinWheelConfig)
 			spinWheel = b
 		}
-		return t.QueryRow(ctx, `
+		if err := t.QueryRow(ctx, `
 			INSERT INTO promotions (name, description, type, value, min_purchase,
 			  applicable_product_ids, applicable_variant_keys,
 			  applicable_variant_sizes, outlet_ids, combinable, combinable_with,
@@ -346,7 +347,10 @@ func (r *Repo) CreatePromotion(ctx context.Context, p Promotion) (string, error)
 			p.Name, nullStr(p.Description), p.Type, p.Value, p.MinPurchase,
 			apid, avk, avs, oid, p.Combinable, cw,
 			nullStr(p.ActiveFromHour), nullStr(p.ActiveToHour), ad, p.IsActive,
-			nullDate(p.StartDate), nullDate(p.EndDate), p.CodeOnly, bxgy, tiered, bundle, p.AutoApply, bundleDiscount, spinWheel).Scan(&id)
+			nullDate(p.StartDate), nullDate(p.EndDate), p.CodeOnly, bxgy, tiered, bundle, p.AutoApply, bundleDiscount, spinWheel).Scan(&id); err != nil {
+			return err
+		}
+		return changelog.Created(ctx, t, changelog.Promotion, id)
 	})
 	return id, err
 }
@@ -406,6 +410,10 @@ func (r *Repo) UpdatePromotion(ctx context.Context, id string, p Promotion) erro
 	}
 	p = defaultCombinable(p)
 	return r.tx(ctx, "promotions", func(t pgx.Tx) error {
+		logged, err := changelog.Begin(ctx, t, changelog.Promotion, id)
+		if err != nil {
+			return err
+		}
 		if p.Type == "spin_wheel" {
 			if err := requireNoLinkedCodes(ctx, t, id); err != nil {
 				return err
@@ -459,12 +467,34 @@ func (r *Repo) UpdatePromotion(ctx context.Context, id string, p Promotion) erro
 		if e == nil && ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }
 
 func (r *Repo) DeletePromotion(ctx context.Context, id string) error {
-	return r.delete(ctx, "promotions", "promotions", id)
+	return r.tx(ctx, "promotions", func(t pgx.Tx) error {
+		logged, err := changelog.BeginDelete(ctx, t, changelog.Promotion, id)
+		if err != nil {
+			return err
+		}
+		// The delete unlinks these codes. The row gives their number, never their texts.
+		var linked int
+		if err := t.QueryRow(ctx, `SELECT count(*) FROM discount_codes WHERE promotion_id=$1 AND retired_code_hash IS NULL`, id).Scan(&linked); err != nil {
+			return err
+		}
+		logged.Lost("linkedCodes", linked)
+		ct, err := t.Exec(ctx, `DELETE FROM promotions WHERE id=$1`, id)
+		if err != nil {
+			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return logged.Done(ctx, t)
+	})
 }
 
 // validateDiscountValue guards the top-level `value` of a plain percentage/fixed promotion or code: it must be
