@@ -270,10 +270,12 @@ describe('what cannot come back is named', () => {
       expect(got.state.cart.some((c) => c.isReward)).toBe(false)
       expect(got.notes).toContain('Hadiah belum ada di keranjang: P-b S ×1')
     })
-    it(`a Paket Bundel switched off names the bottle it gave (${source})`, () => {
+    it(`a Paket Bundel switched off leaves its bottle at the normal price and says so (${source})`, () => {
       const original = ring([add('a'), add('b'), fulfil(pair)])
       const got = restore(original, source, env([bundle({ isActive: false })]))
-      expect(got.notes).toContain('Hadiah belum ada di keranjang: P-b S ×1')
+      expect(got.state.cart.filter((c) => c.productId === 'b').map((c) => [c.quantity, c.price, !!c.isReward])).toEqual([[1, 50000, false]])
+      expect(got.notes).toContain('Harga bundling tidak terpasang, harga biasa: P-b S ×1')
+      expect(got.notes.join()).not.toContain('belum ada di keranjang')
     })
     it(`more gifts than the promotion gives now: all are named (${source})`, () => {
       const got = restore(two, source, env([bxgy({}, { getDiscountValue: 100, buyQuantity: 2 })]))
@@ -347,6 +349,7 @@ describe('older data', () => {
     const got = restore(original, 'Struk di tablet ini', env([]), {}, (o) => ({ ...o, discountBreakdown: undefined, items: o.items.map((it) => ({ ...it, rewardPromotionId: undefined, refundGroup: null })) }))
     expect(got.state.cart.map((c) => c.productId)).toEqual(['a'])
     expect(got.notes).toContain('Hadiah belum ada di keranjang: P-b S ×1')
+    expect(got.notes.join()).not.toContain('loyalti')
   })
   it('the list price of a marked sale does not enter the cart', () => {
     const got = restore(original, 'Riwayat', env([bxgy()]), {}, (o) => ({ ...o, items: o.items.map((it) => ({ ...it, listPrice: 999 })) }))

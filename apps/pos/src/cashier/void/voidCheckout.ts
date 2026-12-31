@@ -63,7 +63,8 @@ function planSameSale(held: HeldOrder, saleIds: Set<string> | null, env: HeldRes
   return plan
 }
 
-/** What the sale had and the restored cart lacks: gifts by bottle, and promotions no other note names. */
+/** What the restored sale lacks: gifts by bottle, and promotions no other note names. A bundle's gift bottle is in the
+ *  cart as a paid line, so its note says the bundle price is missing, not the bottle. */
 function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env: HeldRestoreEnv): string[] {
   const key = (promoId: string, productId: string, size: string) => JSON.stringify([promoId, productId, size])
   const given = new Map<string, number>()
@@ -72,16 +73,17 @@ function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env:
     const k = key(c.rewardPromotionId, c.productId, c.variantSize)
     given.set(k, (given.get(k) ?? 0) + c.quantity)
   }
-  const wanted = [
-    ...Object.entries(held.rewardPicks).flatMap(([id, picks]) => picks.map((p) => ({ ...p, id, quantity: 1 }))),
-    ...Object.entries(held.bundleGifts ?? {}).flatMap(([id, gifts]) => gifts.map((g) => ({ ...g, id }))),
-  ]
-  const missing = wanted.flatMap((w) => {
-    const k = key(w.id, w.productId, w.variantSize)
-    const have = Math.min(given.get(k) ?? 0, w.quantity)
-    given.set(k, (given.get(k) ?? 0) - have)
-    return w.quantity > have ? [{ ...w, quantity: w.quantity - have }] : []
-  })
+  const short = (wanted: { id: string; productId: string; productName: string; variantSize: string; quantity: number }[]) =>
+    wanted.flatMap((w) => {
+      const k = key(w.id, w.productId, w.variantSize)
+      const have = Math.min(given.get(k) ?? 0, w.quantity)
+      given.set(k, (given.get(k) ?? 0) - have)
+      return w.quantity > have ? [{ ...w, quantity: w.quantity - have }] : []
+    })
+  const missing = short(Object.entries(held.rewardPicks).flatMap(([id, picks]) => picks.map((p) => ({ ...p, id, quantity: 1 }))))
+  // A size no longer sold did not come back at all: the restore's own note names it.
+  const unpriced = short(Object.entries(held.bundleGifts ?? {}).flatMap(([id, gifts]) => gifts.map((g) => ({ ...g, id }))))
+    .filter((g) => env.products.find((p) => p.id === g.productId)?.variants.some((v) => v.size === g.variantSize))
 
   const applied = new Set([
     ...plan.result.appliedPromotions.map((p) => p.id),
@@ -95,6 +97,7 @@ function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env:
   })
   return [
     ...giftNames(missing).map((n) => `Hadiah belum ada di keranjang: ${n}`),
+    ...giftNames(unpriced).map((n) => `Harga bundling tidak terpasang, harga biasa: ${n}`),
     ...lapsed.map((s) => `Promo ${s.name} tidak berlaku lagi`),
   ]
 }

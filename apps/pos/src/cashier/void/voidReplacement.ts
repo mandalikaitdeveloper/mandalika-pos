@@ -188,7 +188,7 @@ export function heldOrderFromVoidedOrder(
     codes: unique(codes),
     rewardPicks,
     ...(Object.keys(bundleGifts).length > 0 ? { bundleGifts } : {}),
-    loyaltyDropped: (!order.customerId && (order.pointsRedeemed ?? 0) > 0) || loyalty.length > 0 || unknownGifts.length > 0,
+    loyaltyDropped: (!order.customerId && (order.pointsRedeemed ?? 0) > 0) || loyalty.length > 0,
     ...(restoreNotes.length > 0 ? { restoreNotes } : {}),
     ...(reusePoints > 0 ? { reusePoints } : {}),
   }

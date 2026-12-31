@@ -126,6 +126,7 @@ describe('heldOrderFromVoidedOrder', () => {
     const h = heldOrderFromVoidedOrder({ ...order, items: [plain({}), plain({ id: 'x', productId: 'p9', price: 0, subtotal: 0, netAmount: 0 })] }, 1)
     expect(h.lines.map((l) => l.productId)).toEqual(['p4'])
     expect(h.loyaltyDropped).toBe(true)
+    expect(h.restoreNotes).toContain('Hadiah loyalti belum ada di keranjang: D 30ml ×2')
   })
   it('reuses redeemed points for the same customer instead of dropping them', () => {
     const h = heldOrderFromVoidedOrder({ ...order, pointsRedeemed: 50 }, 1)
