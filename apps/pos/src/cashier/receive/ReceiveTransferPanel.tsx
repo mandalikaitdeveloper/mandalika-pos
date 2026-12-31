@@ -10,12 +10,14 @@
  * This panel does NOT verify the PIN — it hands the counted lines up via onConfirm;
  * the parent (E4) shows the PIN modal and enqueues via engine.enqueueTransferReceive.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { Transfer } from './receiveTypes'
 import { variantLabel } from '@mandalika/types'
 import { Sheet } from '../../components/ui/Sheet'
 import { Button } from '../../components/ui/Button'
 import { StatusBadge } from '../../components/ui/StatusBadge'
+import { Banner } from '../../components/ui/Banner'
+import type { ConnectionState } from '@mandalika/sync'
 
 interface ConfirmItem {
   productId: string
@@ -25,7 +27,24 @@ interface ConfirmItem {
 
 const EMPTY_TRANSFERS: Transfer[] = []
 
+/** What the cashier has entered for one transfer. Kept by the panel, so leaving the form does not lose the count. */
+export interface ReceiveDraft {
+  qty: Record<string, string>
+  reason: string
+}
+
+/** The approval needs the server: said before anything is counted. Null while the server is reachable. */
+export function offlineReceiveNotice(online: boolean, connection: ConnectionState): string | null {
+  if (online) return null
+  return connection === 'server_problem'
+    ? 'Persetujuan penerimaan butuh server. Server sedang bermasalah, bukan internet tablet ini; coba lagi setelah pulih. Angka yang sudah diisi tetap ada di layar ini.'
+    : 'Persetujuan penerimaan butuh internet. Sambungkan tablet dulu. Angka yang sudah diisi tetap ada di layar ini.'
+}
+
 interface Props {
+  /** Whether the server is reachable, and why not. */
+  online: boolean
+  connection: ConnectionState
   transfers: Transfer[]
   /** Recently-completed transfers eligible for tanda terima reprint. */
   completedTransfers?: Transfer[]
@@ -45,6 +64,8 @@ function lineKey(productId: string, variantSize: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function ReceiveTransferPanel({
+  online,
+  connection,
   transfers,
   completedTransfers = EMPTY_TRANSFERS,
   onClose,
@@ -52,10 +73,13 @@ export function ReceiveTransferPanel({
   onReprintTandaTerima,
 }: Props) {
   const [selected, setSelected] = useState<Transfer | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, ReceiveDraft>>({})
+  const notice = offlineReceiveNotice(online, connection)
 
   if (!selected) {
     return (
       <InboundList
+        notice={notice}
         transfers={transfers}
         completedTransfers={completedTransfers}
         onClose={onClose}
@@ -68,6 +92,9 @@ export function ReceiveTransferPanel({
   return (
     <ReceiveForm
       transfer={selected}
+      notice={notice}
+      draft={drafts[selected.id]}
+      onDraft={(draft) => setDrafts((prev) => ({ ...prev, [selected.id]: draft }))}
       onBack={() => setSelected(null)}
       onConfirm={onConfirm}
     />
@@ -79,6 +106,7 @@ export function ReceiveTransferPanel({
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface InboundListProps {
+  notice: string | null
   transfers: Transfer[]
   completedTransfers: Transfer[]
   onClose: () => void
@@ -86,7 +114,7 @@ interface InboundListProps {
   onReprintTandaTerima?: (transfer: Transfer) => void
 }
 
-function InboundList({ transfers, completedTransfers, onClose, onSelect, onReprintTandaTerima }: InboundListProps) {
+function InboundList({ notice, transfers, completedTransfers, onClose, onSelect, onReprintTandaTerima }: InboundListProps) {
   // Only show completed transfers that have a tanda terima number to reprint.
   const reprints = completedTransfers.filter(
     (t) => t.status === 'completed' && t.tandaTerimaNo,
@@ -94,6 +122,7 @@ function InboundList({ transfers, completedTransfers, onClose, onSelect, onRepri
 
   return (
     <Sheet open variant="center" maxWidth="max-w-lg" onClose={onClose} header title="Terima Transfer" panelClassName="max-h-[90vh] flex flex-col">
+        {notice && <Banner tone="warn" message={notice} />}
         {/* List */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {/* In-transit transfers */}
@@ -164,30 +193,25 @@ function InboundList({ transfers, completedTransfers, onClose, onSelect, onRepri
 
 interface ReceiveFormProps {
   transfer: Transfer
+  notice: string | null
+  draft: ReceiveDraft | undefined
+  onDraft: (draft: ReceiveDraft) => void
   onBack: () => void
   onConfirm: Props['onConfirm']
 }
 
-function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
+export function ReceiveForm({ transfer, notice, draft, onDraft, onBack, onConfirm }: ReceiveFormProps) {
   // Pre-fill every line with sentQty; receiver edits only lines that differ.
-  const [qty, setQty] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      transfer.items.map((it) => [
-        lineKey(it.productId, it.variantSize),
-        String(it.sentQty),
-      ]),
-    ),
+  const qty = draft?.qty ?? Object.fromEntries(
+    transfer.items.map((it) => [
+      lineKey(it.productId, it.variantSize),
+      String(it.sentQty),
+    ]),
   )
-  const [reason, setReason] = useState('')
+  const reason = draft?.reason ?? ''
+  const setReason = (next: string) => onDraft({ qty, reason: next })
 
-  const anyDiff = useMemo(
-    () =>
-      transfer.items.some((it) => {
-        const v = Number(qty[lineKey(it.productId, it.variantSize)] ?? it.sentQty)
-        return v !== it.sentQty
-      }),
-    [qty, transfer.items],
-  )
+  const anyDiff = transfer.items.some((it) => Number(qty[lineKey(it.productId, it.variantSize)] ?? it.sentQty) !== it.sentQty)
 
   const canSubmit = !anyDiff || reason.trim().length > 0
 
@@ -204,7 +228,7 @@ function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
   const handleQtyChange = (key: string, raw: string) => {
     // Strip non-digit characters; allow empty string while typing
     const digits = raw.replace(/\D/g, '')
-    setQty((prev) => ({ ...prev, [key]: digits }))
+    onDraft({ qty: { ...qty, [key]: digits }, reason })
   }
 
   return (
@@ -229,6 +253,7 @@ function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
           </p>
         </div>
 
+        {notice && <Banner tone="warn" message={notice} />}
         {/* Item lines */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
           {transfer.items.map((it) => {

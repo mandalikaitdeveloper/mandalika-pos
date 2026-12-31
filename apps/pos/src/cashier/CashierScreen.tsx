@@ -1387,6 +1387,7 @@ export default function CashierScreen() {
     // The approval modal stays open and shows the error so the receive can be retried.
     if (outcome.status === 'failed') throw outcome.error
     setPendingReceive(null)
+    setShowReceive(false)
     showToast('Diterima — akan disinkronkan', 'info')
   }
 
@@ -1924,9 +1925,11 @@ export default function CashierScreen() {
         <ReceiveTransferPanel
           transfers={inbound}
           completedTransfers={completedTransfers}
+          online={offlineData.isOnline}
+          connection={offlineData.connection}
           onClose={() => setShowReceive(false)}
           onConfirm={(transferId, items, reason) => {
-            setShowReceive(false)
+            // The form stays open under the approval: a refused or cancelled approval keeps the counted numbers.
             // The receipt key exists before the approval is asked for and survives retries.
             const key = engine.newReceiveKey()
             setPendingReceive({ transferId, items, reason, orderUuid: key.orderUuid, receiptKey: key.idempotencyKey })
