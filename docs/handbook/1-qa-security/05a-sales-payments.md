@@ -165,6 +165,13 @@ February counts on 1 March in a year without one. "Batalkan & perbaiki" in the B
 corrected sale and the customer page lists it once. A correction to another customer gives that customer no gift
 history; a correction back to the first customer lists the gift again.
 
+Points (server side). "Nilai 1 poin" is rupiah per point, at least
+Rp1. Before a sale uses points the server can confirm and reserve them (`POST /api/v1/sync/point-holds`): it holds at
+most the balance minus the points debt minus what other sales hold, for 30 minutes; after that other sales may hold
+the points, and the hold still confirms its own sale. A paid sale from a tablet is stored with its points and its
+total as sent. Without a matching confirmation it is marked `points_unconfirmed`; points the balance does not cover
+become points debt and the sale is marked `points_debt`.
+
 **QA-SALE-12: guest sale**
 
 1. Sell with no customer attached.
