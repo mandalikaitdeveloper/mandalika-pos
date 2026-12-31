@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { signInErrorText } from '@mandalika/api'
 import { useAuth } from '../auth'
 import { BRAND } from '../lib/brand'
 import { Button } from '../ui/Button'
@@ -19,7 +20,7 @@ export function LoginScreen() {
     try {
       await login(email, password)
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'login failed')
+      setErr(signInErrorText(e))
     } finally {
       setBusy(false)
     }

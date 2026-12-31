@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { errorText } from '@mandalika/api'
 
 export interface PolledQuery<T> {
   data: T | undefined
@@ -39,7 +40,7 @@ export function usePolledQuery<T>(
       }
     } catch (e: unknown) {
       if (!mayPublish()) return
-      setError(e instanceof Error ? e.message : 'load failed')
+      setError(errorText(e, 'Gagal memuat data.'))
     } finally {
       if (mayPublish()) setLoading(false)
     }
