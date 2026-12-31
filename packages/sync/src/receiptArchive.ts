@@ -34,6 +34,21 @@ export interface ReceiptEntry {
   tenders?: ArchivedTender[]
   /** Phase 3 (void): set on the receipt of a replacement sale made by a void; the number of the sale it replaces. */
   replacesOrderNumber?: string
+  /** Per sale line (payload order), the promotion that gave it as a gift, or null. Absent when no line is a promotion
+   *  gift, and on sales archived before the field existed. */
+  lineRewards?: (string | null)[]
+  /** The discounts of the sale (manual, promotion, code). [] = it had none; absent = not known. */
+  discountBreakdown?: ArchivedDiscount[]
+}
+
+export interface ArchivedDiscount {
+  label: string
+  kind?: string | null
+  value?: number | null
+  amount: number
+  promotionId?: string
+  promotionVersion?: number
+  codeVersion?: number
 }
 
 export interface ArchivedTender {
@@ -73,6 +88,45 @@ export function lineDataFromItems(items: unknown): { lineNets: number[]; lineGro
     lineGroups.push(str((it as { refundGroup?: unknown }).refundGroup))
   }
   return { lineNets, lineGroups }
+}
+
+/** Per sale line (payload order), the promotion that gave it, or null; undefined when no line is a promotion gift.
+ *  Both facts are needed: a paid line can carry a promotion id too. */
+export function lineRewardsFromItems(items: unknown): (string | null)[] | undefined {
+  if (!Array.isArray(items)) return undefined
+  const out = items.map((it) => {
+    const line = it as { isReward?: unknown; rewardPromotionId?: unknown } | null
+    return line?.isReward === true ? str(line.rewardPromotionId) : null
+  })
+  return out.some((id) => id !== null) ? out : undefined
+}
+
+/** The sale payload's `discountBreakdown`, listed fields only. null (no discount) gives []; undefined when the key is
+ *  absent or anything in it is malformed (all or nothing: an entry that lost a field would read as another kind). */
+export function discountsFromPayload(p: Record<string, unknown>): ArchivedDiscount[] | undefined {
+  const v = p.discountBreakdown
+  if (v === null) return []
+  if (!Array.isArray(v)) return undefined
+  const out: ArchivedDiscount[] = []
+  for (const raw of v) {
+    const d = raw as { [K in keyof ArchivedDiscount]?: unknown } | null
+    if (!d || typeof d.label !== 'string' || typeof d.amount !== 'number' || !Number.isFinite(d.amount)) return undefined
+    const { label, kind, value, amount, promotionId, promotionVersion, codeVersion } = d
+    if (kind !== undefined && kind !== null && typeof kind !== 'string') return undefined
+    if (value !== undefined && value !== null && typeof value !== 'number') return undefined
+    if (promotionId !== undefined && (typeof promotionId !== 'string' || promotionId === '')) return undefined
+    if (promotionVersion !== undefined && typeof promotionVersion !== 'number') return undefined
+    if (codeVersion !== undefined && typeof codeVersion !== 'number') return undefined
+    out.push({
+      label, amount,
+      ...(kind !== undefined ? { kind } : {}),
+      ...(value !== undefined ? { value } : {}),
+      ...(promotionId !== undefined ? { promotionId } : {}),
+      ...(promotionVersion !== undefined ? { promotionVersion } : {}),
+      ...(codeVersion !== undefined ? { codeVersion } : {}),
+    })
+  }
+  return out
 }
 
 /** The sale payload's `tenders`, or undefined when absent or anything in it is malformed (all or nothing). */
@@ -121,6 +175,10 @@ export function receiptEntryFromItem(item: OutboxItem): ReceiptEntry | null {
   if (lines) Object.assign(entry, lines)
   const tenders = tendersFromPayload(p.tenders)
   if (tenders) entry.tenders = tenders
+  const rewards = lineRewardsFromItems(p.items)
+  if (rewards) entry.lineRewards = rewards
+  const discounts = discountsFromPayload(p)
+  if (discounts) entry.discountBreakdown = discounts
   // A void's replacement names the sale it replaces by the void's own number; a "Buat pengganti" order carries it as
   // replacesOrderNumber next to replacesOrderId (display only: the server ignores it).
   const replaces = item.type === 'void' ? str(item.payload.orderNumber) : str(p.replacesOrderId) ? str(p.replacesOrderNumber) : null

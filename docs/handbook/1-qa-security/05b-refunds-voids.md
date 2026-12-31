@@ -195,6 +195,23 @@ gets a refund document with the reference type void.
 Expected: two records: the voided original and the new sale. Totals in reports count the replacement only.
 The replacement keeps the original total. Stock shows the original units back and the replacement units out.
 
+On the tablet, "Batalkan & perbaiki" opens a cart with the same bottles, gifts, bundles, promotions, codes and
+total as the sale. A gift, bundle price, promotion or code that can no longer be given is named in the message,
+never dropped silently. From "Struk di tablet ini" a surcharge and redeemed points are not entered again: the
+message says so, and the cart total differs from the sale by those amounts until they are entered.
+
+**QA-VOID-02b: void and replace a sale with a promotion gift**
+
+1. Sell with a half-price gift, and again with a Paket Bundel. Use "Batalkan & perbaiki" on each, once from
+   "Riwayat" (online) and once from "Struk di tablet ini" (offline). Change nothing and pay.
+2. Repeat with the promotion switched off in the Backoffice and the tablet updated.
+
+Expected: step 1 gives the same bottles, promotions, codes and total, a correction of Rp0, and each bottle moves
+once back and once out. In step 2 the half-price gift is not in the cart and the message names it. The Paket
+Bundel bottle stays in the cart at its normal price and the message says so. With "adjust" the total stays what
+the customer paid. A correction from "Struk di tablet ini" does not know the customer: pick the
+customer first, then pick the gifts again.
+
 **QA-VOID-03: void later**
 
 1. Void with "make the replacement later". Close the shift before the replacement exists.

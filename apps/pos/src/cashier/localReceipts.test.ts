@@ -163,3 +163,35 @@ describe('reprint payment name', () => {
     expect(d.paymentLabel).toBe('BCA')
   })
 })
+
+describe('localReceiptOrder names gifts and discounts', () => {
+  const gift = { ...snapshot, lines: [...snapshot.lines, { productId: 'p2', variantSize: '5ml', name: 'Hadiah', qty: 1, unitPrice: 10000, amount: 10000, isReward: true }] }
+  const manual = { label: 'Diskon Manual', kind: 'percentage', value: 10, amount: 25000 }
+
+  it('carries the promotion of a gift line, the discounts and the manual entry', () => {
+    const o = localReceiptOrder(receipt({ receiptSnapshot: gift, lineRewards: [null, 'promo1'], discountBreakdown: [manual] }))
+    expect(o.items.map((it) => it.rewardPromotionId)).toEqual([undefined, 'promo1'])
+    expect(o.discountBreakdown).toEqual([manual])
+    expect([o.discountType, o.discountValue]).toEqual(['percentage', 10])
+  })
+  it('keeps "no discount" apart from "not known"', () => {
+    expect(localReceiptOrder(receipt({ discountBreakdown: [] })).discountBreakdown).toEqual([])
+    const old = localReceiptOrder(receipt())
+    expect('discountBreakdown' in old).toBe(false)
+    expect('discountType' in old).toBe(false)
+  })
+})
+
+describe('localReceiptOrder keeps the figures a correction cannot enter again', () => {
+  it('carries the surcharge and the redeemed points of the sale', () => {
+    const o = localReceiptOrder(receipt({ receiptSnapshot: { ...snapshot, surchargeAmount: 5000, redeemedPoints: 7 } }))
+    expect([o.surchargeAmount, o.pointsRedeemed]).toEqual([5000, 7])
+    const plain = localReceiptOrder(receipt())
+    expect('surchargeAmount' in plain).toBe(false)
+    expect('pointsRedeemed' in plain).toBe(false)
+  })
+  it('names a gift promotion on gift lines only', () => {
+    const o = localReceiptOrder(receipt({ lineRewards: ['promo1'] }))
+    expect('rewardPromotionId' in o.items[0]).toBe(false)
+  })
+})

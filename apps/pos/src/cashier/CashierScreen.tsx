@@ -112,7 +112,7 @@ import { appVersionLine, currentAppVersion } from '../appVersion'
 import { cashPredicate, planSaleTender, snapshotTenders } from './tenderSplit'
 import { buildSaleOrderPayload } from './salePayload'
 import { applyLockedTenders, commitVoidDraftSale, voidDraftRefusal, voidDroppedMessage, voidPayable, voidSlipData } from './void/voidCheckout'
-import { isLocked, lockedTendersProblem, voidDraftNames } from './void/voidReplacement'
+import { isLocked, lockedTendersProblem, voidDraftNames, withReturnedCodeUses } from './void/voidReplacement'
 import { BatalkanSheet } from './void/BatalkanSheet'
 import { VoidDraftBanner } from './void/VoidDraftBanner'
 import { useVoidFlow } from './void/useVoidFlow'
@@ -916,6 +916,9 @@ export default function CashierScreen() {
     dispatch({ type: 'SET_CUSTOMER_SEARCH', search: '' })
   }
 
+  // While a correction is open, the codes of the voided sale have their use back (the void releases it on the server).
+  const saleCodes = withReturnedCodeUses(discountCodes, state.voidDraft?.returnedCodes)
+
   const handleApplyPromoCode = async () => {
     const code = state.promoCodeInput.trim().toUpperCase()
     if (!code) return
@@ -923,7 +926,7 @@ export default function CashierScreen() {
     try {
       const decision = decideApplyCode(
         code,
-        discountCodes,
+        saleCodes,
         {
           now: new Date(),
           outletId: authStore.outletId ?? '',
@@ -995,7 +998,7 @@ export default function CashierScreen() {
     // rest; the cashier re-confirms a clean total. This keeps the server-side discount_warning rare.
     const guard = resolveConfirmGuard({
       state,
-      discountCodes,
+      discountCodes: saleCodes,
       promotions,
       ctx: {
         now: autoEnv.ctx.now,

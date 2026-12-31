@@ -1422,6 +1422,115 @@ func TestVoidPostgres(t *testing.T) {
 		}
 	})
 
+	// "Batalkan & perbaiki" of a sale with a promotion gift, sent the way a tablet does: the same
+	// bottles come back with the same gift, so no mark, no correction and no second stock movement.
+	correctGiftSale := func(t *testing.T, promo, kind, paid, gift string, giftPrice float64, between func()) {
+		t.Helper()
+		total := 100000 + giftPrice
+		items := func() []any {
+			line := func(pid string, price float64) map[string]any {
+				return map[string]any{"productId": pid, "productName": "VD", "variantSize": size, "price": price,
+					"quantity": 1, "subtotal": price, "refundGroup": kind + ":" + promo + ":1"}
+			}
+			free := line(gift, giftPrice)
+			free["isReward"], free["rewardPromotionId"] = true, promo
+			return []any{line(paid, 100000), free}
+		}
+		payload := func(extra map[string]any) map[string]any {
+			m := map[string]any{"orderUuid": newID("4"), "items": items(),
+				"paymentMethod": "cash", "amountPaid": total,
+				"tenders":      []any{map[string]any{"method": "cash", "amount": total}},
+				"promotionIds": []any{promo}, "promotionId": promo,
+				"discountBreakdown": []any{map[string]any{"label": "VD gift", "amount": 0, "promotionId": promo}}}
+			for k, v := range extra {
+				m[k] = v
+			}
+			return m
+		}
+		stored := func(id string) string {
+			return str(`SELECT concat_ws('|', COALESCE(price_warning_reason,'-'), COALESCE(gift_warning_reason,'-'),
+			        COALESCE(discount_warning_reason,'-'), total::text, COALESCE(correction_amount,0)::int::text, tender_warning::text,
+			        (SELECT string_agg(concat_ws('/', price::int::text, COALESCE(list_price::text,'-'), COALESCE(reward_promotion_id::text,'-')), ' ' ORDER BY line_no)
+			           FROM order_items WHERE order_id=o.id),
+			        (SELECT count(*)::text||' grant at '||COALESCE(sum(reward_price),0)::int::text FROM promo_reward_grants WHERE order_id=o.id))
+			   FROM orders o WHERE id=$1`, id)
+		}
+		want := fmt.Sprintf("-|-|-|%.2f|0|false|100000/-/- %.0f/-/%s|1 grant at %.0f", total, giftPrice, promo, giftPrice)
+		stocks := func() [3]int { return [3]int{stockOf(paid), stockOf(gift), stockOf(giveaway)} }
+
+		shift := openShift()
+		sold := payload(nil)
+		uid := sold["orderUuid"].(string)
+		start := stocks()
+		res := sendItem(cashierTok, map[string]any{"type": "order", "idempotencyKey": syncDevice + ":" + uid, "payload": sold,
+			"envelope": map[string]any{"v": 1, "outletId": outlet, "userId": cashier, "deviceId": syncDevice, "capturedAt": time.Now().UTC().Format(time.RFC3339), "shiftId": shift}})
+		if res["status"] != "ok" {
+			t.Fatalf("sale = %v", res)
+		}
+		id := str(`SELECT id::text FROM orders WHERE order_uuid=$1`, uid)
+		if got := stored(id); got != want {
+			t.Fatalf("sale = %s, want %s", got, want)
+		}
+		afterSale := stocks()
+		if afterSale != [3]int{start[0] - 1, start[1] - 1, start[2] - 1} {
+			t.Fatalf("stock %v after %v: the sale did not take one of each", afterSale, start)
+		}
+		between()
+		res = sendItem(cashierTok, replaceItem(shift, id, payload(map[string]any{"correctionTarget": "original_total"})))
+		repl, _ := res["replacementOrderId"].(string)
+		if res["status"] != "ok" || repl == "" {
+			t.Fatalf("replace = %v", res)
+		}
+		if got := stored(repl); got != want {
+			t.Errorf("replacement = %s, want %s", got, want)
+		}
+		// The order read names the gift's promotion on the gift line, at any gift price.
+		order, err := read.New(pool).Order(ctx, read.Scope{CrossAll: true}, repl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Keyed by product: the read does not promise a line order.
+		named := map[string]string{}
+		for _, it := range order.Items {
+			named[it.ProductId] = ""
+			if it.RewardPromotionId != nil {
+				named[it.ProductId] = *it.RewardPromotionId
+			}
+		}
+		if len(order.Items) != 2 || len(named) != 2 || named[paid] != "" || named[gift] != promo {
+			t.Errorf("order read names %v, want the gift line %s only to carry %s", named, gift, promo)
+		}
+		if got := stocks(); got != afterSale {
+			t.Errorf("stock %v, want %v as after the sale", got, afterSale)
+		}
+	}
+
+	t.Run("sync_void_replace_part_price_gift", func(t *testing.T) {
+		paid, gift := product(5), product(5)
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "VD half", Type: "buy_x_get_y", IsActive: true,
+			BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{paid},
+				GetProductIDs: []string{gift}, GetDiscountKind: "percentage", GetDiscountValue: 50}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The gift's list price rises before the correction; the tablet sends the price of the sale.
+		correctGiftSale(t, promo, "bxgy", paid, gift, 50000, func() {
+			exec(`UPDATE product_variants SET price=120000 WHERE product_id=$1`, gift)
+		})
+	})
+
+	t.Run("sync_void_replace_paket_bundel", func(t *testing.T) {
+		paid, free := product(5), product(5)
+		exec(`UPDATE product_variants SET price=40000 WHERE product_id=$1`, free)
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "VD paket", Type: "bundle", IsActive: true,
+			BundleConfig: &write.BundleConfigInput{BundlePrice: 100000,
+				Slots: []write.BundleSlotInput{{ProductKeys: []string{paid}, Quantity: 1}, {ProductKeys: []string{free}, Quantity: 1}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		correctGiftSale(t, promo, "bundle", paid, free, 0, func() {})
+	})
+
 	t.Run("offline_own_shift_after_close_refused", func(t *testing.T) {
 		shift := openShift()
 		p := product(5)

@@ -13,6 +13,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/config"
 	mw "github.com/mandalika/pos-backend/internal/middleware"
+	"github.com/mandalika/pos-backend/internal/read"
 	"github.com/mandalika/pos-backend/internal/service"
 	syncpkg "github.com/mandalika/pos-backend/internal/sync"
 	"github.com/mandalika/pos-backend/internal/write"
@@ -393,6 +394,30 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		}
 		if got := grants(id); got != "1" {
 			t.Errorf("grants = %s, want 1", got)
+		}
+		// The order read names the gift's promotion, on that line only.
+		order, err := e.rd.Order(e.ctx, read.Scope{CrossAll: true}, oid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(order)
+		var got struct {
+			Items []map[string]any `json:"items"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil || len(got.Items) != 2 {
+			t.Fatalf("order read: %v %s", err, raw)
+		}
+		for _, it := range got.Items {
+			var want any
+			if it["productId"] == p2 {
+				want = id
+			}
+			if it["rewardPromotionId"] != want {
+				t.Errorf("%v rewardPromotionId = %v, want %v", it["productId"], it["rewardPromotionId"], want)
+			}
+			if _, has := it["isReward"]; has {
+				t.Errorf("order read carries isReward: %v", it)
+			}
 		}
 	})
 }
