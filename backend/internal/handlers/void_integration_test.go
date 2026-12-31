@@ -3221,6 +3221,20 @@ func TestVoidPostgres(t *testing.T) {
 		if got := freeOf(corrected(orig)); got != "0,1" {
 			t.Errorf("gift of an ended promotion: free = %s, want 0,1", got)
 		}
+
+		// A sale that stores no per-line allocation is still counted: everything free, only the surcharge to pay.
+		whole := newID("8")
+		exec(`INSERT INTO promotions(id,name,type,value,combinable) VALUES($1,'VD FREE ALL','percentage',100,true)`, whole)
+		orig = promoOrder(shift, []service.OrderItem{ln(product(5), 2, 100000)}, func(in *service.CreateOrderInput) {
+			in.PromotionIDs, in.DiscountLabel = []string{whole}, "VD FREE ALL"
+			in.Surcharge, in.SurchargeKind = 5000, service.DiscountFixed
+		})
+		if n := str(`SELECT COUNT(net_amount)::text FROM order_items WHERE order_id=$1`, orig); n != "0" {
+			t.Fatalf("fixture: %s lines carry an allocation, want none", n)
+		}
+		if got := str(`SELECT COALESCE(string_agg(free_quantity::text, ','),'-') FROM order_items WHERE order_id=$1`, orig); got != "2" {
+			t.Errorf("sale without an allocation: free = %s, want 2", got)
+		}
 	})
 
 	t.Run("replacement_zero_priced_product_still_counts_zero_correction", func(t *testing.T) {
