@@ -111,3 +111,33 @@ describe('the shift recap when an answer is missing', () => {
     expect(textOf(render())).not.toContain('gangguan')
   })
 })
+
+describe('the shift recap on a stored copy', () => {
+  it('says so in Riwayat and loads it again on request', async () => {
+    fake.history.mockResolvedValueOnce({ data: [closed], stale: true })
+    const render = await open()
+    await toHistory(render)
+    const banner = () => elements(render()).find((e) => e.props.message === 'stale')
+    const action = banner()!.props.action as { label: string; onClick: () => void }
+    expect(action.label).toBe('Coba lagi')
+    action.onClick()
+    await settle()
+    expect(fake.history).toHaveBeenCalledTimes(2)
+    expect(banner()).toBeUndefined()
+  })
+
+  it('says so on one old shift and loads that shift again on request', async () => {
+    const answer = { orders: [], flows: [] }
+    fake.oneShift.mockResolvedValueOnce({ data: answer, stale: true }).mockResolvedValueOnce({ data: answer, stale: false })
+    const render = await open()
+    await toHistory(render)
+    const row = elements(render()).find((e) => e.type === 'button' && textOf(e.props.children).includes('Dewi'))!
+    ;(row.props.onClick as () => void)()
+    await settle()
+    const banner = () => elements(render()).find((e) => e.props.message === 'stale')
+    ;(banner()!.props.action as { onClick: () => void }).onClick()
+    await settle()
+    expect(fake.oneShift).toHaveBeenCalledTimes(2)
+    expect(banner()).toBeUndefined()
+  })
+})

@@ -667,9 +667,7 @@ function ShiftRecapPanelBody({
       {/* ── CENTER ── */}
       <div className="flex-1 flex flex-col overflow-hidden sm:border-r border-paper-2 min-w-0 bg-paper-0">
         {tab === 'riwayat' && isStale && !error && (
-          <div className="px-4 py-2 bg-warn-bg border-b border-warn/30 text-xs text-warn-strong text-center flex-shrink-0">
-            {RECAP_STALE_NOTICE}
-          </div>
+          <Banner tone="warn" message={RECAP_STALE_NOTICE} action={isLoading ? undefined : { label: 'Coba lagi', onClick: () => void loadHistory() }} />
         )}
         {showSkeleton ? (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -1218,7 +1216,7 @@ function ShiftRecapPanelBody({
                   <p className={`text-xs ${printMsg.includes('Gagal') || printMsg.includes('belum') ? 'text-danger' : 'text-ok'}`}>{printMsg}</p>
                 )}
 
-                {selectedStale && <p role="status" className="text-xs text-warn-strong">{RECAP_STALE_NOTICE}</p>}
+                {selectedStale && <Banner tone="warn" message={RECAP_STALE_NOTICE} action={loadingSelected ? undefined : { label: 'Coba lagi', onClick: () => void selectHistoryShift(selected) }} className="rounded-control" />}
                 {selectedError ? <Banner tone="danger" message={selectedError} action={{ label: 'Coba lagi', onClick: () => void selectHistoryShift(selected) }} className="rounded-control" /> : loadingSelected ? (
                   <div className="py-4 text-center">
                     <div className="w-5 h-5 border-2 border-paper-2 border-t-brand-strong rounded-full animate-spin mx-auto" />
