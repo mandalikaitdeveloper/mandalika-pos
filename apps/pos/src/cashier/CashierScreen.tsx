@@ -600,7 +600,7 @@ export default function CashierScreen() {
     held: heldPoints, setHeld: setHeldPoints, checkoutOpen: state.isCheckoutOpen, online: offlineData.isOnline, frozen: pointsFrozen,
     isCorrection: !!state.voidDraft, customerId: state.selectedCustomer?.id ?? null, points: derived.redeemedPoints,
     rate: loyalty.redemptionRate, splitUuid, hasLines: state.splitMode && state.tenders.length > 0,
-    saleUuid: () => openCart.saleUuidFor(state),
+    saleUuid: () => openCart.saleUuidFor(state), cartUuid: openCart.ownUuid,
     onRefused: (points, message) => { dispatch({ type: 'SET_POINTS_REDEEMED', points }); showToast(message) },
   })
 

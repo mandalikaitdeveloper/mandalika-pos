@@ -36,6 +36,9 @@ export function useOpenCartDraft({ outletId, userId, state, dispatch, getEnv, ca
   const saleUuidFor = (s: Pick<CashierState, 'splitMode' | 'splitOrderUuid'> & { voidDraft?: { replacementUuid?: string } | null }): string =>
     s.voidDraft?.replacementUuid ?? (s.splitMode && s.splitOrderUuid ? s.splitOrderUuid : mintUuid())
 
+  /** The cart's own uuid, null before one exists. It stays while split mode names the sale by another uuid. */
+  const ownUuid = (): string | null => uuidRef.current
+
   useEffect(() => {
     if (hydrated.current || !catalogueReady || !userId) return
     hydrated.current = true
@@ -86,5 +89,5 @@ export function useOpenCartDraft({ outletId, userId, state, dispatch, getEnv, ca
     await store.clear().catch(() => {})
   }
 
-  return { saleUuidFor, commitBeforeSale, clearForSale }
+  return { saleUuidFor, ownUuid, commitBeforeSale, clearForSale }
 }

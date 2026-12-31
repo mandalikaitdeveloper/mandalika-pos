@@ -10,7 +10,7 @@ vi.mock('../api', () => ({ api: { holdPoints } }))
 const HELD = { held: true, reason: '', available: 0 }
 const refuse = (reason: string, available = 0) => ({ held: false, reason, available })
 
-let input = { checkoutOpen: true, online: true, frozen: false, isCorrection: false, customerId: 'c1' as string | null, points: 200, rate: 100, splitUuid: null as string | null, hasLines: false, saleUuid: 'cart-1' }
+let input = { checkoutOpen: true, online: true, frozen: false, isCorrection: false, customerId: 'c1' as string | null, points: 200, rate: 100, splitUuid: null as string | null, hasLines: false, saleUuid: 'cart-1', cartUuid: 'cart-1' }
 const INITIAL = input
 const onRefused = vi.fn()
 
@@ -18,7 +18,7 @@ function start(over: Partial<typeof input> = {}) {
   input = { ...INITIAL, ...over }
   let held: HeldPoints | null = null
   const setHeld = (next: HeldPoints | null | ((h: HeldPoints | null) => HeldPoints | null)) => { held = typeof next === 'function' ? next(held) : next }
-  const render = mount(() => usePointHold({ ...input, held, setHeld, saleUuid: () => input.saleUuid, onRefused }))
+  const render = mount(() => usePointHold({ ...input, held, setHeld, saleUuid: () => input.saleUuid, cartUuid: () => input.cartUuid, onRefused }))
   return async (change: Partial<typeof input> = {}, ms = 400) => {
     input = { ...input, ...change }
     render()
@@ -116,6 +116,42 @@ describe('usePointHold', () => {
     expect((await step({ points: 120 })).status).toBe('held')
     expect((await step({ points: 0 })).available).toBe(120)
     expect((await step({ customerId: 'c2' })).available).toBeNull()
+  })
+
+  it('does not carry the limit of the open cart into a correction', async () => {
+    holdPoints.mockResolvedValueOnce(refuse('not_enough', 30))
+    const step = start()
+    expect((await step()).available).toBe(30)
+    expect((await step({ isCorrection: true })).available).toBeNull()
+  })
+
+  it.each([{ isCorrection: true }, { frozen: true }])('ignores a refusal that arrives with %o', async (change) => {
+    let answer!: (v: unknown) => void
+    holdPoints.mockReturnValueOnce(new Promise((r) => { answer = r }))
+    const step = start()
+    await step()
+    await step(change, 0)
+    answer(refuse('not_enough', 30))
+    await step({}, 0)
+    expect(onRefused).not.toHaveBeenCalled()
+  })
+
+  it('names the own uuid of the cart when a split starts before anything was asked, as after a restart', async () => {
+    holdPoints.mockRejectedValueOnce(new Error('x'))
+    const step = start({ splitUuid: 's1', saleUuid: 's1' })
+    const failed = await step()
+    const body = { orderUuid: 's1', customerId: 'c1', points: 200, redemptionRate: 100, releaseOrderUuid: 'cart-1' }
+    expect(holdPoints).toHaveBeenLastCalledWith(body)
+    // Asked again without an answer the first time: the cart's hold is still named.
+    failed.retry()
+    await step()
+    expect(holdPoints).toHaveBeenCalledTimes(2)
+    expect(holdPoints).toHaveBeenLastCalledWith(body)
+  })
+
+  it('names no release for a split whose uuid is the cart\'s own', async () => {
+    await start({ splitUuid: 'cart-1' })()
+    expect(holdPoints).toHaveBeenCalledExactlyOnceWith({ orderUuid: 'cart-1', customerId: 'c1', points: 200, redemptionRate: 100 })
   })
 
   it('renews every 20 minutes, and a renewal without an answer keeps the confirmation', async () => {

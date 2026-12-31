@@ -21,6 +21,8 @@ interface Input {
   hasLines: boolean
   /** The uuid the sale of this cart will have. Read in timers and taps only, never while drawing. */
   saleUuid: () => string
+  /** The open cart's own uuid, null before one exists. Read where `saleUuid` is. */
+  cartUuid: () => string | null
   onRefused: (points: number, message: string) => void
 }
 
@@ -39,7 +41,8 @@ export function usePointHold(input: Input) {
   const request = useRef(0)
   /** The sale uuid a hold was asked for and not released since. */
   const asked = useRef<string | null>(null)
-  /** The last sale uuid asked for: the same cart under a new uuid releases it. */
+  /** The last sale uuid asked for: the same cart under a new uuid releases it. After a restart the cart's own uuid
+   *  stands in for it, under which the points were held before the split payment. */
   const last = useRef<string | null>(null)
   const latest = useRef({ key, input })
   latest.current = { key, input }
@@ -49,13 +52,15 @@ export function usePointHold(input: Input) {
     const uuid = input.saleUuid()
     const want: HeldPoints = { uuid, splitUuid, customerId, rate, points }
     const mine = ++request.current
-    const releaseOrderUuid = last.current !== null && last.current !== uuid ? last.current : undefined
+    const releaseOrderUuid = [last.current, splitUuid !== null ? input.cartUuid() : null]
+      .find((u): u is string => u !== null && u !== uuid)
     last.current = uuid
     asked.current = uuid
     setFailedKey(null)
     // Only a renewal of the same hold stays confirmed while it is asked: the server may put a new number in its place.
     setHeld((h) => (h && h.points === points && holdCovers(h, want) ? h : null))
-    const stale = () => mine !== request.current || latest.current.key !== key
+    // An answer for the open cart says nothing about a correction that has started since.
+    const stale = () => mine !== request.current || latest.current.key !== key || latest.current.input.isCorrection
     api
       .holdPoints({ orderUuid: uuid, customerId, points, redemptionRate: rate, ...(releaseOrderUuid ? { releaseOrderUuid } : {}) })
       .then((r) => {
@@ -108,8 +113,9 @@ export function usePointHold(input: Input) {
 
   return {
     status,
-    /** What the server said can be held, after a refusal for too few points. */
-    available: limit && limit.customerId === customerId ? limit.points : null,
+    /** What the server said can be held, after a refusal for too few points. Not for a correction, which may use the
+     *  points of the replaced sale again. */
+    available: !isCorrection && limit && limit.customerId === customerId ? limit.points : null,
     /** Whether the server holds the points of the sale as it is now. */
     confirmed: (): boolean => customerId !== null && answered(latest.current.input.held) &&
       holdCovers(latest.current.input.held, { uuid: latest.current.input.saleUuid(), customerId, rate, points }),
