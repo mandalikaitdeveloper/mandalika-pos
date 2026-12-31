@@ -92,6 +92,17 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("purge", g.purge)
 	t.Run("two_saves_at_once", g.twoSavesAtOnce)
 	t.Run("old_rows_and_limits", g.oldRowsAndLimits)
+	t.Run("prices", g.prices)
+	t.Run("bundle_prices", g.bundlePrices)
+	t.Run("promotions_and_codes", g.promotionsAndCodes)
+	t.Run("same_save_writes_nothing", g.sameSaveWritesNothing)
+	t.Run("failed_change_leaves_no_row", g.failedChangeLeavesNoRow)
+	t.Run("prices_fail_when_the_log_fails", g.pricesFailWhenTheLogFails)
+	t.Run("two_price_saves_at_once", g.twoPriceSavesAtOnce)
+	t.Run("bulk_codes_is_one_row", g.bulkCodesIsOneRow)
+	t.Run("customer_delete", g.customerDelete)
+	t.Run("customer_delete_without_the_log", g.customerDeleteWithoutTheLog)
+	t.Run("sale_writes_nothing", g.saleWritesNothing)
 }
 
 func (g *clGate) exec(sql string, args ...any) {
