@@ -506,6 +506,54 @@ func TestCustomerDeletePostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("pull_names_deleted_customers", func(t *testing.T) {
+		keeper, dup := newCustomer("Pullname", "+628110000851"), newCustomer("Pulldup", "+628110000852")
+		mergeInto(dup, keeper)
+		removed, old := newCustomer("Pullgone", "+628110000853"), newCustomer("Pullold", "+628110000854")
+		merged, live := newCustomer("Pullmerged", "+628110000855"), newCustomer("Pullstays", "+628110000856")
+		mergeInto(merged, live)
+		del(keeper)
+		del(old)
+		exec(`DELETE FROM customers WHERE id=$1`, removed)
+		exec(`UPDATE customer_deletions SET deleted_at = now() - interval '91 days' WHERE customer_id=$1`, old)
+
+		b, err := engine.Pull(ctx, read.Scope{OutletID: outlet}, outlet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := map[string]bool{}
+		for _, id := range b.DeletedCustomerIDs {
+			listed[id] = true
+		}
+		for label, id := range map[string]string{"deleted": keeper, "merged into the deleted one": dup, "removed row": removed} {
+			if !listed[id] {
+				t.Errorf("%s customer is not listed", label)
+			}
+		}
+		for label, id := range map[string]string{"deleted 91 days ago": old, "only merged": merged, "live": live} {
+			if listed[id] {
+				t.Errorf("%s customer is listed", label)
+			}
+		}
+		raw, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tok := range []string{"Pullname", "Pulldup", "Pullgone", "+62811000085"} {
+			if strings.Contains(string(raw), tok) {
+				t.Errorf("the pull carries %q", tok)
+			}
+		}
+		// The creation of a merged record that arrives late is answered ok and writes nothing.
+		got, err := svc.CreateCustomer(ctx, service.CreateCustomerInput{ID: dup, Name: "Pulldup", Phone: "+628110000852"})
+		if err != nil || got != dup {
+			t.Errorf("late create: id=%s err=%v", got, err)
+		}
+		if n := count(`SELECT count(*) FROM customers WHERE id=$1 AND phone=''`, dup); n != 1 {
+			t.Error("blanked row was written again")
+		}
+	})
+
 	t.Run("deleted_customer_is_in_no_read", func(t *testing.T) {
 		c, live := newCustomer("Unseen", "+628110000901"), newCustomer("Seen", "+628110000902")
 		var segmentID string

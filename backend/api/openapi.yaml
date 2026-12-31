@@ -3858,6 +3858,10 @@ components:
         products: { type: array, items: { $ref: '#/components/schemas/Product' } }
         categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
         bundles: { type: array, items: { $ref: '#/components/schemas/Bundle' } }
+        deletedCustomerIds:
+          type: array
+          items: { type: string, format: uuid }
+          description: "Ids (never names) of customers deleted in the last 90 days; the tablet forgets them. Optional and NOT nullable; absent = no signal."
         customers:
           type: array
           deprecated: true
