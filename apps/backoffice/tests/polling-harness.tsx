@@ -81,7 +81,12 @@ export async function run(selected?: string) {
       await h.render('A',undefined,slow);await h.settle(0,busy,true);equal(open().map(w=>w.ms),[15_000])
       await fire();await h.settle(1,new ApiError(0,'x','network'),true);equal(open().map(w=>w.ms),[30_000])
       await fire();await h.settle(2,new ApiError(429,'x','http',undefined,100_000),true);equal(open().map(w=>w.ms),[100_000])
-      await fire();await h.settle(3,'ok');equal(open().length,0);equal(h.state(),{data:'ok',error:null,loading:false})
+      // Coming back to the tab asks nothing before the server's pause is over, and asks once it is.
+      const visible=async()=>{await act(async()=>{document.dispatchEvent(new Event('visibilitychange'))})}
+      await visible();equal(h.requests.length,3)
+      const now=Date.now;Date.now=()=>now()+100_000
+      try{await visible();equal(h.requests.length,4)}finally{Date.now=now}
+      await h.settle(3,'ok');equal(open().length,0);equal(h.state(),{data:'ok',error:null,loading:false})
       // A lasting refusal waits for the normal interval, and so does a wait that has grown up to it.
       await h.manual();await h.settle(4,new ApiError(403,'x'),true);equal(open().length,0)
       await h.manual();await h.settle(5,new ApiError(429,'x','http',undefined,300_000),true);equal(open().length,0)
