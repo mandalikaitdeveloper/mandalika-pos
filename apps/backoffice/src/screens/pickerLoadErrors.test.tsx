@@ -82,6 +82,45 @@ describe('the promotion editor', () => {
   it('offers no retry for a promotion that is gone', () => {
     expect(render({ load: 'missing', loadError: 'Data tidak ditemukan.' })).not.toContain('Coba lagi')
   })
+
+  const saveOff = /<button type="button" disabled="">Simpan<\/button>/
+  const percentage = { ...EMPTY_PROMO, name: 'Diskon 20', value: 20 }
+
+  it.each([
+    [{ outletsState: 'loading' }],
+    [{ outletsState: 'failed' }],
+    [{ productsState: 'loading' }],
+    [{ productsState: 'failed' }],
+    [{ productsState: 'failed', form: { ...percentage, type: 'buy_x_get_y' } }],
+    [{ bundleState: 'loading', form: { ...percentage, type: 'bundle_discount' } }],
+    [{ bundleState: 'failed', form: { ...percentage, type: 'bundle_discount' } }],
+  ] as const)('holds Simpan of a new promotion while a list it chooses from is missing: %o', (over) => {
+    expect(render({ editing: false, form: percentage, ...over })).toMatch(saveOff)
+  })
+
+  it.each([
+    [{}],
+    // Lists this jenis does not choose from, or where an empty choice is refused anyway.
+    [{ bundleState: 'failed' }],
+    [{ productsState: 'failed', form: { ...percentage, type: 'tiered' } }],
+    [{ productsState: 'failed', form: { ...percentage, type: 'bundle_discount' } }],
+    // A stored promotion keeps what it has.
+    [{ editing: true, outletsState: 'failed', productsState: 'failed', bundleState: 'failed', form: { ...percentage, type: 'bundle_discount' } }],
+  ] as const)('leaves Simpan on otherwise: %o', (over) => {
+    const html = render({ editing: false, form: percentage, ...over })
+    expect(html).toContain('>Simpan</button>')
+    expect(html).not.toMatch(saveOff)
+  })
+
+  it.each([
+    [{ outletsState: 'failed' }, 'Daftar outlet gagal dimuat. Promosi baru belum bisa disimpan.'],
+    [{ productsState: 'failed' }, 'Daftar produk gagal dimuat. Promosi baru belum bisa disimpan.'],
+    [{ bundleState: 'failed', form: { ...percentage, type: 'bundle_discount' } }, 'Daftar lini dan ukuran bundle gagal dimuat. Promosi baru belum bisa disimpan.'],
+  ] as const)('does not speak of an unchanged choice on a new promotion: %o', (over, message) => {
+    const html = render({ editing: false, form: percentage, ...over })
+    expect(html).toContain(message)
+    expect(html).not.toContain('tidak diubah')
+  })
 })
 
 describe('the discount code forms without the promotion list', () => {

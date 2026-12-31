@@ -78,6 +78,14 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
   const showVariants = form.type !== 'buy_x_get_y' && form.type !== 'tiered' && form.type !== 'bundle' && form.type !== 'bundle_discount' && form.type !== 'spin_wheel'
   // Spin Wheel is always combinable and never code-only (the server forces / refuses both), so it shows neither switch.
   const isSpin = form.type === 'spin_wheel'
+  // An empty choice means "all": a new promotion waits for the lists this jenis chooses from. A stored one keeps its choice.
+  const needsProducts = showVariants || form.type === 'buy_x_get_y'
+  const waitingFor = p.editing ? null
+    : p.outletsState !== 'ready' ? 'outlet'
+    : needsProducts && p.productsState !== 'ready' ? 'produk'
+    : form.type === 'bundle_discount' && p.bundleState !== 'ready' ? 'lini dan ukuran bundle'
+    : null
+  const newWaits = 'Promosi baru belum bisa disimpan.'
   const toggleDay = (d: number) => setForm((f) => ({ ...f, activeDays: (f.activeDays ?? []).includes(d) ? (f.activeDays ?? []).filter((x) => x !== d) : [...(f.activeDays ?? []), d] }))
 
   return (
@@ -94,7 +102,7 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
         <SlideOver.Footer dirty={p.dirty}>
           <Button variant="secondary" disabled={p.busy} onClick={p.onClose}>{ready ? 'Batal' : 'Tutup'}</Button>
           {ready && (
-            <Button variant="primary" loading={p.busy} disabled={p.saveBlocked} title={p.saveBlocked ? 'Lengkapi isian yang wajib atau perbaiki isian yang salah dulu.' : undefined} onClick={p.onSave}>Simpan</Button>
+            <Button variant="primary" loading={p.busy} disabled={p.saveBlocked || waitingFor !== null} title={p.saveBlocked ? 'Lengkapi isian yang wajib atau perbaiki isian yang salah dulu.' : waitingFor ? `Tunggu sampai daftar ${waitingFor} dimuat.` : undefined} onClick={p.onSave}>Simpan</Button>
           )}
         </SlideOver.Footer>
       }
@@ -120,13 +128,13 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
             {p.productsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar produk…</p>}
             {p.productsState === 'failed' && (
               <MessageStrip tone="error">
-                Daftar produk gagal dimuat. Produk yang sudah dipilih tidak diubah.{' '}
+                Daftar produk gagal dimuat. {!p.editing && needsProducts ? newWaits : 'Produk yang sudah dipilih tidak diubah.'}{' '}
                 <Button variant="secondary" size="sm" onClick={p.onRetryProducts}>Coba lagi</Button>
               </MessageStrip>
             )}
             {form.type === 'bundle_discount' && p.bundleState === 'failed' && (
               <MessageStrip tone="error">
-                Daftar lini dan ukuran bundle gagal dimuat. Pilihan yang sudah ada tidak diubah.{' '}
+                Daftar lini dan ukuran bundle gagal dimuat. {p.editing ? 'Pilihan yang sudah ada tidak diubah.' : newWaits}{' '}
                 <Button variant="secondary" size="sm" onClick={p.onRetryBundle}>Coba lagi</Button>
               </MessageStrip>
             )}
@@ -170,7 +178,7 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
               {p.outletsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar outlet…</p>}
               {p.outletsState === 'failed' && (
                 <MessageStrip tone="error">
-                  Daftar outlet gagal dimuat. Outlet promosi ini tidak diubah.{' '}
+                  Daftar outlet gagal dimuat. {p.editing ? 'Outlet promosi ini tidak diubah.' : newWaits}{' '}
                   <Button variant="secondary" size="sm" onClick={p.onRetryOutlets}>Coba lagi</Button>
                 </MessageStrip>
               )}
