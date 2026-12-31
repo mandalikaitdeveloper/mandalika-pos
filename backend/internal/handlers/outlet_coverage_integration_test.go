@@ -252,6 +252,42 @@ func TestOutletCoveragePostgres(t *testing.T) {
 		}
 	}
 
+	t.Run("a saved user is in the next list", func(t *testing.T) {
+		cached := New(rd, cache.NewFromClient(rc), store, wr, svc, syncpkg.New(pool, rd, svc, wr), nil)
+		router := chi.NewRouter()
+		router.Get("/users", cached.ListUsers)
+		router.Post("/users", cached.CreateUser)
+		router.Put("/users/{id}", cached.UpdateUser)
+		router.Delete("/users/{id}", cached.DeleteUser)
+		call := func(method, path, body string, want int) string {
+			t.Helper()
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+			if w.Code != want {
+				t.Fatalf("%s %s = %d %s", method, path, w.Code, w.Body.String())
+			}
+			return w.Body.String()
+		}
+		list := func() string { return call("GET", "/users?limit=200", "", 200) }
+		list()
+		var made struct{ Data struct{ ID string } }
+		if err := json.Unmarshal([]byte(call("POST", "/users",
+			`{"email":"ocv-list@example.invalid","password":"Ocv-synthetic-pw-1","displayName":"List Before","role":"admin"}`, 201)), &made); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(list(), "List Before") {
+			t.Fatal("a new user is missing from the list")
+		}
+		call("PUT", "/users/"+made.Data.ID, `{"displayName":"List After"}`, 200)
+		if !strings.Contains(list(), "List After") {
+			t.Fatal("the list still shows the user from before the save")
+		}
+		call("DELETE", "/users/"+made.Data.ID, "", 204)
+		if strings.Contains(list(), "ocv-list@example.invalid") {
+			t.Fatal("the list still shows the deleted user")
+		}
+	})
+
 	t.Run("create carries coverage and validates", func(t *testing.T) {
 		m := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA, outB}})
 		if m.AllOutlets || !reflect.DeepEqual(m.OutletIDs, []string{outA, outB}) {

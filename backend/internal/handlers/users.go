@@ -75,6 +75,7 @@ func (h *Handlers) CreateUser(w http.ResponseWriter, r *http.Request) {
 		writeUserErr(w, r, "create failed: ", err)
 		return
 	}
+	h.invalidate(r)
 	u, err := h.Repo.User(r.Context(), id)
 	if err != nil {
 		writeErr(w, r, 500, err)
@@ -134,6 +135,7 @@ func (h *Handlers) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeUserErr(w, r, "update failed: ", err)
 		return
 	}
+	h.invalidate(r)
 	u, err := h.Repo.User(r.Context(), id)
 	if err != nil {
 		writeErr(w, r, 500, err)
@@ -160,6 +162,7 @@ func (h *Handlers) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, 500, err)
 		return
 	}
+	h.invalidate(r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
