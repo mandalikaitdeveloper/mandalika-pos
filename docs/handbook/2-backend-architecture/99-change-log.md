@@ -33,6 +33,7 @@
 | 27 | 2027-01-01 | Change log: table `change_log`, `GET /change-log`, `user` in the request log, boot clean-ups (4, 5, 11). | IT Dev |
 | 28 | 2027-01-01 | Yearly loyalty gift: `reward_year` and migration 0131, `replacesOrderId` on the loyalty preview, its PostgreSQL fixture and counts (2, 4, 6.1, 6.7, 10). | IT Dev |
 | 29 | 2027-01-01 | Point holds: `loyalty_point_holds` in use, `POST /sync/point-holds`, points and points debt on the sale path (4, 6.1, 6.7). | IT Dev |
+| 30 | 2027-01-01 | When the tablet asks for, renews and releases a point hold (6.7). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

@@ -19,6 +19,7 @@
 | 14 | 2026-12-31 | Stock, rights and money screens say what did not load instead of an empty list or a zero (6.6). | IT Dev |
 | 15 | 2026-12-31 | The tablet says in Indonesian what could not be loaded and offers to try again: sign-in, Riwayat, recap, transfer history, customer profile and search (3.1). | IT Dev |
 | 16 | 2027-01-01 | Screen "Riwayat Perubahan" under Sistem (6.3). | IT Dev |
+| 17 | 2027-01-01 | Loyalty points and gifts are checked with the server before the sale (2.8). | IT Dev |
 
 ## How to add a row
 
