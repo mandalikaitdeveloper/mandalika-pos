@@ -136,7 +136,7 @@
     {
       "id": "POS-LOYALTY",
       "finding": "loyalty-tablet",
-      "description": "Point holds (confirmed, lowered, unanswered), a gift that no longer fits, and a sale with a customer while loyalty is off",
+      "description": "Point holds (confirmed, offline after that, restored split payment, lowered, unanswered), a gift that no longer fits, and a sale with a customer while loyalty is off",
       "source": "tests/browser/pos-loyalty-scenarios.ts"
     },
     {

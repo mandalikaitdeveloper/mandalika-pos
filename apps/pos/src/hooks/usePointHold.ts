@@ -113,7 +113,9 @@ export function usePointHold(input: Input) {
     /** Whether the server holds the points of the sale as it is now. */
     confirmed: (): boolean => customerId !== null && answered(latest.current.input.held) &&
       holdCovers(latest.current.input.held, { uuid: latest.current.input.saleUuid(), customerId, rate, points }),
+    /** Asks again after a request without an answer; one that is still out is left to answer. */
     retry: () => {
+      if (failedKey !== key) return
       setFailedKey(null)
       setAttempt((n) => n + 1)
     },

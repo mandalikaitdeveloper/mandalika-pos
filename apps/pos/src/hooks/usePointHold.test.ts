@@ -56,6 +56,18 @@ describe('usePointHold', () => {
     expect(holdPoints).toHaveBeenCalledTimes(2)
   })
 
+  it('does not drop a request that is still out when asked again', async () => {
+    let answer!: (v: unknown) => void
+    holdPoints.mockReturnValueOnce(new Promise((r) => { answer = r }))
+    const step = start()
+    const out = await step()
+    out.retry()
+    await step()
+    expect(holdPoints).toHaveBeenCalledTimes(1)
+    answer(HELD)
+    expect((await step({}, 0)).status).toBe('held')
+  })
+
   it('names the uuid the cart had before, so its own hold does not block it', async () => {
     const step = start()
     await step()

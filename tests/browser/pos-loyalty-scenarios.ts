@@ -8,6 +8,7 @@ export const posLoyalty = async (page: ScenarioPage) => {
   // What the synthetic server answers next.
   const server = { hold: 'held' as 'held' | 'not_enough' | 'down', gifts: true, holds: [] as any[], previews: 0 }
   await setupPos(page, {
+    splitTender: true,
     extraRoute: async (route: any, path: string, _method: string, req: any) => {
       if (path.endsWith('/sync/point-holds')) {
         const body = req.postDataJSON()
@@ -65,6 +66,42 @@ export const posLoyalty = async (page: ScenarioPage) => {
   await page.waitForTimeout(1000)
   assert(server.holds.length === asked, 'no hold after the sale')
   out.push('held')
+
+  // The connection drops after the server confirmed: the sale keeps its points and the total that was shown.
+  await fresh(); await pay(); await usePoints()
+  await page.getByText('Poin dikonfirmasi', { exact: true }).waitFor()
+  page.__a24.netDown = true
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await page.getByRole('button', { name: 'Hapus poin', exact: true }).waitFor()
+  await confirm()
+  item = await sold()
+  assert(item.payload.pointsRedeemed === 100 && item.payload.quotedTotal === 90000, 'the confirmed points stay offline: ' + item.payload.quotedTotal)
+  assert((await body()).replace(/\s+/g, ' ').includes('TOTAL Rp 90.000'), 'the success view shows the total that was paid')
+  out.push('offline-confirmed')
+  page.__a24.netDown = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+
+  // A split payment restored after a reload keeps its uuid, so the points entered again find the same hold.
+  await fresh(); await page.getByRole('button', { name: 'Bayar', exact: true }).click(); await usePoints()
+  await page.getByRole('button', { name: 'Split-Payment', exact: true }).click()
+  await page.getByRole('button', { name: 'QRIS', exact: true }).click()
+  await page.getByLabel('Jumlah pembayaran ini').fill('50000')
+  await page.getByText('Poin dikonfirmasi', { exact: true }).waitFor()
+  const add = page.getByRole('button', { name: '+ Tambah pembayaran', exact: true })
+  await add.click()
+  const uuid = server.holds.at(-1).orderUuid
+  await page.reload()
+  await page.getByRole('button', { name: 'Lanjutkan', exact: true }).click()
+  await page.getByText('Sisa tagihan', { exact: true }).waitFor()
+  await usePoints()
+  await page.getByText('Poin dikonfirmasi', { exact: true }).waitFor()
+  assert(server.holds.at(-1).orderUuid === uuid, 'the restored sale asks for the hold under its own uuid')
+  await page.getByRole('button', { name: 'Tunai', exact: true }).click()
+  await add.click()
+  await confirm()
+  item = await sold()
+  assert(item.payload.orderUuid === uuid && item.payload.pointsRedeemed === 100, 'the restored split is queued with its points')
+  out.push('restored-split')
 
   // Fewer points than asked: the number is lowered and confirmed.
   server.hold = 'not_enough'
