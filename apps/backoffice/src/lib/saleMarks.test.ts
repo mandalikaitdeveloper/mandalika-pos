@@ -5,7 +5,8 @@ import { saleMarkNotes, saleMarkText } from './saleMarks'
 /** Every token the server stores in the three reason columns, and the older ones on existing sales. */
 const tokens = [
   'list_price_differs', 'not_in_price_list',
-  'gift_promo_inactive', 'gift_promo_mismatch', 'gift_price_differs', 'gift_no_reason', 'gift_loyalty_unproven', 'gift_customer_gone',
+  'gift_promo_inactive', 'gift_promo_mismatch', 'gift_price_differs', 'gift_no_reason', 'gift_loyalty_unproven', 'gift_customer_gone', 'gift_yearly_taken',
+  'points_unconfirmed', 'points_debt',
   'not_started', 'expired', 'below_min_purchase', 'wrong_day', 'outside_hours', 'wrong_outlet', 'usage_limit_reached', 'not_found',
   'not_combinable', 'code_only', 'reward_invalid', 'spin_wheel_invalid', 'bundle_invalid', 'requires_customer', 'wrong_customer',
   'per_customer_cap_reached', 'clock_skew', 'bundle_price_changed', 'bundle_basis_replaced', 'bundle_zero_piece', 'promo_not_reproduced',
@@ -23,6 +24,12 @@ describe('sale mark texts', () => {
   it('reads a comma list, and takes the note on points out whole', () => {
     expect(saleMarkText('not_found,points_shortfall (diminta 50, dipakai 3),clock_skew')).toBe(
       'Promo atau kode tidak ditemukan atau sudah dinonaktifkan. Jam tablet tidak cocok dengan jam server. Poin tidak cukup: diminta 50, dipakai 3.',
+    )
+  })
+
+  it('gives the marks about points their words, also beside the note on points', () => {
+    expect(saleMarkText('points_unconfirmed,points_debt,points_shortfall (diminta 50, dipakai 3)')).toBe(
+      'Poin dipakai tanpa konfirmasi server saat transaksi. Saldo poin kurang. Kekurangannya menjadi utang poin pelanggan. Poin tidak cukup: diminta 50, dipakai 3.',
     )
   })
 
