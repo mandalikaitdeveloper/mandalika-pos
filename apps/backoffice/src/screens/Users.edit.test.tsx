@@ -43,7 +43,12 @@ import { DataTable } from '../ui/DataTable'
 import { Input } from '../ui/Field'
 import { IconButton } from '../ui/IconButton'
 import { MessageStrip } from '../ui/MessageStrip'
+import { PageHeader } from '../ui/PageHeader'
 import { SlideOver } from '../ui/SlideOver'
+import type { CoverageValue } from './users/coverage'
+import { OutletCoverageField } from './users/OutletCoverageField'
+import { RolePicker } from './users/RolePicker'
+import type { Role } from './users/roles'
 import { PermissionPicker } from './users/PermissionPicker'
 import Users from './Users'
 
@@ -71,9 +76,16 @@ function screen() {
     every(columns().find(c => c.id === 'aksi')!.cell(u), el => el.type === IconButton && el.props.label === `Edit ${u.displayName}`)[0]
   const panel = () => find(render(), SlideOver)!
   const inPanel = (type: unknown) => every(panel(), el => el.type === type)[0]?.props
+  const click = (tree: unknown, match: (el: El) => boolean) => (every(tree, match)[0].props.onClick as () => void)()
   return {
     render,
     rowButton,
+    role: (role: Role) => (inPanel(RolePicker)!.onChange as (r: Role) => void)(role),
+    cover: (value: CoverageValue) => (inPanel(OutletCoverageField)!.onChange as (v: CoverageValue) => void)(value),
+    dirty: () => panel().props.dirty as boolean,
+    resetPassword: (u: User) =>
+      click(columns().find(c => c.id === 'aksi')!.cell(u), el => el.type === IconButton && el.props.label === `Reset kata sandi ${u.displayName}`),
+    add: () => click(find(render(), PageHeader)!.props.actions, el => el.type === Button && el.props.children === 'Tambah'),
     edit: async (u: User) => {
       (rowButton(u).props.onClick as () => void)()
       render()   // the harness runs the effect of the click on the next render
@@ -207,6 +219,51 @@ describe('after a save', () => {
   })
 })
 
+describe('a form that is still being read', () => {
+  it.each([
+    ['Reset kata sandi', (s: ReturnType<typeof screen>, u: User) => s.resetPassword(u)],
+    ['Tambah', (s: ReturnType<typeof screen>) => s.add()],
+  ])('is dropped by %s', async (_name, other) => {
+    let answer!: (u: User) => void
+    h.getUser = vi.fn(() => new Promise<User>(resolve => { answer = resolve }))
+    const s = screen()
+    const u = (h.list as User[])[0]
+    await s.edit(u)
+    other(s, u)
+    s.render()
+    answer(u)
+    await flush()
+    expect(s.open()).toBe(false)
+  })
+
+  it('is dropped by saving the open form', async () => {
+    h.list = [user('u1', ['view_reports']), user('u2', ['view_dashboard'])]
+    const [a, b] = h.list as User[]
+    let answer!: (u: User) => void
+    h.getUser = vi.fn((id: string) => (id === 'u1' ? Promise.resolve(a) : new Promise<User>(resolve => { answer = resolve })))
+    const s = screen()
+    await s.edit(a)
+    await s.edit(b)
+    await s.save()
+    s.render()
+    answer(b)
+    await flush()
+    expect(s.open()).toBe(false)
+  })
+
+  it('is not asked for while a save is running', async () => {
+    h.list = [user('u1', ['view_reports']), user('u2', ['view_dashboard'])]
+    h.updateUser = vi.fn(() => new Promise(() => {}))
+    const s = screen()
+    const [a, b] = h.list as User[]
+    await s.edit(a)
+    s.toggle('view_dashboard')
+    await s.save()
+    await s.edit(b)
+    expect(h.getUser).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the question before access is taken away', () => {
   it.each([
     ['the list shows a right the form was not opened with', ['view_reports', 'view_dashboard'], ['view_reports'], 0],
@@ -234,6 +291,54 @@ describe('what a save sends', () => {
   const sent = (call: number) => h.updateUser.mock.calls[call][1] as Record<string, unknown>
   const rightsOf = (permissions: string[]) =>
     ({ role: 'cashier', permissions, outletId: 'o1', outletIds: ['o1'], allOutlets: false })
+
+  const manager = (outletIds: string[], extra: Partial<User> = {}) =>
+    user('u1', ['view_reports'], { role: 'manager', outletId: outletIds[0] ?? null, outletIds, ...extra })
+  const specific = (homeId: string, outletIds: string[]): CoverageValue => ({ mode: 'specific', homeId, outletIds })
+  const everyOutlet: CoverageValue = { mode: 'all', homeId: '', outletIds: [] }
+
+  it.each([
+    ['only the role', manager(['o1']), (s: ReturnType<typeof screen>) => s.role('cashier'),
+      { role: 'cashier', outletId: 'o1', outletIds: ['o1'], allOutlets: false }],
+    ['only an extra outlet taken away', manager(['o1', 'o2']), (s: ReturnType<typeof screen>) => s.cover(specific('o1', ['o1'])),
+      { role: 'manager', outletId: 'o1', outletIds: ['o1'], allOutlets: false }],
+    ['only the home outlet', manager(['o1', 'o2']), (s: ReturnType<typeof screen>) => s.cover(specific('o2', ['o1', 'o2'])),
+      { role: 'manager', outletId: 'o2', outletIds: ['o2', 'o1'], allOutlets: false }],
+    ['Semua Outlet for a manager without an outlet', manager([]), (s: ReturnType<typeof screen>) => s.cover(everyOutlet),
+      { role: 'manager', outletId: null, outletIds: [], allOutlets: true }],
+  ])('sends a change of %s', async (_name, row, change, next) => {
+    h.list = [row]
+    const s = await open()
+    expect(s.dirty()).toBe(false)
+    change(s)
+    expect(s.dirty()).toBe(true)
+    await s.save()
+    expect(sent(0)).toEqual({
+      ...next, permissions: ['view_reports'],
+      basedOn: { role: row.role, permissions: row.permissions, outletId: row.outletId, outletIds: row.outletIds, allOutlets: false },
+    })
+    expect(h.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('names Semua Outlet as the base of an account that has it', async () => {
+    h.list = [manager([], { allOutlets: true })]
+    const s = await open()
+    s.toggle('view_dashboard')
+    await s.save()
+    expect(sent(0).basedOn).toEqual({ role: 'manager', permissions: ['view_reports'], outletId: null, outletIds: [], allOutlets: true })
+  })
+
+  it('does not carry the error of one form into the next', async () => {
+    h.list = [user('u1', ['view_reports']), user('u2', ['view_dashboard'])]
+    h.updateUser = vi.fn(async () => { throw new Error('putus') })
+    const s = await open()
+    s.toggle('view_dashboard')
+    await s.save()
+    expect(s.saveError()).toBe('putus')
+    await s.edit((h.list as User[])[1])
+    expect(s.name()).toBe('Nama u2')
+    expect(s.saveError()).toBeUndefined()
+  })
 
   it('names the rights of the row read for the form, not of the list', async () => {
     h.getUser = vi.fn(async () => user('u1', ['view_reports', 'view_dashboard']))
