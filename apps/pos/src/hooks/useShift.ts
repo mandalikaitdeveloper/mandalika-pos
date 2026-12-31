@@ -30,6 +30,7 @@ import {
   readShiftCache,
   createAutoOpenChance,
   savedNewWork,
+  shiftOpenOnServer,
   writeShiftCache,
 } from './shiftView'
 
@@ -49,6 +50,12 @@ export interface ShiftState {
   shiftError: string | null
   /** Drops the "changed elsewhere" notices only (withoutShiftNotice). */
   dismissShiftNotice: () => void
+  /** The automatic opening asks the screen for the opening window; taken once it is shown or has no use any more. */
+  openAsked: boolean
+  takeOpenAsked: () => void
+  /** Set when an opening found a shift that another tablet had opened. */
+  openedElsewhere: Shift | null
+  clearOpenedElsewhere: () => void
   clearShiftError: () => void
   /** Resolves true when the server answered (the shown shift is then authoritative). */
   refreshShift: () => Promise<boolean>
@@ -69,6 +76,10 @@ export function useShift(): ShiftState {
   const [isLoadingShift, setIsLoadingShift] = useState(() => readShiftCache(getKV(), outletId) === null)
   const [isOpeningShift, setIsOpeningShift] = useState(false)
   const [isClosingShift, setIsClosingShift] = useState(false)
+  const [openAsked, setOpenAsked] = useState(false)
+  const takeOpenAsked = useCallback(() => setOpenAsked(false), [])
+  const [openedElsewhere, setOpenedElsewhere] = useState<Shift | null>(null)
+  const clearOpenedElsewhere = useCallback(() => setOpenedElsewhere(null), [])
   const [shiftError, setShiftError] = useState<string | null>(null)
   const [ops, setOps] = useState(() => engine.pendingShiftOps())
   const [online, setOnline] = useState(() => engine.isReachable())
@@ -132,15 +143,11 @@ export function useShift(): ShiftState {
     return () => clearInterval(t)
   }, [engine, refreshShift, applyOps, keysAtStart])
 
-  const currentShift = useMemo(
-    () =>
-      overlayShift(serverShift, ops, {
-        outletId: outletId ?? '',
-        cashierId: user?.id ?? '',
-        cashierName: user?.displayName ?? '',
-      }),
-    [serverShift, ops, outletId, user],
+  const overlayContext = useMemo(
+    () => ({ outletId: outletId ?? '', cashierId: user?.id ?? '', cashierName: user?.displayName ?? '' }),
+    [outletId, user],
   )
+  const currentShift = useMemo(() => overlayShift(serverShift, ops, overlayContext), [serverShift, ops, overlayContext])
 
   // Captured items carry the shift id when it is known (a pending open has none yet).
   useEffect(() => {
@@ -159,13 +166,35 @@ export function useShift(): ShiftState {
         setShiftError(OFFLINE_OPEN_MESSAGE)
         return false
       }
-      autoOpen.current.spend() // opened by hand (or by the line below): never again by itself
+      autoOpen.current.spend() // opened by hand: the window never comes by itself again
+      setOpenAsked(false)
       setIsOpeningShift(true)
       setShiftError(null)
-      const outcome = await gate.current.run(() => engine.enqueue('shift_open', { startingCash, outletName }))
+      const outcome = await gate.current.run(async () => {
+        // Another tablet may have opened the shift since the last answer: ask right before queueing.
+        let server: Shift | null
+        try {
+          server = (await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')).data
+        } catch {
+          return { answered: false, other: null }
+        }
+        const other = shiftOpenOnServer(server, engine.pendingShiftOps(), overlayContext)
+        if (!other) await engine.enqueue('shift_open', { startingCash, outletName })
+        return { answered: true, other }
+      })
       if (outcome.status !== 'saved') {
         setIsOpeningShift(false)
         if (outcome.status === 'failed') setShiftError(notSavedMessage('Buka shift', outcome.error))
+        return false
+      }
+      const { answered, other } = outcome.value
+      if (!answered || other) {
+        if (other) {
+          setServerShift(other)
+          writeShiftCache(getKV(), outletId, other)
+          setOpenedElsewhere(other)
+        } else setShiftError(OFFLINE_OPEN_MESSAGE)
+        setIsOpeningShift(false)
         return false
       }
       applyOps(engine.pendingShiftOps()) // show it at once, before the next poll
@@ -175,11 +204,11 @@ export function useShift(): ShiftState {
       }, 1500)
       return true
     },
-    [engine, refreshShift, fetchedThisSession, applyOps],
+    [engine, refreshShift, fetchedThisSession, applyOps, outletId, overlayContext],
   )
 
-  // Auto-open a zero-cash shift when the outlet enables it (app_settings.autoOpenShift),
-  // but only on facts: a fetch succeeded this session and nothing is showing.
+  // Ask for the opening window when the outlet enables it (app_settings.autoOpenShift), but only on facts: a fetch
+  // succeeded this session and nothing is showing. The cashier types the opening cash; nothing opens by itself.
   const autoOpenSetting = engine.getSnapshot().appSettings?.autoOpenShift
   const closeWaiting = ops.some((o) => o.type === 'shift_close' && !o.parked)
   useEffect(() => {
@@ -191,8 +220,8 @@ export function useShift(): ShiftState {
       isOpening: isOpeningShift,
       online,
     })
-    if (open) void openShift(0)
-  }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online, openShift])
+    if (open) setOpenAsked(true)
+  }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online])
 
   const closeShift = useCallback(
     async (closing: ShiftClosing): Promise<boolean> => {
@@ -262,6 +291,10 @@ export function useShift(): ShiftState {
     shiftError,
     clearShiftError,
     dismissShiftNotice,
+    openAsked,
+    takeOpenAsked,
+    openedElsewhere,
+    clearOpenedElsewhere,
     refreshShift,
   }
 }

@@ -1,0 +1,74 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import type { components } from '@mandalika/api'
+import type { PendingShiftOp } from '@mandalika/sync'
+import { openedElsewhereMessage, shiftOpenOnServer } from '../hooks/shiftView'
+import { formatRupiah } from './pricing'
+import { openingWindowStep, type OpeningWindowInput } from './openingWindow'
+
+type Shift = components['schemas']['Shift']
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
+const server = { id: 'A', status: 'open', startingCash: 250000 } as Shift
+const ctx = { outletId: 'out', cashierId: 'u', cashierName: 'K' }
+const op = (type: 'shift_open' | 'shift_close', parked = false, payload: Record<string, unknown> = { shiftId: 'A' }): PendingShiftOp =>
+  ({ type, parked, payload, idempotencyKey: type, clientCreatedAt: '2026-12-31T01:00:00Z' })
+
+describe('when the asked-for opening window appears', () => {
+  const ready: OpeningWindowInput = { asked: true, hasShift: false, canOpen: true, layers: 0, pickerOpen: false }
+
+  it('at once on a free screen', () => expect(openingWindowStep(ready)).toBe('show'))
+  it('not without being asked', () => expect(openingWindowStep({ ...ready, asked: false })).toBe('wait'))
+  it('only after other windows and panels are closed', () => {
+    expect(openingWindowStep({ ...ready, layers: 1 })).toBe('wait')
+    expect(openingWindowStep({ ...ready, pickerOpen: true })).toBe('wait')
+  })
+  it('waits for the connection', () => expect(openingWindowStep({ ...ready, canOpen: false })).toBe('wait'))
+  it('never once a shift is there', () => expect(openingWindowStep({ ...ready, hasShift: true, layers: 1 })).toBe('drop'))
+})
+
+describe('the question right before an opening is queued', () => {
+  it('finds a shift that another tablet opened', () => {
+    expect(shiftOpenOnServer(server, [], ctx)).toBe(server)
+    expect(shiftOpenOnServer(null, [], ctx)).toBeNull()
+  })
+  it('does not count a shift whose closing still waits here', () => {
+    expect(shiftOpenOnServer(server, [op('shift_close')], ctx)).toBeNull()
+    expect(shiftOpenOnServer(server, [op('shift_close', true)], ctx)).toBe(server)
+  })
+  it('names the opening cash of the other shift', () => {
+    expect(openedElsewhereMessage(server)).toBe(`Shift sudah dibuka di perangkat lain. Kas awal ${formatRupiah(250000)}.`)
+  })
+})
+
+describe('an opening is never made with an amount nobody typed', () => {
+  const hook = read('../hooks/useShift.ts')
+  const bar = read('./ShiftBar.tsx')
+
+  it('the automatic chance only asks for the window', () => {
+    expect(hook).not.toMatch(/openShift\(\s*\d/)
+    expect(hook).toMatch(/autoOpen\.current\.take\(\{[\s\S]*?\}\)[\s\S]{0,40}setOpenAsked\(true\)/)
+  })
+
+  it('asks the server before it queues', () => {
+    const open = hook.slice(hook.indexOf('const openShift'), hook.indexOf('const autoOpenSetting'))
+    const asked = open.indexOf("'/api/v1/shifts/current'")
+    expect(asked).toBeGreaterThan(-1)
+    expect(asked).toBeLessThan(open.indexOf("engine.enqueue('shift_open'"))
+    expect(open.indexOf('setIsOpeningShift(true)')).toBeLessThan(asked)
+  })
+
+  it('both places keep their button off while the field is empty', () => {
+    expect(bar).toContain("disabled={isOpening || depositStr === ''}")
+    expect(read('./ShiftRecapPanel.tsx')).toContain("disabled={isOpeningShift || depositAmount === ''}")
+    for (const src of [bar, read('./ShiftRecapPanel.tsx')]) expect(src).toContain('Hitung uang yang sudah ada di laci. Ketik 0 bila laci kosong.')
+    expect(bar).not.toContain('placeholder="Rp 0"')
+  })
+
+  it('Android Back closes the window before anything under it', () => {
+    const screen = read('./CashierScreen.tsx')
+    const back = screen.slice(screen.indexOf('setBackHandler(() => {'), screen.indexOf('return () => setBackHandler(null)'))
+    expect(back.indexOf('openingWindow.backRef.current?.()')).toBeGreaterThan(-1)
+    expect(back.indexOf('openingWindow.backRef.current?.()')).toBeLessThan(back.indexOf('setHeldOpen(false)'))
+  })
+})

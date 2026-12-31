@@ -1,5 +1,6 @@
 import type { components } from '@mandalika/api'
 import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
+import { formatRupiah } from '../cashier/pricing'
 
 type Shift = components['schemas']['Shift']
 
@@ -77,6 +78,13 @@ export function overlayShift(server: Shift | null, ops: readonly PendingShiftOp[
   }
   return shift
 }
+
+/** The open shift of the server that an opening made now would collide with: not one whose closing still waits here. */
+export const shiftOpenOnServer = (server: Shift | null, ops: readonly PendingShiftOp[], ctx: OverlayContext): Shift | null =>
+  server && overlayShift(server, ops, ctx)?.id === server.id ? server : null
+
+export const openedElsewhereMessage = (s: Shift): string =>
+  `Shift sudah dibuka di perangkat lain. Kas awal ${formatRupiah(s.startingCash)}.`
 
 /** Changes whenever the set of unacknowledged shift operations changes (a shift ack removes one). */
 export const opsSignature = (ops: readonly PendingShiftOp[]): string =>

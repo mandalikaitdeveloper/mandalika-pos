@@ -433,6 +433,10 @@ function ShiftRecapPanelBody({
   // Counts typed for one shift never move to another, and the recap says why they went. With no shift shown they go
   // too, unless this tablet's own closing is under way: a closing that could not be saved keeps them.
   const shownId = currentShift?.id ?? null
+  // An opening amount typed here has no use once a shift is there: it is not offered for the next one.
+  useEffect(() => {
+    if (shownId) setDepositAmount('')
+  }, [shownId])
   const ownClosing = isClosingShift || view.closeWaiting
   useEffect(() => {
     if (typedFor.current === null || typedFor.current === shownId || (shownId === null && ownClosing)) return
@@ -487,7 +491,7 @@ function ShiftRecapPanelBody({
   }
 
   const handleOpen = async () => {
-    if (!(await onOpenShift(parseInt(depositAmount, 10) || 0))) return
+    if (depositAmount === '' || !(await onOpenShift(Number(depositAmount)))) return
     setDepositAmount('')
     setTimeout(() => void loadRekap(), 1700)
   }
@@ -882,8 +886,9 @@ function ShiftRecapPanelBody({
                 <p className="text-sm font-bold text-ink-700">Buka Shift Baru</p>
                 <div>
                   <label htmlFor="shift-kas-awal" className="block text-xs font-bold text-ink-500 mb-1.5">Kas Awal (Rp)</label>
+                  <p id="shift-kas-awal-hint" className="mb-1.5 text-xs text-ink-500">Hitung uang yang sudah ada di laci. Ketik 0 bila laci kosong.</p>
                   <CashAmountInput id="shift-kas-awal" raw={depositAmount}
-                    onRawChange={setDepositAmount} placeholder="Rp 0"
+                    onRawChange={setDepositAmount} aria-describedby="shift-kas-awal-hint"
                     className="w-full px-3 py-2.5 bg-paper-0 border-2 border-paper-2 focus:border-ink-700 rounded-control font-bold text-lg focus:outline-none" />
                 </div>
                 {closeMessage === SHIFT_GONE_MESSAGE && closeMessage !== shiftError && (
@@ -892,7 +897,7 @@ function ShiftRecapPanelBody({
                 {shiftError && (
                   <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{shiftError}</p>
                 )}
-                <Button onClick={() => void handleOpen()} disabled={isOpeningShift} fullWidth>
+                <Button onClick={() => void handleOpen()} disabled={isOpeningShift || depositAmount === ''} fullWidth>
                   {isOpeningShift ? 'Membuka…' : 'Buka Shift'}
                 </Button>
               </div>
