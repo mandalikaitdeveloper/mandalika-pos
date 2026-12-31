@@ -255,12 +255,15 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
   against the frozen or baseline quantity, so later sales are not overwritten (A14). Saving a line whose stock moved
   since the count started asks when the shelf was counted (before or after the movement, or count again); a scanner
   file asks once for all moved lines and can skip them. The question only covers stock that moved after the count was
-  started, so the shelf is counted after "Mulai", never before. A sale sold before its line was counted and stored after it
+  started, so the shelf is counted after "Mulai", never before; the time it names for a transfer receipt is when the
+  goods were first counted in, not when they were booked. A sale sold before its line was counted and stored after it
   is marked "perlu dihitung ulang": the count shows it, and a person who counts stock either starts a recount of the
-  marked lines or closes the mark with a reason. A transfer receipt that waited for approval marks a line the same way when
-  it was counted between the first count of the receipt and its booking. Stock is never corrected by itself. Before starting or finishing an
-  outlet count the Backoffice lists tablets without recent contact, tablets that reported unsent data and sales waiting
-  in "Tinjauan Sinkron". The last line is "Server tidak bisa melihat antrean tablet. ..."; only when at least one tablet
+  marked lines or closes the mark with a reason. A refund or void made on a tablet before the line was counted and stored
+  after it marks the line the same way, one mark per returned item. So does a transfer receipt booked after its goods were
+  first counted in (a tablet that was stuck, or a count that waited for approval) when the line was counted in between.
+  Stock is never corrected by itself. Before starting or finishing an
+  outlet count the Backoffice lists tablets without recent contact, tablets that reported unsent data and sales, refunds,
+  voids and receipts waiting in "Tinjauan Sinkron". The last line is "Server tidak bisa melihat antrean tablet. ..."; only when at least one tablet
   is listed, all are in contact and all have reported their queue it reads "Laporan antrean bisa terlambat beberapa
   menit. ...". Either way, check on each tablet that everything is sent. Before
   starting, finishing or submitting a count, of an outlet or a warehouse, it also names the transfer receipts that
@@ -349,6 +352,12 @@ edited again. Reject and cancel paths leave stock unchanged.
 Expected: the sale is accepted and takes its stock; the count shows "perlu dihitung ulang" for the line, on the
 Inventori menu as well. "Hitung ulang baris ini" starts a count of only that line; completing it clears the mark.
 "Tutup tanda" needs a reason and changes no stock. A sale made after the line was counted is not marked.
+
+3. With a tablet offline, refund one item sold earlier (the bottle goes back on the shelf). Count and complete that item.
+   Bring the tablet online.
+
+Expected: the refund is accepted and returns its stock; the count lists it as "Refund <nomor>" (a void as "Batal
+<nomor>") for a recount. An online refund made after the count is not marked.
 
 **QA-STK-07: stock count import**
 

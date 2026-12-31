@@ -126,6 +126,16 @@ func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Ti
 	return arrival
 }
 
+// movementTime is when a return or a cancellation was made on the server's clock, for comparing it
+// with a stock count like a sale. nil: the item does not say, so it counts as made when it arrives.
+func (e *Engine) movementTime(env Envelope, arrival time.Time) *time.Time {
+	if env.CapturedAt.IsZero() {
+		return nil
+	}
+	at := saleServerTime(readEvidence(env, arrival, e.ContactKey), &env.CapturedAt, arrival)
+	return &at
+}
+
 // boundSaleTime bounds the time promo and loyalty rules evaluate at (A05). It never
 // changes the stored client_created_at; it returns the evaluation time to use (nil =
 // keep the client's) and whether the clock disagreed with the evidence.

@@ -76,8 +76,8 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
   sign-in or wrong PIN is counted; the request limits still apply.
 - **Emails** are stored in lower case and match in any letter case.
 - **Questions back.** A line save of a running stock count that sends `movementSeen` can be answered 409
-  `count_line_moved` with the moved lines; nothing is saved until it is repeated with `countedWhen`. Late sales are
-  read with the count (`lateSales`), recounted with `/stock-counts/{id}/recount` and closed with
+  `count_line_moved` with the moved lines; nothing is saved until it is repeated with `countedWhen`. Late sales,
+  returns and receipts are read with the count (`lateSales`, each with its `kind`), recounted with `/stock-counts/{id}/recount` and closed with
   `/stock-counts/{id}/late-sales/close`.
 - **User rights.** `PUT /users/{id}` takes `basedOn`, the rights the form was opened with; when they are no longer
   the account's and the request asks for something else, it answers 409 and writes nothing.

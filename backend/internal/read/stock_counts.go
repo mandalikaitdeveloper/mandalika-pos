@@ -28,11 +28,12 @@ const stockCountObj = `json_build_object('id',sc.id,'name',sc.name,
      FROM stock_count_items i WHERE i.stock_count_id=sc.id),'[]'::json),
   'lateSales',(SELECT json_agg(json_build_object(
      'movementId',l.movement_id,'productId',l.product_id,'variantSize',l.variant_size,
-     'orderId',CASE WHEN t.id IS NULL THEN l.order_id END,'orderNumber',l.order_number,'transferId',t.id,'qty',l.qty,'soldAt',l.sold_at,'arrivedAt',l.arrived_at,
+     'kind',m.kind,'orderId',CASE WHEN t.id IS NULL THEN l.order_id END,'orderNumber',l.order_number,'transferId',t.id,'qty',l.qty,'soldAt',l.sold_at,'arrivedAt',l.arrived_at,
      'resolvedAt',l.resolved_at,'resolution',l.resolution,
      'resolvedByName',(SELECT u.display_name FROM users u WHERE u.id=l.resolved_by),'note',l.note)
      ORDER BY l.arrived_at, l.movement_id)
-     FROM stock_count_late_sales l LEFT JOIN transfers t ON t.id=l.order_id WHERE l.stock_count_id=sc.id))`
+     FROM stock_count_late_sales l LEFT JOIN transfers t ON t.id=l.order_id
+     LEFT JOIN stock_movements m ON m.id=l.movement_id WHERE l.stock_count_id=sc.id))`
 
 // openLateSaleCond keeps the counts (alias sc) that still have a late sale to look at.
 const openLateSaleCond = `EXISTS (SELECT 1 FROM stock_count_late_sales o WHERE o.stock_count_id=sc.id AND o.resolved_at IS NULL)`

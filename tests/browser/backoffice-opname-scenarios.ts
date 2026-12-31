@@ -215,7 +215,7 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   await page.getByRole('button', { name: 'Mulai', exact: true }).first().click()
   await startDialog.waitFor()
   const warned = (await startDialog.textContent()) ?? ''
-  check(warned.includes('T1 terakhir') && warned.includes('2 penjualan masih menunggu') && warned.includes('Server tidak bisa melihat antrean tablet'), `the dialog warns about the tablets, got: ${warned}`)
+  check(warned.includes('T1 terakhir') && warned.includes('2 data (penjualan, refund, pembatalan, atau penerimaan) masih menunggu') && warned.includes('Server tidak bisa melihat antrean tablet'), `the dialog warns about the tablets, got: ${warned}`)
   check(warned.includes('1 transfer menunggu persetujuan. Barangnya sudah di rak, tetapi belum masuk stok.'), `the dialog names the waiting receipt, got: ${warned}`)
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'opname-mulai-menunggu', ['bo-1024', 'bo-desktop'])
   await startDialog.getByRole('button', { name: 'Batal', exact: true }).click()
@@ -454,7 +454,7 @@ export const opnameConfirmFlow = async (page: ScenarioPage) => {
   const finish = page.getByRole('alertdialog', { name: 'Selesaikan opname Opname Gerak?' })
   await finish.getByRole('note').waitFor()
   const finishText = (await finish.textContent()) ?? ''
-  check(finishText.includes('Penjualan yang masuk terlambat akan ditandai') && finishText.includes('T1 terakhir'), `the finish dialog warns, got: ${finishText}`)
+  check(finishText.includes('Penjualan, refund, pembatalan, dan penerimaan transfer yang masuk terlambat akan ditandai') && finishText.includes('T1 terakhir'), `the finish dialog warns, got: ${finishText}`)
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'b3-opname-finish', ['bo-1024'])
   await finish.getByRole('button', { name: 'Batal', exact: true }).click()
   results.push({ step: 'scanner-choice-and-finish-warning' })

@@ -69,6 +69,13 @@ func (p voidPayload) input(c Caller, orderID string) service.VoidInput {
 	return in
 }
 
+// voidInput is the payload's input with the time the void was made.
+func (e *Engine) voidInput(c Caller, it BatchItem, p voidPayload, orderID string) service.VoidInput {
+	in := p.input(c, orderID)
+	in.ServerTime = e.movementTime(decodeEnvelope(it), e.now())
+	return in
+}
+
 // voidResolveErr rewords the refund-worded sale-resolution errors for the void review screen.
 func voidResolveErr(err error) error {
 	switch {
@@ -121,7 +128,7 @@ func (e *Engine) processVoid(ctx context.Context, c Caller, it BatchItem, r Item
 		if p.Mode == string(service.VoidModeReplace) {
 			res, verr = e.voidAndReplace(ctx, tx, c, it, p, orderID)
 		} else {
-			res, verr = e.Orders.VoidOrderTx(ctx, tx, p.input(c, orderID))
+			res, verr = e.Orders.VoidOrderTx(ctx, tx, e.voidInput(c, it, p, orderID))
 		}
 		if verr != nil {
 			return receiptOutcome{}, verr
@@ -138,7 +145,7 @@ func (e *Engine) processVoid(ctx context.Context, c Caller, it BatchItem, r Item
 // voidAndReplace applies a void with its replacement inside the item's receipt transaction. The
 // replacement's key is the item key plus ":replacement".
 func (e *Engine) voidAndReplace(ctx context.Context, tx pgx.Tx, c Caller, it BatchItem, p voidPayload, orderID string) (service.VoidResult, error) {
-	in := p.input(c, orderID)
+	in := e.voidInput(c, it, p, orderID)
 	in.ReplacementAtOriginalTotal = p.Replacement.CorrectionTarget == "original_total"
 	repl := e.replacementInput(c, it, p.Replacement.orderPayload, it.IdempotencyKey+":replacement", decodeEnvelope(it))
 	if repl.DeviceID == "" && service.IsCanonicalUUID(p.DeviceID) {
