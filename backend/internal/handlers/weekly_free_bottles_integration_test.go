@@ -293,6 +293,43 @@ func TestWeeklyFreeBottlesPostgres(t *testing.T) {
 		check(t, s, order, "0", 2)
 	})
 
+	t.Run("returned_with_nothing_paid_back", func(t *testing.T) {
+		allOff := func(in *service.CreateOrderInput) { in.ManualKind, in.ManualValue = service.DiscountPercentage, 100 }
+		bogoAllOff := func(id string) func(*service.CreateOrderInput) {
+			return func(in *service.CreateOrderInput) { allOff(in); in.PromotionIDs = []string{id} }
+		}
+
+		// A manual discount paid for the bottles: they count as sold, so their return takes one off.
+		s := newShop()
+		order := sell(t, s, allOff, line(scentA, 2, price))
+		check(t, s, order, "0", 2)
+		giveBack(t, s, order, 0)
+		check(t, s, order, "0", 1)
+
+		// A line that is free only in part is no gift line: the paid bottle goes back first.
+		s = newShop()
+		order = sell(t, s, bogoAllOff(bogo(t)), line(scentA, 2, price))
+		check(t, s, order, "1", 1)
+		giveBack(t, s, order, 0)
+		check(t, s, order, "1", 0)
+
+		// A line that is free in whole and has nothing left to pay takes nothing off; the other line does.
+		for lineNo, left := range []int{1, 0} {
+			s = newShop()
+			order = sell(t, s, bogoAllOff(bogo(t)), line(scentA, 1, price), line(scentB, 1, price))
+			check(t, s, order, "1,0", 1)
+			giveBack(t, s, order, lineNo)
+			check(t, s, order, "1,0", left)
+		}
+
+		// A Rp0 line that is no gift counts as sold and comes off when it is returned.
+		s = newShop()
+		order = sell(t, s, nil, line(scentA, 2, 0))
+		check(t, s, order, "0", 2)
+		giveBack(t, s, order, 0)
+		check(t, s, order, "0", 1)
+	})
+
 	t.Run("loyalty_gift", func(t *testing.T) {
 		defer exec(`UPDATE loyalty_settings SET enabled=false, points_per_thousand=0 WHERE id=1`)
 		defer exec(`UPDATE loyalty_conditions SET is_active=false`)

@@ -36,8 +36,9 @@ func firstSaleDate(outlet string) string {
 // Units the customer got for free (order_items.free_quantity) never count. NULL = not known; the
 // report then leaves out only Rp0 lines known to be gifts (sold_as_gift or reward_promotion_id).
 // A return takes the paid bottles of its sale off first, counted over every earlier refund of the
-// sale, so the choice of the returned line does not matter. A Rp0 gift line, and a line that is free
-// in whole and has a net amount of 0, gives no money back and its return takes nothing off.
+// sale, so the choice of the returned line does not matter, with one exception: the return of a Rp0
+// gift line, or of a line that is free in whole and has a net amount of 0, takes nothing off. That
+// also holds when a manual discount or points left nothing to pay on the rest of the sale.
 //
 // Outlets: the active ones in scope plus inactive ones with bottles in the month, by name. startDate
 // is the outlet's first non-cancelled business day ever, today is business_date_at(outlet, now())
