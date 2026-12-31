@@ -5,6 +5,7 @@ import { api, authStore } from '../../api'
 import { withCountScope } from './countScope'
 import { Button } from '../../ui/Button'
 import { Modal } from '../../ui/Modal'
+import { applyFailedMessage } from '../../components/importDialogState'
 import {
   MOVED_CHOICES,
   appliedText,
@@ -128,7 +129,7 @@ export function CountCsvPanel({ count, onApplied, blocked = false }: CountCsvPan
         setReport(reportFromErrorBody(e.body))
         setMessage('Impor ditolak: tidak ada data yang diubah.')
       } else {
-        setMessage(`${errorMessage(e)} Coba lagi; kunci yang sama dipakai ulang sehingga tidak ada data ganda.`)
+        setMessage(applyFailedMessage(e))
       }
     }
   }

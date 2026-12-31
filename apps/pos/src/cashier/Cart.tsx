@@ -1,14 +1,14 @@
 import { memo, useEffect, useState, type MutableRefObject, type ReactNode } from 'react'
 import type { components } from '@mandalika/api'
 import type { CartDerived } from '../hooks/useCart'
-import { formatRupiah } from './pricing'
+import { formatRupiah, linkedPromoShape } from './pricing'
 import { variantLabel } from '@mandalika/types'
 import type { AppliedPromoCode } from './promoValidate'
 import { IconChevronRight, IconClock, IconClose } from '../components/ui/icons'
 import { Button } from '../components/ui/Button'
 import { LineSheet } from './LineSheet'
 import { sizeOptions } from './lineSizes'
-import { autoPromptLabel } from './promoCopy'
+import { autoPromptLabel, noDiscountHint } from './promoCopy'
 import type { AutoPrompt } from './autoPromos'
 import { BundleCartLine } from './BundleCartLine'
 import { GIVEAWAY_CAPTION, GIVEAWAY_OUT_OF_STOCK, type GiveawayLine } from './giveaway'
@@ -93,6 +93,16 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
     >
       <IconClose size={16} />
     </button>
+  )
+}
+
+/** A promo or code row of the totals, with what is missing under it while it takes nothing off. */
+function PromoLine({ hint, children }: { hint: string | null; children: ReactNode }) {
+  return (
+    <div>
+      <div className="flex min-h-12 items-center justify-between gap-2 text-promo">{children}</div>
+      {hint && <p className="pb-1 text-xs font-semibold text-warn-strong">{hint}</p>}
+    </div>
   )
 }
 
@@ -343,23 +353,23 @@ export const Cart = memo(function Cart({
             <span>{formatRupiah(derived.subtotal)}</span>
           </div>
           {appliedPromotions.map((p) => (
-            <div key={p.id} className="flex min-h-12 items-center justify-between gap-2 text-promo">
+            <PromoLine key={p.id} hint={noDiscountHint(p, cart, derived.subtotal)}>
               <span className="flex min-w-0 items-center gap-2">
                 <Tag tone="promo">Promo</Tag>
                 <span className="truncate">{p.name}</span>
                 {autoPromotionIds.includes(p.id) && <Tag tone="auto">Otomatis</Tag>}
               </span>
               <RemoveButton label="Hapus promo" onClick={() => onRemovePromotion(p.id)} />
-            </div>
+            </PromoLine>
           ))}
           {appliedPromoCodes.map((c) => (
-            <div key={c.code} className="flex min-h-12 items-center justify-between gap-2 text-promo">
+            <PromoLine key={c.code} hint={c.promotion ? noDiscountHint(linkedPromoShape(c), cart, derived.subtotal) : null}>
               <span className="flex min-w-0 items-center gap-2">
                 <Tag tone="promo">Promo</Tag>
                 <span className="truncate">Kode Promo: {c.code}</span>
               </span>
               <RemoveButton label="Hapus kode" onClick={() => onRemovePromoCode(c.code)} />
-            </div>
+            </PromoLine>
           ))}
           {discountRunning > 0 && (
             <div className="flex min-h-12 items-center justify-between gap-2 text-promo">

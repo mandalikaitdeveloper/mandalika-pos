@@ -753,7 +753,8 @@ func TestVoidPostgres(t *testing.T) {
 	snapshot := func(shift string) string {
 		return str(`SELECT concat_ws('|', total_sales::text, total_orders::text, cash_sales::text, card_sales::text,
 		                  transfer_sales::text, qris_sales::text, closing_cash::text, total_refunds::text,
-		                  refunds_paid_by_method::text, cash_refunds_paid::text) FROM shifts WHERE id=$1`, shift)
+		                  refunds_paid_by_method::text, cash_refunds_paid::text, COALESCE(sales_by_method::text,'-'),
+		                  COALESCE(drawer::text,'-')) FROM shifts WHERE id=$1`, shift)
 	}
 	splitSale := func(shift string, pids ...string) string {
 		return sale(saleOpts{shift: shift, tenders: `[{"method":"cash","amount":100000},{"method":"qris","amount":200000}]`}, pids...)

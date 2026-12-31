@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   set: vi.fn(async () => {}),
   getNextBundle: vi.fn(),
   currentFn: vi.fn(),
+  getFailedUpdate: vi.fn(),
+  addListener: vi.fn(async () => ({ remove: async () => {} })),
   store: new Map<string, string>(),
   storageBroken: false,
 }))
@@ -23,6 +25,8 @@ vi.mock('@capgo/capacitor-updater', () => ({
     setMultiDelay: h.setMultiDelay,
     cancelDelay: h.cancelDelay,
     set: h.set,
+    getFailedUpdate: h.getFailedUpdate,
+    addListener: h.addListener,
   },
 }))
 
@@ -40,6 +44,7 @@ beforeEach(() => {
   h.set.mockClear()
   h.getNextBundle.mockReset().mockImplementation(async () => h.next)
   h.currentFn.mockReset().mockImplementation(async () => h.current)
+  h.getFailedUpdate.mockReset().mockResolvedValue(null)
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => {
       if (h.storageBroken) throw new Error('blocked')
@@ -178,5 +183,187 @@ describe('startupOta (cold-start apply)', () => {
     expect(h.setMultiDelay).not.toHaveBeenCalled()
     expect(h.getNextBundle).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('a version that failed to start is not applied again', () => {
+  const FAILED_KEY = 'mandalika.pos.otaFailedBundles'
+  const failed = (version = '2.4.0', checksum = 'sum-1') => ({ bundle: { id: 'gone', version, checksum, status: 'error' } })
+  const copy = (over: Partial<B & { checksum: string }> = {}) => ({ ...queued({ id: 'B2' }), checksum: 'sum-1', ...over })
+  const stored = () => JSON.parse(h.store.get(FAILED_KEY) ?? '[]')
+
+  it('decides failed-before by version and checksum, whatever the bundle id', async () => {
+    const { decideColdApply } = await import('./otaUpdate')
+    const current = { id: 'A', status: 'success' }
+    const list = [{ version: '2.4.0', checksum: 'sum-1' }]
+    const next = { id: 'B2', status: 'pending', version: '2.4.0', checksum: 'sum-1' }
+    expect(decideColdApply({ next, current, triedId: 'B', failed: list })).toBe('failed-before')
+    expect(decideColdApply({ next: { ...next, version: '2.4.1' }, current, triedId: 'B', failed: list })).toBe('apply')
+    expect(decideColdApply({ next: { ...next, checksum: 'sum-2' }, current, triedId: 'B', failed: list })).toBe('apply')
+  })
+  it('remembers the failed bundle and does not reload into the same version under a new id', async () => {
+    h.getFailedUpdate.mockResolvedValueOnce(failed())
+    h.next = copy()
+    await run()
+    await run() // the plugin reports a failed bundle once: the stored list has to carry it
+    expect(h.reload).not.toHaveBeenCalled()
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+  })
+  it('waits for a report that is slower than the queue before deciding', async () => {
+    h.getFailedUpdate.mockImplementation(() => new Promise((r) => setTimeout(() => r(failed()), 500)))
+    h.next = copy()
+    await run()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+  it('stores the failed bundle before it looks at the queue decision', async () => {
+    h.getFailedUpdate.mockResolvedValueOnce(failed())
+    h.next = copy({ version: '2.5.0' })
+    let atReload: unknown
+    h.reload.mockImplementation(async () => { atReload = stored() })
+    await run()
+    expect(atReload).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+  })
+  it.each([
+    ['a higher version', { version: '2.5.0' }],
+    ['the same number with another checksum', { checksum: 'sum-2' }],
+  ])('applies %s as always', async (_n, over) => {
+    h.getFailedUpdate.mockResolvedValueOnce(failed())
+    h.next = copy(over)
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['reports nothing', () => h.getFailedUpdate.mockResolvedValue(undefined)],
+    ['answers without a bundle', () => h.getFailedUpdate.mockResolvedValue({})],
+    ['rejects', () => h.getFailedUpdate.mockRejectedValue(new Error('older app'))],
+    ['throws', () => h.getFailedUpdate.mockImplementation(() => { throw new Error('no such method') })],
+    ['never answers', () => h.getFailedUpdate.mockImplementation(() => new Promise(() => {}))],
+    ['left a broken list behind', () => h.store.set(FAILED_KEY, '{oops')],
+  ])('applies the queued bundle as before when the updater %s', async (_n, setup) => {
+    setup()
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it('adds no time to the start when the updater never answers anything', async () => {
+    h.getNextBundle.mockImplementation(() => new Promise(() => {}))
+    h.setMultiDelay.mockImplementation(() => new Promise(() => {}))
+    h.getFailedUpdate.mockImplementation(() => new Promise(() => {}))
+    const { startupOta } = await import('./otaUpdate')
+    vi.useFakeTimers()
+    let done = false
+    void startupOta().then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(done).toBe(true)
+  })
+  it('keeps an answer that arrives too late for this start', async () => {
+    h.getFailedUpdate.mockImplementation(() => new Promise((r) => setTimeout(() => r(failed()), 5000)))
+    h.next = null
+    await run()
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+  })
+  it('leaves the report with the updater while storage is unavailable', async () => {
+    h.storageBroken = true
+    await run()
+    expect(h.getFailedUpdate).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+  it('stores a bundle reported without a checksum, and holds back its copy without one', async () => {
+    h.getFailedUpdate.mockResolvedValueOnce({ bundle: { id: 'gone', version: '2.4.0', status: 'error' } })
+    h.next = queued({ id: 'B2' })
+    await run()
+    await run()
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: '' }])
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+  it('reads past malformed entries in the stored list', async () => {
+    h.store.set(FAILED_KEY, JSON.stringify([null, { version: 2 }, { version: '2.4.0', checksum: 'sum-1' }]))
+    h.next = copy()
+    await run()
+    expect(h.reload).not.toHaveBeenCalled()
+    h.next = copy({ version: '2.5.0' })
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it('keeps the newest five, newest first', async () => {
+    for (const n of [1, 2, 3, 4, 5, 6, 3]) {
+      h.getFailedUpdate.mockResolvedValueOnce(failed(`2.4.${n}`))
+      h.next = null
+      await run()
+    }
+    expect(stored().map((f: { version: string }) => f.version)).toEqual(['2.4.3', '2.4.6', '2.4.5', '2.4.4', '2.4.2'])
+  })
+})
+
+describe('a failed start the updater did not record', () => {
+  const FAILED_KEY = 'mandalika.pos.otaFailedBundles'
+  const TRIED_KEY = 'mandalika.pos.otaColdApplyTried'
+  const bad = { ...queued(), checksum: 'sum-1' }
+  const stored = () => JSON.parse(h.store.get(FAILED_KEY) ?? '[]')
+
+  // The old bundle is back, the tried one is queued again and the updater has nothing to report.
+  const restored = async () => {
+    h.next = bad
+    await run() // applies it
+    await run() // the next page load finds the old bundle running
+  }
+
+  it('keeps the tried version, and neither announces it nor starts it by the button', async () => {
+    await restored()
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+    const { watchOtaUpdates, reloadToApplyOta } = await import('./otaUpdate')
+    const onReady = vi.fn()
+    await watchOtaUpdates(onReady)
+    expect(onReady).not.toHaveBeenCalled()
+    await expect(reloadToApplyOta()).rejects.toThrow()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it('does not apply a new download of that version', async () => {
+    await restored()
+    h.next = { ...bad, id: 'B2' }
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it('counts an attempt made by the button too', async () => {
+    h.next = bad
+    const { reloadToApplyOta } = await import('./otaUpdate')
+    let markerAtReload: string | undefined
+    h.reload.mockImplementation(async () => { markerAtReload = h.store.get(TRIED_KEY) })
+    await reloadToApplyOta()
+    expect(markerAtReload).toBe('B')
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+  })
+  it('keeps nothing while the tried bundle is the running one and not yet confirmed', async () => {
+    h.next = bad
+    await run()
+    h.current = { bundle: { id: 'B', version: '2.4.0', status: 'pending' } }
+    await run()
+    expect(stored()).toEqual([])
+  })
+  it('keeps nothing for a queued bundle that has lost its version', async () => {
+    h.store.set(TRIED_KEY, 'B')
+    h.next = { id: 'B', status: 'pending' } as never
+    await run()
+    expect(stored()).toEqual([])
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+  it('leaves the button working when storage is unavailable', async () => {
+    h.storageBroken = true
+    const { reloadToApplyOta } = await import('./otaUpdate')
+    await reloadToApplyOta()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['rejects', () => h.getNextBundle.mockRejectedValue(new Error('older app'))],
+    ['throws', () => h.getNextBundle.mockImplementation(() => { throw new Error('no such method') })],
+    ['never answers', () => h.getNextBundle.mockImplementation(() => new Promise(() => {}))],
+  ])('still restarts by the button when the look at the queue %s', async (_n, setup) => {
+    setup()
+    const { reloadToApplyOta } = await import('./otaUpdate')
+    vi.useFakeTimers()
+    void reloadToApplyOta()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 })

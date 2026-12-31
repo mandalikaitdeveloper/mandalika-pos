@@ -6475,6 +6475,10 @@ export interface components {
             refundsPaidByMethod?: {
                 [key: string]: number;
             } | null;
+            salesByMethod?: {
+                [key: string]: number;
+            } | null;
+            drawer?: components["schemas"]["ShiftDrawer"];
             corrections?: components["schemas"]["ShiftCorrections"];
             /** Format: double */
             correctedTotalSales?: number;
@@ -6491,6 +6495,49 @@ export interface components {
                 /** @description The sale's transaction number as the tablet reported it; empty when the report carries none. */
                 orderNumber: string;
             }[];
+        };
+        /** @description What the cash drawer should have held at the closing, stored once and never changed afterwards. expected = startingCash + cashSales + cashIn - cashOut - cashRefunds. */
+        ShiftDrawer: {
+            /** Format: double */
+            startingCash: number;
+            /**
+             * Format: double
+             * @description Cash payment lines of this shift's sales, after change and before refunds. Voided sales are not in it.
+             */
+            cashSales: number;
+            /** Format: double */
+            cashIn: number;
+            /** Format: double */
+            cashOut: number;
+            /**
+             * Format: double
+             * @description Cash refunds this shift paid out of the drawer.
+             */
+            cashRefunds: number;
+            /**
+             * Format: double
+             * @description Cash refunds on this shift's sales that this shift did not pay, for example from the Backoffice. They left no drawer, so expected does not subtract them although cashSales is before refunds.
+             */
+            officeRefunds: number;
+            /** Format: double */
+            expected: number;
+            /**
+             * Format: double
+             * @description closingCash: the drawer as counted.
+             */
+            counted: number;
+            /**
+             * Format: double
+             * @description counted - expected.
+             */
+            difference: number;
+            /** @description The payment methods whose money lay in the drawer. The first one carries the cash entry of countedByMethod. */
+            cashMethodIds: string[];
+            /**
+             * Format: date-time
+             * @description When the tablet captured a queued closing. Absent when not known.
+             */
+            countedAt?: string;
         };
         ShiftCorrectionItem: {
             /** Format: uuid */
@@ -6601,10 +6648,12 @@ export interface components {
             /** @description Note of the last rejection; the count is back in progress. */
             rejectedNote?: string;
         };
-        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked after it, so the line may have been added twice. Stock is never corrected by itself. */
+        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice; or a refund or void made before the line was counted and stored after it, or a transfer receipt counted in before the line was counted and booked after it, so the line may have been added twice. Stock is never corrected by itself. */
         StockCountLateSale: {
             /** Format: uuid */
             movementId: string;
+            /** @description What moved the stock: sale, refund, void or transfer_in. Absent from an older server. */
+            kind?: string;
             productId: string;
             variantSize: string;
             /** Format: uuid */
@@ -6619,7 +6668,7 @@ export interface components {
             qty: number;
             /**
              * Format: date-time
-             * @description When the sale was made, or when the receipt was counted in.
+             * @description When the sale, refund or void was made, or when the receipt was counted in.
              */
             soldAt: string;
             /** Format: date-time */
@@ -6653,7 +6702,7 @@ export interface components {
         CountReadiness: {
             /** @description Tablets with a contact in the last 30 days. Neither a recent contact nor the reported queue proves that a tablet has sent everything. */
             tablets: components["schemas"]["CountReadinessTablet"][];
-            /** @description Sales of the outlet still open in the sync review. */
+            /** @description Sales, refunds, voids and receipts of the outlet still open in the sync review. */
             waitingReviewSales: number;
             /** @description Transfer counts that wait for approval at the place that is counted: their bottles may be on the shelf but are not in the stock yet. */
             waitingReceipts?: number;
@@ -7794,6 +7843,8 @@ export interface components {
             countedByMethod?: {
                 [key: string]: number;
             } | null;
+            /** @description The payment methods whose money lies in the drawer. A list of texts, also an empty one, says that closingCash is the whole drawer as counted (opening cash and cash entries included), and the server then stores Shift.drawer. Its first id carries the cash entry of countedByMethod, which keeps the meaning "cash sales as counted": closingCash - opening cash - cash in + cash out - refunds that left no drawer. The server calculates that entry again from its own figures. Absent, null or anything else means a closing that only compares the sales; it never refuses the closing. */
+            drawerMethods?: string[];
         };
         CashFlowRequest: {
             /** @description the open shift of the outlet */
@@ -7908,6 +7959,8 @@ export interface components {
             products?: components["schemas"]["Product"][];
             categories?: components["schemas"]["Category"][];
             bundles?: components["schemas"]["Bundle"][];
+            /** @description Ids (never names) of customers deleted in the last 90 days; the tablet forgets them. Optional and NOT nullable; absent = no signal. */
+            deletedCustomerIds?: string[];
             /**
              * @deprecated
              * @description Always empty (A30). Kept so older POS bundles still parse; cashiers find customers by phone via lookupCustomers.

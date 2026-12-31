@@ -18,8 +18,8 @@ const (
 )
 
 // CountReadiness is what to check before counting an outlet: its tablets in use with their last
-// contact and what it last said about unsent data, the sales still waiting in the sync review and the
-// transfer counts that wait for approval. Neither a recent contact nor that report proves that a
+// contact and what it last said about unsent data, the sales, refunds, voids and receipts still waiting in
+// the sync review and the transfer counts that wait for approval. Neither a recent contact nor that report proves that a
 // tablet has sent everything.
 func (r *Repo) CountReadiness(ctx context.Context, outletID string, now time.Time) (api.CountReadiness, error) {
 	out := api.CountReadiness{Tablets: []api.CountReadinessTablet{}}
@@ -39,7 +39,7 @@ func (r *Repo) CountReadiness(ctx context.Context, outletID string, now time.Tim
 		out.Tablets = append(out.Tablets, t)
 	}
 	if err := r.Pool.QueryRow(ctx, `SELECT count(*) FROM sync_review_items
-		WHERE resolved_at IS NULL AND op_type='order' AND COALESCE(captured_outlet_id, outlet_id)=$1::uuid`,
+		WHERE resolved_at IS NULL AND op_type IN ('order','refund','void','transfer_receive') AND COALESCE(captured_outlet_id, outlet_id)=$1::uuid`,
 		outletID).Scan(&out.WaitingReviewSales); err != nil {
 		return out, fmt.Errorf("count readiness review: %w", err)
 	}

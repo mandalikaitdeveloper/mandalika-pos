@@ -44,7 +44,7 @@ describe('batchWriteError', () => {
     expect(msg).not.toMatch(/Generate lagi/)
   })
   it('tells the user to press Generate again for status 0 and 5xx', () => {
-    expect(batchWriteError(new ApiError(0, 'Jaringan terputus', 'network'), 'x')).toBe(`Jaringan terputus.${BATCH_AMBIGUOUS_HINT}`)
+    expect(batchWriteError(new ApiError(0, 'Jaringan terputus', 'network'), 'x')).toBe(`Tidak ada jawaban dari server.${BATCH_AMBIGUOUS_HINT}`)
     expect(batchWriteError(new ApiError(503, 'Layanan tidak tersedia.'), 'x')).toBe(`Layanan tidak tersedia.${BATCH_AMBIGUOUS_HINT}`)
   })
   it('keeps telling it when an answer after an unknown result does not settle that result', () => {

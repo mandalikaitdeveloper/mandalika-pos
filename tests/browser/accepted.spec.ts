@@ -33,6 +33,7 @@ import { dashboardAggregateFlow } from './backoffice-dashboard-scenarios'
 import { approvalsErpFlow } from './backoffice-d3c-scenarios'
 import { reportPagerFlow, roleDeleteFlow } from './backoffice-d5a-scenarios'
 import { posRequisition } from './pos-requisition-scenarios'
+import { posReceiveTransfer, posWindows } from './pos-receive-scenarios'
 import { posRecapOffline, posRecapSentLater, posRecapTwoTablets } from './pos-recap-offline-scenarios'
 import { posOpenCart } from './pos-opencart-scenarios'
 import { posStockPending, posTwoTabs } from './pos-wave-g-scenarios'
@@ -157,6 +158,11 @@ test('POS-RECAP all pages cached and actual panel remount keeps complete snapsho
   await setupPos(p)
   await p.getByRole('button', { name: 'Menu', exact: true }).click()
   await evidence(info, await posRecap(p))
+  await evidence(info, await posWindows(p))
+})
+
+test('POS-RECEIVE-TRANSFER a refused approval keeps the counted numbers and a waiting receipt is not offered again', async ({ page }, info) => {
+  await evidence(info, await posReceiveTransfer(page as ScenarioPage))
 })
 
 test('POS-RECAP-OFFLINE the Rekapan tab without a fresh answer shows the shift of the header, counts what the tablet holds and closes it', async ({ page }, info) => {
@@ -490,6 +496,14 @@ for (const [id, description] of [
   [
     "HOOK-13",
     "14 old interval after cleanup cannot start"
+  ],
+  [
+    "HOOK-14",
+    "15 slow poll tries again sooner after a passing failure"
+  ],
+  [
+    "HOOK-15",
+    "16 without the option a failure waits for the interval"
   ]
 ] as const) {
   test(`${id} ${description}`, async ({ page }, info) => {

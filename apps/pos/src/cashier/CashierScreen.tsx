@@ -45,6 +45,7 @@ import { chipRewards, localHistoryFor, planOne, planRepeat, recentCustomers, rew
 import { useLoyaltyRewards } from '../hooks/useLoyaltyRewards'
 import { useCustomerProfile } from '../hooks/useCustomerProfile'
 import { awaitingSearch, finderHits, getKnownCustomers, lookupFailureMessage, newCustomerProblem, prefillFromSearch } from './customerFinder'
+import { forgetDeletedCustomers, withoutDeleted } from './forgetDeletedCustomers'
 import { AdjustmentDrawer } from './AdjustmentDrawer'
 import { MenuDrawer } from './MenuDrawer'
 import { ReceiveTransferPanel } from './receive/ReceiveTransferPanel'
@@ -86,6 +87,7 @@ import { applyPendingStock, stockFor, oversoldSizes, OVERSELL_WARNING } from './
 import { giveawayLine, giveawayStock } from './giveaway'
 import { isLineInBundle, planSizeSwitch, SIZE_SWITCH_BUNDLE_MESSAGE } from './lineSizes'
 import { decideApplyCode } from './promoValidate'
+import { codeRefusalText } from './promoCopy'
 import { BundleSwapSheet } from './BundleSwapSheet'
 import { bundleReceiptLine, collapseBundleLines, fromOrderItem } from './bundleReceipt'
 import { advanceSwapFlow, buildBundleLines, nextBundleGroup, offerLabel, pieceOut, swapCandidates, type BundleOffer, type SwapFlow, type SwapOption } from './setBundles'
@@ -253,7 +255,7 @@ export default function CashierScreen() {
   // The two flags move together: every way in states the intent, every way out (× and Android Back) clears both,
   // so a backed-out close never leaves the close-shift block on the next plain Rekapan visit.
   const openRecap = (intent: boolean) => { setCloseIntent(intent); setShowRecap(true) }
-  const closeRecap = () => { setShowRecap(false); setCloseIntent(false) }
+  const closeRecap = () => { setShowRecap(false); setCloseIntent(false); shift.dismissShiftNotice() }
   const [showMenu, setShowMenu] = useState(false)
   const [showConnection, setShowConnection] = useState(false)
   const [showReceive, setShowReceive] = useState(false)
@@ -335,6 +337,10 @@ export default function CashierScreen() {
 
   const snapshot = engine.getSnapshot()
   const inbound = engine.getInboundTransfers()
+  // A receipt still on its way to the server: its transfer is not offered again.
+  const queuedReceives = engine.queuedReceives()
+  // Reads the queue when called: the approval window calls back after a request.
+  const waitingReceipt = (transferId: string) => engine.queuedReceives().some((r) => r.transferId === transferId && !r.parked)
   const products = (snapshot.products ?? []).filter((p) => p.isActive)
   const pendingStockDeltas = engine.pendingStockDeltas()
   const displayProducts = useMemo(
@@ -371,11 +377,12 @@ export default function CashierScreen() {
   }, [appliedLayout])
   // A30: offered customers are exactly those matching the typed phone: online hits, customers
   // created this session, and the tablet memory (so a known customer still sells offline).
+  const deletedCustomerIds = snapshot.deletedCustomerIds
   const customers: Customer[] = finderHits(
     state.customerSearch,
     searchPhone ? getKnownCustomers().findByPhone(state.customerSearch) : [],
-    lookupResults,
-    localCustomers,
+    withoutDeleted(lookupResults, deletedCustomerIds),
+    withoutDeleted(localCustomers, deletedCustomerIds),
   )
   const salesmen = salesPickList(snapshot, state.selectedSalesman)
   const promotions = snapshot.promotions ?? []
@@ -488,11 +495,20 @@ export default function CashierScreen() {
 
   // D-6: carts parked on this tablet (never queued, never sent). Restore re-validates promos against the live catalog.
   const heldOrders = useHeldOrders({
-    outletId: authStore.outletId ?? '', state, dispatch, ensureShift, offlineLock, showToast,
+    outletId: authStore.outletId ?? '', state, dispatch, deletedCustomerIds, ensureShift, offlineLock, showToast,
     askConfirm: (c) => setConfirm(c),
     getEnv: () => ({ products: displayProducts, promotions, discountCodes, bundleCatalog, ctx: { now: new Date(), outletId: authStore.outletId ?? '', timezone: outletTimezone } }),
   })
   const { open: heldOpen, setOpen: setHeldOpen } = heldOrders
+
+  // Customers deleted at head office leave this tablet: the list changes with each applied pull. The selected
+  // customer and the sale in progress stay as they are.
+  useEffect(() => {
+    forgetDeletedCustomers(deletedCustomerIds)
+    heldOrders.refresh()
+    setProfileCustomer((p) => (p && deletedCustomerIds?.includes(p.id) ? null : p))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per list, not every render
+  }, [deletedCustomerIds])
 
   // Void phase 3: the Batalkan sheet and its "perbaiki" / "pengganti" carts. The gate is UI-only (the server decides).
   /** Sales with a queued, parked or acknowledged void here: never offered a refund. */
@@ -938,7 +954,7 @@ export default function CashierScreen() {
         promotions,
       )
       if (!decision.ok) {
-        setPromoCodeError(decision.reason)
+        setPromoCodeError(codeRefusalText(decision, derived.subtotal))
         return
       }
       setPromoCodeError(null)
@@ -1375,6 +1391,12 @@ export default function CashierScreen() {
   // A08: only called after the server minted a grant; the queued receive carries its id, never a PIN.
   const handleReceiveApproved = async (approvalGrantId: string) => {
     if (!pendingReceive) return
+    if (waitingReceipt(pendingReceive.transferId)) {
+      setPendingReceive(null)
+      setShowReceive(false)
+      showToast('Penerimaan transfer ini sudah menunggu dikirim.', 'warn')
+      return
+    }
     const outcome = await receiveGate.current.run(() => engine.enqueueTransferReceive({
       orderUuid: pendingReceive.orderUuid,
       transferId: pendingReceive.transferId,
@@ -1386,6 +1408,7 @@ export default function CashierScreen() {
     // The approval modal stays open and shows the error so the receive can be retried.
     if (outcome.status === 'failed') throw outcome.error
     setPendingReceive(null)
+    setShowReceive(false)
     showToast('Diterima — akan disinkronkan', 'info')
   }
 
@@ -1864,7 +1887,7 @@ export default function CashierScreen() {
         onOpenTransferHistory={() => setShowTransferHistory(true)}
         canRequestStock={canRequestStock(user)}
         onRequisitions={() => setShowRequisitions(true)}
-        inboundCount={inbound.length}
+        inboundCount={inbound.filter((t) => !waitingReceipt(t.id)).length}
       />
 
       <OrderHistoryPanel
@@ -1922,10 +1945,13 @@ export default function CashierScreen() {
       {showReceive && (
         <ReceiveTransferPanel
           transfers={inbound}
+          queued={queuedReceives}
           completedTransfers={completedTransfers}
+          online={offlineData.isOnline}
+          connection={offlineData.connection}
           onClose={() => setShowReceive(false)}
           onConfirm={(transferId, items, reason) => {
-            setShowReceive(false)
+            // The form stays open under the approval: a refused or cancelled approval keeps the counted numbers.
             // The receipt key exists before the approval is asked for and survives retries.
             const key = engine.newReceiveKey()
             setPendingReceive({ transferId, items, reason, orderUuid: key.orderUuid, receiptKey: key.idempotencyKey })

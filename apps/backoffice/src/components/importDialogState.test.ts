@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import type { ImportReport } from '@mandalika/api'
+import { ApiError, type ImportReport } from '@mandalika/api'
 import {
-  appliedMessage, canApply, checkPickedFile, decodeUtf8, errorReportRows, importReducer,
+  appliedMessage, applyFailedMessage, canApply, checkPickedFile, decodeUtf8, errorReportRows, importReducer,
   initialImportState, summaryChips,
 } from './importDialogState'
 import { buildCSV } from '../lib/csvUtils'
+
+describe('applyFailedMessage', () => {
+  const retry = 'Coba lagi; kunci yang sama dipakai ulang sehingga tidak ada data ganda.'
+  it('gives one order when the apply got no answer', () => {
+    const e = new ApiError(0, 'Tidak ada jawaban dari server. Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.', 'network')
+    expect(applyFailedMessage(e)).toBe(`Tidak ada jawaban dari server. ${retry}`)
+  })
+  it('gives one order when the server ran out of time', () => {
+    const e = new ApiError(503, 'Server terlalu lama memproses permintaan ini. Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.', 'http')
+    e.serverMessage = 'request timed out, retry'
+    expect(applyFailedMessage(e)).toBe(`Tidak ada jawaban dari server. ${retry}`)
+  })
+  it('keeps the reason of an answer', () => {
+    expect(applyFailedMessage(new ApiError(500, 'Terjadi gangguan di server.'))).toBe(`Terjadi gangguan di server. ${retry}`)
+  })
+})
 
 function report(over: Partial<ImportReport> = {}): ImportReport {
   return {

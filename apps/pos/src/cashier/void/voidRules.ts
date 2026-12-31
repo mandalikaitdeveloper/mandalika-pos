@@ -51,6 +51,8 @@ export interface LocalVoidSale {
   orderNumber: string
   total: number
   shiftId: string | null
+  /** The account that rang the sale; absent on a receipt stored before the tablet kept it. */
+  cashierId?: string
   /** When the tablet recorded the sale (ISO). */
   capturedAt: string
   /** The sale's payment lines (applied amounts); absent on a single-method sale from before C6. */
@@ -143,10 +145,11 @@ function voidAvailabilityBase(i: VoidAvailabilityInput): VoidAvailability {
   }
   if (!own) return blocked(VOID_BLOCKED_BACKOFFICE)
   // Void policy 2026-11-24: void_own_shift covers only the caller's own sales. A colleague's sale in the shared shift needs
-  // void_any. A sale rung on this tablet (local) counts as own; with either id unknown the server decides (it re-judges anyway).
-  const colleagues = !local && !!o.cashierId && !!i.user?.id && o.cashierId !== i.user.id
+  // void_any, which covers the own sale too. With either id unknown the sale counts as own and the server decides (it
+  // re-judges anyway). A receipt on this tablet may be another account's: the receipts stay when the account changes.
+  const colleagues = !!o.cashierId && !!i.user?.id && o.cashierId !== i.user.id
   if (colleagues) return canVoidAny(i.user) ? { kind: 'void' } : blocked(VOID_BLOCKED_NOT_OWN_SALE)
-  return canVoidOwnShift(i.user) ? { kind: 'void' } : blocked(VOID_BLOCKED_NO_PERMISSION)
+  return canVoidOwnShift(i.user) || canVoidAny(i.user) ? { kind: 'void' } : blocked(VOID_BLOCKED_NO_PERMISSION)
 }
 
 /** The review reason of a parked void on this sale (display only), or null. `keys` are the sale's ids (server id, uuid). */

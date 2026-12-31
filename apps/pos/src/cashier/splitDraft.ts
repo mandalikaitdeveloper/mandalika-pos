@@ -1,5 +1,5 @@
 import { getKV, readJSON, type KV } from '@mandalika/sync'
-import { heldOrderFromState, type HeldOrder, type HeldSource } from './heldOrders'
+import { heldOrderFromState, withoutHeldCustomer, type HeldOrder, type HeldSource } from './heldOrders'
 import { formatRupiah } from './pricing'
 import type { TenderLine } from './tenderSplit'
 
@@ -24,7 +24,8 @@ export interface SplitDraft {
   total: number
 }
 
-export const splitDraftKey = (outletId: string): string => `mandalika.pos.splitDraft.${outletId || 'unbound'}`
+export const SPLIT_DRAFT_KEY_PREFIX = 'mandalika.pos.splitDraft.'
+export const splitDraftKey = (outletId: string): string => `${SPLIT_DRAFT_KEY_PREFIX}${outletId || 'unbound'}`
 
 const isTenderLine = (v: unknown): v is TenderLine => {
   if (!v || typeof v !== 'object') return false
@@ -83,6 +84,13 @@ export class SplitDraftStore {
 
   clear(): Promise<void> {
     return this.kv.removeDurable(this.key)
+  }
+
+  /** An expired draft is never offered again: its customer is taken out. The record of the charge stays. */
+  async forgetExpiredCustomer(discountCodes?: Parameters<typeof withoutHeldCustomer>[1]): Promise<void> {
+    const raw = readJSON<unknown>(this.kv, this.key, null)
+    if (!isDraft(raw) || !raw.held.customer || this.now() - raw.savedAt <= SPLIT_DRAFT_TTL_MS) return
+    await this.save({ ...raw, held: withoutHeldCustomer(raw.held, discountCodes) })
   }
 }
 

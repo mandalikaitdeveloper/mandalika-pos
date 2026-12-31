@@ -87,6 +87,9 @@ type VoidInput struct {
 	// ReplacementAtOriginalTotal: an editable replacement (own shift, shift still open) settles at the
 	// original's total and books the gap as "Penyesuaian koreksi" instead of moving money.
 	ReplacementAtOriginalTotal bool
+	// ServerTime is when the void was made on the server's clock, for comparing it with a stock
+	// count; nil = now (the online routes).
+	ServerTime *time.Time
 }
 
 // VoidResult is the outcome of one void, returned to the sync layer for the ack.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countedRaw, MAX_NOTE_COUNT, parseNoteCount, withCountedRaw } from './recapEntry'
+import { countedRaw, MAX_NOTE_COUNT, hasTypedCounts, parseNoteCount, withCountedRaw } from './recapEntry'
 import { nextCashInput, pastedCashInput, formatCashInput } from './cashInput'
 import { differenceLines, recapRows } from './recapRows'
 
@@ -47,5 +47,17 @@ describe('parseNoteCount', () => {
   it('caps at the maximum note count', () => {
     expect(parseNoteCount('99999')).toBe(MAX_NOTE_COUNT)
     expect(parseNoteCount('12345678901234')).toBe(MAX_NOTE_COUNT)
+  })
+})
+
+describe('hasTypedCounts', () => {
+  it('is true only for amounts typed on this tablet that are still in a field', () => {
+    expect(hasTypedCounts('s1', '50000', {})).toBe(true)
+    expect(hasTypedCounts('s1', '', { cash: 0 })).toBe(true)
+    // A shift that is still waiting to be opened on the server has no id.
+    expect(hasTypedCounts('', '1', {})).toBe(true)
+    expect(hasTypedCounts('s1', '', {})).toBe(false)
+    // Prefilled from the server, nothing typed.
+    expect(hasTypedCounts(null, '', { cash: 10000 })).toBe(false)
   })
 })

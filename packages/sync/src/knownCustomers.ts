@@ -29,7 +29,7 @@ interface Entry {
 /**
  * Customers this tablet looked up, selected or created, so a sale to them still works with no
  * connection (A30). It is NOT a customer list: the only way in is `remember`, and the only way
- * out is `findByPhone` with a full phone number (exact normalized match), plus `recent` (B3), which
+ * to read it is `findByPhone` with a full phone number (exact normalized match), plus `recent` (B3), which
  * returns at most RECENT_CUSTOMERS_MAX of them for the Pelanggan sheet's "Terakhir dilayani di tablet ini".
  * There is deliberately no method that returns the whole memory. Entries are most-recent-first.
  */
@@ -75,6 +75,27 @@ export class KnownCustomers {
     if (!updated) return
     entries[i] = updated
     this.#save(entries)
+  }
+
+  /** Forget these customers (deleted at head office). The rest keeps its order and age. Writes only on a change. */
+  forget(ids: readonly string[] | undefined): void {
+    if (!ids?.length) return
+    const gone = new Set(ids)
+    const entries = this.#load()
+    const kept = entries.filter((e) => !gone.has(e.id))
+    if (kept.length !== entries.length) this.#save(kept)
+  }
+
+  /** Take expired entries out of the storage too, not only out of what is read. Writes only on a change. */
+  prune(): void {
+    const raw = readJSON<unknown>(this.kv, KNOWN_CUSTOMERS_KEY, [])
+    const entries = this.#load()
+    if (Array.isArray(raw) && entries.length !== raw.length) this.#save(entries)
+  }
+
+  /** Forget everyone: the tablet is released from its outlet. */
+  clear(): void {
+    this.kv.remove(KNOWN_CUSTOMERS_KEY)
   }
 
   /** The customers served most recently on this tablet, newest first (B3 "Terakhir dilayani"), never more than

@@ -26,7 +26,7 @@ interface BundleSwapSheetProps {
 /** The swap list (mockup bundle-cart.html): in-stock pieces to swap in, plus the current piece when it is out of stock. */
 export function BundleSwapSheet({ role, line, current, options, currentSoldOut, onPick, onKeep, onClose }: BundleSwapSheetProps) {
   return (
-    <Sheet open={role !== null} onClose={onClose} variant="center" z={60} panelClassName="overflow-hidden" header title={role ? swapTitle(role, line) : undefined}>
+    <Sheet open={role !== null} onClose={onClose} ariaLabel="Ganti isi bundle" variant="center" z={60} panelClassName="overflow-hidden" header title={role ? swapTitle(role, line) : undefined}>
       {role && (
         <div className="px-3 pb-3 pt-2">
           <div className="divide-y divide-paper-2">

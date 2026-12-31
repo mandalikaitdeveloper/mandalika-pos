@@ -7,16 +7,28 @@
 import type { ErpWaitingCounts } from '../screens/integration/useErpWaiting'
 import type { NavId } from '../lib/router/routes'
 
-export type BadgeTone = 'danger' | 'warn'
+/** `neutral` = the number could not be loaded: a grey "?" instead of nothing. */
+export type BadgeTone = 'danger' | 'warn' | 'neutral'
 
 export interface NavBadge {
-  count: number
+  /** Null when it could not be loaded. */
+  count: number | null
   tone: BadgeTone
   /** Read out by screen readers; the tests find the review badge by "1 item terbuka". */
   label: string
 }
 
-interface NavCounts { review: number; approval: number; oversell: number; erp: ErpWaitingCounts; lateSales: number; tablets: number }
+/** Null = unknown. */
+interface NavCounts {
+  review: number | null
+  approval: number | null
+  oversell: number | null
+  erp: ErpWaitingCounts | null
+  lateSales: number | null
+  tablets: number | null
+}
+
+const unknown = (label: string): NavBadge => ({ count: null, tone: 'neutral', label })
 
 /** One number for Integrasi ERP, its parts named in the label; zero parts are left out. */
 function erpBadge({ dead, held, late, keyRefused }: ErpWaitingCounts): NavBadge | null {
@@ -33,16 +45,21 @@ function erpBadge({ dead, held, late, keyRefused }: ErpWaitingCounts): NavBadge 
 export const badgeFor = (id: NavId, counts: NavCounts): NavBadge | null => {
   switch (id) {
     case 'warehouses':
+      if (counts.lateSales === null) return unknown('Jumlah baris opname belum diketahui')
       return counts.lateSales > 0 ? { count: counts.lateSales, tone: 'warn', label: `${counts.lateSales} baris opname perlu dihitung ulang` } : null
     case 'reports':
+      if (counts.oversell === null) return unknown('Jumlah stok minus belum diketahui')
       return counts.oversell > 0 ? { count: counts.oversell, tone: 'warn', label: `${counts.oversell} stok minus belum dicek` } : null
     case 'approvals':
+      if (counts.approval === null) return unknown('Jumlah persetujuan yang menunggu belum diketahui')
       return counts.approval > 0 ? { count: counts.approval, tone: 'danger', label: `${counts.approval} menunggu persetujuan` } : null
     case 'syncReview':
+      if (counts.review === null) return unknown('Jumlah item tinjauan belum diketahui')
       return counts.review > 0 ? { count: counts.review, tone: 'danger', label: `${counts.review} item terbuka` } : null
     case 'erpOutbox':
-      return erpBadge(counts.erp)
+      return counts.erp === null ? unknown('Jumlah dokumen ERP belum diketahui') : erpBadge(counts.erp)
     case 'settings':
+      if (counts.tablets === null) return unknown('Jumlah tablet yang perlu dicek belum diketahui')
       return counts.tablets > 0 ? { count: counts.tablets, tone: 'warn', label: `${counts.tablets} tablet perlu dicek` } : null
     default:
       return null

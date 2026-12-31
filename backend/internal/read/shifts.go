@@ -20,6 +20,10 @@ const shiftObj = `json_build_object('id',s.id,'outletId',s.outlet_id,'businessDa
   'totalRefunds',s.total_refunds,'cashSales',s.cash_sales,'cardSales',s.card_sales,
   'transferSales',s.transfer_sales,'qrisSales',s.qris_sales,
   'countedByMethod',s.counted_by_method,
+  'salesByMethod',s.sales_by_method,
+  -- NULL = closed without the drawer methods (no drawer comparison). Stored once; the counted amount is closing_cash.
+  'drawer',CASE WHEN s.drawer IS NOT NULL THEN s.drawer || jsonb_build_object('counted',s.closing_cash,
+    'difference',s.closing_cash - (s.drawer->>'expected')::numeric) END,
   -- Closed: the close-time snapshot (NULL before 0047). Open: filled in Go from the
   -- live refundsPaidByMethod, because the isCash rule lives in rules.IsCashMethod.
   'cashRefundsPaid',CASE WHEN s.status='closed' AND s.refunds_paid_by_method IS NOT NULL THEN s.cash_refunds_paid END,

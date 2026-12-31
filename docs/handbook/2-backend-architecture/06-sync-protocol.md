@@ -57,6 +57,10 @@ POS write never waits on the ERP.
   the resolved receipt template and POS layout, the outlet's giveaway, products with stock, categories, bundles and
   the derived bundle catalog, customers, promotions, discount codes, loyalty settings and conditions, app settings,
   the slim list of users who may work at the outlet, the outlet's sales staff, and receive approvers.
+- The pull also carries `deletedCustomerIds`: the ids (never names) of customers deleted in the last 90 days,
+  from `customer_deletions`. The tablet forgets them in its customer memory and held orders
+  (`apps/pos/src/cashier/forgetDeletedCustomers.ts`). The selected customer, the open cart, a split payment in
+  progress and the queue are left alone. No field means no signal (an older server), and an older tablet ignores it.
 - The pull is a **full snapshot, not a delta** (the package comment says "delta", the code sends everything).
   Sending the whole snapshot keeps the swap atomic and conflict-free: the POS is read-only on reference data.
 - In `Pull`, the version read must stay the first query. The stock counter has to be read before the products so the
@@ -74,7 +78,7 @@ POS write never waits on the ERP.
 | `order` | Creates a sale (or a replacement sale when the payload says it replaces another). Writes stock through the ledger and records tenders, points and ERP queue rows. |
 | `refund` | Whole or per-line refund. Needs the refund permission of the authenticated caller, never taken from the payload. |
 | `void` | Cancels a sale ("Batalkan Transaksi"). Own-shift voids and any-sale voids are separate permissions. |
-| `shift_open` / `shift_close` | Opens or closes the outlet's shift. |
+| `shift_open` / `shift_close` | Opens or closes the outlet's shift. A `shift_close` with `drawerMethods` (a list of method ids, also an empty one) says `closingCash` is the whole drawer as counted; its first id carries the cash entry of `countedByMethod`, which keeps the meaning "cash sales as counted": count - opening cash - cash in + cash out - refunds that left no drawer. The server calculates that entry and the expected amount again from its own figures when the item arrives. Without the list, only the sales are compared, and no shape of the field refuses a closing. |
 | `cash_flow` | Cash in or out of the drawer: amount above 0, type `in` or `out` (also the old `expense` and `withdrawal`). Accepted on a closed shift and without one; a bad amount or type goes to review. |
 | `customer_create` | Creates a customer captured at the tablet. |
 | `transfer_receive` | Receives an inbound transfer, with the approval grant bound to the receipt. |
@@ -176,8 +180,8 @@ and loyalty are evaluated at a bounded time and the skew is logged.
 - **Reference data:** server wins. The POS never edits products, prices or promotions.
 - **Stock:** the server applies the sale even if stock goes negative, and records an exception for audit. It does not
   fail the sale. Stock counts apply the counted difference against a server-held baseline, so sales during a count
-  survive. A sale that arrives after a count it was sold before is accepted as always and marks the line for a
-  recount.
+  survive. A sale, refund or void that arrives after a count it was made before is accepted as always and marks the
+  line for a recount; its time comes from the envelope (capture time, contact and offline duration).
 - **Totals:** the server prices the sale and applies promotions and points itself. The captured line and gift prices
   are kept: a price other than the price list, or a gift the server cannot confirm, only marks the sale (price and
   gift marks); it is never a reason to refuse it. For refunds, a difference between the

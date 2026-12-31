@@ -20,6 +20,10 @@
 | 13 | 2026-12-31 | Void and replace on the tablet brings back the same sale, gifts included (5.2, case QA-VOID-02b). | IT Dev |
 | 14 | 2026-12-31 | A repeated sale number is answered by what the sale contains: 409 on the direct route, a review entry from the tablet queue (cases QA-SALE-15, QA-SYNC-02, 5.3). | IT Dev |
 | 15 | 2026-12-31 | Digital receipt of a cancelled, replaced or refunded sale and the time it shows (case QA-SALE-16). | IT Dev |
+| 16 | 2026-12-31 | On the tablet a user with "Batalkan Transaksi" can cancel the own sale of the open shift; receiving goods without the server keeps the count (3.4, 5.2, case QA-STK-09). | IT Dev |
+| 17 | 2026-12-31 | A tablet update that failed to start is not tried again; the app file's updater contacts only our server (5.10, cases QA-OTA-06 and QA-APK-09, 10.2). | IT Dev |
+| 18 | 2026-12-31 | Stock counts: refunds, voids and deliveries stored after a count are marked like late sales (5.4, case QA-STK-06). | IT Dev |
+| 19 | 2026-12-31 | A deleted customer leaves the tablet (case QA-SYNC-12). | IT Dev |
 
 ## Related documents
 

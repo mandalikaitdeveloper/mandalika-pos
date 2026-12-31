@@ -31,7 +31,11 @@ export const posRecapOffline = async (page: ScenarioPage) => {
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
     await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
   }
-  const closeRecap = () => page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  const closeRecap = async () => {
+    await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+    // With counts typed the recap asks before it drops them.
+    if (await page.getByText('Hitungan belum disimpan. Tutup?').count()) await page.getByRole('button', { name: 'Tutup', exact: true }).last().click()
+  }
   const network = async (up: boolean) => {
     page.__a24.netDown = !up
     await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline')
@@ -102,7 +106,7 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   out.push('same shift: copy, unsent sale and cash counted')
 
   // No copy of this shift: only what the tablet knows.
-  await page.evaluate(() => localStorage.removeItem('mandalika.cache.rekap:current'))
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('poscache.') && k.endsWith('.rekap:current')).forEach((k) => localStorage.removeItem(k)))
   await openRecap()
   await page.getByText(TABLET).waitFor()
   assert((await text()).includes('Rp 100.000') && !(await text()).includes('Rp 250.000'), 'only the tablet sale')
@@ -184,13 +188,14 @@ export const posRecapOffline = async (page: ScenarioPage) => {
 export const posRecapTwoTablets = async (page: ScenarioPage) => {
   const assert = (v: unknown, m: string) => { if (!v) throw Error(m) }
   const NEXT = '00000000-0000-4000-8300-0000000000aa'
-  const server = { id: SHIFT as string | null }
+  const server = { id: SHIFT as string | null, slow: 0 }
   const base = { outletId: '00000000-0000-4000-8300-000000000090', cashierId: '00000000-0000-4000-8300-000000000091', cashierName: 'Synthetic Cashier', status: 'open', openedAt: new Date().toISOString(), startingCash: 0, totalSales: 0, totalOrders: 0, totalRefunds: 0, cashSales: 0, cardSales: 0, qrisSales: 0, transferSales: 0 }
   await setupPos(page, {
     extraRoute: async (route, path, method) => {
       if (method !== 'GET') return false
       if (path.endsWith('/orders') || path.endsWith('/cash-flows')) { await route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 200 } } }); return true }
       if (!path.endsWith('/shifts/current')) return false
+      if (server.slow) await new Promise((done) => setTimeout(done, server.slow))
       await route.fulfill({ json: { data: server.id ? { ...base, id: server.id } : null } })
       return true
     },
@@ -218,6 +223,55 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
   const panel = async () => (await page.locator('div.fixed.inset-0.z-50').first().innerText()).replace(/\s+/g, ' ')
   await page.waitForFunction(() => /Total Terhitung\s*—/.test(document.body.innerText))
   assert(!(await panel()).includes('Sesuai'), 'no totals of the closed shift above the new one')
+  const said = async (text: string) => (await panel()).split(text).length - 1
+  const notice = page.getByRole('alert').filter({ hasText: /Shift ini sudah ditutup dari tempat lain|Data shift baru saja berubah/ })
+  const leave = () => page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  assert(await said('Shift ini sudah ditutup dari tempat lain.') === 1, 'the sentence stands once in the recap')
+  await leave()
+  await page.getByRole('searchbox').waitFor()
+  assert(await notice.count() === 0, 'the notice leaves with the recap')
+
+  // Noticed by the tablet itself when it is back online: the fields go, and the recap says why.
+  server.id = SHIFT
+  await openAndCount('0')
+  server.id = null
+  page.__a24.netDown = true
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await page.getByRole('button', { name: /^Tidak ada internet/ }).waitFor({ state: 'attached' })
+  await page.waitForTimeout(3000)
+  page.__a24.netDown = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByText('Buka Shift Baru', { exact: true }).waitFor()
+  await page.getByRole('alert').filter({ hasText: 'Shift ini sudah ditutup dari tempat lain.' }).waitFor()
+  await leave()
+  assert(await notice.count() === 0, 'nothing is left on the main screen')
+
+  const cameBack = async () => {
+    page.__a24.netDown = true
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+    await page.getByRole('button', { name: /^Tidak ada internet/ }).waitFor({ state: 'attached' })
+    await page.waitForTimeout(3000)
+    page.__a24.netDown = false
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  }
+
+  // Noticed while Riwayat is open: Rekapan still says why the counts went, until the next shift is open.
+  server.id = SHIFT
+  await openAndCount('0')
+  await page.getByRole('button', { name: 'Riwayat', exact: true }).click()
+  server.id = null
+  await cameBack()
+  await page.getByRole('button', { name: /^Shift aktif/ }).waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Rekapan', exact: true }).click()
+  await page.getByText('Buka Shift Baru', { exact: true }).waitFor()
+  await page.getByRole('alert').filter({ hasText: 'Shift ini sudah ditutup dari tempat lain.' }).waitFor()
+  assert(await said('Shift ini sudah ditutup dari tempat lain.') === 1, 'the sentence waits on Rekapan')
+  server.id = NEXT
+  await cameBack()
+  await tutup.waitFor()
+  await page.getByText('Buka Shift Baru', { exact: true }).waitFor({ state: 'detached' })
+  assert(await said('Shift ini sudah ditutup dari tempat lain.') === 0, 'not said under the next shift')
+  await leave()
 
   // Closed and the next one opened while the difference dialog is up.
   server.id = SHIFT
@@ -230,9 +284,25 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
   await page.getByLabel('Kas Akhir (Rp)').and(page.locator('[value=""]')).waitFor()
   assert((await counts.nth(0).inputValue()) === '' && (await counts.nth(1).inputValue()) === '', 'the counts of the other shift are gone')
   assert((await closings()) === 0, 'neither shift is closed with them')
+  assert(await said('Data shift baru saja berubah') === 1, 'the changed shift is said once')
   // The button is usable again after the refused closing.
   assert(await tutup.isEnabled() && (await tutup.innerText()).startsWith('Tutup Shift'), 'the close button is back')
-  return ['closed elsewhere', 'next shift opened elsewhere']
+  // A closing that is still being saved: the recap cannot be left and does not ask about unsaved counts.
+  server.id = SHIFT
+  await openAndCount('0')
+  server.slow = 2500
+  await tutup.click()
+  const back = page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last()
+  assert(await back.isDisabled(), 'no leaving while the closing is saved')
+  await page.keyboard.press('Escape')
+  assert(await page.getByRole('dialog', { name: 'Rekap Shift' }).count() === 1, 'Escape waits too')
+  assert(await page.getByText('Hitungan belum disimpan. Tutup?').count() === 0, 'no question about counts that are being saved')
+  await page.waitForFunction(() => (localStorage.getItem('mandalika.pos.outbox') ?? '').includes('shift_close'))
+  server.slow = 0
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="Kembali ke Kasir"]:disabled'))
+  assert((await closings()) === 1, 'one closing is queued')
+  await leave()
+  return ['closed elsewhere', 'next shift opened elsewhere', 'counts explained after Riwayat', 'no leaving while a closing is saved']
 }
 
 /** A sale made without network is still unsent when the network is back: the recap keeps counting it, as a provisional
@@ -268,7 +338,11 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
     await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
   }
-  const closeRecap = () => page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  const closeRecap = async () => {
+    await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+    // With counts typed the recap asks before it drops them.
+    if (await page.getByText('Hitungan belum disimpan. Tutup?').count()) await page.getByRole('button', { name: 'Tutup', exact: true }).last().click()
+  }
   const network = async (up: boolean) => {
     page.__a24.netDown = !up
     await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline')

@@ -59,7 +59,7 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
 
 ### Staging OTA
 
-1. Pick a new version `x.y.z` higher than the current one (semantic version, three numbers). The script refuses a number that was released before for that APK build, or that is not higher than the releases still offered. A version that was rolled back on a tablet is never retried, so never reuse a number.
+1. Pick a new version `x.y.z` higher than the current one (semantic version, three numbers). The script refuses a number that was released before for that APK build, or that is not higher than the releases still offered. A version that was rolled back on a tablet is not tried again there (from 2.38.0, see chapter 5, section 5.3), so never reuse a number.
 2. Make sure your commit is pushed and is on `origin/staging`. The script requires a clean, pushed, CI-green commit on the target's branch.
 3. Run:
 
@@ -91,7 +91,7 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
 
    (`TARGET` defaults to production. The script refuses a production target whose server address looks like staging.)
 5. Watch the pilot tablets. A tablet there may need two restarts when an older open release is downloading at the same time. When they run the version without trouble, open it in the Backoffice (Pengaturan, "Tablet POS", "Buka untuk semua"), or withdraw it ("Tarik"). The first update that carries the pilot stage has to be opened for everyone, because no tablet sends its outlet before it has it.
-6. If a bundle fails to start on a tablet, the updater rolls it back after its first launch and does not retry that version. Withdraw it, fix the code, publish a higher version (roll forward) and, after the pilot, open it. A bundle that has already confirmed is never rolled back automatically, so a later defect needs the same steps or an APK.
+6. If a bundle fails to start on a tablet, the updater rolls it back after its first launch. The app does not try that version again when the bundle the tablet goes back to is 2.38.0 or later; an older one does, while the release is offered. Withdraw it, fix the code, publish a higher version (roll forward) and, after the pilot, open it. A bundle that has already confirmed is never rolled back automatically, so a later defect needs the same steps or an APK.
 
 ## 13.4 When an APK is needed instead
 

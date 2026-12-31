@@ -22,7 +22,7 @@ type Props = {
 /** Two-button confirm in a centre Sheet above every other surface (z-70). Backdrop tap = Batal. */
 export function ConfirmDialog({ open, message, confirmLabel, tone = 'primary', cancelLabel = 'Batal', backdropLabel, title, children, onConfirm, onCancel }: Props) {
   return (
-    <Sheet open={open} onClose={onCancel} variant="center" z={70} maxWidth="max-w-sm" closeLabel={backdropLabel ?? cancelLabel} panelClassName="p-5">
+    <Sheet open={open} onClose={onCancel} ariaLabel={typeof title === 'string' ? title : title ? confirmLabel : message} variant="center" z={70} maxWidth="max-w-sm" closeLabel={backdropLabel ?? cancelLabel} panelClassName="p-5">
       {title && <h2 className="mb-2 text-lg font-bold text-ink-900">{title}</h2>}
       <p role="alert" className="text-[0.9375rem] text-ink-900">{message}</p>
       {children}

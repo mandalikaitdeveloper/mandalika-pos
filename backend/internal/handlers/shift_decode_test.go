@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestShiftMalformedBodyRegression(t *testing.T) {
 						return "", errors.New("synthetic stop at mutation")
 					})
 				} else {
-					h.closeShift(w, r, caller, func(context.Context, string, string, float64, map[string]float64) error {
+					h.closeShift(w, r, caller, func(context.Context, string, string, service.CloseShiftBody) error {
 						calls++
 						return errors.New("synthetic stop at mutation")
 					})
@@ -38,5 +39,21 @@ func TestShiftMalformedBodyRegression(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The direct close hands the whole body on: without drawerMethods the closing would not count the drawer.
+func TestShiftCloseKeepsDrawerMethods(t *testing.T) {
+	var got service.CloseShiftBody
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/shifts", strings.NewReader(`{"closingCash":100,"countedByMethod":{"qris":5},"drawerMethods":["cash","tunai"]}`))
+	(&Handlers{}).closeShift(w, r, func(*http.Request) (callerID, error) { return callerID{outletID: "synthetic"}, nil },
+		func(_ context.Context, _, _ string, body service.CloseShiftBody) error {
+			got = body
+			return errors.New("synthetic stop at mutation")
+		})
+	want := service.CloseShiftBody{ClosingCash: 100, CountedByMethod: map[string]float64{"qris": 5}, DrawerMethods: []string{"cash", "tunai"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("body = %+v, want %+v", got, want)
 	}
 }

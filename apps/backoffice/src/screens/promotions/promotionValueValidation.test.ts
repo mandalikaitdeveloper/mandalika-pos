@@ -59,6 +59,8 @@ describe('codeProblems value and dates', () => {
 
 describe('mapCodeSaveError', () => {
   it('turns the generic conflict into an Indonesian duplicate-code message', () => {
+    const translated = Object.assign(new Error('Bentrok dengan data yang sudah ada.'), { serverMessage: 'the change conflicts with existing data' })
+    expect((mapCodeSaveError(translated, 'abc ') as Error).message).toContain('ABC')
     const e = mapCodeSaveError(new Error('the change conflicts with existing data'), 'abc ')
     expect(e).toEqual(new Error(duplicateCodeMessage('abc ')))
     expect((e as Error).message).toBe('Kode ABC sudah dipakai. Pilih kode lain.')

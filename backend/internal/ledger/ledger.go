@@ -86,7 +86,7 @@ type Document struct {
 	Actor        string // optional
 	DeviceID     string // optional
 	OccurredAt   time.Time
-	SoldAt       time.Time // sales: the time of sale on the server's clock; zero = not known (NULL)
+	SoldAt       time.Time // sales, refunds, voids: when it happened on the server's clock; zero = not known (NULL)
 	Lines        []Line
 }
 

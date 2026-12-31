@@ -43,6 +43,7 @@ import { TabletNotice } from './stockcount/TabletNotice'
 import { LateSalesPanel } from './stockcount/LateSalesPanel'
 import { canCountStock, notifyLateSalesChanged, openLateSaleLines } from './stockcount/lateSales'
 import { useLateSalesCount } from './stockcount/useLateSalesCount'
+import { LateSalesStrip } from './stockcount/LateSalesStrip'
 import { useUnsavedChanges } from '../lib/useUnsavedChanges'
 
 
@@ -88,7 +89,7 @@ export default function StockCount() {
   const canCount = canCountStock(user)
   // "Tampilkan": only the counts with a late sale still to look at, so one on a later page is not lost.
   const [lateOnly, setLateOnly] = useState(false)
-  const lateCount = useLateSalesCount(canCount, outletId)
+  const lateSales = useLateSalesCount(canCount, outletId)
   const scq = usePolledQuery<ListResult<StockCount>>(
     () => api.listStockCounts(page, pageSize, lateOnly ? 'open' : undefined),
     [outletId, page, pageSize, lateOnly],
@@ -525,13 +526,8 @@ export default function StockCount() {
         </p>
       )}
 
-      {canCount && (lateCount > 0 || lateOnly) && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 bg-warn-bg text-warn-strong rounded-xl px-4 py-3 text-sm">
-          <span>{lateCount > 0 ? `${lateCount} baris opname perlu dihitung ulang.` : 'Tidak ada lagi baris opname yang perlu dihitung ulang.'}</span>
-          <Button variant="secondary" size="sm" onClick={() => showLate(!lateOnly)}>
-            {lateOnly ? 'Tampilkan semua' : 'Tampilkan'}
-          </Button>
-        </div>
+      {canCount && (
+        <LateSalesStrip count={lateSales.count} known={lateSales.known} lateOnly={lateOnly} onToggle={() => showLate(!lateOnly)} />
       )}
 
       <div className="space-y-3">

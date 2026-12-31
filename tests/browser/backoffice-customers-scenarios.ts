@@ -244,7 +244,7 @@ export const customersListFlow = async (page: ScenarioPage) => {
   await pointsTab.click()
   await kept('a tab switch')
   await save.click()
-  await page.getByRole('alert').filter({ hasText: 'rate limit exceeded' }).waitFor()
+  await page.getByRole('alert').filter({ hasText: 'Terlalu banyak permintaan' }).waitFor()
   await kept('a refusal that does not settle the first send')
   await page.getByRole('button', { name: 'Batal', exact: true }).click()
   await amount.waitFor({ state: 'detached' })

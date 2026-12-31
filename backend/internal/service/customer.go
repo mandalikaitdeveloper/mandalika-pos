@@ -71,8 +71,8 @@ func (s *OrderService) CreateCustomerTx(ctx context.Context, tx pgx.Tx, in Creat
 	if in.Name == "" || in.Phone == "" {
 		return "", apperr.New(apperr.Rejected, "customer requires name and phone")
 	}
-	// A tablet that sends the creation of a customer deleted since gets ok and writes nothing:
-	// the row was removed (recorded in customer_deletions) or blanked (below).
+	// A tablet that sends the creation of a customer deleted since gets ok and writes nothing: the id
+	// is recorded in customer_deletions, or (a record blanked before that) marked deleted (below).
 	if in.ID != "" {
 		var removed bool
 		if err := tx.QueryRow(ctx,

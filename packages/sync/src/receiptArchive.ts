@@ -18,6 +18,8 @@ export interface ReceiptEntry {
   capturedAt: string
   outletId: string
   shiftId: string | null
+  /** The account the sale was captured under (envelope); absent on sales archived before the field existed. */
+  cashierId?: string
   paymentMethod: string
   quotedTotal: number | null
   /** The A10 receipt snapshot, verbatim. */
@@ -171,6 +173,8 @@ export function receiptEntryFromItem(item: OutboxItem): ReceiptEntry | null {
     receiptSnapshot: p.receiptSnapshot ?? null,
     archivedAt: Date.now(),
   }
+  const cashierId = str(item.envelope?.userId)
+  if (cashierId) entry.cashierId = cashierId
   const lines = lineDataFromItems(p.items)
   if (lines) Object.assign(entry, lines)
   const tenders = tendersFromPayload(p.tenders)

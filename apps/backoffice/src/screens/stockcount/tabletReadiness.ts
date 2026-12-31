@@ -40,6 +40,6 @@ export function readinessLines(r: CountReadiness | null | undefined): string[] {
       : `Tablet ${t.code} masih menyimpan ${t.queueCount} data yang belum terkirim.`)
   }
   const reported = r.tablets.length > 0 && r.tablets.every((t) => !t.quiet && typeof t.queueCount === 'number')
-  if (r.waitingReviewSales > 0) lines.push(`${r.waitingReviewSales} penjualan masih menunggu di Tinjauan Sinkron.`)
+  if (r.waitingReviewSales > 0) lines.push(`${r.waitingReviewSales} data (penjualan, refund, pembatalan, atau penerimaan) masih menunggu di Tinjauan Sinkron.`)
   return [...lines, ...waitingLines(r.waitingReceipts), reported ? READINESS_REPORTED : READINESS_REMINDER]
 }

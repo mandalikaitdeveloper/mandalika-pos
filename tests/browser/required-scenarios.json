@@ -68,6 +68,12 @@
       "source": "scripts/a26-browser/pos-recap.js"
     },
     {
+      "id": "POS-RECEIVE-TRANSFER",
+      "finding": "A03",
+      "description": "Receiving goods: a refused approval and Escape keep the counted numbers and the reason; with the network cut after the approval the transfer shows as waiting and cannot be opened; once the server takes the receipt it leaves the list",
+      "source": "tests/browser/pos-receive-scenarios.ts"
+    },
+    {
       "id": "POS-RECAP-OFFLINE",
       "finding": "A26",
       "description": "Rekapan without a fresh server answer at 1006x601 and 1280x800: copy of the same shift plus unsent sale and cash, no copy, blind count, a closing saved offline, waiting online, no shift, an opening still queued",
@@ -239,6 +245,18 @@
       "id": "HOOK-13",
       "finding": "A31",
       "description": "14 old interval after cleanup cannot start",
+      "source": "apps/backoffice/tests/polling-harness.tsx"
+    },
+    {
+      "id": "HOOK-14",
+      "finding": "A31",
+      "description": "15 slow poll tries again sooner after a passing failure",
+      "source": "apps/backoffice/tests/polling-harness.tsx"
+    },
+    {
+      "id": "HOOK-15",
+      "finding": "A31",
+      "description": "16 without the option a failure waits for the interval",
       "source": "apps/backoffice/tests/polling-harness.tsx"
     },
     {

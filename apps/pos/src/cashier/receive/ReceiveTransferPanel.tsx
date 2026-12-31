@@ -10,12 +10,14 @@
  * This panel does NOT verify the PIN — it hands the counted lines up via onConfirm;
  * the parent (E4) shows the PIN modal and enqueues via engine.enqueueTransferReceive.
  */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { Transfer } from './receiveTypes'
 import { variantLabel } from '@mandalika/types'
 import { Sheet } from '../../components/ui/Sheet'
 import { Button } from '../../components/ui/Button'
 import { StatusBadge } from '../../components/ui/StatusBadge'
+import { Banner } from '../../components/ui/Banner'
+import type { ConnectionState } from '@mandalika/sync'
 
 interface ConfirmItem {
   productId: string
@@ -24,9 +26,36 @@ interface ConfirmItem {
 }
 
 const EMPTY_TRANSFERS: Transfer[] = []
+const EMPTY_QUEUED: NonNullable<Props['queued']> = []
+
+/** Where the tablet's own receipt of a transfer stands: one still on its way counts before one held for review. */
+function receiptState(queued: NonNullable<Props['queued']>, transferId: string): 'waiting' | 'parked' | null {
+  const mine = queued.filter((q) => q.transferId === transferId)
+  if (mine.length === 0) return null
+  return mine.some((q) => !q.parked) ? 'waiting' : 'parked'
+}
+
+/** What the cashier has entered for one transfer. Kept by the panel, so leaving the form does not lose the count. */
+export interface ReceiveDraft {
+  qty: Record<string, string>
+  reason: string
+}
+
+/** The approval needs the server: said before anything is counted. Null while the server is reachable. */
+export function offlineReceiveNotice(online: boolean, connection: ConnectionState): string | null {
+  if (online) return null
+  return connection === 'server_problem'
+    ? 'Persetujuan penerimaan butuh server. Server sedang bermasalah, bukan internet tablet ini; coba lagi setelah pulih. Angka yang sudah diisi tetap ada di layar ini.'
+    : 'Persetujuan penerimaan butuh internet. Sambungkan tablet dulu. Angka yang sudah diisi tetap ada di layar ini.'
+}
 
 interface Props {
+  /** Whether the server is reachable, and why not. */
+  online: boolean
+  connection: ConnectionState
   transfers: Transfer[]
+  /** Receipts this tablet holds that the server has not taken yet (engine.queuedReceives()). */
+  queued?: { transferId: string; parked: boolean }[]
   /** Recently-completed transfers eligible for tanda terima reprint. */
   completedTransfers?: Transfer[]
   onClose: () => void
@@ -45,17 +74,24 @@ function lineKey(productId: string, variantSize: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function ReceiveTransferPanel({
+  online,
+  connection,
   transfers,
+  queued = EMPTY_QUEUED,
   completedTransfers = EMPTY_TRANSFERS,
   onClose,
   onConfirm,
   onReprintTandaTerima,
 }: Props) {
   const [selected, setSelected] = useState<Transfer | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, ReceiveDraft>>({})
+  const notice = offlineReceiveNotice(online, connection)
 
   if (!selected) {
     return (
       <InboundList
+        notice={notice}
+        queued={queued}
         transfers={transfers}
         completedTransfers={completedTransfers}
         onClose={onClose}
@@ -68,6 +104,9 @@ export function ReceiveTransferPanel({
   return (
     <ReceiveForm
       transfer={selected}
+      notice={notice}
+      draft={drafts[selected.id]}
+      onDraft={(draft) => setDrafts((prev) => ({ ...prev, [selected.id]: draft }))}
       onBack={() => setSelected(null)}
       onConfirm={onConfirm}
     />
@@ -79,6 +118,8 @@ export function ReceiveTransferPanel({
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface InboundListProps {
+  notice: string | null
+  queued: NonNullable<Props['queued']>
   transfers: Transfer[]
   completedTransfers: Transfer[]
   onClose: () => void
@@ -86,7 +127,7 @@ interface InboundListProps {
   onReprintTandaTerima?: (transfer: Transfer) => void
 }
 
-function InboundList({ transfers, completedTransfers, onClose, onSelect, onReprintTandaTerima }: InboundListProps) {
+function InboundList({ notice, queued, transfers, completedTransfers, onClose, onSelect, onReprintTandaTerima }: InboundListProps) {
   // Only show completed transfers that have a tanda terima number to reprint.
   const reprints = completedTransfers.filter(
     (t) => t.status === 'completed' && t.tandaTerimaNo,
@@ -94,6 +135,7 @@ function InboundList({ transfers, completedTransfers, onClose, onSelect, onRepri
 
   return (
     <Sheet open variant="center" maxWidth="max-w-lg" onClose={onClose} header title="Terima Transfer" panelClassName="max-h-[90vh] flex flex-col">
+        {notice && <Banner tone="warn" message={notice} />}
         {/* List */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {/* In-transit transfers */}
@@ -103,25 +145,43 @@ function InboundList({ transfers, completedTransfers, onClose, onSelect, onRepri
                 Tidak ada transfer masuk.
               </p>
             ) : (
-              transfers.map((t) => (
-                <button type="button"
-                  key={t.id}
-                  onClick={() => onSelect(t)}
-                  className="press surface-card w-full min-h-11 text-left px-4 py-3 rounded-control"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm text-ink-900">
-                        {t.transferNo}
-                      </p>
-                      <p className="text-[11px] text-ink-700 mt-0.5 truncate">
-                        Dari {t.source.name ?? t.source.id} · {t.items.length} item
-                      </p>
-                    </div>
-                    <span className="text-ink-500 flex-shrink-0 text-lg leading-none">›</span>
+              transfers.map((t) => {
+                const state = receiptState(queued, t.id)
+                const facts = (
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-ink-900">
+                      {t.transferNo}
+                    </p>
+                    <p className="text-[11px] text-ink-700 mt-0.5 truncate">
+                      Dari {t.source.name ?? t.source.id} · {t.items.length} item
+                    </p>
                   </div>
-                </button>
-              ))
+                )
+                if (state === 'waiting') {
+                  return (
+                    <div key={t.id} className="surface-card w-full px-4 py-3 rounded-control">
+                      <div className="flex items-center justify-between gap-2">
+                        {facts}
+                        <StatusBadge tone="warn" label="Menunggu dikirim" className="flex-shrink-0" />
+                      </div>
+                      <p className="text-xs text-ink-700 mt-1">Sudah dihitung di tablet ini. Terkirim otomatis saat ada internet.</p>
+                    </div>
+                  )
+                }
+                return (
+                  <button type="button"
+                    key={t.id}
+                    onClick={() => onSelect(t)}
+                    className="press surface-card w-full min-h-11 text-left px-4 py-3 rounded-control"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {facts}
+                      {state === 'parked' && <StatusBadge tone="danger" label="Perlu ditinjau" className="flex-shrink-0" />}
+                      <span className="text-ink-500 flex-shrink-0 text-lg leading-none">›</span>
+                    </div>
+                  </button>
+                )
+              })
             )}
           </div>
 
@@ -164,30 +224,25 @@ function InboundList({ transfers, completedTransfers, onClose, onSelect, onRepri
 
 interface ReceiveFormProps {
   transfer: Transfer
+  notice: string | null
+  draft: ReceiveDraft | undefined
+  onDraft: (draft: ReceiveDraft) => void
   onBack: () => void
   onConfirm: Props['onConfirm']
 }
 
-function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
+export function ReceiveForm({ transfer, notice, draft, onDraft, onBack, onConfirm }: ReceiveFormProps) {
   // Pre-fill every line with sentQty; receiver edits only lines that differ.
-  const [qty, setQty] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      transfer.items.map((it) => [
-        lineKey(it.productId, it.variantSize),
-        String(it.sentQty),
-      ]),
-    ),
+  const qty = draft?.qty ?? Object.fromEntries(
+    transfer.items.map((it) => [
+      lineKey(it.productId, it.variantSize),
+      String(it.sentQty),
+    ]),
   )
-  const [reason, setReason] = useState('')
+  const reason = draft?.reason ?? ''
+  const setReason = (next: string) => onDraft({ qty, reason: next })
 
-  const anyDiff = useMemo(
-    () =>
-      transfer.items.some((it) => {
-        const v = Number(qty[lineKey(it.productId, it.variantSize)] ?? it.sentQty)
-        return v !== it.sentQty
-      }),
-    [qty, transfer.items],
-  )
+  const anyDiff = transfer.items.some((it) => Number(qty[lineKey(it.productId, it.variantSize)] ?? it.sentQty) !== it.sentQty)
 
   const canSubmit = !anyDiff || reason.trim().length > 0
 
@@ -204,11 +259,12 @@ function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
   const handleQtyChange = (key: string, raw: string) => {
     // Strip non-digit characters; allow empty string while typing
     const digits = raw.replace(/\D/g, '')
-    setQty((prev) => ({ ...prev, [key]: digits }))
+    onDraft({ qty: { ...qty, [key]: digits }, reason })
   }
 
   return (
-    <Sheet open variant="center" maxWidth="max-w-lg" panelClassName="max-h-[90vh] flex flex-col">
+    <Sheet open variant="center" maxWidth="max-w-lg" panelClassName="max-h-[90vh] flex flex-col"
+      ariaLabel={`Terima Transfer ${transfer.transferNo}`} onEscape={onBack}>
         {/* Header: W5-02 "‹ Kembali" top-left; W7-14 title + status tag + route/rule sentence */}
         <div className="px-5 py-3 border-b border-paper-2 flex-shrink-0">
           <button type="button"
@@ -228,6 +284,7 @@ function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
           </p>
         </div>
 
+        {notice && <Banner tone="warn" message={notice} />}
         {/* Item lines */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
           {transfer.items.map((it) => {

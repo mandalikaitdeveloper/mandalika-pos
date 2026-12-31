@@ -24,6 +24,10 @@
 | 18 | 2026-12-31 | A repeated sale number is answered by what the sale contains (migration 0134); its PostgreSQL fixture and counts (2, 4.3, 4.6, 5.3, 6.4, 10). | IT Dev |
 | 19 | 2026-12-31 | Digital receipt after a cancel or refund, browser POS label in the login history, Backoffice refresh times (3, 7, 11). | IT Dev |
 | 20 | 2026-12-31 | A user update can name the rights it is based on; the user list is not cached (5.3). | IT Dev |
+| 21 | 2026-12-31 | From which tablet update on a version that failed to start is not tried again (12.5). | IT Dev |
+| 22 | 2026-12-31 | Stock counts: marks for refunds, voids and late deliveries, the kind of a mark (4.4, 5.3, 6.7). | IT Dev |
+| 23 | 2026-12-31 | A closing can count the whole cash drawer: `drawerMethods`, the drawer figures and sales per method stored on the shift (migration 0135), shown in the Backoffice; its PostgreSQL fixture and counts (2, 4, 6.3, 10). | IT Dev |
+| 24 | 2026-12-31 | The pull lists deleted customer ids; `customer_deletions` holds every deleted id (4, 6.2). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

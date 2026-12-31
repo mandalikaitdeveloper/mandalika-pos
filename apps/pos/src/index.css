@@ -48,13 +48,3 @@ body {
     transform: translateX(0);
   }
 }
-
-/* Backdrop fade so the drawer doesn't snap a hard black overlay. */
-@keyframes backdropfade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}

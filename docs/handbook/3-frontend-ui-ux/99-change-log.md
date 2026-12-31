@@ -12,6 +12,9 @@
 | 07 | 2026-12-31 | Response headers of the websites, written by the build; the Backoffice content policy that only reports (8.7). | IT Dev |
 | 08 | 2026-12-31 | Queue report of the tablet and how often the sidebar badges refresh (3, 6). | IT Dev |
 | 09 | 2026-12-31 | Full lists refresh once a minute; the browser tab names the Backoffice page (6). | IT Dev |
+| 10 | 2026-12-31 | A version that failed to start is not tried again; the updater's statistics and channel addresses are empty (5.1 to 5.3, 13.3). | IT Dev |
+| 11 | 2026-12-31 | Deleted customers leave the tablet, what Lepas terminal clears, where the Riwayat and recap copy is kept (2.3, 3.5). | IT Dev |
+| 12 | 2026-12-31 | Failed requests read in Indonesian in the Backoffice; faster retry for menu counts and form choices; grey "?" for an unknown count (6.6, 7.2). | IT Dev |
 
 ## How to add a row
 

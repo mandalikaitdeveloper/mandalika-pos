@@ -21,6 +21,7 @@ import {
   PENDING_CLOSE_MESSAGE,
   SHIFT_GONE_MESSAGE,
   SHIFT_MOVED_MESSAGE,
+  withoutShiftNotice,
   canOpenShift,
   isPendingOpen,
   overlayShift,
@@ -45,6 +46,8 @@ export interface ShiftState {
   closeShift: (closingCash: number, countedByMethod?: Record<string, number>) => Promise<boolean>
   /** Persistent error when a shift op could not be stored on the device. */
   shiftError: string | null
+  /** Drops the "changed elsewhere" notices only (withoutShiftNotice). */
+  dismissShiftNotice: () => void
   clearShiftError: () => void
   /** Resolves true when the server answered (the shown shift is then authoritative). */
   refreshShift: () => Promise<boolean>
@@ -71,6 +74,7 @@ export function useShift(): ShiftState {
   // One gate for open + close: a ref flips synchronously, unlike the state flags.
   const gate = useRef(createSubmitGate())
   const clearShiftError = useCallback(() => setShiftError(null), [])
+  const dismissShiftNotice = useCallback(() => setShiftError(withoutShiftNotice), [])
   // One automatic opening per mount, and a mount is one app start or one sign-in.
   const autoOpen = useRef(createAutoOpenChance())
   const [keysAtStart] = useState(() => new Set(engine.outbox.all().map((i) => i.idempotencyKey)))
@@ -81,6 +85,7 @@ export function useShift(): ShiftState {
       const r = await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')
       setServerShift(r.data)
       writeShiftCache(getKV(), outletId, r.data)
+      setShiftError(withoutShiftNotice)
       setFetchedThisSession(true)
       return true
     } catch {
@@ -259,6 +264,7 @@ export function useShift(): ShiftState {
     closeShift,
     shiftError,
     clearShiftError,
+    dismissShiftNotice,
     refreshShift,
   }
 }

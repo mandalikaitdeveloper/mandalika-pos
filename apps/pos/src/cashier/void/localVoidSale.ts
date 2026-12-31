@@ -15,6 +15,7 @@ export function localVoidSale(r: LocalReceipt): LocalVoidSale {
     orderNumber: r.orderNumber,
     total,
     shiftId: r.shiftId,
+    ...(r.cashierId ? { cashierId: r.cashierId } : {}),
     capturedAt: r.capturedAt,
     ...(r.tenders && r.tenders.length > 0 ? { tenders: r.tenders.map((t) => ({ method: t.method, amount: t.amount, ...(t.reference ? { reference: t.reference } : {}) })) } : {}),
     paymentMethod: r.paymentMethod,

@@ -15,6 +15,11 @@ export const SHIFT_MOVED_MESSAGE = 'Data shift baru saja berubah. Periksa lagi, 
 
 export const SHIFT_GONE_MESSAGE = 'Shift ini sudah ditutup dari tempat lain.'
 
+/** A shift message without the notices that the shift changed elsewhere: they are about the moment they were raised,
+ *  and go once the recap is left or a newer shift answer has loaded. A failure that still matters stays. */
+export const withoutShiftNotice = (message: string | null): string | null =>
+  message === SHIFT_MOVED_MESSAGE || message === SHIFT_GONE_MESSAGE ? null : message
+
 export const shiftCacheKey = (outletId: string): string => `mandalika.pos.shift.${outletId}`
 
 /** Last shift the server told us about for this outlet (null = it said "none"/nothing cached). */

@@ -56,12 +56,12 @@ func (h *Handlers) openShift(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *Handlers) CloseShift(w http.ResponseWriter, r *http.Request) {
-	h.closeShift(w, r, h.caller, h.OrderSvc.CloseShift)
+	h.closeShift(w, r, h.caller, h.OrderSvc.CloseShiftCounted)
 }
 
 func (h *Handlers) closeShift(w http.ResponseWriter, r *http.Request,
 	resolveCaller func(*http.Request) (callerID, error),
-	close func(context.Context, string, string, float64, map[string]float64) error,
+	close func(context.Context, string, string, service.CloseShiftBody) error,
 ) {
 	body, err := service.DecodeCloseShift(r.Body, false)
 	if err != nil {
@@ -69,7 +69,7 @@ func (h *Handlers) closeShift(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	c, _ := resolveCaller(r)
-	if err := close(r.Context(), c.outletID, chi.URLParam(r, "id"), body.ClosingCash, body.CountedByMethod); err != nil {
+	if err := close(r.Context(), c.outletID, chi.URLParam(r, "id"), body); err != nil {
 		if errors.Is(err, service.ErrShiftCloseVoidPending) {
 			httpx.Err(w, http.StatusConflict, safeDomainText(r, http.StatusConflict, err)) // nothing applied; retry once head office resolves the item
 			return

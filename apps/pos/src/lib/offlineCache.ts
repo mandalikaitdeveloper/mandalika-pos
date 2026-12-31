@@ -7,13 +7,23 @@
  *
  * Per-query keys keep filtered views accurate; an extra "last" alias lets a
  * never-before-seen query still fall back to the most recent good result.
+ *
+ * Each key carries the outlet, so one outlet's copy is never shown at another. The prefix must not start with
+ * `mandalika.`: storage boot copies those keys into the permanent storage, which this cache stays out of.
  */
 
-const PREFIX = 'mandalika.cache.'
+import type { KV } from '@mandalika/sync'
+import { authStore } from '../api'
+
+const PREFIX = 'poscache.'
+/** Where older builds kept it. */
+const LEGACY_PREFIX = 'mandalika.cache.'
+
+const scoped = (key: string): string => `${PREFIX}${authStore.outletId || 'unbound'}.${key}`
 
 function read<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(PREFIX + key)
+    const raw = localStorage.getItem(scoped(key))
     return raw ? (JSON.parse(raw) as T) : null
   } catch {
     return null
@@ -23,7 +33,7 @@ function read<T>(key: string): T | null {
 function write<T>(value: T, ...keys: string[]): void {
   try {
     const raw = JSON.stringify(value)
-    for (const k of keys) localStorage.setItem(PREFIX + k, raw)
+    for (const k of keys) localStorage.setItem(scoped(k), raw)
   } catch {
     /* quota / serialization — cache is best-effort, never throw */
   }
@@ -56,7 +66,7 @@ export function sweepOrderHistoryCache(max: number = ORDER_HISTORY_CACHE_MAX): n
     for (let i = 0; i < localStorage.length; i++) {
       const full = localStorage.key(i)
       if (!full || !full.startsWith(PREFIX)) continue
-      const key = full.slice(PREFIX.length)
+      const key = full.slice(full.indexOf('.', PREFIX.length) + 1) // past the outlet
       const m = HISTORY_KEY.exec(key)
       if (!m) continue
       if (!m[1] || m[5] !== '') doomed.push(full) // legacy shape, or a search term
@@ -69,6 +79,30 @@ export function sweepOrderHistoryCache(max: number = ORDER_HISTORY_CACHE_MAX): n
   } catch {
     return 0
   }
+}
+
+function removeStored(prefix: string): void {
+  try {
+    const doomed: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(prefix)) doomed.push(key)
+    }
+    for (const key of doomed) localStorage.removeItem(key)
+  } catch {
+    /* no storage: nothing to remove */
+  }
+}
+
+/** The terminal is released: every outlet's copy goes. */
+export function clearOfflineCache(): void {
+  removeStored(PREFIX)
+}
+
+/** At each start: what older builds cached, in localStorage and in the permanent storage it was copied into. */
+export function dropLegacyOfflineCache(kv: KV): void {
+  removeStored(LEGACY_PREFIX)
+  for (const key of kv.keys?.() ?? []) if (key.startsWith(LEGACY_PREFIX)) kv.remove(key)
 }
 
 export const OFFLINE_NOTICE = 'Offline — menampilkan data terakhir tersinkron'
