@@ -21,6 +21,13 @@
 // taps the button, never on backgrounding. Guards: nothing usable queued, the queued id is the running one,
 // the current bundle is not yet confirmed (status != success), or a persistent per-bundle marker says an
 // apply was already tried (a failed native reload re-loads the WebView and would otherwise loop).
+// A version that failed to start is not tried again. The updater takes such a bundle back and reports it
+// once (getFailedUpdate); startupOta keeps its version and checksum, because a new download of the same file
+// has a new bundle id. That version is then not applied, announced or started by the button. A higher
+// version, or the same number with another checksum, is applied as always. The new copy stays queued: the
+// plugin refuses to delete the queued bundle, queueing another one instead would change that bundle's status,
+// and while the copy is there it is not downloaded again. So only the plugin could still apply it, if the app
+// went to the background before the kill delay was armed.
 // (directUpdateFinish also ignores delays; unused here: no `directUpdate`.)
 
 import { Capacitor } from '@capacitor/core'
@@ -34,13 +41,23 @@ export type OtaWatch = (onReady: (pending: OtaPending) => void) => Promise<() =>
 interface BundleView {
   id: string
   status?: string
+  version?: string
+  checksum?: string
 }
 
-export type ColdApplyDecision = 'apply' | 'none' | 'builtin' | 'unusable' | 'same' | 'current-unconfirmed' | 'already-tried'
+export interface FailedBundle {
+  version: string
+  checksum: string
+}
+
+export type ColdApplyDecision = 'apply' | 'none' | 'builtin' | 'unusable' | 'same' | 'current-unconfirmed' | 'failed-before' | 'already-tried'
+
+const isFailedBundle = (bundle: { version?: string; checksum?: string }, failed: FailedBundle[]): boolean =>
+  failed.some((f) => f.version === bundle.version && f.checksum === (bundle.checksum ?? ''))
 
 /** Pure: may the queued bundle be applied now, at a cold start? */
-export function decideColdApply(o: { next: BundleView | null | undefined; current: BundleView | null | undefined; triedId: string | null }): ColdApplyDecision {
-  const { next, current, triedId } = o
+export function decideColdApply(o: { next: BundleView | null | undefined; current: BundleView | null | undefined; triedId: string | null; failed?: FailedBundle[] }): ColdApplyDecision {
+  const { next, current, triedId, failed = [] } = o
   if (!next?.id) return 'none'
   if (next.id === BUILTIN_BUNDLE_ID) return 'builtin'
   if (next.status !== 'pending' && next.status !== 'success') return 'unusable'
@@ -48,6 +65,7 @@ export function decideColdApply(o: { next: BundleView | null | undefined; curren
   if (next.id === current.id) return 'same'
   // A freshly applied bundle is `pending` until notifyAppReady; reloading away from it is not ours to decide.
   if (current.id !== BUILTIN_BUNDLE_ID && current.status !== 'success') return 'current-unconfirmed'
+  if (isFailedBundle(next, failed)) return 'failed-before'
   if (triedId === next.id) return 'already-tried'
   return 'apply'
 }
@@ -77,6 +95,28 @@ function writeTried(id: string): boolean {
   } catch {
     return false
   }
+}
+
+const FAILED_KEY = 'mandalika.pos.otaFailedBundles'
+const FAILED_KEEP = 5
+
+/** The versions that failed to start on this tablet, newest first. Empty when storage cannot tell. */
+function readFailed(): FailedBundle[] {
+  try {
+    const list: unknown = JSON.parse(globalThis.localStorage.getItem(FAILED_KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter((f): f is FailedBundle => typeof f?.version === 'string' && typeof f?.checksum === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** Ask for the bundle that was just taken back and keep it at once: the plugin reports it only once. */
+async function rememberFailedUpdate(plugin: { getFailedUpdate(): Promise<{ bundle?: { version: string; checksum?: string } } | null> }): Promise<void> {
+  const bundle = (await plugin.getFailedUpdate())?.bundle
+  if (!bundle?.version) return
+  const entry = { version: bundle.version, checksum: bundle.checksum ?? '' }
+  const rest = readFailed().filter((f) => !isFailedBundle(f, [entry]))
+  globalThis.localStorage.setItem(FAILED_KEY, JSON.stringify([entry, ...rest].slice(0, FAILED_KEEP)))
 }
 
 const BUILTIN_BUNDLE_ID = 'builtin'
@@ -110,10 +150,12 @@ export async function startupOta(): Promise<void> {
     const { CapacitorUpdater } = mod
     await bounded(armWith(CapacitorUpdater), STEP_TIMEOUT_MS, undefined)
     const probe = Promise.all([CapacitorUpdater.getNextBundle(), CapacitorUpdater.current()]).then(([next, cur]) => ({ next, current: cur.bundle }))
-    const seen = await bounded(probe, STEP_TIMEOUT_MS, null)
+    // Asked alongside the probe, so it adds no time to the start; not asked while the answer could not be kept.
+    const remembered = readTried() === undefined ? undefined : bounded(rememberFailedUpdate(CapacitorUpdater), STEP_TIMEOUT_MS, undefined)
+    const [seen] = await Promise.all([bounded(probe, STEP_TIMEOUT_MS, null), remembered])
     const triedId = readTried()
     if (!seen || triedId === undefined) return
-    if (decideColdApply({ next: seen.next, current: seen.current, triedId }) !== 'apply') return
+    if (decideColdApply({ next: seen.next, current: seen.current, triedId, failed: readFailed() }) !== 'apply') return
     // Marker BEFORE the reload: if the native reload fails and re-enters boot(), this id is never retried.
     if (!writeTried(seen.next!.id)) return
     // Settle after a rejection too: a failed native reload re-loads the WebView, so this page is still dying.
@@ -135,11 +177,11 @@ export const watchOtaUpdates: OtaWatch = async (onReady) => {
     const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
     const handle = await CapacitorUpdater.addListener('updateAvailable', ({ bundle }) => {
       void armOtaKillDelay() // a bundle was just queued: make sure the delay is in place before any background
-      if (bundle?.id && bundle.id !== BUILTIN_BUNDLE_ID) onReady({ version: bundle.version })
+      if (bundle?.id && bundle.id !== BUILTIN_BUNDLE_ID && !isFailedBundle(bundle, readFailed())) onReady({ version: bundle.version })
     })
     try {
       const [next, current] = await Promise.all([CapacitorUpdater.getNextBundle(), CapacitorUpdater.current()])
-      if (next && next.id !== BUILTIN_BUNDLE_ID && next.id !== current.bundle.id) onReady({ version: next.version })
+      if (next && next.id !== BUILTIN_BUNDLE_ID && next.id !== current.bundle.id && !isFailedBundle(next, readFailed())) onReady({ version: next.version })
     } catch {
       /* older shell without getNextBundle: the event alone still works */
     }
@@ -221,5 +263,8 @@ export function startOtaPeriodicCheck(isReachable: () => Promise<boolean>): () =
 export async function reloadToApplyOta(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
   const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
+  // reload() applies whatever is queued now, which may no longer be the version the prompt named.
+  const next = await bounded((async () => CapacitorUpdater.getNextBundle())(), STEP_TIMEOUT_MS, null)
+  if (next && isFailedBundle(next, readFailed())) return
   await CapacitorUpdater.reload()
 }

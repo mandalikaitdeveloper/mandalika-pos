@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Evt = { bundle: { id: string; version: string } }
+type Evt = { bundle: { id: string; version: string; checksum?: string } }
 const h = vi.hoisted(() => ({
   native: true,
-  listener: null as null | ((e: { bundle: { id: string; version: string } }) => void),
+  listener: null as null | ((e: { bundle: { id: string; version: string; checksum?: string } }) => void),
   remove: vi.fn(async () => {}),
   next: null as null | { id: string; version: string },
   current: { bundle: { id: 'cur', version: '2.3.0' } },
@@ -92,6 +92,36 @@ describe('OTA glue (C5)', () => {
     const { watchOtaUpdates } = await import('./otaUpdate')
     h.addListener.mockRejectedValue(new Error('no plugin'))
     await expect(watchOtaUpdates(vi.fn())).resolves.toEqual(expect.any(Function))
+  })
+  describe('a version that failed to start', () => {
+    const bad = { version: '2.4.0', checksum: 'sum-1' }
+    beforeEach(() => {
+      vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'mandalika.pos.otaFailedBundles' ? JSON.stringify([bad]) : null), setItem: () => {} })
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('is not announced, neither by the event nor by the first look, and the delay is still armed', async () => {
+      const { watchOtaUpdates } = await import('./otaUpdate')
+      h.next = { id: 'b9', ...bad }
+      const onReady = vi.fn()
+      await watchOtaUpdates(onReady)
+      h.listener!({ bundle: { id: 'b10', ...bad } })
+      expect(onReady).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(h.setMultiDelay).toHaveBeenCalled())
+      h.listener!({ bundle: { id: 'b11', version: '2.4.0', checksum: 'sum-2' } })
+      expect(onReady).toHaveBeenCalledWith({ version: '2.4.0' })
+    })
+    it('is not started by the button when it was queued after the prompt appeared', async () => {
+      const { reloadToApplyOta } = await import('./otaUpdate')
+      h.next = { id: 'b9', ...bad }
+      await reloadToApplyOta()
+      expect(h.reload).not.toHaveBeenCalled()
+      h.next = { id: 'b12', version: '2.5.0' }
+      await reloadToApplyOta()
+      expect(h.reload).toHaveBeenCalledTimes(1)
+    })
   })
   it('reloadToApplyOta calls the plugin reload on-device', async () => {
     const { reloadToApplyOta } = await import('./otaUpdate')
