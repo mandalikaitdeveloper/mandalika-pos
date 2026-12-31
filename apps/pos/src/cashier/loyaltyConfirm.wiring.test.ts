@@ -19,6 +19,23 @@ describe('loyalty wiring', () => {
     expect(check).toBeGreaterThan(confirm.indexOf('guard.clearAll'))
     expect(check).toBeLessThan(confirm.indexOf('planSaleTender('))
   })
+  it('tells the check about a correction, and on a refusal takes the gifts off and asks for the points again', () => {
+    expect(confirm).toContain('redeemedPoints: derived.redeemedPoints, isCorrection: !!voidDraft,')
+    expect(confirm).toMatch(/if \(!loyaltyCheck\.ok\) \{\s+removeGifts\(loyaltyCheck\.removeGifts\)\s+if \(loyaltyCheck\.askPointsAgain\) pointHold\.retry\(\)/)
+  })
+  it('keeps offline no more points than the server holds', () => {
+    expect(screen).toContain('if (pointsAllowed && derived.redeemedPoints <= (heldPoints?.points ?? 0)) return')
+  })
+  it('tells the hold about a correction, entered payments and the cart\'s own uuid', () => {
+    expect(screen).toContain('isCorrection: !!state.voidDraft, customerId: state.selectedCustomer?.id ?? null')
+    expect(screen).toContain('hasLines: state.splitMode && state.tenders.length > 0')
+    expect(screen).toContain('cartUuid: openCart.ownUuid')
+  })
+  it('shows the usable points on the chip and the checkout, and a gift list that did not load', () => {
+    expect(screen).toContain('points={customerSpendable}')
+    expect(screen).toContain('customerPoints={Math.min(customerSpendable, pointHold.available ?? customerSpendable)}')
+    expect(screen).toContain('rewardsFailed={rewardsFailed}')
+  })
   it('forgets the answer of the sold cart inside the sale gate', () => {
     const gate = confirm.slice(confirm.indexOf('saleGate.current.run('))
     expect(gate.indexOf('loyaltyRewards.forget()')).toBeGreaterThan(gate.indexOf("engine.enqueue('order'"))
