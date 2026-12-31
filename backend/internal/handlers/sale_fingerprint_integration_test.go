@@ -640,5 +640,55 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 			e.t.Fatalf("void sent again: %v", again)
 		}
 		e.unchanged(before, "void sent again")
+		// A replacement key that already names another sale refuses the void, as a used key always did.
+		third := sale()
+		vkey2 := e.newKey("void")
+		e.created(x, e.sold(xp), vkey2+":replacement")
+		body["orderId"], body["orderUuid"] = third, e.nextID("1300")
+		before = e.state()
+		if res := e.batchItem(x, "void", vkey2, body, shift); res["status"] != "error" || res["code"] != "rejected" || res["error"] != service.ErrVoidReplacementInvalid.Error() {
+			e.t.Fatalf("used replacement key: %v", res)
+		}
+		e.unchanged(before, "used replacement key")
+
+		// Two replacements of one sale under one key, both past the first key lookup before either is stored: the
+		// voided sale's row is held until both wait for it.
+		fourth := sale()
+		if _, err := e.svc.VoidOrder(e.ctx, service.VoidInput{OutletID: x.id, OrderID: fourth, Reason: service.VoidReasonWrongPayment,
+			Mode: service.VoidModeLater, Source: service.VoidSourceBackoffice, UserID: x.user, UserName: "SF", CanVoidAny: true}); err != nil {
+			e.t.Fatal(err)
+		}
+		r, rkey := e.sold(xp), e.newKey("replace")
+		r["replacesOrderId"] = fourth
+		hold, err := e.pool.Begin(e.ctx)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		defer func() { _ = hold.Rollback(e.ctx) }()
+		if _, err := hold.Exec(e.ctx, `SELECT 1 FROM orders WHERE id=$1 FOR UPDATE`, fourth); err != nil {
+			e.t.Fatal(err)
+		}
+		results := make(chan map[string]any, 2)
+		for _, p := range []map[string]any{r, other(r)} {
+			go func() { results <- e.batchItem(x, "order", rkey, p, shift) }()
+		}
+		for deadline := time.Now().Add(20 * time.Second); e.num(`SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) < 2; {
+			if time.Now().After(deadline) {
+				e.t.Fatal("the two sends never waited together")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err := hold.Rollback(e.ctx); err != nil {
+			e.t.Fatal(err)
+		}
+		a, b := <-results, <-results
+		for _, res := range []map[string]any{a, b} {
+			if (res["status"] != "ok" && res["status"] != "duplicate") || res["orderId"] == nil {
+				e.t.Fatalf("two replacements at once: %v and %v", a, b)
+			}
+		}
+		if a["orderId"] != b["orderId"] || e.entries(rkey) != 1 || e.num(`SELECT count(*) FROM orders WHERE replaces_order_id=$1`, fourth) != 1 {
+			e.t.Fatalf("two replacements at once: %v and %v, %d entries", a, b, e.entries(rkey))
+		}
 	})
 }
