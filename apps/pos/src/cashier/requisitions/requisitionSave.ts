@@ -1,6 +1,6 @@
 import type { StockRequisition, StockRequisitionInput } from '@mandalika/api'
 import {
-  buildInput, cancelRequisition, createDraft, loadRequisition, submitDraft, updateDraft,
+  RETRY_MESSAGE, UNKNOWN_OUTCOME_MESSAGE, buildInput, cancelRequisition, createDraft, loadRequisition, submitDraft, updateDraft,
   type FlowDeps, type FlowKind, type RequisitionFormState,
 } from './requisitionFlow'
 import type { RequisitionKeys } from './requisitionKeys'
@@ -37,6 +37,9 @@ export interface SaveRequest {
   form: RequisitionFormState
   andSubmit: boolean
 }
+
+/** A write with no usable answer may have arrived: nothing may then say that it did not happen. */
+const unsure = (message: string): boolean => message === RETRY_MESSAGE || message === UNKNOWN_OUTCOME_MESSAGE
 
 const SUBMIT_SIG = 'submit'
 const CANCEL_SIG = 'cancel'
@@ -147,7 +150,10 @@ async function applyChange(req: SaveRequest, pb: StockRequisition, old: StockReq
   const r = await updateDraft(req.deps, pb.id, now, req.keys.keyFor('update', pb.id, sig))
   if (r.kind === 'ok' || r.kind === 'keyConflict') req.keys.forget('update', pb.id)
   if (r.kind !== 'ok') {
-    return { kind: 'draftOnly', pb, step: 'update', failure: r.kind, message: `Draf tersimpan, tetapi perubahan terakhir belum diterapkan. ${r.message}` }
+    const message = unsure(r.message)
+      ? 'Draf tersimpan, tetapi belum pasti apakah perubahan terakhir sudah diterapkan. Simpan lagi; tidak akan tercatat dua kali.'
+      : `Draf tersimpan, tetapi perubahan terakhir belum diterapkan. ${r.message}`
+    return { kind: 'draftOnly', pb, step: 'update', failure: r.kind, message }
   }
   return finish(req, r.value)
 }
@@ -201,7 +207,10 @@ export async function discardPending(deps: FlowDeps, keys: RequisitionKeys): Pro
   // cancel, and the server allows cancelling a submitted PB. The server has no compare-and-set on status here.
   const c = await cancelRequisitionById(deps, keys, res.pb.id)
   if (c.kind === 'ok') return { kind: 'cancelled', pb: c.value }
-  return { kind: 'draftExists', pb: res.pb, message: `Draf ${res.pb.number} sudah tersimpan di server dan belum dibatalkan. ${c.message}` }
+  const message = unsure(c.message)
+    ? `Draf ${res.pb.number} sudah tersimpan di server, tetapi belum pasti apakah sudah dibatalkan. Periksa statusnya di sini.`
+    : `Draf ${res.pb.number} sudah tersimpan di server dan belum dibatalkan. ${c.message}`
+  return { kind: 'draftExists', pb: res.pb, message }
 }
 
 /**
