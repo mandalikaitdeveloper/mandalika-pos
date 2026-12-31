@@ -278,6 +278,17 @@ Expected: the second tab stays signed in and loads. After "Keluar" both tabs sho
 reload. With the server blocked the reload does not sign out: "Belum tersambung ke server" shows, and the
 Backoffice opens by itself within 30 seconds after the block is removed.
 
+**QA-AUTH-15: Riwayat Perubahan**
+
+1. As an admin test account, change a manager test account's rights, then a product price. Save the product once
+   more without changing anything.
+2. Open Sistem > "Riwayat Perubahan" and open both rows. Choose "Jenis" > "Produk".
+3. Sign in as the manager.
+
+Expected: one row for the rights and one for the price, each with your name, the old and the new value; the second
+save adds none. "Jenis" leaves only product rows. The manager has no "Riwayat Perubahan" in the menu, and its
+address shows "Akses tidak diizinkan".
+
 ### Negative and edge cases
 
 - Unknown JSON fields are refused with 400 only on the strict routes (sign-in, refresh, logout, users,

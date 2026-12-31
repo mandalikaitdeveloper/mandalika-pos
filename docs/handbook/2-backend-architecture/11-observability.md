@@ -26,8 +26,8 @@ gcloud run services logs read mandalika-pos --region asia-southeast2 --project m
 gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --project mandalika-pos
 ```
 
-- Every request writes one `http_request` line: `method`, `path`, `status`, `bytes`, `duration_ms`, `request_id`, `ip`.
-  Query strings are not logged. The line is written even for an aborted response.
+- Every request writes one `http_request` line: `method`, `path`, `status`, `bytes`, `duration_ms`, `request_id`, `ip`,
+  and `user` (the account id, never a name or email) when a signed-in account made it. Query strings are not logged. The line is written even for an aborted response.
 - Sync batch failures log the item type, idempotency key and code, with the raw error server-side only.
 - OTA checks log `ota check` with opaque identifiers, which lets you measure how many tablets run which bundle.
 - gcloud writes command arguments into its own log files; run secret-carrying commands with
@@ -44,7 +44,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 | `perm_version_publish_failed`, `refresh_mirror_failed`, `admin_password_reset_marker_failed`, `admin_password_reset_key_delete_failed` | Best-effort Redis writes failed; matters before a rollback (chapter 12) |
 | `refresh_reuse_detected`, `refresh_remint` | A refresh token was replayed far after rotation, or just after (a lost response) |
 | `client_ip_fallback` | The forwarded header was missing or malformed and the TCP peer was used; a warning, except for a missing header |
-| `refresh_sweep`, `login_events_purge`, `error_log_sweep` | Boot-time clean-ups and how many rows they removed |
+| `refresh_sweep`, `login_events_purge`, `error_log_sweep`, `change_log_purge`, `change_log_forget` | Boot-time clean-ups and how many rows they removed or emptied |
 | `sync batch item failed` | A sanitised item failure with its raw error |
 
 ## 11.3 Error reporting
@@ -70,6 +70,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 | Did the last catalog pull work? | `GET /admin/erp/sync-runs`; tables `erp_sync_runs`, `integration_watermarks` |
 | Which items did tablets give up on? | Sync review items (permission `resolve_sync_review`); table `sync_review_items` |
 | Who signed in, from where and with which app version? | "Riwayat Login" (permission `view_login_history`) |
+| Who changed this price or right, and what was it before? | "Riwayat Perubahan" (admin); table `change_log` |
 | Which tablets run which app and bundle? | "Pengaturan > Tablet POS" (`pos_devices`) |
 | Oversold sales | Oversell report and records (`sale_stock_exceptions`) |
 | Is stock consistent with the ledger? | `stock_movements` sums per location against `outlet_variant_stock`; ledger reads under `/inventory/*` ("kartu stok") |

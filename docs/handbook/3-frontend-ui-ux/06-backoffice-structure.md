@@ -38,7 +38,7 @@ The route table has 17 screens in five sidebar sections:
 | Pelanggan (Customers) | Pelanggan (`pelanggan`), Promosi (`promosi`) |
 | Produk & Stok | Produk (`produk`), Inventori (`inventori`), Persetujuan Stok (`persetujuan-stok`), Permintaan Barang (`permintaan-barang`), Retur ke Gudang (`retur-gudang`) |
 | Operasional | Pengguna (`pengguna`), Tim Sales (`tim-sales`), Tinjauan Sinkron (`tinjauan-sinkron`), Pengaturan (`pengaturan`) |
-| Sistem | Integrasi ERP (`integrasi-erp`), Log Kesalahan (`log-kesalahan`), Log Pencarian Outlet Lain (`log-pencarian-outlet-lain`), Riwayat Login (`riwayat-login`) |
+| Sistem | Integrasi ERP (`integrasi-erp`), Log Kesalahan (`log-kesalahan`), Log Pencarian Outlet Lain (`log-pencarian-outlet-lain`), Riwayat Login (`riwayat-login`), Riwayat Perubahan (`riwayat-perubahan`) |
 
 Rules the route table keeps (and `routes.test.ts` checks):
 
@@ -46,7 +46,7 @@ Rules the route table keeps (and `routes.test.ts` checks):
 - Sections appear in a fixed order, and routes in the order of the sidebar.
 - Tabs have unique keys and slugs inside one screen. The first tab is what a bare `#/<screen>` shows. A tab can carry its own permission and can be hidden from cashiers.
 - "Laporan" is special: a bare `#/laporan` is a chooser ("Pilih laporan"), not a report. A user who may open exactly one report goes straight to it.
-- Admin-only screens (Integrasi ERP, Log Kesalahan, Log Pencarian Outlet Lain, and Pengguna in `canSeeNav`) are hidden from everyone else. The server also enforces it.
+- Admin-only screens (Integrasi ERP, Log Kesalahan, Log Pencarian Outlet Lain, Riwayat Perubahan, and Pengguna in `canSeeNav`) are hidden from everyone else. The server also enforces it.
 
 Screens are loaded lazily, one chunk per screen, so heavy libraries (charts, PDF) stay out of the first bundle. After a deploy, an old tab may ask for a chunk that no longer exists. `lib/chunkReload.ts` reloads the page once to fetch the new `index.html`, guarded so it cannot loop.
 
