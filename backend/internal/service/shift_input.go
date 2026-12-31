@@ -21,6 +21,10 @@ type CloseShiftBody struct {
 	ShiftID         string
 	ClosingCash     float64
 	CountedByMethod map[string]float64
+	// DrawerMethods names the payment methods whose money lies in the drawer. A list, also an empty one, says
+	// ClosingCash is the whole drawer as counted and the first id carries the cash entry of CountedByMethod.
+	// Nil = closed the old way (only the sales were compared).
+	DrawerMethods []string
 }
 
 func shiftInputError(field string) error { return fmt.Errorf("%w: %s", ErrShiftInput, field) }
@@ -134,10 +138,15 @@ func DecodeCloseShift(r io.Reader, batch bool) (CloseShiftBody, error) {
 	if batch {
 		keys = append(keys, "shiftId")
 	}
-	fields, err := shiftObject(r, keys, false)
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return out, shiftInputError("invalid object")
+	}
+	fields, err := shiftObject(bytes.NewReader(raw), keys, false)
 	if err != nil {
 		return out, err
 	}
+	out.DrawerMethods = drawerMethodsField(raw)
 	out.ClosingCash, err = shiftAmount(fields["closingCash"], "closingCash", true)
 	if err != nil {
 		return CloseShiftBody{}, err
@@ -163,4 +172,27 @@ func DecodeCloseShift(r io.Reader, batch bool) (CloseShiftBody, error) {
 		}
 	}
 	return out, nil
+}
+
+// drawerMethodsField reads drawerMethods from a body shiftObject has accepted. It is read apart from the consumed
+// fields on purpose: no shape of it, a repeated key included, ever refuses a closing. Anything but a list of texts
+// is nil; blank ids are dropped.
+func drawerMethodsField(body []byte) []string {
+	var field struct {
+		DrawerMethods []any `json:"drawerMethods"`
+	}
+	if json.Unmarshal(body, &field) != nil || field.DrawerMethods == nil {
+		return nil
+	}
+	ids := []string{}
+	for _, v := range field.DrawerMethods {
+		id, ok := v.(string)
+		if !ok {
+			return nil
+		}
+		if strings.TrimSpace(id) != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }

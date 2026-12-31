@@ -8,6 +8,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/tenderlines"
 	"github.com/mandalika/pos-backend/internal/voidreview"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,9 +96,13 @@ func (e shiftCloseHeldPastDayErr) Error() string          { return e.msg }
 func (e shiftCloseHeldPastDayErr) ErrorCode() apperr.Code { return apperr.Rejected }
 func (e shiftCloseHeldPastDayErr) Is(target error) bool   { return target == ErrShiftCloseHeldPastDay }
 
-// closeTiming is the sync path's view of when a close was captured. The zero value (the HTTP path, which closes
-// online with no capture time) keeps the plain same-day hold.
-type closeTiming struct{ capturedAt, now time.Time }
+// closeTiming is what the closing brought along besides the amounts: the sync path's view of when it was captured
+// (zero on the HTTP path, which closes online with no capture time: the plain same-day hold) and the drawer methods
+// (CloseShiftBody.DrawerMethods; nil = closed the old way).
+type closeTiming struct {
+	capturedAt, now time.Time
+	drawerMethods   []string
+}
 
 // voidHoldNames runs a voidreview query and returns how many items it found and the first few "#number" labels.
 func voidHoldNames(ctx context.Context, tx pgx.Tx, sql string, args ...any) (int, []string, error) {
@@ -286,6 +291,20 @@ func (s *OrderService) CloseShift(ctx context.Context, outletID, shiftID string,
 	return tx.Commit(ctx)
 }
 
+// CloseShiftCounted is the direct route's close: CloseShift with the whole request body, so a closing that names
+// its drawer methods gets the drawer comparison.
+func (s *OrderService) CloseShiftCounted(ctx context.Context, outletID, shiftID string, body CloseShiftBody) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.closeShiftTx(ctx, tx, outletID, shiftID, body.ClosingCash, body.CountedByMethod, closeTiming{drawerMethods: body.DrawerMethods}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // CloseShiftTx is CloseShift inside a caller-owned transaction.
 func (s *OrderService) CloseShiftTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, closingCash float64, counted map[string]float64) error {
 	return s.closeShiftTx(ctx, tx, outletID, shiftID, closingCash, counted, closeTiming{})
@@ -294,8 +313,8 @@ func (s *OrderService) CloseShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 // CloseShiftCapturedTx is CloseShiftTx for a queued close with a capture time (sync path): a close held by another
 // tablet's parked void across a business-day change is refused for good (ErrShiftCloseHeldPastDay). now is the
 // server's current time.
-func (s *OrderService) CloseShiftCapturedTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, closingCash float64, counted map[string]float64, capturedAt, now time.Time) error {
-	return s.closeShiftTx(ctx, tx, outletID, shiftID, closingCash, counted, closeTiming{capturedAt: capturedAt, now: now})
+func (s *OrderService) CloseShiftCapturedTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, body CloseShiftBody, capturedAt, now time.Time) error {
+	return s.closeShiftTx(ctx, tx, outletID, shiftID, body.ClosingCash, body.CountedByMethod, closeTiming{capturedAt: capturedAt, now: now, drawerMethods: body.DrawerMethods})
 }
 
 func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, closingCash float64, counted map[string]float64, timing closeTiming) error {
@@ -328,10 +347,31 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 	if err != nil {
 		return err
 	}
+	// A marked closing compares the whole drawer: closingCash is the count, and the cash entry of counted_by_method
+	// is rewritten to "count - opening - cash in + cash out - office refunds", so that a reader who only knows the
+	// sales comparison (recorded cash = sales minus refunds paid) shows exactly the drawer difference.
+	marked := timing.drawerMethods != nil
+	drawerIDs, primaryID := []string{}, "cash"
+	if marked {
+		drawerIDs = drawerMethodIDs(timing.drawerMethods, cashIDs, counted)
+		primaryID = drawerIDs[0]
+	}
+	var countedAt *time.Time
+	if !timing.capturedAt.IsZero() {
+		countedAt = &timing.capturedAt
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE shifts s SET
 		  status='closed', closed_at=now(), closing_cash=$3,
-		  counted_by_method = COALESCE($4::jsonb, s.counted_by_method),
+		  sales_by_method = b.by_method,
+		  drawer = CASE WHEN $6::boolean THEN jsonb_strip_nulls(jsonb_build_object(
+		    'startingCash', d.opening, 'cashSales', d.cash_sales, 'cashIn', d.cash_in, 'cashOut', d.cash_out,
+		    'cashRefunds', d.cash_refunds, 'officeRefunds', d.office, 'expected', d.expected,
+		    'cashMethodIds', to_jsonb($7::text[]), 'countedAt', $9::timestamptz)) END,
+		  counted_by_method = CASE WHEN $6::boolean
+		    THEN (COALESCE($4::jsonb, '{}'::jsonb) - $7::text[]) || jsonb_build_object($8::text,
+		         $3::numeric(14,2) - d.opening - d.cash_in + d.cash_out - d.office)
+		    ELSE COALESCE($4::jsonb, s.counted_by_method) END,
 		  total_sales    = COALESCE(a.total_sales,0),
 		  total_orders   = COALESCE(a.total_orders,0),
 		  total_refunds  = COALESCE(a.total_refunds,0),
@@ -377,6 +417,7 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		  -- cancelled order is counted nowhere. A pre-C6 order has one line, so each bucket
 		  -- equals the old per-order sum(net_sale) by payment_method.
 		  SELECT
+		    COALESCE(jsonb_object_agg(method, net), '{}'::jsonb) AS by_method,
 		    sum(net) FILTER (WHERE method = ANY($5::text[])) AS cash_sales,
 		    sum(net) FILTER (WHERE method='card' AND NOT (method = ANY($5::text[])))     AS card_sales,
 		    sum(net) FILTER (WHERE method='transfer' AND NOT (method = ANY($5::text[]))) AS transfer_sales,
@@ -408,9 +449,31 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		     WHERE r.shift_id=$1 AND o.shift_id IS DISTINCT FROM $1
 		     GROUP BY r.payment_method
 		  ) x
-		) r
+		) r,
+		-- The drawer: what it should hold is the opening cash, the cash lines of this shift's sales (after change,
+		-- before refunds), the cash entries, and less the refunds THIS shift paid. Not built from cash_sales: that
+		-- is also lowered by refunds no drawer paid (made in the Backoffice). Those are "office".
+		(
+		  SELECT x.*, x.opening + x.cash_sales + x.cash_in - x.cash_out - x.cash_refunds AS expected
+		    FROM (SELECT
+		      (SELECT starting_cash FROM shifts WHERE id=$1) AS opening,
+		      (SELECT COALESCE(sum(tl.amount),0) FROM orders o `+tenderlines.Lateral+`
+		        WHERE o.shift_id=$1 AND o.status IN ('completed','partially_refunded','refunded')
+		          AND tl.method = ANY($7::text[])) AS cash_sales,
+		      (SELECT COALESCE(sum(amount),0) FROM cash_flows
+		        WHERE shift_id=$1 AND type NOT IN ('out','expense','withdrawal')) AS cash_in,
+		      (SELECT COALESCE(sum(amount),0) FROM cash_flows
+		        WHERE shift_id=$1 AND type IN ('out','expense','withdrawal')) AS cash_out,
+		      (SELECT COALESCE(sum(amount),0) FROM order_refunds
+		        WHERE shift_id=$1 AND payment_method = ANY($7::text[])) AS cash_refunds,
+		      (SELECT COALESCE(sum(r.amount),0) FROM orders o
+		         JOIN order_refunds r ON r.order_id = o.id AND r.outlet_id = o.outlet_id
+		        WHERE o.shift_id=$1 AND o.status IN ('completed','partially_refunded','refunded')
+		          AND r.shift_id IS DISTINCT FROM $1 AND r.payment_method = ANY($7::text[])) AS office
+		    ) x
+		) d
 		WHERE s.id=$1 AND s.outlet_id=$2`,
-		shiftID, outletID, closingCash, countedJSON, cashIDs)
+		shiftID, outletID, closingCash, countedJSON, cashIDs, marked, drawerIDs, primaryID, countedAt)
 	return err
 }
 
@@ -453,6 +516,30 @@ func shiftCashMethodIDs(ctx context.Context, tx pgx.Tx, shiftID string) ([]strin
 		}
 	}
 	return ids, rows.Err()
+}
+
+// drawerMethodIDs lists the methods whose money lies in the drawer: the ones the tablet counted there, then every
+// method that is cash by the present setting, has money on this shift and was not counted on its own. The first one
+// carries the cash entry, so the list is never empty.
+func drawerMethodIDs(sent, shiftCash []string, counted map[string]float64) []string {
+	ids := []string{}
+	add := func(id string) {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	for _, id := range sent {
+		add(id)
+	}
+	for _, id := range shiftCash {
+		if _, separate := counted[id]; !separate {
+			add(id)
+		}
+	}
+	if len(ids) == 0 {
+		add("cash")
+	}
+	return ids
 }
 
 type CashFlowInput struct {

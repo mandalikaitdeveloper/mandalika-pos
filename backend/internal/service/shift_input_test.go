@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -96,6 +97,54 @@ func TestDecodeOpenShiftDirectRejectsNegativeCash(t *testing.T) {
 	for _, raw := range []string{`{"startingCash":0}`, `{"startingCash":150000}`} {
 		if _, err := DecodeOpenShiftDirect(strings.NewReader(raw)); err != nil {
 			t.Fatalf("%s: %v", raw, err)
+		}
+	}
+}
+
+// A list of texts, also an empty one, says the whole drawer was counted. Anything else is the old way, never a
+// refused closing.
+func TestShiftDecodeDrawerMethods(t *testing.T) {
+	for _, tc := range []struct {
+		suffix string
+		want   []string // nil = old way
+	}{
+		{"", nil},
+		{`,"drawerMethods":["cash"]`, []string{"cash"}},
+		{`,"DrawerMethods":["cash","tunai"]`, []string{"cash", "tunai"}},
+		{`,"drawerMethods":[]`, []string{}},
+		{`,"drawerMethods":["", "  ","cash"]`, []string{"cash"}},
+		{`,"drawerMethods":null`, nil},
+		{`,"drawerMethods":true`, nil},
+		{`,"drawerMethods":"cash"`, nil},
+		{`,"drawerMethods":{}`, nil},
+		{`,"drawerMethods":[1]`, nil},
+		{`,"drawerMethods":["cash",null]`, nil},
+		{`,"drawerMethods":["a"],"drawerMethods":["b"]`, []string{"b"}},
+	} {
+		for _, batch := range []bool{false, true} {
+			out, err := DecodeCloseShift(strings.NewReader(`{"closingCash":0,"shiftId":"s"`+tc.suffix+`}`), batch)
+			if err != nil || !reflect.DeepEqual(out.DrawerMethods, tc.want) {
+				t.Errorf("%q batch=%v: %#v err=%v, want %#v", tc.suffix, batch, out.DrawerMethods, err, tc.want)
+			}
+		}
+	}
+}
+
+func TestDrawerMethodIDs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sent, shiftCash []string
+		counted         map[string]float64
+		want            []string
+	}{
+		"as sent":                          {[]string{"cash"}, []string{"cash"}, nil, []string{"cash"}},
+		"a cash method the tablet lacked":  {[]string{"cash"}, []string{"cash", "tunai"}, nil, []string{"cash", "tunai"}},
+		"counted separately stays outside": {[]string{"cash"}, []string{"cash", "voucher"}, map[string]float64{"voucher": 0}, []string{"cash"}},
+		"the first sent id stays first":    {[]string{"tunai", "tunai"}, []string{"cash"}, nil, []string{"tunai", "cash"}},
+		"empty list, cash on the shift":    {[]string{}, []string{"tunai"}, nil, []string{"tunai"}},
+		"empty list, nothing on the shift": {[]string{}, []string{}, nil, []string{"cash"}},
+	} {
+		if got := drawerMethodIDs(tc.sent, tc.shiftCash, tc.counted); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %#v, want %#v", name, got, tc.want)
 		}
 	}
 }

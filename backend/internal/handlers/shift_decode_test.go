@@ -28,7 +28,7 @@ func TestShiftMalformedBodyRegression(t *testing.T) {
 						return "", errors.New("synthetic stop at mutation")
 					})
 				} else {
-					h.closeShift(w, r, caller, func(context.Context, string, string, float64, map[string]float64) error {
+					h.closeShift(w, r, caller, func(context.Context, string, string, service.CloseShiftBody) error {
 						calls++
 						return errors.New("synthetic stop at mutation")
 					})
