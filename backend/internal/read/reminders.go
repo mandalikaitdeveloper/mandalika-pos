@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/mandalika/pos-backend/internal/api"
+	"github.com/mandalika/pos-backend/internal/rules"
 )
 
 // dayKey pairs an MMDD value (month*100+day) with how many days from "today"
@@ -12,10 +13,6 @@ import (
 type dayKey struct {
 	mmdd      int
 	daysUntil int
-}
-
-func isLeap(y int) bool {
-	return y%4 == 0 && (y%100 != 0 || y%400 == 0)
 }
 
 // mmddWindow returns the MMDD keys for the (days+1) calendar days starting at
@@ -35,7 +32,7 @@ func mmddWindow(today time.Time, days int) []dayKey {
 		out = append(out, dayKey{mmdd: int(d.Month())*100 + d.Day(), daysUntil: i})
 		// d.Year() is the WINDOW year (does February have 29 days this year),
 		// not the customer's birth year.
-		if d.Month() == time.March && d.Day() == 1 && !isLeap(d.Year()) {
+		if d.Month() == time.March && d.Day() == 1 && !rules.IsLeapYear(d.Year()) {
 			out = append(out, dayKey{mmdd: 229, daysUntil: i})
 		}
 	}
