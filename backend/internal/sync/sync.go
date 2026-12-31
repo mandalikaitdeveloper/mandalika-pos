@@ -475,7 +475,7 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 		}
 		id, err := e.keyed(ctx, c, it, func(tx pgx.Tx) (string, error) {
 			// Capture time decides whether a close held by a parked void outlived its business day (void policy 1b).
-			return p.ShiftID, e.Orders.CloseShiftCapturedTx(ctx, tx, c.OutletID, p.ShiftID, p.ClosingCash, p.CountedByMethod, decodeEnvelope(it).CapturedAt, e.now())
+			return p.ShiftID, e.Orders.CloseShiftCapturedTx(ctx, tx, c.OutletID, p.ShiftID, p, decodeEnvelope(it).CapturedAt, e.now())
 		})
 		if err != nil {
 			return fail(err)

@@ -196,8 +196,11 @@ export function payloadSummary(type: string, p: Record<string, unknown>): Array<
       ]
     case 'shift_open':
       return [['Kas awal', idr(p.startingCash)]]
-    case 'shift_close':
-      return [['Kas akhir', idr(p.closingCash)]]
+    case 'shift_close': {
+      // A list of method ids says the tablet counted the whole drawer (the server's own rule).
+      const drawer = Array.isArray(p.drawerMethods) && p.drawerMethods.every((id) => typeof id === 'string')
+      return [[drawer ? 'Uang di laci' : 'Kas akhir', idr(p.closingCash)]]
+    }
     case 'cash_flow':
       return [['Jenis', str(p.type)], ['Jumlah', idr(p.amount)], ['Keterangan', str(p.description)]]
     case 'customer_create':
