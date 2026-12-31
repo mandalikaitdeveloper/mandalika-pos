@@ -31,6 +31,7 @@ import { RoleModal } from './users/RoleModal'
 import { ResetPasswordModal } from './users/ResetPasswordModal'
 import { UNLOCK_PIN_NOTE, unlockReceivePin } from './users/unlockPin'
 import { RolePicker } from './users/RolePicker'
+import { formRights, keepsRights, type UserRights } from './users/rights'
 import { ROLE_LABEL, roleFormProblem, type Role } from './users/roles'
 import { userColumns } from './users/userColumns'
 import { errorText } from './users/formError'
@@ -59,6 +60,7 @@ type EditUserAction =
   | { type: 'SET_COVERAGE'; value: CoverageValue }
   | { type: 'SET_PIN'; value: string }
   | { type: 'SET_CLEAR_PIN'; value: boolean }
+  | { type: 'SAVED'; id: string; sent: Partial<UserRights> & { displayName?: string } }
   | { type: 'CLOSE' }
 
 /** The home outlet an admin being edited already had, restored if the role is toggled away and back. */
@@ -115,6 +117,10 @@ const editUserReducer = (state: EditUserState, action: EditUserAction): EditUser
       return { ...state, pin: action.value, clearPin: false }
     case 'SET_CLEAR_PIN':
       return { ...state, clearPin: action.value }
+    // What was sent is the new base, never the server's answer: that can already hold somebody else's change.
+    // The fields and the typed PIN stay.
+    case 'SAVED':
+      return state.editingUser?.id === action.id ? { ...state, editingUser: { ...state.editingUser, ...action.sent } } : state
     case 'CLOSE':
       return { ...state, editingUser: null, pin: '', clearPin: false }
     default:
@@ -227,10 +233,9 @@ export default function Users() {
     )
     return () => { late = true }
   }, [opening, refetchUsers])
+  const rights = formRights(editRole, editPerms, editCoverage)
   const editDirty = !!editingUser && (
-    editName !== editingUser.displayName || editRole !== editingUser.role || !!pin || clearPin ||
-    JSON.stringify(editCoverage) !== JSON.stringify(coverageFromUser(editingUser)) ||
-    JSON.stringify(editPerms) !== JSON.stringify(editingUser.permissions ?? [])
+    editName !== editingUser.displayName || !!pin || clearPin || !keepsRights(editingUser, rights)
   )
   const addDirty = JSON.stringify(nf) !== JSON.stringify(blankUser)
   const cancelForm = async (dirty: boolean, close: () => void) => {
@@ -269,11 +274,16 @@ export default function Users() {
       confirmLabel: 'Simpan dan lepas akses', cancelLabel: 'Kembali', tone: 'danger',
     })).confirmed) return
     const rename = renamePayload(editingUser.displayName, editName)
+    const send = !!rename.displayName || !keepsRights(editingUser, rights)
     setBusy(true)
     setSaveError(null)
     let accessSaved = false
     try {
-      await api.updateUser(editingUser.id, { ...rename, role: editRole, permissions: editPerms, ...coveragePayload(editRole, editCoverage) })
+      if (send) {
+        const sent = { ...rename, ...rights }
+        await api.updateUser(editingUser.id, sent)
+        dispatch({ type: 'SAVED', id: editingUser.id, sent })
+      }
       accessSaved = true
       if (clearPin) {
         await api.setUserReceivePin(editingUser.id, { clear: true })
@@ -281,20 +291,26 @@ export default function Users() {
         await api.setUserReceivePin(editingUser.id, { pin })
       }
       dispatch({ type: 'CLOSE' })
-      toast({
-        message: rename.displayName ? `Nama diubah menjadi ${rename.displayName}; akses disimpan` : `Akses ${editingUser.displayName} disimpan`,
-        tone: 'ok',
-      })
+      if (send) {
+        toast({
+          message: rename.displayName ? `Nama diubah menjadi ${rename.displayName}; akses disimpan` : `Akses ${editingUser.displayName} disimpan`,
+          tone: 'ok',
+        })
+      } else if (pin || clearPin) {
+        toast({ message: `PIN penerimaan ${editingUser.displayName} ${clearPin ? 'dihapus' : 'diperbarui'}`, tone: 'ok' })
+      } else {
+        toast({ message: 'Tidak ada perubahan', tone: 'info' })
+      }
     } catch (e: unknown) {
       if (accessSaved) {
         setPinOpen(true)
-        setSaveError(`Akses tersimpan. Perubahan PIN belum terkonfirmasi. ${errorText(e, 'Coba lagi.')}`)
+        setSaveError(`${send ? 'Akses tersimpan. ' : ''}Perubahan PIN belum terkonfirmasi. ${errorText(e, 'Coba lagi.')}`)
       } else {
         setSaveError(errorText(e, 'Gagal menyimpan. Coba lagi.'))
       }
     } finally {
       setBusy(false)
-      if (accessSaved) await uq.refetch()
+      if (send && accessSaved) await uq.refetch()
     }
   }
 

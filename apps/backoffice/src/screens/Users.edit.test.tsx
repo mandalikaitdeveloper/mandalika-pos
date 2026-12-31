@@ -153,3 +153,52 @@ describe('opening the user form', () => {
     expect(h.refetch).toHaveBeenCalledTimes(error.status === 404 ? 1 : 0)
   })
 })
+
+describe('after a save', () => {
+  const open = async () => {
+    const s = screen()
+    await s.edit((h.list as User[])[0])
+    return s
+  }
+
+  it('keeps as base what was sent, not the answer, and keeps the typed PIN for the retry', async () => {
+    // The answer can already hold what somebody else changed after the save.
+    h.updateUser = vi.fn(async () => user('u1', ['manage_customers']))
+    h.setPin = vi.fn().mockRejectedValueOnce(new Error('putus')).mockResolvedValue(undefined)
+    const s = await open()
+    s.toggle('view_dashboard')
+    s.typePin('1234')
+    await s.save()
+    expect(s.saveError()).toBe('Akses tersimpan. Perubahan PIN belum terkonfirmasi. putus')
+    expect(s.pin()).toBe('1234')
+    expect(s.perms()).toEqual(['view_reports', 'view_dashboard'])
+
+    await s.save()
+    expect(h.updateUser).toHaveBeenCalledTimes(1)
+    expect(h.setPin).toHaveBeenLastCalledWith('u1', { pin: '1234' })
+    expect(h.toast).toHaveBeenLastCalledWith({ message: 'PIN penerimaan Nama u1 diperbarui', tone: 'ok' })
+    expect(s.open()).toBe(false)
+  })
+
+  it('says only the PIN is unconfirmed when nothing else was sent', async () => {
+    h.setPin = vi.fn(async () => { throw new Error('putus') })
+    const s = await open()
+    s.typePin('1234')
+    await s.save()
+    expect(h.updateUser).not.toHaveBeenCalled()
+    expect(s.saveError()).toBe('Perubahan PIN belum terkonfirmasi. putus')
+    expect(h.refetch).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing when nothing differs, whatever order the boxes were ticked in', async () => {
+    h.list = [user('u1', ['view_reports', 'view_dashboard'])]
+    const s = await open()
+    s.toggle('view_reports')
+    s.toggle('view_reports')
+    await s.save()
+    expect(h.updateUser).not.toHaveBeenCalled()
+    expect(h.setPin).not.toHaveBeenCalled()
+    expect(h.toast).toHaveBeenLastCalledWith({ message: 'Tidak ada perubahan', tone: 'info' })
+    expect(s.open()).toBe(false)
+  })
+})
