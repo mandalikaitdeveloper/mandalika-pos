@@ -25,6 +25,8 @@ export function Transfers() {
         outlets={oq.data ?? []}
         warehouses={wq.data ?? []}
         access={transferAccessOf(user)}
+        locationError={oq.error ?? wq.error}
+        onRetryLocations={() => { void oq.refetch(); void wq.refetch() }}
         onCancel={toList}
         onCreated={(id) => void navigate(transferHash({ kind: 'detail', id }), { replace: true })}
       />

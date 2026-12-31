@@ -10,6 +10,8 @@ import { DataTable, type Column } from '../../ui/DataTable'
 import { EmptyState } from '../../ui/EmptyState'
 import { ExportButton } from '../../ui/ExportButton'
 import { FilterBar } from '../../ui/FilterBar'
+import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { Pagination } from '../../ui/Pagination'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { BUCKET_COLUMNS, bucketsDiff, formatSigned } from './pergerakanBuckets'
@@ -88,10 +90,12 @@ interface MovementSummaryTableProps {
   onRetry: () => void
   onRowClick: (r: MovementLedgerSummaryRow) => void
   footer: ReactNode
+  /** No location is picked yet, so there is nothing to be empty. */
+  noLocation?: boolean
 }
 
 /** The Pergerakan table with its Total row (over all pages and the search, from the server). */
-export function MovementSummaryTable({ rows, totals, loading, error, onRetry, onRowClick, footer }: MovementSummaryTableProps) {
+export function MovementSummaryTable({ rows, totals, loading, error, onRetry, onRowClick, footer, noLocation = false }: MovementSummaryTableProps) {
   return (
     <DataTable
       caption="Pergerakan stok per SKU"
@@ -101,7 +105,7 @@ export function MovementSummaryTable({ rows, totals, loading, error, onRetry, on
       loading={loading}
       error={error}
       onRetry={onRetry}
-      empty={<EmptyState icon={<BarChart2 />} title="Tidak ada pergerakan stok dalam rentang waktu ini" />}
+      empty={<EmptyState icon={<BarChart2 />} title={noLocation ? 'Pilih lokasi untuk melihat pergerakan.' : 'Tidak ada pergerakan stok dalam rentang waktu ini'} />}
       onRowClick={onRowClick}
       totalRow={totals ? totalAsRow(totals) : undefined}
       footer={footer}
@@ -167,6 +171,12 @@ export function MovementSummary() {
 
   return (
     <div className="space-y-4">
+      {loc.error && (
+        <MessageStrip tone="error">
+          Daftar lokasi gagal dimuat. {loc.error}{' '}
+          <Button variant="secondary" size="sm" onClick={loc.retry}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       <FilterBar
         onReset={() => setState({ lokasi: '', dari: '', sampai: '', q: '', hal: 1 })}
         activeCount={activeCount}
@@ -228,7 +238,8 @@ export function MovementSummary() {
       <MovementSummaryTable
         rows={rows}
         totals={q.data?.totals}
-        loading={q.loading && rows.length === 0}
+        loading={(!where && loc.loading) || (q.loading && rows.length === 0)}
+        noLocation={!where}
         error={q.error}
         onRetry={() => void q.refetch()}
         onRowClick={open}

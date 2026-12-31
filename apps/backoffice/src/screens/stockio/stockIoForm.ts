@@ -1,5 +1,6 @@
 import type { Outlet, StockIoDirection, StockIoInput, StockIoReasonCode } from '@mandalika/api'
 import { DEFAULT_TIMEZONE, dayInZone } from '../../lib/businessDay'
+import { encodeSku } from '../inventory/kartuStokUrl'
 
 /** Valid reasons per direction, in the order the dropdown shows them (spec 5.2). */
 export const REASONS_BY_DIRECTION: Readonly<Record<StockIoDirection, readonly StockIoReasonCode[]>> = {
@@ -63,7 +64,8 @@ export interface FormLine {
   productId: string
   variantSize: string
   productName: string
-  stockNow: number
+  /** Null while the outlet's stock has not loaded. */
+  stockNow: number | null
   direction: StockIoDirection
   qty: string
   reasonCode: StockIoReasonCode | ''
@@ -99,10 +101,15 @@ export function duplicateLineError(lines: readonly FormLine[]): string | null {
   return null
 }
 
+/** The stock to show for a line: the loaded figure (0 for a product it does not list), else the line's own. */
+export function stockNowOf(line: FormLine, stock: ReadonlyMap<string, number> | undefined): number | null {
+  return stock ? stock.get(encodeSku(line)) ?? 0 : line.stockNow
+}
+
 export function overStockWarning(l: FormLine): string | null {
   if (l.direction !== 'out') return null
   const qty = parseQty(l.qty)
-  if (qty === null || qty <= l.stockNow) return null
+  if (l.stockNow === null || qty === null || qty <= l.stockNow) return null
   return `Qty keluar melebihi stok kini (${l.stockNow}). Stok akan minus.`
 }
 

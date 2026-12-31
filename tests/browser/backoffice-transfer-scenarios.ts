@@ -158,7 +158,45 @@ export const transferConfirmFlow = async (page: ScenarioPage) => {
 
   await outletManagersPart(page, results)
   await waitingDifferencePart(page, results)
+  await sourceStockFailurePart(page, results)
   return results
+}
+
+// ── A new transfer whose source stock cannot be read says so, never "no stock", and shows no other source's rows ──
+
+async function sourceStockFailurePart(page: ScenarioPage, results: object[]) {
+  let warehouseReads = 0
+  await page.unrouteAll({ behavior: 'wait' })
+  await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname
+    if (path.includes('/auth/')) return route.fulfill({ json: { data: { access: 'SYNTHETIC-NON-TOKEN', refresh: 'SYNTHETIC-NON-TOKEN', user } } })
+    if (path.endsWith('/outlets')) return route.fulfill({ json: { data: [{ id: OUTLET, name: 'MV Outlet', isActive: true, timezone: 'Asia/Jakarta' }] } })
+    if (path.endsWith('/warehouses')) return route.fulfill({ json: { data: [{ id: 'w1', name: 'Gudang Pusat', isActive: true }] } })
+    if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: settings } })
+    if (path.endsWith('/transfers/location-stock')) {
+      // The warehouse fails once and then answers; the outlet always fails.
+      if (url.searchParams.get('kind') === 'warehouse' && ++warehouseReads > 1) {
+        return route.fulfill({ json: { data: [{ productId: 'p1', productName: 'Parfum A', variantSize: '30ml', sku: 'A30', stock: 9 }] } })
+      }
+      return route.fulfill({ status: 500, json: { error: 'internal error (ref t1)' } })
+    }
+    return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
+  })
+  await page.evaluate((h) => { location.hash = h }, '#/inventori/transfer/baru')
+  await page.reload()
+  const source = page.getByLabel('Sumber', { exact: true })
+  await source.selectOption('warehouse:w1')
+  const failed = page.getByRole('alert').filter({ hasText: 'Stok sumber gagal dimuat. Terjadi gangguan di server (ref t1).' })
+  await failed.waitFor()
+  check((await page.getByText('Tidak ada stok di sumber ini.').count()) === 0, 'a failed read is not an empty source')
+  await failed.getByRole('button', { name: 'Coba lagi' }).click()
+  await page.getByText('Parfum A', { exact: true }).waitFor()
+  await source.selectOption(`outlet:${OUTLET}`)
+  await failed.waitFor()
+  check((await page.getByText('Parfum A', { exact: true }).count()) === 0, 'the rows of the warehouse are gone')
+  results.push({ step: 'source-stock-failure-is-not-empty' })
 }
 
 // ── Between two outlets: each side gets its own buttons, and a difference waits for a second person ──

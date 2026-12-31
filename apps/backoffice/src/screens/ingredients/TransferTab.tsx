@@ -179,7 +179,7 @@ export default function TransferTab() {
           />
         </div>
         <div className="flex items-end gap-2 ml-auto">
-          <span className="text-xs text-gray-500 pb-2.5">{total} transfer</span>
+          {q.data && <span className="text-xs text-gray-500 pb-2.5">{total} transfer</span>}
           <ImportExportMenu
             onExport={(fmt) => void exportIngredientTransfers(fmt)}
             exportDisabled={total === 0}
@@ -193,9 +193,16 @@ export default function TransferTab() {
         </div>
       </div>
 
+      {q.error && (
+        <MessageStrip tone="error">
+          Daftar transfer bahan gagal dimuat. {q.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+
       {/* List */}
-      <Card className="overflow-clip">
-        {q.loading ? (
+      {(rows.length > 0 || !q.error) && <Card className="overflow-clip">
+        {q.loading && !q.data ? (
           <TableSkeleton />
         ) : rows.length === 0 ? (
           <EmptyState icon={<PackageCheck />} title="Belum ada transfer bahan" />
@@ -242,16 +249,18 @@ export default function TransferTab() {
             </table>
           </div>
         )}
-      </Card>
+      </Card>}
 
-      <Pagination
-        page={page}
-        totalPages={totalPages}
-        total={total}
-        onChange={(hal) => setFilters({ hal })}
-        pageSize={pageSize}
-        onPageSizeChange={(per) => setFilters({ per, hal: 1 })}
-      />
+      {q.data && (
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          onChange={(hal) => setFilters({ hal })}
+          pageSize={pageSize}
+          onPageSizeChange={(per) => setFilters({ per, hal: 1 })}
+        />
+      )}
 
       {/* Detail panel */}
       {selected && (
@@ -379,6 +388,13 @@ export function TransferDetail({ transfer: t, onDismiss, onRefresh }: TransferDe
           </button>
         </div>
       </div>
+
+      {detailQ.error && (
+        <MessageStrip tone="error">
+          Data terbaru gagal dimuat. {detailQ.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void detailQ.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
 
       {nextActor && <MessageStrip tone="info">{nextActor}</MessageStrip>}
 

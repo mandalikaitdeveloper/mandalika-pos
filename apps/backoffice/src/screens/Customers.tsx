@@ -30,6 +30,7 @@ import { Card } from '../ui/Card'
 import { Badge } from '../ui/Badge'
 import { IconButton } from '../ui/IconButton'
 import { EmptyState } from '../ui/EmptyState'
+import { MessageStrip } from '../ui/MessageStrip'
 import { PageHeader } from '../ui/PageHeader'
 import { Tabs } from '../ui/Tabs'
 import { countLabel, formatCount } from '../lib/countLabel'
@@ -50,7 +51,7 @@ import { SegmentManager } from './customers/SegmentManager'
 import { CustomerEditorHost } from './customers/CustomerEditorHost'
 import { CustomersTable } from './customers/CustomersTable'
 import { customerExportRows, describeCustomerFilters, exportPageSort, sortBySpend } from './customers/customerExport'
-import { ProductVariantPicker } from './customers/ProductVariantPicker'
+import { ConditionProducts } from './customers/ConditionProducts'
 import {
   CUSTOMER_LIST_SCHEMA,
   routedViewIsList,
@@ -218,15 +219,13 @@ export default function Customers() {
   const remTotal = remQ.data?.meta?.total ?? 0
   const remTotalPages = Math.max(1, Math.ceil(remTotal / remLimit))
 
-  // What failed to load for the view on show (the list's own error is inside its table).
+  // What failed to load for the view on show (the list's own error is inside its table, the loyalty parts show theirs).
   const loadErr =
-    view === 'loyalitas'
-      ? lq.error ?? condQ.error
-      : view === 'pengingat'
-        ? remQ.error
-        : view === 'daftar'
-          ? tagsQ.error ?? segmentsQ.error
-          : null
+    view === 'pengingat'
+      ? remQ.error
+      : view === 'daftar'
+        ? tagsQ.error ?? segmentsQ.error
+        : null
   // The edit panel, the delete question and the errors of actions that have no dialog of their own.
   const [editor, setEditor] = useState<{ customer: Customer | null; refresh?: () => Promise<void> } | null>(null)
   const [delTarget, setDelTarget] = useState<Customer | null>(null)
@@ -441,7 +440,15 @@ export default function Customers() {
             className="self-start"
           />
 
-          {subTab === 'general' && (
+          {subTab === 'general' && lq.error && (
+            <MessageStrip tone="error" className="max-w-2xl">
+              Pengaturan loyalitas gagal dimuat. {lq.error}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void lq.refetch()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
+          {/* No form without the stored settings: it would show the defaults as if they were saved. */}
+          {subTab === 'general' && !lq.data && !lq.error && <Card className="p-4 sm:p-6 max-w-2xl"><TableSkeleton /></Card>}
+          {subTab === 'general' && lq.data && (
             <Card className="space-y-5 p-4 sm:p-6 max-w-2xl">
               <h2 className="text-base font-semibold">Pengaturan loyalitas</h2>
               <div className="flex items-center justify-between py-3 border-b border-paper-2">
@@ -472,7 +479,7 @@ export default function Customers() {
                 </>
               )}
               <p className="text-xs text-ink-500">{loyalty.enabled ? 'Sistem poin saat ini aktif.' : 'Sistem poin saat ini nonaktif.'}</p>
-              <Button loading={savingLoyalty} disabled={!lq.data || loyaltyInvalid} onClick={saveLoyalty}>
+              <Button loading={savingLoyalty} disabled={loyaltyInvalid} onClick={saveLoyalty}>
                 {savingLoyalty ? 'Menyimpan...' : 'Simpan Pengaturan'}
               </Button>
             </Card>
@@ -480,7 +487,15 @@ export default function Customers() {
 
           {subTab === 'conditions' && (
             <div className="space-y-3">
-              {conditions.length === 0 ? (
+              {condQ.error && (
+                <MessageStrip tone="error">
+                  Daftar kondisi gagal dimuat. {condQ.error}{' '}
+                  <Button variant="secondary" size="sm" onClick={() => void condQ.refetch()}>Coba lagi</Button>
+                </MessageStrip>
+              )}
+              {conditions.length === 0 && !condQ.data ? (
+                condQ.error ? null : <Card className="p-4"><TableSkeleton /></Card>
+              ) : conditions.length === 0 && condQ.error ? null : conditions.length === 0 ? (
                 <Card>
                   <EmptyState icon={<Gift />} title="Belum ada kondisi loyalitas" />
                 </Card>
@@ -657,8 +672,11 @@ export default function Customers() {
           )}
           {condForm.trigger === 'product_purchase' && (
             <Field label="Produk Pemicu (produk utuh atau varian tertentu)">
-              <ProductVariantPicker
+              <ConditionProducts
+                loaded={pq.data !== undefined}
                 products={products}
+                error={pq.error}
+                onRetry={() => void pq.refetch()}
                 value={condForm.applicableProductIds || []}
                 onChange={(next) => setCondForm((f) => ({ ...f, applicableProductIds: next }))}
               />
@@ -675,8 +693,11 @@ export default function Customers() {
           )}
           {condForm.rewardType === 'product_reward' && (
             <Field label="Produk Hadiah (pilihan item gratis untuk kasir)">
-              <ProductVariantPicker
+              <ConditionProducts
+                loaded={pq.data !== undefined}
                 products={products}
+                error={pq.error}
+                onRetry={() => void pq.refetch()}
                 value={condForm.rewardProductIds || []}
                 onChange={(next) => setCondForm((f) => ({ ...f, rewardProductIds: next }))}
               />

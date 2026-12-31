@@ -18,6 +18,7 @@ import { Badge } from '../ui/Badge'
 import { IconButton } from '../ui/IconButton'
 import { EmptyState } from '../ui/EmptyState'
 import { MessageStrip } from '../ui/MessageStrip'
+import { TableSkeleton } from '../components/Skeleton'
 import { Avatar } from '../ui/Avatar'
 import { PageHeader } from '../ui/PageHeader'
 import { Tabs } from '../ui/Tabs'
@@ -462,6 +463,12 @@ export default function Users() {
             {(term || profileFilter) && <Button className="justify-self-start" variant="ghost" onClick={resetFilters}>Atur ulang filter</Button>}
           </div>
           <span role="status" className="sr-only">{uq.data && `${filteredUsers.length} pengguna`}</span>
+          {oq.error && (
+            <MessageStrip tone="error">
+              Daftar outlet gagal dimuat. {oq.error}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           <DataTable
             caption="Daftar pengguna"
             title="Daftar pengguna"
@@ -469,7 +476,7 @@ export default function Users() {
             titleActions={
               <ExportButton rowCount={uq.data ? filteredUsers.length : null}
                 filterSummary={[profileFilter ? activeProfile : 'Semua profil', search.trim()].filter(Boolean)}
-                disabled={!!uq.error || !uq.data} onExport={exportUsers} />
+                disabled={!!uq.error || !uq.data || !oq.data} onExport={exportUsers} />
             }
             columns={columns}
             rows={filteredUsers}
@@ -487,8 +494,13 @@ export default function Users() {
 
       {tab === 'roles' && (
         <div className="space-y-3">
-          {rq.error && <p role="alert" className="text-sm text-danger">Gagal memuat role kustom. {rq.error}</p>}
-          {roles.length === 0 ? (
+          {rq.error && (
+            <MessageStrip tone="error">
+              Daftar role gagal dimuat. {rq.error}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void rq.refetch()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
+          {roles.length === 0 && !rq.data ? (rq.error ? null : <TableSkeleton />) : roles.length === 0 && rq.error ? null : roles.length === 0 ? (
             <Card>
               <EmptyState icon={<Shield />} title="Belum ada role kustom" />
             </Card>
@@ -542,7 +554,7 @@ export default function Users() {
           {!editUser.profile && <Field label="Role">
             <RolePicker value={editRole} onChange={(r) => dispatch({ type: 'SET_ROLE', value: r })} />
           </Field>}
-          <OutletCoverageField displayName={editName} specificOnly={!!editUser.profile} role={editRole} value={editCoverage} onChange={(value) => dispatch({ type: 'SET_COVERAGE', value })} outlets={outlets} />
+          <OutletCoverageField displayName={editName} specificOnly={!!editUser.profile} role={editRole} value={editCoverage} onChange={(value) => dispatch({ type: 'SET_COVERAGE', value })} outlets={oq.data} error={oq.error} onRetry={() => void oq.refetch()} />
           {!editUser.profile && editRole !== 'admin' && roles.length > 0 && (
             <Field label="Terapkan Template">
               <div className="flex gap-2 flex-wrap">
@@ -610,7 +622,9 @@ export default function Users() {
         nf={nf}
         setNf={setNf}
         busy={busy}
-        outlets={outlets}
+        outlets={oq.data}
+        outletsError={oq.error}
+        onRetryOutlets={() => void oq.refetch()}
         error={addError}
         onSave={addUser}
       />
