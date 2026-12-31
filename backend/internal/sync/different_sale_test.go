@@ -48,8 +48,11 @@ func differentPaths() map[string]struct {
 	item   BatchItem
 	replay bool
 } {
-	other := cashier()
-	other.UserID = "u2" // the refused item is looked up before it is refused
+	// Past the offline limit the sender is proven, and the item is looked up before it is refused.
+	late := saleItem(differentPayload, func(e *Envelope) {
+		ms := (OfflineCap + time.Hour).Milliseconds()
+		e.OfflineMs = &ms
+	})
 	return map[string]struct {
 		caller Caller
 		item   BatchItem
@@ -57,7 +60,7 @@ func differentPaths() map[string]struct {
 	}{
 		"sale":         {cashier(), saleItem(differentPayload, nil), false},
 		"replacement":  {cashier(), saleItem(strings.Replace(differentPayload, `{`, `{"replacesOrderId":"0b8f4e2a-1111-4c2b-9a9e-000000000002",`, 1), nil), false},
-		"refused item": {other, saleItem(differentPayload, nil), true},
+		"refused item": {cashier(), late, true},
 	}
 }
 
@@ -113,6 +116,33 @@ func TestDifferentSaleOwnerAndTime(t *testing.T) {
 	d := (*records)[0]
 	if d.OwnerUserID != "" || d.OutletID != outY || !d.CapturedAt.Equal(time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)) {
 		t.Errorf("legacy item: %+v", d)
+	}
+}
+
+// A sender who is refused writes nothing: the same sale still replays, another one keeps the refusal.
+func TestRefusedSenderWritesNoEntry(t *testing.T) {
+	other := cashier()
+	other.UserID = "u2"
+	cases := map[string]struct {
+		caller Caller
+		item   BatchItem
+	}{
+		"other account":      {other, saleItem(differentPayload, nil)},
+		"outlet not covered": {cashier(), saleItem(differentPayload, func(e *Envelope) { e.OutletID = outY })},
+		"damaged envelope":   {cashier(), saleItem(differentPayload, func(e *Envelope) { e.DeviceID = "" })},
+	}
+	for name, c := range cases {
+		e, records, create := differentEngine(nil)
+		e.Lookup = &fakeLookup{applied: map[string]string{"dev:1": "stored-id"}, appliedFP: map[string]string{"dev:1": "other"}}
+		r := e.processOneWithCommands(context.Background(), c.caller, c.item, nil, create)
+		if r.Status != "error" || r.Code != string(apperr.ActorMismatch) || r.OrderID != "" || len(*records) != 0 {
+			t.Errorf("%s, other contents: %+v, %d entries", name, r, len(*records))
+		}
+		e.Lookup = &fakeLookup{applied: map[string]string{"dev:1": "stored-id"}}
+		r = e.processOneWithCommands(context.Background(), c.caller, c.item, nil, create)
+		if r.Status != "duplicate" || r.OrderID != "stored-id" || len(*records) != 0 {
+			t.Errorf("%s, same contents: %+v", name, r)
+		}
 	}
 }
 
@@ -190,8 +220,7 @@ func TestReportedSaleRecognisesItself(t *testing.T) {
 		{"unreadable", `[`, write.StoredSale{Fingerprint: fp}, false},
 	}
 	for _, c := range cases {
-		same := SameSaleAs(json.RawMessage(c.payload))
-		if got := same != nil && same(c.stored); got != c.want {
+		if got := SameSale([]byte(c.payload), c.stored); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -202,14 +231,14 @@ func TestLargeSaleKeepsItsContents(t *testing.T) {
 	long := strings.Repeat("a", write.MaxReviewPayloadBytes)
 	for name, extra := range map[string]string{"receipt": `"receiptSnapshot":{"x":"` + long + `"},`, "other text": `"notes":"` + long + `",`} {
 		var m map[string]any
-		if err := json.Unmarshal(reviewPayload(json.RawMessage(strings.Replace(differentPayload, `{`, `{`+extra, 1))), &m); err != nil {
+		if err := json.Unmarshal(ReviewPayload(json.RawMessage(strings.Replace(differentPayload, `{`, `{`+extra, 1))), &m); err != nil {
 			t.Fatal(name, err)
 		}
 		if m["items"] == nil || m["orderUuid"] == nil || m["quotedTotal"] == nil || m["receiptSnapshot"] != nil || m["_truncated"] != nil {
 			t.Errorf("%s: %v", name, m)
 		}
 	}
-	small := string(reviewPayload(json.RawMessage(`{"receiptSnapshot":{"n":1},"pin":"1"}`)))
+	small := string(ReviewPayload(json.RawMessage(`{"receiptSnapshot":{"n":1},"pin":"1"}`)))
 	if small != `{"receiptSnapshot":{"n":1}}` {
 		t.Errorf("small payload: %s", small)
 	}

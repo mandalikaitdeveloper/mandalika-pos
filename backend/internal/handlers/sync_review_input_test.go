@@ -139,3 +139,12 @@ func TestDecodeReviewReportsSkipsBadlyTypedItems(t *testing.T) {
 		t.Fatalf("decoded = %+v", out)
 	}
 }
+
+// A report cannot take the key of an entry the server writes itself.
+func TestReportedServerKeyIsSkipped(t *testing.T) {
+	const item = "dev:0b8f4e2a-1111-4c2b-9a9e-000000000001"
+	out, err := normalizeReviewReports([]reviewReportIn{validReport(item), validReport(item + ":0123456789ab")})
+	if err != nil || len(out) != 1 || out[0].Key != item {
+		t.Fatalf("%v %+v", err, out)
+	}
+}

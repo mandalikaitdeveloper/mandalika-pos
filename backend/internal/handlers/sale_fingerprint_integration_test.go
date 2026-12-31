@@ -431,6 +431,12 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 			e.t.Fatalf("over the limit, other contents: %v, %d entries", res, e.entries(lateKey))
 		}
 		e.unchanged(before, "other contents")
+		// Another account is not a proven sender: the refusal stands and nothing is written.
+		res := send(second.tok, lateKey, other(other(late)), time.Hour)
+		if res["code"] != "actor_mismatch" || e.entries(lateKey) != 1 {
+			e.t.Fatalf("another account, other contents: %v, %d entries", res, e.entries(lateKey))
+		}
+		e.unchanged(before, "another account, other contents")
 	})
 
 	sub("changing fields and an item without an envelope", func() {
@@ -478,6 +484,48 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		e.report(o, key3, r)
 		if e.open(key3) != 0 {
 			e.t.Fatal("a report of an old sale stayed open")
+		}
+	})
+
+	sub("an entry closes by what it stores, not by a later report", func() {
+		p, key := e.sold(pid), e.newKey("later")
+		e.created(o, p, key)
+		e.report(o, key, other(p))
+		again := func(typ string, payload map[string]any) {
+			item := map[string]any{"idempotencyKey": key, "type": typ, "reviewCode": "rejected", "clientCreatedAt": "2026-10-12T03:00:00Z", "payload": payload}
+			if code, raw := e.call("POST", "/sync/review-items", o.tok, map[string]any{"items": []any{item}}); code != 200 {
+				e.t.Fatalf("report: %d %s", code, raw)
+			}
+		}
+		again("refund", map[string]any{})
+		again("order", p)
+		if e.open(key) != 1 {
+			e.t.Fatal("a later report closed the entry")
+		}
+		// An honest sale above the size limit still recognises itself.
+		big, key2 := e.sold(pid), e.newKey("big")
+		big["receiptSnapshot"] = map[string]any{"text": strings.Repeat("a", write.MaxReviewPayloadBytes)}
+		e.created(o, big, key2)
+		e.report(o, key2, big)
+		if n := e.num(`SELECT count(*) FROM sync_review_items WHERE idempotency_key=$1 AND payload ? 'items' AND resolved_at IS NOT NULL`, key2); n != 1 {
+			e.t.Fatalf("large sale: %d closed entries with contents", n)
+		}
+		// A report under the key the server will use is skipped, and the server's entry is stored.
+		q, key3 := e.sold(pid), e.device+":"+e.nextID("1400")
+		id := e.created(o, q, key3)
+		e.queue(o, key3, other(q), id, "first")
+		var entry string
+		if err := e.pool.QueryRow(e.ctx, `SELECT idempotency_key FROM sync_review_items WHERE idempotency_key LIKE $1||':%'`, key3).Scan(&entry); err != nil {
+			e.t.Fatal(err)
+		}
+		e.exec(`DELETE FROM sync_review_items WHERE idempotency_key=$1`, entry)
+		e.report(o, entry, q)
+		if e.entries(key3) != 0 {
+			e.t.Fatal("a report took the server's key")
+		}
+		e.queue(o, key3, other(q), id, "after the report")
+		if e.entries(key3) != 1 || e.open(key3) != 1 {
+			e.t.Fatalf("server entry: %d, %d open", e.entries(key3), e.open(key3))
 		}
 	})
 

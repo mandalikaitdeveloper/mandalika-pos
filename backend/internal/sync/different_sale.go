@@ -60,7 +60,7 @@ func (e *Engine) keepDifferentSale(ctx context.Context, c Caller, it BatchItem, 
 	d := write.DifferentSale{
 		// Its own key: the label and the automatic closing look for the item's key.
 		Key: it.IdempotencyKey + ":" + conflict.Variant(), OutletID: captureOutlet(c, it), OrderID: conflict.OrderID,
-		UserID: c.UserID, OwnerUserID: env.UserID, Payload: reviewPayload(it.Payload), CapturedAt: at,
+		UserID: c.UserID, OwnerUserID: env.UserID, Payload: ReviewPayload(it.Payload), CapturedAt: at,
 	}
 	if err := record(ctx, d); err != nil {
 		// Never the raw error: a data or constraint error would park the sale.
@@ -106,9 +106,9 @@ var comparedSaleFields = []string{
 	"promotionId", "promotionIds", "discountCode", "discountCodes", "pointsRedeemed", "quotedTotal",
 }
 
-// reviewPayload is the sale as stored on its review entry. A large one first loses the printed
+// ReviewPayload is a sale as stored on a review entry. A large one first loses the printed
 // receipt, then everything but what was compared, so that head office still reads the contents.
-func reviewPayload(raw json.RawMessage) []byte {
+func ReviewPayload(raw json.RawMessage) []byte {
 	if len(raw) > write.MaxReviewPayloadBytes {
 		var m map[string]json.RawMessage
 		if json.Unmarshal(raw, &m) == nil {
@@ -131,22 +131,21 @@ func reviewPayload(raw json.RawMessage) []byte {
 	return write.SanitizeReviewPayload(raw)
 }
 
-// SameSaleAs is how a reported sale recognises itself in the stored one; nil when the report holds no
-// readable sale. A stored sale without a fingerprint is the same with the same order uuid and total.
-func SameSaleAs(payload json.RawMessage) func(write.StoredSale) bool {
+// SameSale is write.SameSale: whether the stored sale is the one the payload holds. A payload without
+// a readable sale is not. A stored sale without a fingerprint is the same with the same order uuid and
+// total.
+func SameSale(payload []byte, s write.StoredSale) bool {
 	var p orderPayload
 	if json.Unmarshal(payload, &p) != nil || len(p.Items) == 0 {
-		return nil
+		return false
 	}
 	sent, err := saleFingerprintOf(p)
 	if err != nil {
-		return nil
+		return false
 	}
-	return func(s write.StoredSale) bool {
-		if service.SaleComparable(s.Fingerprint) {
-			return service.SaleRepeats(s.Fingerprint, sent)
-		}
-		return p.OrderUUID != "" && strings.EqualFold(p.OrderUUID, s.OrderUUID) && p.QuotedTotal != nil &&
-			strconv.FormatFloat(math.Round(*p.QuotedTotal*100), 'f', 0, 64) == s.TotalCents
+	if service.SaleComparable(s.Fingerprint) {
+		return service.SaleRepeats(s.Fingerprint, sent)
 	}
+	return p.OrderUUID != "" && strings.EqualFold(p.OrderUUID, s.OrderUUID) && p.QuotedTotal != nil &&
+		strconv.FormatFloat(math.Round(*p.QuotedTotal*100), 'f', 0, 64) == s.TotalCents
 }

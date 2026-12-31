@@ -26,10 +26,10 @@ type SyncReviewReport struct {
 	CapturedOutletID string // "" = unknown
 	Payload          []byte // JSON object
 	ClientCreatedAt  time.Time
-	// SameSale says whether a stored sale is the one this report holds. It is read for op type
-	// "order" only; nil = the report holds no readable sale, and its entry stays open.
-	SameSale func(StoredSale) bool
 }
+
+// SameSale says whether the sale stored under a key is the one an entry's payload holds.
+type SameSale func(payload []byte, stored StoredSale) bool
 
 // MaxReviewPayloadBytes caps the stored payload of a review entry.
 const MaxReviewPayloadBytes = 64 << 10
@@ -103,46 +103,35 @@ func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userI
 	return closeAppliedSyncReviews(ctx, r.Pool, keys, userID, "")
 }
 
-// closableReports is the reported keys whose entries may close by themselves. A sale's entry closes
-// only when the sale stored under its key is the one the report holds.
-func closableReports(ctx context.Context, tx pgx.Tx, items []SyncReviewReport) ([]string, error) {
-	var keys, sales []string
-	for _, it := range items {
-		if it.OpType == "order" {
-			sales = append(sales, it.Key)
-		} else {
-			keys = append(keys, it.Key)
-		}
-	}
-	if len(sales) == 0 {
-		return keys, nil
-	}
+// closableReports is the keys among a check-in's entries that may close by themselves. It reads the
+// entries as stored, never the report: a later report changes neither their kind nor their payload.
+// A sale's entry closes only when the sale stored under its key is the one the entry holds.
+func closableReports(ctx context.Context, tx pgx.Tx, outletID string, reported []string, same SameSale) ([]string, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT p.idempotency_key, COALESCE(p.sale_fingerprint,''), o.order_uuid::text, round(o.total*100)::bigint::text
-		  FROM processed_keys p JOIN orders o ON o.id = p.order_id WHERE p.idempotency_key = ANY($1)`, sales)
+		SELECT s.idempotency_key, s.op_type, s.payload::text, o.id IS NOT NULL, COALESCE(p.sale_fingerprint,''),
+		  COALESCE(o.order_uuid::text,''), COALESCE(round(o.total*100)::bigint::text,'')
+		  FROM sync_review_items s
+		  LEFT JOIN processed_keys p ON s.op_type = 'order' AND p.idempotency_key = s.idempotency_key
+		  LEFT JOIN orders o ON o.id = p.order_id
+		 WHERE s.idempotency_key = ANY($1) AND s.outlet_id::text = $2 AND s.resolved_at IS NULL`, reported, outletID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	stored := map[string]StoredSale{}
+	var keys []string
 	for rows.Next() {
-		var key string
-		var s StoredSale
-		if err := rows.Scan(&key, &s.Fingerprint, &s.OrderUUID, &s.TotalCents); err != nil {
+		var key, opType, payload string
+		var stored bool
+		var sale StoredSale
+		if err := rows.Scan(&key, &opType, &payload, &stored, &sale.Fingerprint, &sale.OrderUUID, &sale.TotalCents); err != nil {
 			return nil, err
 		}
-		stored[key] = s
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	// A sale that is stored only after this read is not in the list: the next check-in looks again.
-	for _, it := range items {
-		if s, ok := stored[it.Key]; ok && it.OpType == "order" && it.SameSale != nil && it.SameSale(s) {
-			keys = append(keys, it.Key)
+		// A sale stored only after this read is not closed: the next check-in looks again.
+		if opType != "order" || (stored && same != nil && same([]byte(payload), sale)) {
+			keys = append(keys, key)
 		}
 	}
-	return keys, nil
+	return keys, rows.Err()
 }
 
 // UpsertSyncReviewReports stores a check-in for outletID and returns the keys of
@@ -151,7 +140,7 @@ func closableReports(ctx context.Context, tx pgx.Tx, items []SyncReviewReport) (
 // and never returned. Re-reporting never reopens, and never takes back a
 // key_conflict: a resend clears the code on the tablet, while the two versions of
 // the item still differ.
-func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID string, items []SyncReviewReport) ([]SyncReviewResolution, error) {
+func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID string, items []SyncReviewReport, same SameSale) ([]SyncReviewResolution, error) {
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -180,7 +169,7 @@ func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID
 		keys = append(keys, it.Key)
 	}
 	// A report can arrive after the item itself was stored.
-	closable, err := closableReports(ctx, tx, items)
+	closable, err := closableReports(ctx, tx, outletID, keys, same)
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,6 +21,11 @@ const (
 	maxReviewTextRunes  = 1000
 	maxResolveNoteRunes = 500
 )
+
+// serverReviewKey is the form of the key of an entry the server writes itself (a sale sent under the
+// key of another: "<device>:<uuid>:<12 hex>"). No tablet key ends like this, and a report under one is
+// skipped, so it cannot stand in the place of the server's entry.
+var serverReviewKey = regexp.MustCompile(`:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}:[0-9a-f]{12}$`)
 
 var reviewOpTypes = map[string]bool{
 	"order": true, "refund": true, "void": true, "shift_open": true, "shift_close": true,
@@ -70,7 +76,7 @@ func normalizeReviewReports(in []reviewReportIn) ([]write.SyncReviewReport, erro
 	seen := make(map[string]bool, len(in))
 	for _, it := range in {
 		key := strings.TrimSpace(it.IdempotencyKey)
-		if key == "" || len(key) > maxReviewKeyLen || seen[key] || !reviewOpTypes[it.Type] {
+		if key == "" || len(key) > maxReviewKeyLen || seen[key] || !reviewOpTypes[it.Type] || serverReviewKey.MatchString(key) {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, it.ClientCreatedAt)
@@ -86,12 +92,20 @@ func normalizeReviewReports(in []reviewReportIn) ([]write.SyncReviewReport, erro
 			LastError:        clipText(it.LastError, maxReviewTextRunes),
 			OwnerUserID:      uuidOrEmpty(it.OwnerUserID),
 			CapturedOutletID: uuidOrEmpty(it.CapturedOutletID),
-			Payload:          write.SanitizeReviewPayload(it.Payload),
-			SameSale:         syncpkg.SameSaleAs(it.Payload),
+			Payload:          reportedPayload(it.Type, it.Payload),
 			ClientCreatedAt:  at,
 		})
 	}
 	return out, nil
+}
+
+// reportedPayload cuts a large sale the way the server's own entries are cut, so that what is compared
+// when an entry closes stays on it.
+func reportedPayload(opType string, raw json.RawMessage) []byte {
+	if opType == "order" {
+		return syncpkg.ReviewPayload(raw)
+	}
+	return write.SanitizeReviewPayload(raw)
 }
 
 // clipText removes NUL (PostgreSQL rejects it in text) and caps the rune count.

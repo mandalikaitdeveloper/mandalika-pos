@@ -13,6 +13,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/httpx"
 	"github.com/mandalika/pos-backend/internal/read"
+	syncpkg "github.com/mandalika/pos-backend/internal/sync"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -55,7 +56,7 @@ func (h *Handlers) ReportSyncReviewItems(w http.ResponseWriter, r *http.Request)
 	resolved := []write.SyncReviewResolution{}
 	if len(items) > 0 {
 		var err error
-		resolved, err = h.Write.UpsertSyncReviewReports(r.Context(), c.outletID, c.userID, items)
+		resolved, err = h.Write.UpsertSyncReviewReports(r.Context(), c.outletID, c.userID, items, syncpkg.SameSale)
 		if err != nil {
 			slog.Error("sync review report failed", "outletId", c.outletID, "err", err)
 			httpx.Err(w, http.StatusInternalServerError, "gagal menyimpan item tinjauan")

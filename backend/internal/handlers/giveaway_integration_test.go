@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/config"
@@ -135,9 +136,9 @@ func TestGiveawayPostgres(t *testing.T) {
 		for _, it := range items {
 			total += it.Subtotal
 		}
-		n := keys.Add(1)
+		// The order uuid follows the key: a replay is the same sale.
 		id, dup, _, err := svc.CreateOrder(ctx, service.CreateOrderInput{
-			IdempotencyKey: key, OrderUUID: fmt.Sprintf("00000000-0000-4000-8f72-%012d", n),
+			IdempotencyKey: key, OrderUUID: uuid.NewSHA1(uuid.Nil, []byte(key)).String(),
 			OutletID: outlet, CashierID: user, CashierName: "c", Items: items, PaymentMethod: "cash", AmountPaid: total,
 		})
 		return id, dup, err
