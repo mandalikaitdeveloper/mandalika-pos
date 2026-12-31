@@ -61,6 +61,12 @@ async function mockApi(page: ScenarioPage, state: State) {
       if (state.adjusts.length === 2) return json({ error: 'rate limit exceeded' }, 429)
       return json({ data: { balanceAfter: 60 } })
     }
+    // The points history of customer 7: a payment of a points debt and a redemption that only made debt.
+    if (path === `/customers/${customerId(7)}/points`) {
+      const row = (n: number, type: string, points: number, debtDelta: number) =>
+        ({ id: customerId(900 + n), type, points, debtDelta, balanceAfter: 10, createdAt: '2026-01-03T05:00:00Z' })
+      return json({ data: [row(1, 'refund', -50, -50), row(2, 'redeem', 0, 200)], meta: { total: 2, page: 1, limit: 25 } })
+    }
     const detail = path.match(/^\/customers\/(0{8}-0000-4000-8f6b-\d{12})$/)
     if (detail) {
       const customer = state.customers.find((c) => c.id === detail[1])
@@ -305,6 +311,9 @@ export const customersListFlow = async (page: ScenarioPage) => {
   await page.getByRole('group', { name: 'Ringkasan pelanggan' }).getByText('Utang poin 1.200').waitFor()
   await pointsTab.click()
   check((await page.getByText('Utang poin 1.200').count()) === 2, 'the debt stands beside the points in the tile and on the tab')
+  await page.getByText('Pelunasan utang', { exact: true }).waitFor()
+  check((await page.getByText('Utang poin +200').count()) === 1, 'a row that made debt shows it')
+  check((await page.getByText('+0', { exact: true }).count()) === 0, 'a redemption of no points is a plain 0')
   results.push({ step: 'point-value-and-debt' })
   return results
 }
