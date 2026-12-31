@@ -48,7 +48,7 @@ export interface VoidDraft {
 const adjustment = (type: string | null | undefined, value: number | null | undefined): HeldAdjustment =>
   (value ?? 0) > 0 ? { value: value as number, type: type === 'percentage' ? 'percentage' : 'fixed' } : { value: 0, type: 'fixed' }
 
-const unique = (xs: string[]): string[] => [...new Set(xs.filter((x) => x !== ''))]
+export const unique = (xs: string[]): string[] => [...new Set(xs.filter((x) => x !== ''))]
 
 /** "bxgy:<promoId>:1" / "bundle:<promoId>:1" / "spin:<promoId>:1" (backend allocate.go groupKey) -> promoId, else null. */
 const promoOfGroup = (group: string | null | undefined): string | null => {
@@ -200,7 +200,7 @@ export function heldOrderFromVoidedOrder(
     codes: unique(codes),
     rewardPicks,
     ...(Object.keys(bundleGifts).length > 0 ? { bundleGifts } : {}),
-    loyaltyDropped: (!order.customerId && (order.pointsRedeemed ?? 0) > 0) || loyalty.length > 0,
+    loyaltyDropped: (!order.customerId && ((order.pointsRedeemed ?? 0) > 0 || (order.pointsRedemptionAmount ?? 0) > 0)) || loyalty.length > 0,
     ...(restoreNotes.length > 0 ? { restoreNotes } : {}),
     ...(reusePoints > 0 ? { reusePoints } : {}),
   }

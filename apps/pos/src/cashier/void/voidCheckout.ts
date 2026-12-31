@@ -8,7 +8,7 @@ import type { CashierAction } from '../state/cashierReducer'
 import { SPLIT_METHOD_ID, type SalePlan, type TenderLine } from '../tenderSplit'
 import {
   giftNames, heldOrderFromVoidedOrder, isCodeDiscount, isLocked, isManualDiscount, lockedReplacementTenders, lockedTendersProblem,
-  replacementCorrection, withReturnedCodeUses, type VoidDraft,
+  replacementCorrection, unique, withReturnedCodeUses, type VoidDraft,
 } from './voidReplacement'
 import { buildVoidPayload, voidAvailability, VOID_REASONS, type VoidAvailabilityInput } from './voidRules'
 
@@ -72,8 +72,8 @@ const isNamed = (notes: readonly string[], who: string): boolean => {
 }
 
 /** What the restored sale lacks: gifts by bottle, and promotions and codes no other note names. A bundle's gift bottle
- *  is in the cart as a paid line: its note says the bundle price is missing, or, with the bundle applied to as many
- *  bottles as then, that the price differs. */
+ *  is in the cart as a paid line: its note says the bundle price is missing, or, with the bundle applied, that the price
+ *  differs. */
 function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env: HeldRestoreEnv): string[] {
   const key = (promoId: string, productId: string, size: string) => JSON.stringify([promoId, productId, size])
   const given = new Map<string, number>()
@@ -94,17 +94,14 @@ function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env:
     ...plan.result.appliedPromotions.map((p) => p.id),
     ...plan.result.appliedPromoCodes.flatMap((c) => (c.promotion ? [c.promotion.id] : [])),
   ])
-  // The bundle now makes another bottle cheaper: telling the cashier to apply it would switch it off.
-  const repriced = Object.entries(held.bundleGifts ?? {}).filter(([id, gifts]) => applied.has(id) &&
-    plan.result.cart.reduce((n, c) => n + (c.isReward && c.rewardPromotionId === id ? c.quantity : 0), 0) >=
-      gifts.reduce((n, g) => n + g.quantity, 0))
   const wanted = short(Object.entries(held.bundleGifts ?? {}).flatMap(([id, gifts]) => gifts.map((g) => ({ ...g, id }))))
-  const otherBottle = repriced.filter(([id]) => wanted.some((g) => g.id === id)).map(([id]) => {
+  // An applied bundle now makes other or fewer bottles cheaper: telling the cashier to apply it would switch it off.
+  const otherBottle = unique(wanted.map((g) => g.id).filter((id) => applied.has(id))).map((id) => {
     const code = plan.result.appliedPromoCodes.find((c) => c.promotion?.id === id)
     return code ? `Kode Promo ${code.code}` : `Promo ${env.promotions.find((p) => p.id === id)?.name}`
   }).filter((who) => !isNamed(plan.notes, who))
   // A size no longer sold did not come back at all: the restore's own note names it.
-  const unpriced = wanted.filter((g) => !repriced.some(([id]) => id === g.id) &&
+  const unpriced = wanted.filter((g) => !applied.has(g.id) &&
     env.products.find((p) => p.id === g.productId)?.variants.some((v) => v.size === g.variantSize))
 
   // A code can be taken off again, by one that does not combine with it. A code whose promotion is applied is not lost.

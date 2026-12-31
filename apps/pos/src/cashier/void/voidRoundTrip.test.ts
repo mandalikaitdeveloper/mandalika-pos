@@ -423,6 +423,25 @@ describe('codes and promotions that are lost on the way are named', () => {
       expect(got.notes.join()).not.toContain('Harga bundling')
     })
   }
+  for (const source of SOURCES) {
+    it(`a bundle that now makes fewer bottles cheaper stays applied and says the price differs (${source})`, () => {
+      const trioBundle = bundle({}, { slots: ['a', 'b', 'c'].map((id) => ({ productKeys: [id], quantity: 1 })), bundlePrice: 240000 })
+      const priced = (c: number) => [product('a', { S: 50000 }), product('b', { S: 60000 }), product('c', { S: c }), ...products.slice(3)]
+      const at = (id: string, unit: number): CashierAction => ({ type: 'CART_ADD_ITEM', item: { productId: id, productName: `P-${id}`, variantSize: 'S', price: unit, quantity: 1, subtotal: unit } })
+      const original = ring([at('a', 50000), at('b', 60000), at('c', 200000), { type: 'APPLY_FULFILLMENT', owner: { kind: 'direct', promotion: trioBundle }, products: priced(200000) }])
+      expect(original.cart.filter((l) => l.isReward).map((l) => l.productId)).toEqual(['a', 'b'])
+      const got = restore(original, source, { ...env([trioBundle]), products: priced(180000) })
+      expect(got.state.cart.filter((l) => l.isReward).map((l) => l.productId)).toEqual(['a'])
+      expect(got.notes).toContain('Promo Paket: harga bundling berbeda dari transaksi asal')
+      expect(got.notes.join()).not.toContain('tidak terpasang')
+    })
+  }
+  it('a gift bottle is not taken for a bought one when the bundle choice is worked out', () => {
+    const extra = bxgy({}, { buyProductIds: ['c'] })
+    const original = ring([add('c'), add('b', 2), add('a'), picks(extra, 'b'), slotOf(spare, 'b', 'a')])
+    const got = restore(original, 'Riwayat', env([extra, spare]))
+    expect(sale(got.state)).toEqual(sale(original))
+  })
   it('a code that is not sent twice is not reported: its promotion is applied', () => {
     const only = [bxgy()]
     const original = ring([add('a'), typeCode('DAPAT', only, [linked])])
@@ -446,6 +465,15 @@ describe('a surcharge and a receipt of this tablet', () => {
     const got = restore(original, 'Riwayat', env([]))
     expect(price(got.state).total).toBe(110000)
     expect(got.notes).toEqual([])
+  })
+  // A receipt names the points by their value; older ones have no points figure at all.
+  it('a receipt of a sale that redeemed points says they are not used again', () => {
+    const payload = payloadOf(ring([add('a')]), [])
+    const snapshot = { ...(payload.receiptSnapshot as Record<string, unknown>), v: 1, redeemAmount: 5000, redeemedPoints: undefined }
+    const item = { type: 'order', idempotencyKey: 'd:u1', payload: { ...payload, receiptSnapshot: snapshot }, clientCreatedAt: NOW.toISOString() } as unknown as OutboxItem
+    const order = localReceiptOrder({ ...receiptEntryFromItem(item)!, state: 'synced' } as unknown as LocalReceipt)
+    const got = startVoidDraftActions(order, draft({ sale: { orderUuid: 'u1' } as never }), env([]), { replacementUuid: 'new', shiftId: 's1', now: NOW.getTime() })
+    expect(got.notes).toContain('Poin dan Hadiah loyalti perlu dipilih ulang')
   })
   it('a receipt says the surcharge is not entered', () => {
     const got = restore(original, 'Struk di tablet ini', env([]))
