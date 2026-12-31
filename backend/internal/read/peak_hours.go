@@ -77,9 +77,7 @@ func (r *Repo) PeakHours(ctx context.Context, f OrderFilter) (PeakHoursReport, e
 WITH sb AS (
   SELECT o.status, o.business_date, ou.timezone,
          o.total - COALESCE(rs.refunded, 0) AS net_total,
-         CASE WHEN o.client_created_at >= o.created_at - interval '7 days'
-               AND o.client_created_at <= o.created_at + interval '5 minutes'
-              THEN o.client_created_at ELSE o.created_at END AS cap
+         %[2]s AS cap
   FROM orders o
   JOIN outlets ou ON ou.id = o.outlet_id
   LEFT JOIN (SELECT r.order_id, SUM(r.amount) AS refunded FROM order_refunds r
@@ -97,7 +95,7 @@ FROM (SELECT extract(isodow FROM business_date)::int AS wd,
              status, net_total
       FROM loc) x
 GROUP BY GROUPING SETS ((wd, slot), ())
-ORDER BY wd, slot`, where), args...)
+ORDER BY wd, slot`, where, saleTimeSQL), args...)
 	if err != nil {
 		return out, fmt.Errorf("peak hours: %w", err)
 	}

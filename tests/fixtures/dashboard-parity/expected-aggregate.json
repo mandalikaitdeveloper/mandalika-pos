@@ -3533,16 +3533,16 @@
   ],
   "trend": [
    {
+    "bucket": "07",
+    "orders": 1,
+    "refunds": 0,
+    "sales": 340000
+   },
+   {
     "bucket": "09",
     "orders": 1,
     "refunds": 0,
     "sales": 500000
-   },
-   {
-    "bucket": "10",
-    "orders": 1,
-    "refunds": 0,
-    "sales": 340000
    },
    {
     "bucket": "11",
@@ -3777,6 +3777,12 @@
   ],
   "trend": [
    {
+    "bucket": "07",
+    "orders": 1,
+    "refunds": 0,
+    "sales": 340000
+   },
+   {
     "bucket": "08",
     "orders": 1,
     "refunds": 0,
@@ -3787,12 +3793,6 @@
     "orders": 1,
     "refunds": 0,
     "sales": 500000
-   },
-   {
-    "bucket": "10",
-    "orders": 1,
-    "refunds": 0,
-    "sales": 340000
    },
    {
     "bucket": "11",
@@ -3959,16 +3959,16 @@
   ],
   "trend": [
    {
+    "bucket": "07",
+    "orders": 1,
+    "refunds": 0,
+    "sales": 340000
+   },
+   {
     "bucket": "09",
     "orders": 1,
     "refunds": 0,
     "sales": 500000
-   },
-   {
-    "bucket": "10",
-    "orders": 1,
-    "refunds": 0,
-    "sales": 340000
    },
    {
     "bucket": "11",

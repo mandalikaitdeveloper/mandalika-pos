@@ -113,7 +113,7 @@ type ReceiptLine struct {
 // the name only; nothing else about the customer leaves the database.
 type ReceiptPageData struct {
 	Brand, OutletName, OrderNumber  string
-	CreatedAt                       time.Time
+	SoldAt                          time.Time
 	Zone                            string
 	Lines                           []ReceiptLine
 	Subtotal, Discount, Tax, Total  float64
@@ -133,7 +133,7 @@ func (r *Repo) ReceiptPage(ctx context.Context, orderID string) (ReceiptPageData
 	var method string
 	var pm []byte
 	err := r.Pool.QueryRow(ctx,
-		`SELECT COALESCE(NULLIF(btrim(a.documents_brand_name),''), ou.name), ou.name, o.order_number, o.created_at, ou.timezone,
+		`SELECT COALESCE(NULLIF(btrim(a.documents_brand_name),''), ou.name), ou.name, o.order_number, `+saleTimeSQL+`, ou.timezone,
 		        o.subtotal::float8, o.discount_amount::float8, o.tax_amount::float8, o.total::float8,
 		        o.surcharge_amount::float8, COALESCE(o.points_redemption_amount,0)::float8,
 		        o.payment_method, COALESCE(a.payment_methods,'[]'::jsonb),
@@ -144,7 +144,7 @@ func (r *Repo) ReceiptPage(ctx context.Context, orderID string) (ReceiptPageData
 		   LEFT JOIN app_settings a ON a.id = 1
 		   LEFT JOIN customers c ON c.id = o.customer_id
 		  WHERE o.id = $1::uuid`, orderID).
-		Scan(&brand, &d.OutletName, &d.OrderNumber, &d.CreatedAt, &d.Zone,
+		Scan(&brand, &d.OutletName, &d.OrderNumber, &d.SoldAt, &d.Zone,
 			&d.Subtotal, &d.Discount, &d.Tax, &d.Total, &d.Surcharge, &d.PointsRedeemed,
 			&method, &pm, &customer, &d.SalesmanName, &d.LogoURL, &d.PageTextRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
