@@ -142,6 +142,18 @@ func (g *clGate) prices(t *testing.T) {
 		t.Errorf("deleted row: label %q, count %d of %d", gone.Label, gone.Count, len(gone.Changes))
 	}
 	g.unchanged("deleting a product that is gone", func() { g.do("DELETE", "/products/"+id, "", tok, 404) })
+
+	// More differences than a row stores: what goes with the product is kept all the same.
+	big := g.do("POST", "/products", clProduct("CL Banyak Parfum", "CLBY", "100000"), tok, 201)
+	g.do("PUT", "/products/"+big+"/outlet-config", clConfig("110000"), tok, 200)
+	g.exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,'100ml',170000)`,
+		clOutletA, big)
+	g.exec(`INSERT INTO product_variants(product_id,size,price,sku)
+		SELECT $1, n||'ml', 1000, 'CLBY-X'||n FROM generate_series(201,360) n`, big)
+	g.do("DELETE", "/products/"+big, "", tok, 200)
+	if gone = g.typed(big, "product")[1]; len(gone.Changes) != 300 || gone.Count <= 300 || gone.lines()[0] != "outletPrices[] 3>" {
+		t.Errorf("large deleted row: %d of %d differences, first %q", len(gone.Changes), gone.Count, gone.lines()[0])
+	}
 }
 
 func (g *clGate) bundleSettings(standard, extra, tok string, want int) {
@@ -210,6 +222,9 @@ func (g *clGate) promotionsAndCodes(t *testing.T) {
 	g.has(g.last(code, 3), "deleted", "code[] CLKAIT>")
 
 	g.do("POST", "/discount-codes", clCode("CLIKUT", link), tok, 201)
+	former := g.do("POST", "/customers", `{"name":"CL Bekas","phone":"081234500044"}`, tok, 201)
+	g.exec(`INSERT INTO discount_codes(code,type,value,promotion_id,customer_id,retired_code_hash,is_active)
+		VALUES('CL-TERSIMPAN','percentage',10,$1,$2,'synthetic-linked',false)`, promo, former)
 	g.do("DELETE", "/promotions/"+promo, "", tok, 200)
 	gone := g.last(promo, 3)
 	g.has(gone, "deleted", "linkedCodes[] 1>", "name[] CL Diskon>", "value[] 15>")
@@ -326,42 +341,71 @@ func (g *clGate) waitForLock() {
 	}
 }
 
-// A save that waits for another one logs the price that one left, not the one before the wait.
+// A save that waits for another one logs the price that one left, not the one before the wait; the
+// same for a delete.
 func (g *clGate) twoPriceSavesAtOnce(t *testing.T) {
 	g.t = t
 	_, tok := g.boss("CL Antre Harga")
 	product := g.do("POST", "/products", clProduct("CL Antre Parfum", "CLA", "100000"), tok, 201)
 	g.do("PUT", "/products/"+product+"/outlet-config", clConfig("110000"), tok, 200)
+	promo := g.do("POST", "/promotions", clPromo("CL Antre Promo", "10"), tok, 201)
+	code := g.do("POST", "/discount-codes", clCode("CLANTRE", ""), tok, 201)
+	const (
+		holdProduct = `SELECT 1 FROM products WHERE id=$1 FOR NO KEY UPDATE`
+		holdPromo   = `SELECT 1 FROM promotions WHERE id=$1 FOR NO KEY UPDATE`
+		holdCode    = `SELECT 1 FROM discount_codes WHERE id=$1 FOR NO KEY UPDATE`
+		linkCode    = `INSERT INTO discount_codes(code,type,value,promotion_id) VALUES('CLANTRE2','percentage',10,$1)`
+	)
 	for _, c := range []struct {
-		typ, path, body, change, want string
+		method, typ, id, path, body string
+		holder                      []string // run in a transaction that commits while the request waits
+		want                        []string
 	}{
-		{"product", "/products/" + product, clProduct("CL Antre Parfum", "CLA", "130000"),
-			`UPDATE product_variants SET price=125000 WHERE product_id=$1 AND size='50ml'`, "price[50ml] 125000>130000"},
-		{"outlet_price", "/products/" + product + "/outlet-config", clConfig("130000"),
-			`UPDATE outlet_variant_price SET price=125000 WHERE product_id=$1 AND outlet_id='` + clOutletA + `'`,
-			"price[" + clLabelA + " · 50ml] 125000>130000"},
+		{"PUT", "product", product, "/products/" + product, clProduct("CL Antre Parfum", "CLA", "130000"),
+			[]string{holdProduct, `UPDATE product_variants SET price=125000 WHERE product_id=$1 AND size='50ml'`},
+			[]string{"price[50ml] 125000>130000"}},
+		{"PUT", "outlet_price", product, "/products/" + product + "/outlet-config", clConfig("130000"),
+			[]string{holdProduct, `UPDATE outlet_variant_price SET price=125000 WHERE product_id=$1 AND outlet_id='` + clOutletA + `'`},
+			[]string{"price[" + clLabelA + " · 50ml] 125000>130000"}},
+		{"PUT", "promotion", promo, "/promotions/" + promo, clPromo("CL Antre Promo", "20"),
+			[]string{holdPromo, `UPDATE promotions SET value=12 WHERE id=$1`},
+			[]string{"value[] 12>20"}},
+		// Without a customer: the lock of the change log is then the first one on the code.
+		{"PUT", "discount_code", code, "/discount-codes/" + code, strings.Replace(clCode("CLANTRE", ""), `"value":10`, `"value":20`, 1),
+			[]string{holdCode, `UPDATE discount_codes SET value=12 WHERE id=$1`},
+			[]string{"value[] 12>20"}},
+		{"DELETE", "discount_code", code, "/discount-codes/" + code, "",
+			[]string{holdCode, `UPDATE discount_codes SET value=14 WHERE id=$1`},
+			[]string{"value[] 14>"}},
+		{"DELETE", "promotion", promo, "/promotions/" + promo, "",
+			[]string{holdPromo, `UPDATE promotions SET value=25 WHERE id=$1`, linkCode},
+			[]string{"value[] 25>", "linkedCodes[] 1>"}},
 	} {
 		holder, err := g.pool.Begin(g.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = holder.Rollback(g.ctx) }()
-		for _, sql := range []string{`SELECT 1 FROM products WHERE id=$1 FOR NO KEY UPDATE`, c.change} {
-			if _, err := holder.Exec(g.ctx, sql, product); err != nil {
+		for _, sql := range c.holder {
+			if _, err := holder.Exec(g.ctx, sql, c.id); err != nil {
 				t.Fatal(err)
 			}
 		}
 		done := make(chan *httptest.ResponseRecorder, 1)
-		go func() { done <- g.call("PUT", c.path, c.body, tok) }()
+		go func() { done <- g.call(c.method, c.path, c.body, tok) }()
 		g.waitForLock()
 		if err := holder.Commit(g.ctx); err != nil {
 			t.Fatal(err)
 		}
 		if w := <-done; w.Code != http.StatusOK {
-			t.Fatalf("second save: %d %s", w.Code, w.Body)
+			t.Fatalf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
 		}
-		rows := g.typed(product, c.typ)
-		g.has(rows[len(rows)-1], "updated", c.want)
+		action := "updated"
+		if c.method == "DELETE" {
+			action = "deleted"
+		}
+		rows := g.typed(c.id, c.typ)
+		g.has(rows[len(rows)-1], action, c.want...)
 	}
 }
 
@@ -415,6 +459,20 @@ func (g *clGate) holding(s string) string {
 	return g.one(`SELECT count(*)::text FROM change_log c WHERE strpos(lower(c::text), lower($1)) > 0`, s)
 }
 
+// assignedBefore is a code that was the customer's before there was a log, with one later change that
+// does not name the customer.
+func (g *clGate) assignedBefore(code, customer, tok string) string {
+	g.t.Helper()
+	id := g.one(`INSERT INTO discount_codes(code,type,value,customer_id)
+		VALUES($1,'percentage',10,$2) RETURNING id::text`, code, customer)
+	g.do("PUT", "/discount-codes/"+id, clCode(code, `,"customerId":"`+customer+`","usageLimit":5`), tok, 200)
+	rows := g.rows(id)
+	if len(rows) != 1 || rows[0].Label != code || strings.Contains(strings.Join(rows[0].lines(), "|"), "customerId") {
+		g.t.Fatalf("rows of a code assigned before the log: %+v", rows)
+	}
+	return id
+}
+
 // assign creates a public code and then gives it to a customer.
 func (g *clGate) assign(code, customer, tok string) string {
 	g.t.Helper()
@@ -436,6 +494,12 @@ func (g *clGate) customerDelete(t *testing.T) {
 	dup := g.do("POST", "/customers", `{"name":"Ani Ganda","phone":"081234500078"}`, tok, 201)
 	merged := g.assign("CLANI40", dup, tok)
 	g.exec(`UPDATE customers SET merged_into=$2 WHERE id=$1`, dup, customer)
+	before := g.assignedBefore("CLANI50", customer, tok)
+	// A batch of one is that one code, and its prefix can name the person.
+	g.do("POST", "/discount-codes/batch", `{"count":1,"prefix":"CLANI6","suffixLength":6,"type":"percentage","value":10,"isActive":true}`, tok, 200)
+	single := g.one(`SELECT id::text FROM discount_codes WHERE code LIKE 'CLANI6%'`)
+	g.do("PUT", "/discount-codes/"+single,
+		clCode(g.one(`SELECT code FROM discount_codes WHERE id=$1`, single), `,"customerId":"`+customer+`"`), tok, 200)
 	other := g.do("POST", "/discount-codes", clCode("CLTETAP", ""), tok, 201)
 
 	g.do("DELETE", "/customers/"+customer, "", tok, 200)
@@ -446,7 +510,7 @@ func (g *clGate) customerDelete(t *testing.T) {
 			t.Errorf("%s rows still hold %q", n, s)
 		}
 	}
-	for _, id := range []string{renamed, unassigned, deleted, merged} {
+	for _, id := range []string{renamed, unassigned, deleted, merged, before, single} {
 		for _, row := range g.rows(id) {
 			if row.Label != "" || row.Count != 0 || len(row.Changes) != 0 {
 				t.Errorf("row kept after the customer was deleted: %+v", row)
@@ -474,6 +538,7 @@ func (g *clGate) customerDeleteWithoutTheLog(t *testing.T) {
 	freed := g.assign("CLSUSUL2", gone, tok)
 	g.do("PUT", "/discount-codes/"+freed, clCode("CLSUSUL2", ""), tok, 200)
 	kept := g.assign("CLSIMPAN", stays, tok)
+	before := g.assignedBefore("CLSUSUL3", gone, tok)
 	g.exec(`UPDATE discount_codes SET retired_code_hash='synthetic', code='deleted-' || id::text, is_active=false WHERE id=$1`, retired)
 	g.exec(`UPDATE customers SET name='Pelanggan dihapus', phone='', deleted_at=now() WHERE id=$1`, gone)
 
@@ -484,7 +549,7 @@ func (g *clGate) customerDeleteWithoutTheLog(t *testing.T) {
 	if left := g.holding("CLSUSUL"); left != "0" {
 		t.Errorf("%s rows still hold the codes", left)
 	}
-	for _, id := range []string{retired, freed} {
+	for _, id := range []string{retired, freed, before} {
 		for _, row := range g.rows(id) {
 			if row.Label != "" || row.Count != 0 || len(row.Changes) != 0 {
 				t.Errorf("row kept: %+v", row)

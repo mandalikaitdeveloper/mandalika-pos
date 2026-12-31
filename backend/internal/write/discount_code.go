@@ -246,8 +246,8 @@ func (r *Repo) insertDiscountCodeBatch(ctx context.Context, t pgx.Tx, b Discount
 }
 
 // logCodeBatch writes one row for a whole batch: its prefix, the number of codes and the settings
-// they share. It names no single code, so deleting a customer who is later given one of them does
-// not empty it.
+// they share. A batch of one is that code, so its row names it and is emptied with the code's other
+// rows when its customer is deleted. A larger batch names no single code and keeps its prefix.
 func logCodeBatch(ctx context.Context, t pgx.Tx, prefix string, codes []CreatedCode) error {
 	_, shared, err := changelog.Fields(ctx, t, changelog.Code, codes[0].ID)
 	if err != nil {
@@ -259,7 +259,11 @@ func logCodeBatch(ctx context.Context, t pgx.Tx, prefix string, codes []CreatedC
 			changes = append(changes, c)
 		}
 	}
-	return changelog.Event(ctx, t, changelog.Entry{Type: changelog.Code.Type, Action: "bulk_created", Label: prefix, Changes: changes})
+	entry := changelog.Entry{Type: changelog.Code.Type, Action: "bulk_created", Label: prefix, Changes: changes}
+	if len(codes) == 1 {
+		entry.EntityID = codes[0].ID
+	}
+	return changelog.Event(ctx, t, entry)
 }
 
 func (r *Repo) UpdateDiscountCode(ctx context.Context, id string, d DiscountCode) error {
