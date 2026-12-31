@@ -54,3 +54,4 @@ These repository paths feed Part 3.
 - `tests/browser/README.md`
 - `scripts/ci/README.md`, `scripts/ci/app_env_guard.mjs`, `scripts/ota-release.sh`, `scripts/lib/ota-journal-guard.sh`
 - `.github/workflows/android-release.yml`, `quality.yml`, `browser.yml`, `react-doctor.yml`
+| 16 | 2027-01-01 | The remaining Backoffice buttons and pickers say what did not load and offer to try again; the tablet recap on a stored copy has a retry (3.1, 6.6). | IT Dev |

@@ -104,6 +104,11 @@ a total or a pagination shows only once the data is there. A form keeps what was
 from the error of a refused save, and shows no choice or figure it does not have (a dash for an unknown stock, no
 outlet select before the outlet list).
 
+A read that happens once, when a form or a panel opens, needs its own way to run again: a `retryFast` read for the
+lists behind a picker (promotion, code, recipe and outlet forms), or a loader that "Coba lagi" calls (the ingredient
+dialogs). A stored choice that is not in a list which did not load keeps its own option, and a record that did not
+load into its editor can be loaded again in place. An editor whose record was never loaded offers no save.
+
 `usePolledQuery` takes `{ retryFast: true }` for a cheap read with a long interval (the menu counts, the choices of the
 Stok Masuk/Keluar form): after no answer, a timeout, 429 or 5xx it tries again after 15, 30, 60 seconds and so on up to
 the interval, not before the server's `Retry-After`, and when the tab becomes visible. Do not use it for a report.
