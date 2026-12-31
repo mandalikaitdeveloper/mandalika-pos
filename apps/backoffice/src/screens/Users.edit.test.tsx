@@ -220,3 +220,70 @@ describe('the question before access is taken away', () => {
     expect(h.confirm).toHaveBeenCalledTimes(asked)
   })
 })
+
+describe('what a save sends', () => {
+  const open = async () => {
+    const s = screen()
+    await s.edit((h.list as User[])[0])
+    return s
+  }
+  const sent = (call: number) => h.updateUser.mock.calls[call][1] as Record<string, unknown>
+  const rightsOf = (permissions: string[]) =>
+    ({ role: 'cashier', permissions, outletId: 'o1', outletIds: ['o1'], allOutlets: false })
+
+  it('names the rights of the row read for the form, not of the list', async () => {
+    h.getUser = vi.fn(async () => user('u1', ['view_reports', 'view_dashboard']))
+    const s = await open()
+    s.toggle('view_transactions')
+    await s.save()
+    expect(sent(0)).toEqual({
+      ...rightsOf(['view_reports', 'view_dashboard', 'view_transactions']),
+      basedOn: rightsOf(['view_reports', 'view_dashboard']),
+    })
+  })
+
+  it('sends the name alone for a rename', async () => {
+    const s = await open()
+    s.rename('Nama Baru')
+    await s.save()
+    expect(sent(0)).toEqual({ displayName: 'Nama Baru' })
+    expect(h.toast).toHaveBeenLastCalledWith({ message: 'Nama diubah menjadi Nama Baru', tone: 'ok' })
+  })
+
+  it('bases the next save on what the last one sent', async () => {
+    h.updateUser = vi.fn(async () => user('u1', ['manage_customers']))
+    h.setPin = vi.fn(async () => { throw new Error('putus') })
+    const s = await open()
+    s.toggle('view_dashboard')
+    s.typePin('1234')
+    await s.save()
+    s.toggle('view_transactions')
+    await s.save()
+    expect(sent(1).basedOn).toEqual(rightsOf(['view_reports', 'view_dashboard']))
+  })
+
+  it('keeps the base when only the name was stored', async () => {
+    h.setPin = vi.fn(async () => { throw new Error('putus') })
+    const s = await open()
+    s.rename('Nama Baru')
+    s.typePin('1234')
+    await s.save()
+    expect(s.saveError()).toBe('Nama tersimpan. Perubahan PIN belum terkonfirmasi. putus')
+    s.toggle('view_dashboard')
+    await s.save()
+    expect(sent(1)).toEqual({ ...rightsOf(['view_reports', 'view_dashboard']), basedOn: rightsOf(['view_reports']) })
+  })
+
+  it('keeps the form and its base when the rights were changed meanwhile, and asks for the list again', async () => {
+    const text = 'Akses pengguna ini baru saja diubah. Tutup formulir, lalu buka lagi untuk melihat akses terbaru.'
+    h.updateUser = vi.fn(async () => { throw new ApiError(409, text) })
+    const s = await open()
+    s.toggle('view_dashboard')
+    await s.save()
+    expect(s.open()).toBe(true)
+    expect(s.saveError()).toBe(text)
+    expect(h.refetch).toHaveBeenCalledTimes(1)
+    await s.save()
+    expect(sent(1)).toEqual(sent(0))
+  })
+})

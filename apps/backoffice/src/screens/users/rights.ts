@@ -11,6 +11,12 @@ export interface UserRights {
   allOutlets: boolean
 }
 
+/** The rights the account has in this row, as the server shows them. */
+export const rowRights = (u: User): UserRights => ({
+  role: u.role as Role, permissions: u.permissions ?? [], outletId: u.outletId ?? null,
+  outletIds: u.outletIds ?? [], allOutlets: u.allOutlets ?? false,
+})
+
 /** What the form would send for these choices. */
 export const formRights = (role: Role, permissions: string[], coverage: CoverageValue): UserRights =>
   ({ role, permissions, ...coveragePayload(role, coverage) })

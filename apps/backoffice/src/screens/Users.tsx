@@ -31,7 +31,7 @@ import { RoleModal } from './users/RoleModal'
 import { ResetPasswordModal } from './users/ResetPasswordModal'
 import { UNLOCK_PIN_NOTE, unlockReceivePin } from './users/unlockPin'
 import { RolePicker } from './users/RolePicker'
-import { formRights, keepsRights, type UserRights } from './users/rights'
+import { formRights, keepsRights, rowRights, type UserRights } from './users/rights'
 import { ROLE_LABEL, roleFormProblem, type Role } from './users/roles'
 import { userColumns } from './users/userColumns'
 import { errorText } from './users/formError'
@@ -274,14 +274,17 @@ export default function Users() {
       confirmLabel: 'Simpan dan lepas akses', cancelLabel: 'Kembali', tone: 'danger',
     })).confirmed) return
     const rename = renamePayload(editingUser.displayName, editName)
-    const send = !!rename.displayName || !keepsRights(editingUser, rights)
+    // Rights go only when they were changed here, with the ones they are based on: a rename must not send them, and
+    // the server refuses to undo a change made since the form was opened.
+    const newRights = !keepsRights(editingUser, rights)
+    const send = newRights || !!rename.displayName
     setBusy(true)
     setSaveError(null)
     let accessSaved = false
     try {
       if (send) {
-        const sent = { ...rename, ...rights }
-        await api.updateUser(editingUser.id, sent)
+        const sent = { ...rename, ...(newRights ? rights : {}) }
+        await api.updateUser(editingUser.id, newRights ? { ...sent, basedOn: rowRights(editingUser) } : sent)
         dispatch({ type: 'SAVED', id: editingUser.id, sent })
       }
       accessSaved = true
@@ -293,7 +296,9 @@ export default function Users() {
       dispatch({ type: 'CLOSE' })
       if (send) {
         toast({
-          message: rename.displayName ? `Nama diubah menjadi ${rename.displayName}; akses disimpan` : `Akses ${editingUser.displayName} disimpan`,
+          message: rename.displayName
+            ? `Nama diubah menjadi ${rename.displayName}${newRights ? '; akses disimpan' : ''}`
+            : `Akses ${editingUser.displayName} disimpan`,
           tone: 'ok',
         })
       } else if (pin || clearPin) {
@@ -304,9 +309,12 @@ export default function Users() {
     } catch (e: unknown) {
       if (accessSaved) {
         setPinOpen(true)
-        setSaveError(`${send ? 'Akses tersimpan. ' : ''}Perubahan PIN belum terkonfirmasi. ${errorText(e, 'Coba lagi.')}`)
+        const stored = newRights ? 'Akses tersimpan. ' : send ? 'Nama tersimpan. ' : ''
+        setSaveError(`${stored}Perubahan PIN belum terkonfirmasi. ${errorText(e, 'Coba lagi.')}`)
       } else {
         setSaveError(errorText(e, 'Gagal menyimpan. Coba lagi.'))
+        // Refused because of somebody else's change: the list should show it.
+        if (e instanceof ApiError && e.status === 409) void uq.refetch()
       }
     } finally {
       setBusy(false)
