@@ -9,6 +9,7 @@ import { formatRupiah } from './pricing'
 import { compactRupiah } from './compactMoney'
 import { formatPoints } from './customerFinder'
 import { methodDisplayLabel } from '../lib/queuedSales'
+import { spendablePoints } from './spendablePoints'
 import {
   daysSinceLast, knownTier, pitchLines, type CustomerProfile, type LocalHistoryOrder,
 } from './customerProfile'
@@ -72,10 +73,11 @@ const monthYear = (iso: string | null | undefined): string => {
   return Number.isFinite(t) ? new Date(t).toLocaleDateString('id-ID', { month: 'short', year: 'numeric' }) : ''
 }
 
-/** F23: the customer to attach from Profil. The sheet shows the freshly fetched points balance, so the cart must
- *  get that balance too (not the possibly stale object the search or cache returned). */
-export function freshCustomer(customer: Customer, profile: { customer: { id: string; points: number } } | null): Customer {
-  return profile && profile.customer.id === customer.id ? { ...customer, points: profile.customer.points } : customer
+/** F23: the customer to attach from Profil. The sheet shows the freshly fetched points, so the cart must get that
+ *  balance and its points debt too (not the possibly stale object the search or cache returned). */
+export function freshCustomer(customer: Customer, profile: { customer: { id: string; points: number; pointsDebt?: number } } | null): Customer {
+  if (!profile || profile.customer.id !== customer.id) return customer
+  return { ...customer, points: profile.customer.points, pointsDebt: profile.customer.pointsDebt ?? customer.pointsDebt }
 }
 
 interface HistoryRow { id: string; number: string; at: string; total: number; lines: Line[]; paymentMethod?: string; outletCode?: string }
@@ -133,14 +135,14 @@ export function CustomerProfileSheet({
 
             {server && (
               <div className="flex gap-2 rounded-control bg-paper-1 p-1.5">
-                {loyaltyEnabled && <Stat label="poin" value={formatPoints(profile.customer.points)} />}
+                {loyaltyEnabled && <Stat label="poin" value={formatPoints(spendablePoints(profile.customer))} />}
                 {loyaltyEnabled && <Stat label="tersedia" value={`${rewards ?? 0} hadiah`} tone={rewards ? 'reward' : undefined} />}
                 <Stat label="total belanja" value={compactRupiah(profile.customer.totalSpend)} />
                 <Stat label="sejak terakhir" value={since === null ? '—' : `${since} hari`} tone={since !== null && since >= 30 ? 'warn' : undefined} />
               </div>
             )}
             {!server && status !== 'loading' && loyaltyEnabled && (
-              <div className="flex gap-2 rounded-control bg-paper-1 p-1.5"><Stat label="poin" value={formatPoints(customer.points)} /></div>
+              <div className="flex gap-2 rounded-control bg-paper-1 p-1.5"><Stat label="poin" value={formatPoints(spendablePoints(customer))} /></div>
             )}
 
             {pitch.length > 0 && (

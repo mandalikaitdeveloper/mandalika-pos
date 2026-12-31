@@ -577,7 +577,7 @@ export const posCustomerProfile = async (page: ScenarioPage) => {
   const body = () => page.locator('body').innerText()
   const [scent, tester] = page.__a24.products
   const profile = {
-    customer: { id: page.__a24.customer.id, name: 'Synthetic Customer', phone: page.__a24.customer.phone, tier: 'Gold', points: 100, since: '2026-01-01T00:00:00Z', orderCount: 4, totalSpend: 2500000 },
+    customer: { id: page.__a24.customer.id, name: 'Synthetic Customer', phone: page.__a24.customer.phone, tier: 'Gold', points: 100, pointsDebt: 0, since: '2026-01-01T00:00:00Z', orderCount: 4, totalSpend: 2500000 },
     rewardsAvailable: 1,
     lastOrders: [{ id: 'ord-1', number: 'SYN-0001', at: new Date(Date.now() - 21 * 86400000).toISOString(), outletCode: 'SYN', paymentMethod: 'cash', total: 200000,
       lines: [{ productId: scent.id, name: 'Synthetic Scent', size: 'M', qty: 2, free: false }, { productId: tester.id, name: 'Synthetic Tester', size: 'M', qty: 1, free: true }] }],

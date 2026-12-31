@@ -49,8 +49,8 @@ func TestCustomerProfilePostgres(t *testing.T) {
 	exec(`INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,'cpr-no@example.invalid','x','cpr-no','cashier')`, uNoOut)
 	exec(`INSERT INTO categories(id,name,sort_order) VALUES($1,'Floral',1),($2,'Woody',2)`, catSeen, catNew)
 	exec(`INSERT INTO products(id,name,category_id) VALUES($1,'Rose',$3),($2,'Oud',$4)`, pSeen, pNew, catSeen, catNew)
-	exec(`INSERT INTO customers(id,name,phone,points,total_spent,visit_count,created_at)
-	      VALUES($1,'Rina','081200009999',70,2500000,4,'2026-01-01')`, custKeep)
+	exec(`INSERT INTO customers(id,name,phone,points,points_debt,total_spent,visit_count,created_at)
+	      VALUES($1,'Rina','081200009999',70,25,2500000,4,'2026-01-01')`, custKeep)
 	exec(`INSERT INTO customers(id,name,phone,merged_into) VALUES($1,'Rina old','081200009999',$2)`, custOld, custKeep)
 	exec(`INSERT INTO customer_interactions(customer_id,type,interaction_date,note) VALUES($1,'catatan','2026-02-02','suka floral')`, custKeep)
 
@@ -111,6 +111,8 @@ func TestCustomerProfilePostgres(t *testing.T) {
 			Customer struct {
 				Id         string
 				Tier       string
+				Points     int
+				PointsDebt int
 				OrderCount int
 			}
 			LastOrders []struct {
@@ -147,6 +149,9 @@ func TestCustomerProfilePostgres(t *testing.T) {
 
 	t.Run("cashier sees only their outlet's completed orders, no notes", func(t *testing.T) {
 		p := fetch(cashier, "/sync/customers/"+custKeep+"/profile?phone=0812-0000-9999")
+		if p.Data.Customer.Points != 70 || p.Data.Customer.PointsDebt != 25 {
+			t.Fatalf("points %d and points debt %d, want 70 and 25", p.Data.Customer.Points, p.Data.Customer.PointsDebt)
+		}
 		if p.Data.Customer.Tier != "Gold" || p.Data.Customer.OrderCount != 4 {
 			t.Fatalf("header = %+v", p.Data.Customer)
 		}

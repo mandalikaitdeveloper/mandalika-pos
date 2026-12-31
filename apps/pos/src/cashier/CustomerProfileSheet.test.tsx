@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { CustomerProfileSheet } from './CustomerProfileSheet'
+import { CustomerProfileSheet, freshCustomer } from './CustomerProfileSheet'
 import { elements, textOf } from '../lib/hookHarness'
 
 const NOW = Date.parse('2026-10-27T12:00:00Z')
@@ -70,6 +70,38 @@ describe('CustomerProfileSheet', () => {
 
   it('stays closed without a customer', () => {
     expect(render({ customer: null })).toBe('')
+  })
+
+  it('shows the points a sale can use: the balance minus the points debt', () => {
+    const owing = { ...profile, customer: { ...profile.customer, points: 1250, pointsDebt: 250 } }
+    const html = render({ profile: owing as never })
+    expect(html).toContain('>1.000<')
+    expect(html).not.toContain('1.250')
+  })
+
+  it('shows them for a customer kept on the tablet too', () => {
+    const html = render({ customer: { ...rina, points: 1250, pointsDebt: 250 }, status: 'unavailable', profile: null, online: false })
+    expect(html).toContain('>1.000<')
+    expect(html).not.toContain('1.250')
+  })
+})
+
+describe('freshCustomer', () => {
+  const server = (points: number, pointsDebt?: number) => ({ customer: { id: 'c1', points, pointsDebt } })
+
+  it('takes the balance and the points debt of the profile together', () => {
+    expect(freshCustomer({ ...rina, points: 5, pointsDebt: 5 }, server(80, 30))).toMatchObject({ points: 80, pointsDebt: 30 })
+    expect(freshCustomer({ ...rina, points: 5, pointsDebt: 5 }, server(80, 0))).toMatchObject({ points: 80, pointsDebt: 0 })
+  })
+
+  it('keeps the known debt when the server does not name one', () => {
+    expect(freshCustomer({ ...rina, points: 5, pointsDebt: 5 }, server(80))).toMatchObject({ points: 80, pointsDebt: 5 })
+  })
+
+  it('changes nothing for another customer or without a profile', () => {
+    const other = { ...rina, id: 'c2', points: 5, pointsDebt: 5 }
+    expect(freshCustomer(other, server(80, 30))).toBe(other)
+    expect(freshCustomer(other, null)).toBe(other)
   })
 })
 
