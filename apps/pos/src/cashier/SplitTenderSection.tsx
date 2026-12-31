@@ -84,7 +84,7 @@ export function SplitTenderSection(p: SplitTenderSectionProps) {
       </div>
 
       {p.lines.length === 0 && (
-        <button type="button" onClick={p.onCancel} className="min-h-12 text-sm font-semibold text-brand underline">
+        <button type="button" onClick={p.onCancel} className="min-h-12 text-sm font-semibold text-brand-strong underline">
           Satu metode saja
         </button>
       )}

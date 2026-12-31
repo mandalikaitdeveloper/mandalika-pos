@@ -50,7 +50,7 @@ function LoginScreen() {
             </div>
           </div>
         </div>
-        <p className="relative text-[11px] text-white/40">© {brand.displayName}{brand.tagline ? ` · ${brand.tagline}` : ''}</p>
+        <p className="relative text-[11px] text-white/50">© {brand.displayName}{brand.tagline ? ` · ${brand.tagline}` : ''}</p>
       </div>
 
       {/* Form panel */}
@@ -142,7 +142,7 @@ function OutletUnassignedScreen() {
           Akun {user?.displayName ?? ''} belum memiliki outlet, jadi tidak bisa dipakai untuk transaksi di kasir.
           Hubungi admin untuk menetapkan outlet pada akun ini, lalu masuk kembali.
         </p>
-        <button type="button" onClick={logout} className="mt-5 text-sm font-semibold text-brand hover:text-brand-pressed underline">
+        <button type="button" onClick={logout} className="mt-5 text-sm font-semibold text-brand-strong hover:text-brand-strong-hover underline">
           Keluar
         </button>
       </div>

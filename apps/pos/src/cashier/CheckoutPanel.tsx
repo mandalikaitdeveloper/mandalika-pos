@@ -410,7 +410,7 @@ export const CheckoutPanel = memo(function CheckoutPanel({
             <button
               type="button"
               onClick={onSplitStart}
-              className="mt-1 min-h-12 text-sm font-semibold text-brand underline"
+              className="mt-1 min-h-12 text-sm font-semibold text-brand-strong underline"
             >
               Split-Payment
             </button>
