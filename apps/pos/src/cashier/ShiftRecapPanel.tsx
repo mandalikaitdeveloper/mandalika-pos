@@ -22,6 +22,7 @@ import { useQueueCounts } from '../hooks/useQueueCounts'
 import { Button } from '../components/ui/Button'
 import { DenominationSheet } from './DenominationSheet'
 import { isCountRevealed } from './countRules'
+import { isCashOut } from './recapDrawer'
 import { applyRefundRecap, recapFigures, refundRecap, type RefundRecap } from './refundRecap'
 import { aggregate, splitRefundMoves, type Breakdown, type PaymentMethodCfg } from './recapAggregate'
 import { recapRows, differenceLines } from './recapRows'
@@ -44,10 +45,6 @@ type ReceiptSettings = components['schemas']['ReceiptSettings']
 type Shift = components['schemas']['Shift']
 type CashFlow = components['schemas']['CashFlow']
 type Order = components['schemas']['Order']
-
-function isCashOut(t: string): boolean {
-  return t === 'out' || t === 'expense' || t === 'withdrawal'
-}
 
 function fmtDate(s?: string | null): string {
   if (!s) return '—'

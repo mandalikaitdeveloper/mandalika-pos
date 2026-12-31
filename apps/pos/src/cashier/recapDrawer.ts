@@ -1,0 +1,135 @@
+import type { components } from '@mandalika/api'
+import { isCashMethod } from '@mandalika/types'
+import { tenderLabel } from '../lib/paymentLabels'
+import { hasRealTenders, isCrossRefund, type PaymentMethodCfg } from './recapAggregate'
+import type { RecapRow } from './recapRows'
+import type { RefundRecap } from './refundRecap'
+
+type Shift = components['schemas']['Shift']
+type Order = components['schemas']['Order']
+type CashFlow = components['schemas']['CashFlow']
+
+// The closing compares the whole cash drawer: one row for all cash methods, the other methods one by one.
+// The server calculates the same figures again from its own records when the closing arrives.
+
+/** Stands for the drawer among the rows and counts; never sent. */
+export const DRAWER_ROW_ID = '__drawer'
+export const DRAWER_LABEL = 'Uang di laci'
+
+export function isCashOut(t: string): boolean {
+  return t === 'out' || t === 'expense' || t === 'withdrawal'
+}
+
+const cents = (n: number): number => Math.round(n * 100) / 100
+
+/** The methods whose money lies in the drawer. The first one carries the cash entry of the closing. */
+export function drawerMethodIds(methods: readonly PaymentMethodCfg[], byMethod: Readonly<Record<string, number>>): string[] {
+  const cash = methods.filter((m) => isCashMethod(methods, m.id))
+  const first = (cash.find((m) => m.isEnabled) ?? cash[0])?.id ?? 'cash'
+  const withMoney = Object.keys(byMethod).filter((id) => byMethod[id] !== 0 && isCashMethod(methods, id))
+  return [...new Set([first, ...cash.map((m) => m.id), ...withMoney])]
+}
+
+export interface DrawerFigures {
+  methodIds: string[]
+  startingCash: number
+  /** Before refunds; voided sales are not in it. */
+  cashSales: number
+  cashIn: number
+  cashOut: number
+  cashRefunds: number
+  /** Cash refunds on this shift's sales that no money of this drawer paid (made in the Backoffice, say). */
+  officeRefunds: number
+  expected: number
+}
+
+export function drawerFigures({ shift, flows, orders, byMethod, rec, methods }: {
+  shift: Shift
+  flows: readonly CashFlow[]
+  /** The orders the figures were added up from. */
+  orders: readonly Order[]
+  /** Per method, after the refunds and voids still waiting to be sent. */
+  byMethod: Readonly<Record<string, number>>
+  rec: RefundRecap
+  methods: readonly PaymentMethodCfg[]
+}): DrawerFigures {
+  const methodIds = drawerMethodIds(methods, byMethod)
+  const inDrawer = new Set(methodIds)
+  const drawerSum = (m: Readonly<Record<string, number>>) => methodIds.reduce((n, id) => n + (m[id] ?? 0), 0)
+  const net = drawerSum(byMethod)
+  let office = 0
+  let paidHere = drawerSum(rec.crossByMethod) + drawerSum(rec.ownPendingByMethod)
+  for (const o of orders) {
+    if (o.status === 'cancelled') continue
+    for (const r of o.refunds ?? []) {
+      if (isCrossRefund(o, r) || !inDrawer.has((hasRealTenders(o) && r.paymentMethod) || o.paymentMethod)) continue
+      // A row without the field was added by this tablet (recapView), so the money left this drawer. A row that
+      // names no shift, or another one, did not come out of it.
+      if (r.shiftId === undefined || r.shiftId === shift.id) paidHere += r.amount
+      else office += r.amount
+    }
+  }
+  const cashIn = flows.filter((f) => !isCashOut(f.type)).reduce((n, f) => n + f.amount, 0)
+  const cashOut = flows.filter((f) => isCashOut(f.type)).reduce((n, f) => n + f.amount, 0)
+  return {
+    methodIds,
+    startingCash: shift.startingCash,
+    cashSales: cents(net + office + paidHere),
+    cashIn: cents(cashIn),
+    cashOut: cents(cashOut),
+    cashRefunds: cents(paidHere),
+    officeRefunds: cents(office),
+    expected: cents(shift.startingCash + net + office + cashIn - cashOut),
+  }
+}
+
+/** The drawer first, then the methods outside it. */
+export function drawerRows(rows: readonly RecapRow[], figures: DrawerFigures): RecapRow[] {
+  return [
+    { id: DRAWER_ROW_ID, label: DRAWER_LABEL, recorded: figures.expected, configured: true },
+    ...rows.filter((r) => !figures.methodIds.includes(r.id)),
+  ]
+}
+
+export interface ShiftClosing {
+  /** The whole drawer as counted. */
+  closingCash: number
+  countedByMethod: Record<string, number>
+  drawerMethods: string[]
+}
+
+/** What the closing sends. The cash entry of countedByMethod keeps the meaning "cash sales as counted", so a reader
+ *  that knows nothing about the drawer shows the same difference; the cash sales themselves are not in it. */
+export function closingOf({ drawerCount, figures, counted }: {
+  drawerCount: number
+  figures: DrawerFigures
+  counted: Readonly<Record<string, number>>
+}): ShiftClosing {
+  const outside = Object.entries(counted).filter(([id]) => id !== DRAWER_ROW_ID && !figures.methodIds.includes(id))
+  const cash = cents(drawerCount - figures.startingCash - figures.cashIn + figures.cashOut - figures.officeRefunds)
+  return {
+    closingCash: drawerCount,
+    countedByMethod: { ...Object.fromEntries(outside), [figures.methodIds[0]!]: cash },
+    drawerMethods: figures.methodIds,
+  }
+}
+
+export interface ClosedRow { id: string; label: string; recorded: number; counted: number | null }
+
+/** The rows of a shift closed with the whole drawer counted, from what was stored at the closing. */
+export function closedRows(shift: Shift, methods: readonly PaymentMethodCfg[]): ClosedRow[] {
+  const drawer = shift.drawer!
+  const sales = shift.salesByMethod ?? {}
+  const paid = shift.refundsPaidByMethod ?? {}
+  const counts = shift.countedByMethod ?? {}
+  const ids = [...new Set([...Object.keys(sales), ...Object.keys(paid), ...Object.keys(counts)])]
+  return [
+    { id: DRAWER_ROW_ID, label: DRAWER_LABEL, recorded: drawer.expected, counted: drawer.counted },
+    ...ids.filter((id) => !drawer.cashMethodIds.includes(id)).map((id) => ({
+      id,
+      label: tenderLabel(id, methods),
+      recorded: cents((sales[id] ?? 0) - (paid[id] ?? 0)),
+      counted: counts[id] ?? null,
+    })),
+  ]
+}
