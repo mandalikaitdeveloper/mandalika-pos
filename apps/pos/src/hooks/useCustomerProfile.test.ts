@@ -105,10 +105,10 @@ describe('useCustomerProfile', () => {
     const { input, render } = open()
     input.customer = { id: 'c2', phone: '081200001111' }
     render()
-    failFirst(new ApiError(500, 'internal error'))
-    await settle()
-    expect(render().status).toBe('loading')
     answerSecond({ customer: { id: 'c2' }, lastOrders: [] })
+    await settle()
+    expect(render().status).toBe('ready')
+    failFirst(new ApiError(500, 'internal error'))
     await settle()
     expect(render().status).toBe('ready')
   })

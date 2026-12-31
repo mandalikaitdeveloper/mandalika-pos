@@ -89,6 +89,12 @@ describe('the shift recap when an answer is missing', () => {
     expect(text).toContain('Terjadi gangguan di server.')
     expect(text).toContain('Coba lagi')
     expect(text).toContain('Dewi')
+
+    press(render(), 'Coba lagi')
+    await settle()
+    expect(fake.history).toHaveBeenCalledTimes(3)
+    expect(textOf(render())).not.toContain('gangguan')
+    expect(textOf(render())).toContain('Dewi')
   })
 
   it('offers to load one old shift again', async () => {
