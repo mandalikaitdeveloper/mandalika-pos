@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
@@ -84,5 +86,23 @@ describe('Rekapan closes the shift it shows', () => {
 
   it('refuses a closing for a shift the server no longer has open', () => {
     expect(between(shiftHook, 'const closeShift', "engine.enqueue('shift_close'")).toContain('if (r.data?.id !== currentShift.id)')
+  })
+})
+
+describe('the notice that the shift changed elsewhere', () => {
+  const read = (p: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), p), 'utf8')
+
+  it('is shown once in the recap, also without an open shift', () => {
+    const panel = read('ShiftRecapPanel.tsx')
+    expect(panel).toContain('setCloseError(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)')
+    // Both places that show the closing failure stay quiet when the shift error says the same.
+    expect(panel.match(/\{closeError && closeError !== shiftError && /g)).toHaveLength(2)
+  })
+
+  it('leaves the main screen with the recap and with a newer shift answer', () => {
+    const screen = read('CashierScreen.tsx')
+    expect(screen.slice(screen.indexOf('const closeRecap ='), screen.indexOf('const [showMenu'))).toContain('shift.dismissShiftNotice()')
+    const hook = read('../hooks/useShift.ts')
+    expect(hook.slice(hook.indexOf('const refreshShift ='), hook.indexOf('// On mount.'))).toContain('setShiftError(withoutShiftNotice)')
   })
 })

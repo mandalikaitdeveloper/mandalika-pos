@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
-import { canOpenShift, isPendingOpen, opsSignature, planOpsUpdate, overlayShift, readShiftCache, shiftCacheKey, createAutoOpenChance, savedNewWork, writeShiftCache , type AutoOpenInput } from './shiftView'
+import { canOpenShift, isPendingOpen, opsSignature, planOpsUpdate, overlayShift, readShiftCache, shiftCacheKey, createAutoOpenChance, savedNewWork, writeShiftCache, type AutoOpenInput, withoutShiftNotice, SHIFT_MOVED_MESSAGE, SHIFT_GONE_MESSAGE, PENDING_CLOSE_MESSAGE } from './shiftView'
 
 type Shift = components['schemas']['Shift']
 
@@ -188,5 +188,17 @@ describe('overlayShift refund defaults (A06)', () => {
   it('a synthesized pending open has no refunds paid yet', () => {
     const s = overlayShift(null, [op('shift_open', 'k1', { startingCash: 10000 })], ctx)
     expect(s).toMatchObject({ cashRefundsPaid: 0, refundsPaidByMethod: {} })
+  })
+})
+
+describe('withoutShiftNotice', () => {
+  it('drops the notices that the shift changed elsewhere', () => {
+    expect(withoutShiftNotice(SHIFT_MOVED_MESSAGE)).toBeNull()
+    expect(withoutShiftNotice(SHIFT_GONE_MESSAGE)).toBeNull()
+  })
+  it('keeps a failure that still matters', () => {
+    expect(withoutShiftNotice('Tutup shift gagal disimpan')).toBe('Tutup shift gagal disimpan')
+    expect(withoutShiftNotice(PENDING_CLOSE_MESSAGE)).toBe(PENDING_CLOSE_MESSAGE)
+    expect(withoutShiftNotice(null)).toBeNull()
   })
 })

@@ -11,7 +11,7 @@ const src = readFileSync(new URL('./CashierScreen.tsx', import.meta.url), 'utf8'
 
 describe('Rekapan open/close keeps showRecap and closeIntent together', () => {
   it('one close function clears both flags', () => {
-    expect(src).toContain('const closeRecap = () => { setShowRecap(false); setCloseIntent(false) }')
+    expect(src).toContain('const closeRecap = () => { setShowRecap(false); setCloseIntent(false); shift.dismissShiftNotice() }')
   })
 
   it('one open function sets the intent with the panel', () => {

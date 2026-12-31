@@ -254,7 +254,7 @@ export default function CashierScreen() {
   // The two flags move together: every way in states the intent, every way out (× and Android Back) clears both,
   // so a backed-out close never leaves the close-shift block on the next plain Rekapan visit.
   const openRecap = (intent: boolean) => { setCloseIntent(intent); setShowRecap(true) }
-  const closeRecap = () => { setShowRecap(false); setCloseIntent(false) }
+  const closeRecap = () => { setShowRecap(false); setCloseIntent(false); shift.dismissShiftNotice() }
   const [showMenu, setShowMenu] = useState(false)
   const [showConnection, setShowConnection] = useState(false)
   const [showReceive, setShowReceive] = useState(false)

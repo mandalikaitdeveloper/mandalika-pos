@@ -33,7 +33,7 @@ import { countedRaw, hasTypedCounts, withCountedRaw } from './recapEntry'
 import { inRecapShift, shiftCloseVoidBlock, shiftCorrectionNote, voidRecapOverlay, voidRecapRows } from './void/voidRecap'
 import { VoidRecapList } from './void/VoidRecapList'
 import { RecapLoadGate, ownsFlags, startRefresh, switchTab } from './recapRefresh'
-import { PENDING_CLOSE_MESSAGE } from '../hooks/shiftView'
+import { PENDING_CLOSE_MESSAGE, SHIFT_GONE_MESSAGE } from '../hooks/shiftView'
 import {
   RECAP_CAN_CLOSE, RECAP_CLOSE_SAVED, RECAP_DIFF_UNSURE, RECAP_FLOWS_MAY_MISS, RECAP_REOPEN_LATER, RECAP_SHIFT_CHANGED,
   RECAP_TABLET, RECAP_WAIT_MS, canCatchUp, loadedAnswer, recapCopyText, recapView, showRecapSkeleton,
@@ -408,8 +408,8 @@ function ShiftRecapPanelBody({
     if (headerId !== '' && l && !l.stale && waitingRef.current.length === 0 && (l.shift?.id ?? null) !== headerId) void loadRekap()
   }, [headerId, loadRekap])
 
-  // Counts typed for one shift never move to another. With no shift shown they go too, without a word, unless this
-  // tablet's own closing is under way: a closing that could not be saved keeps them.
+  // Counts typed for one shift never move to another, and the recap says why they went. With no shift shown they go
+  // too, unless this tablet's own closing is under way: a closing that could not be saved keeps them.
   const shownId = currentShift?.id ?? null
   const ownClosing = isClosingShift || view.closeWaiting
   useEffect(() => {
@@ -420,8 +420,12 @@ function ShiftRecapPanelBody({
     setDenomFor(null)
     setCloseConfirm(null)
     setLeaveAsk(false)
-    setCloseError(shownId === null ? null : RECAP_SHIFT_CHANGED)
+    setCloseError(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)
   }, [shownId, ownClosing])
+  // "Closed elsewhere" is not said under the shift opened after it.
+  useEffect(() => {
+    if (shownId !== null) setCloseError((e) => (e === SHIFT_GONE_MESSAGE ? null : e))
+  }, [shownId])
 
   // Grey boxes give way to what the tablet knows after RECAP_WAIT_MS, offline at once.
   const [waitedLong, setWaitedLong] = useState(false)
@@ -840,6 +844,9 @@ function ShiftRecapPanelBody({
                     onRawChange={setDepositAmount} placeholder="Rp 0"
                     className="w-full px-3 py-2.5 bg-paper-0 border-2 border-paper-2 focus:border-ink-700 rounded-control font-bold text-lg focus:outline-none" />
                 </div>
+                {closeError && closeError !== shiftError && (
+                  <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeError}</p>
+                )}
                 {shiftError && (
                   <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{shiftError}</p>
                 )}
@@ -858,7 +865,7 @@ function ShiftRecapPanelBody({
 
             {currentShift && (
               <div className="space-y-2">
-                {closeError && (
+                {closeError && closeError !== shiftError && (
                   <p className="text-xs text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeError}</p>
                 )}
                 {shiftError && (
