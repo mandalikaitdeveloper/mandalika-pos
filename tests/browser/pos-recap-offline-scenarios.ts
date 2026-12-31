@@ -425,7 +425,7 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
  *  panels, and opens nothing when another tablet was first. */
 export const posShiftOpenAsk = async (page: ScenarioPage) => {
   const assert = (v: unknown, m: string) => { if (!v) throw Error(m) }
-  const server: { shift: Record<string, unknown> | null; slow: number } = { shift: null, slow: 0 }
+  const server: { shift: Record<string, unknown> | null; slow: number; failing: boolean } = { shift: null, slow: 0, failing: false }
   const other = { id: SHIFT, status: 'open', startingCash: 300000, outletId: '00000000-0000-4000-8300-000000000090', cashierId: '00000000-0000-4000-8300-000000000092', cashierName: 'Synthetic Second', openedAt: new Date().toISOString() }
   await setupPos(page, {
     autoOpenShift: true,
@@ -434,7 +434,8 @@ export const posShiftOpenAsk = async (page: ScenarioPage) => {
       if (path.endsWith('/orders') || path.endsWith('/cash-flows')) { await route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 200 } } }); return true }
       if (!path.endsWith('/shifts/current')) return false
       if (server.slow) await new Promise((done) => setTimeout(done, server.slow))
-      await route.fulfill({ json: { data: server.shift } })
+      if (server.failing) await route.fulfill({ status: 503, json: { error: 'synthetic outage' } })
+      else await route.fulfill({ json: { data: server.shift } })
       return true
     },
   })
@@ -473,8 +474,21 @@ export const posShiftOpenAsk = async (page: ScenarioPage) => {
   await scan()
   await window_.waitFor()
   await field.fill('250000')
+  // No answer before the opening: nothing is queued and the typed amount stays.
+  server.failing = true
   await buka.click()
+  await window_.getByRole('alert').getByText('Buka Shift butuh koneksi internet', { exact: false }).waitFor()
+  assert((await openings()).length === 0, 'no opening without an answer')
+  assert((await field.inputValue()).replace(/\D/g, '') === '250000', 'the typed amount stays')
+  server.failing = false
+  // While the answer is under way the window cannot be left: the opening would be queued behind the back of the cashier.
+  server.slow = 2500
+  await buka.click()
+  assert(await window_.getByRole('button', { name: 'Batal', exact: true }).isDisabled(), 'no Batal during the opening')
+  await page.keyboard.press('Escape')
+  assert((await window_.count()) === 1, 'no Escape during the opening')
   await window_.waitFor({ state: 'detached' })
+  server.slow = 0
   await page.getByRole('button', { name: /^Shift aktif/ }).click()
   await page.getByText('Rp 250.000', { exact: true }).waitFor()
   assert((await openings()).join() === '250000', 'one opening with the typed amount')
@@ -502,6 +516,24 @@ export const posShiftOpenAsk = async (page: ScenarioPage) => {
   await page.keyboard.press('Escape')
   await window_.waitFor()
   server.slow = 0
+
+  // An opening by hand answers the waiting question, also when it fails.
+  server.slow = 2500
+  await restart()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
+  const card = page.locator('#shift-kas-awal')
+  await card.waitFor()
+  await page.waitForTimeout(3000)
+  server.slow = 0
+  server.failing = true
+  await card.fill('50000')
+  await page.getByRole('button', { name: 'Buka Shift', exact: true }).last().click()
+  await page.getByText('Buka Shift butuh koneksi internet', { exact: false }).first().waitFor()
+  server.failing = false
+  await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  await staysAway('not by itself after an opening by hand')
+  assert((await openings()).length === 0, 'the failed opening by hand queued nothing')
 
   // Never after a closing.
   server.shift = other

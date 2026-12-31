@@ -232,7 +232,8 @@ export const ShiftBar = memo(function ShiftBar({
               </p>
             )}
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setShowOpenModal(false)} className="flex-1">
+              {/* Like Escape and Back: once the opening is under way, leaving would not stop it. */}
+              <Button variant="secondary" onClick={() => setShowOpenModal(false)} disabled={isOpening} className="flex-1">
                 Batal
               </Button>
               <Button onClick={() => void handleOpen()} disabled={isOpening || depositStr === ''} className="flex-1">
