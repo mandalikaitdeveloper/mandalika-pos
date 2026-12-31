@@ -512,10 +512,13 @@ func TestCustomerDeletePostgres(t *testing.T) {
 		removed, old := newCustomer("Pullgone", "+628110000853"), newCustomer("Pullold", "+628110000854")
 		merged, live := newCustomer("Pullmerged", "+628110000855"), newCustomer("Pullstays", "+628110000856")
 		mergeInto(merged, live)
+		recent := newCustomer("Pullrecent", "+628110000857")
 		del(keeper)
 		del(old)
+		del(recent)
 		exec(`DELETE FROM customers WHERE id=$1`, removed)
 		exec(`UPDATE customer_deletions SET deleted_at = now() - interval '91 days' WHERE customer_id=$1`, old)
+		exec(`UPDATE customer_deletions SET deleted_at = now() - interval '89 days' WHERE customer_id=$1`, recent)
 
 		b, err := engine.Pull(ctx, read.Scope{OutletID: outlet}, outlet)
 		if err != nil {
@@ -525,7 +528,7 @@ func TestCustomerDeletePostgres(t *testing.T) {
 		for _, id := range b.DeletedCustomerIDs {
 			listed[id] = true
 		}
-		for label, id := range map[string]string{"deleted": keeper, "merged into the deleted one": dup, "removed row": removed} {
+		for label, id := range map[string]string{"deleted": keeper, "merged into the deleted one": dup, "removed row": removed, "deleted 89 days ago": recent} {
 			if !listed[id] {
 				t.Errorf("%s customer is not listed", label)
 			}

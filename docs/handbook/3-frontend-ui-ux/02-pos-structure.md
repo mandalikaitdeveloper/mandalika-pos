@@ -41,7 +41,9 @@ Releasing also clears the tablet's memory of customers and the cached Riwayat an
 account therefore has to look a customer up once while online.
 
 What the tablet keeps of customers follows head office: at start and after each applied pull, deleted customers
-leave the memory and the held orders of every outlet (`cashier/forgetDeletedCustomers.ts`). Expired held orders are
+leave the memory and the held orders of every outlet (`cashier/forgetDeletedCustomers.ts`). An order that loses its
+customer also loses the typed codes that were not open to everyone, and an order saved after the pull is stored the
+same way. Expired held orders are
 removed from storage, and an expired split payment draft loses its customer but keeps the record of the charge.
 
 `App.tsx` also calls `otaNotifyReady()` in its first effect. That call confirms to the updater that the new web bundle started. Chapter 5 explains why it must not move.

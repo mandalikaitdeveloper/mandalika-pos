@@ -20,6 +20,8 @@ const memKV = () => {
 }
 const gone = { id: 'c-gone', name: 'Sari Dewi', phone: '081234567890', points: 7 }
 const living = { id: 'c-live', name: 'Budi', phone: '081298765432', points: 3 }
+const code = (text: string, customerId?: string) => ({ id: `id-${text}`, code: text, type: 'fixed' as const, value: 100, isActive: true, ...(customerId ? { customerId } : {}) })
+const snapshotWith = (kv: KV, over: Record<string, unknown>) => kv.set('mandalika.pos.snapshot', JSON.stringify({ version: 1, ...over }))
 const line = { productId: 'p1', productName: 'Parfum', variantSize: '30ml', price: 1000, quantity: 2, subtotal: 2000 }
 const held = (id: string, over: Partial<HeldOrder> = {}): HeldOrder => ({
   v: 1, id, name: gone.name, heldAt: Date.now() - 1000, lines: [line], customer: { ...gone }, salesman: null, notes: 'bungkus kado',
@@ -41,6 +43,7 @@ describe('forgetDeletedCustomers: held orders', () => {
       for (const key of [heldOrdersKey('here'), heldOrdersKey('elsewhere')]) {
         kv.set(key, JSON.stringify([held('a', { heldAt, reusePoints: 5 })]))
       }
+      snapshotWith(kv, { discountCodes: [code('KODE')] })
       forgetDeletedCustomers([gone.id], kv)
       for (const key of [heldOrdersKey('here'), heldOrdersKey('elsewhere')]) {
         const { reusePoints: _points, ...kept } = held('a', { heldAt, reusePoints: 5 })
@@ -63,6 +66,31 @@ describe('forgetDeletedCustomers: held orders', () => {
     const [a, b] = JSON.parse(kv.get(key)!) as HeldOrder[]
     expect(a).toMatchObject({ name: 'Meja 3', customer: null })
     expect(b).toEqual(other)
+  })
+
+  it('takes a personal code out with its customer, also one the list still carries', () => {
+    const { kv } = memKV()
+    const key = heldOrdersKey('o')
+    const mine = held('a', { codes: ['SARIDEWI20', 'SARILAGI', 'kode'] })
+    const other = held('b', { customer: { ...living }, name: living.name, codes: ['BUDI10'] })
+    kv.set(key, JSON.stringify([mine, other]))
+    // SARIDEWI20 is gone from the list; SARILAGI was read just before the deletion and still names her.
+    snapshotWith(kv, { discountCodes: [code('KODE'), code('SARILAGI', gone.id), code('BUDI10', living.id)] })
+    forgetDeletedCustomers([gone.id], kv)
+    const [a, b] = JSON.parse(kv.get(key)!) as HeldOrder[]
+    expect(a.codes).toEqual(['kode'])
+    expect(b).toEqual(other)
+  })
+
+  it('keeps an entry it does not recognise', () => {
+    const { kv } = memKV()
+    const key = heldOrdersKey('o')
+    const newer = { v: 2, id: 'z' }
+    kv.set(key, JSON.stringify([newer, held('a')]))
+    forgetDeletedCustomers([gone.id], kv)
+    const [first, second] = JSON.parse(kv.get(key)!) as unknown[]
+    expect(first).toEqual(newer)
+    expect(second).toMatchObject({ id: 'a', customer: null })
   })
 
   it('a forgotten order still resumes, without a customer', () => {
@@ -117,7 +145,7 @@ describe('forgetDeletedCustomers: what is never touched', () => {
     kv.set(splitDraftKey('o'), JSON.stringify(old))
     forgetDeletedCustomers(undefined, kv)
     const after = JSON.parse(kv.get(splitDraftKey('o'))!) as SplitDraft
-    expect(after).toEqual({ ...old, held: { ...old.held, customer: null } })
+    expect(after).toEqual({ ...old, held: { ...old.held, customer: null, codes: [] } })
   })
 })
 
@@ -131,6 +159,13 @@ describe('forgetDeletedCustomers: the customer memory', () => {
     forgetDeletedCustomers([gone.id], kv)
     expect(memory.recent(5).map((c) => c.id)).toEqual([living.id])
     expect(kv.get(KNOWN_CUSTOMERS_KEY)).not.toContain('c-old')
+  })
+
+  it('takes expired entries out of the storage with no list at all', () => {
+    const { kv } = memKV()
+    new KnownCustomers(kv, () => Date.now() - KNOWN_CUSTOMERS_TTL_MS - 1).remember(gone)
+    forgetDeletedCustomers(undefined, kv)
+    expect(kv.get(KNOWN_CUSTOMERS_KEY)).not.toContain(gone.id)
   })
 
   it('applies the list of the stored snapshot at start', () => {
@@ -168,14 +203,20 @@ describe('forgetDeletedCustomers wiring', () => {
   it('runs again for the list of each applied pull, and the screen lets go of the person', () => {
     expect(screen).toContain('forgetDeletedCustomers(deletedCustomerIds)')
     expect(screen).toContain('}, [deletedCustomerIds])')
-    expect(screen).toContain('heldOrders.refresh()')
+    // The held list on screen is read again only after the storage has let go.
+    const forget = screen.indexOf('forgetDeletedCustomers(deletedCustomerIds)')
+    expect(forget).toBeGreaterThan(-1)
+    expect(screen.indexOf('heldOrders.refresh()')).toBeGreaterThan(forget)
+    expect(screen).toContain('state, dispatch, deletedCustomerIds,')
     expect(screen).toContain('setProfileCustomer((p) => (p && deletedCustomerIds?.includes(p.id) ? null : p))')
     expect(screen).toContain('withoutDeleted(lookupResults, deletedCustomerIds)')
     expect(screen).toContain('withoutDeleted(localCustomers, deletedCustomerIds)')
   })
 
   it('never changes the selected customer', () => {
-    const effect = screen.slice(screen.indexOf('forgetDeletedCustomers(deletedCustomerIds)') - 200, screen.indexOf('}, [deletedCustomerIds])'))
+    const start = screen.indexOf('forgetDeletedCustomers(deletedCustomerIds)')
+    expect(start).toBeGreaterThan(-1)
+    const effect = screen.slice(start - 200, screen.indexOf('}, [deletedCustomerIds])'))
     expect(effect).not.toContain('dispatch')
     expect(effect).not.toContain('SET_CUSTOMER')
   })

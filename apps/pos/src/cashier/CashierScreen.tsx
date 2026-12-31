@@ -495,7 +495,7 @@ export default function CashierScreen() {
 
   // D-6: carts parked on this tablet (never queued, never sent). Restore re-validates promos against the live catalog.
   const heldOrders = useHeldOrders({
-    outletId: authStore.outletId ?? '', state, dispatch, ensureShift, offlineLock, showToast,
+    outletId: authStore.outletId ?? '', state, dispatch, deletedCustomerIds, ensureShift, offlineLock, showToast,
     askConfirm: (c) => setConfirm(c),
     getEnv: () => ({ products: displayProducts, promotions, discountCodes, bundleCatalog, ctx: { now: new Date(), outletId: authStore.outletId ?? '', timezone: outletTimezone } }),
   })

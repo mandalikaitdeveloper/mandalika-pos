@@ -87,10 +87,10 @@ export class SplitDraftStore {
   }
 
   /** An expired draft is never offered again: its customer is taken out. The record of the charge stays. */
-  async forgetExpiredCustomer(): Promise<void> {
+  async forgetExpiredCustomer(discountCodes?: Parameters<typeof withoutHeldCustomer>[1]): Promise<void> {
     const raw = readJSON<unknown>(this.kv, this.key, null)
     if (!isDraft(raw) || !raw.held.customer || this.now() - raw.savedAt <= SPLIT_DRAFT_TTL_MS) return
-    await this.save({ ...raw, held: withoutHeldCustomer(raw.held) })
+    await this.save({ ...raw, held: withoutHeldCustomer(raw.held, discountCodes) })
   }
 }
 

@@ -11,9 +11,10 @@ export function forgetDeletedCustomers(deletedIds: readonly string[] | undefined
   const known = new KnownCustomers(kv)
   known.prune()
   known.forget(deletedIds)
+  const { discountCodes } = new Snapshot(kv).get() // of the same pull as the list
   for (const key of kv.keys?.() ?? []) {
-    if (key.startsWith(HELD_ORDERS_KEY_PREFIX)) new HeldOrdersStore(kv, key).tidy(deletedIds)
-    else if (key.startsWith(SPLIT_DRAFT_KEY_PREFIX)) void new SplitDraftStore(kv, key).forgetExpiredCustomer().catch(() => {})
+    if (key.startsWith(HELD_ORDERS_KEY_PREFIX)) new HeldOrdersStore(kv, key).tidy(deletedIds, discountCodes)
+    else if (key.startsWith(SPLIT_DRAFT_KEY_PREFIX)) void new SplitDraftStore(kv, key).forgetExpiredCustomer(discountCodes).catch(() => {})
   }
 }
 

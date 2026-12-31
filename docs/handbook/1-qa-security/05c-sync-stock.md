@@ -222,6 +222,8 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
 
 Expected: the customer is gone from "Terakhir dilayani di tablet ini" and from the phone search. The held order
 has no customer, and if it was named after them it is now "Pesanan HH:MM"; its items, promotions and notes stay.
+A code that was theirs alone is gone from it. A cart saved as held after the pull, with that customer still
+selected, is stored the same way.
 A customer already selected on the open sale stays, with the same total, and the sale can be finished. Waiting
 items are sent as they were. "Lepas terminal" empties the list of recent customers and the saved copies of
 Riwayat and the recap; held orders stay. The tablet forgets only at a pull, so one that stays offline still shows

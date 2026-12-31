@@ -1,5 +1,5 @@
 import { useState, type Dispatch } from 'react'
-import { defaultHeldName, getHeldOrders, heldOrderFromState, HELD_ORDERS_FULL_MESSAGE, HELD_ORDERS_WRITE_MESSAGE, type HeldOrder } from './heldOrders'
+import { defaultHeldName, forgetInHeldOrder, getHeldOrders, heldOrderFromState, HELD_ORDERS_FULL_MESSAGE, HELD_ORDERS_WRITE_MESSAGE, type HeldOrder } from './heldOrders'
 import { planHeldRestore, type HeldRestoreEnv } from './heldRestore'
 import type { CashierAction, CashierState } from './state/cashierReducer'
 
@@ -14,6 +14,8 @@ interface Options {
   outletId: string
   state: CashierState
   dispatch: Dispatch<CashierAction>
+  /** Customers deleted at head office (the last pull's list): an order saved now does not keep them. */
+  deletedCustomerIds?: readonly string[]
   /** The catalog, promotions and clock a restore re-validates against; read at restore time. */
   getEnv: () => HeldRestoreEnv
   /** Same gates as adding to the cart: an open shift and the 12 h offline lock. Return false to stop. */
@@ -24,7 +26,7 @@ interface Options {
 }
 
 /** D-6 Pesanan tersimpan: the held list for this outlet plus save / resume / delete, all through existing reducer actions. */
-export function useHeldOrders({ outletId, state, dispatch, getEnv, ensureShift, offlineLock, askConfirm, showToast }: Options) {
+export function useHeldOrders({ outletId, state, dispatch, deletedCustomerIds, getEnv, ensureShift, offlineLock, askConfirm, showToast }: Options) {
   const [open, setOpen] = useState(false)
   const store = getHeldOrders(outletId)
   // The store lives outside React: re-read it after each change we make.
@@ -36,13 +38,15 @@ export function useHeldOrders({ outletId, state, dispatch, getEnv, ensureShift, 
 
   const save = (name: string): void => {
     if (!canSave) return
-    const order = heldOrderFromState(state, { id: crypto.randomUUID(), name, now: Date.now() })
+    // The sale may still have a customer the pull has since removed: they are not written to the tablet again.
+    const draft = heldOrderFromState(state, { id: crypto.randomUUID(), name, now: Date.now() })
+    const order = forgetInHeldOrder(draft, deletedCustomerIds, getEnv().discountCodes)
     const result = store.save(order)
     if (!result.ok) { showToast(result.reason === 'full' ? HELD_ORDERS_FULL_MESSAGE : HELD_ORDERS_WRITE_MESSAGE, 'warn'); return }
     dispatch({ type: 'CART_CLEAR' })
     refresh()
     setOpen(false)
-    showToast(`Pesanan "${name}" tersimpan di tablet ini`, 'info')
+    showToast(`Pesanan "${order.name}" tersimpan di tablet ini`, 'info')
   }
 
   const restore = (order: HeldOrder): void => {
