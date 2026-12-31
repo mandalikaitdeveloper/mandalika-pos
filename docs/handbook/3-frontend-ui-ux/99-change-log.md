@@ -11,6 +11,7 @@
 | 06 | 2026-12-30 | Backoffice session shared by all tabs, sign-out signal, waiting screen (6.5). | IT Dev |
 | 07 | 2026-12-31 | Response headers of the websites, written by the build; the Backoffice content policy that only reports (8.7). | IT Dev |
 | 08 | 2026-12-31 | Queue report of the tablet and how often the sidebar badges refresh (3, 6). | IT Dev |
+| 09 | 2026-12-31 | A version that failed to start is not tried again; the updater's statistics and channel addresses are empty (5.1 to 5.3). | IT Dev |
 
 ## How to add a row
 

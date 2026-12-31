@@ -314,7 +314,8 @@ APK's build commit unless acknowledged (rule 4 below).
   confirmed bundle; native config, APK-only). An unconfirmed bundle is rolled
   back to the previous good bundle or the APK's builtin, and that version is
   **never retried** on that tablet: withdraw it, publish a higher version, check that at the
-  pilot outlet and open it.
+  pilot outlet and open it. The app keeps the failed version and checksum itself (`otaUpdate.ts`),
+  so this holds once the bundle the tablet goes back to contains that rule (OTA 2.38.0 or later).
 - A bundle that has already confirmed is never auto-reverted. A later defect
   (BootError on a later launch, bad queue writes) needs an APK, or the bad release
   withdrawn and a higher-version fix, checked at the pilot outlet and then opened for every tablet.
