@@ -30,7 +30,7 @@ import {
   readShiftCache,
   createAutoOpenChance,
   savedNewWork,
-  shiftOpenOnServer,
+  askThenQueueOpening,
   writeShiftCache,
 } from './shiftView'
 
@@ -170,18 +170,12 @@ export function useShift(): ShiftState {
       setOpenAsked(false)
       setIsOpeningShift(true)
       setShiftError(null)
-      const outcome = await gate.current.run(async () => {
-        // Another tablet may have opened the shift since the last answer: ask right before queueing.
-        let server: Shift | null
-        try {
-          server = (await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')).data
-        } catch {
-          return { answered: false, other: null }
-        }
-        const other = shiftOpenOnServer(server, engine.pendingShiftOps(), overlayContext)
-        if (!other) await engine.enqueue('shift_open', { startingCash, outletName })
-        return { answered: true, other }
-      })
+      const outcome = await gate.current.run(() => askThenQueueOpening({
+        ask: async () => (await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')).data,
+        ops: () => engine.pendingShiftOps(),
+        ctx: overlayContext,
+        enqueue: () => engine.enqueue('shift_open', { startingCash, outletName }),
+      }))
       if (outcome.status !== 'saved') {
         setIsOpeningShift(false)
         if (outcome.status === 'failed') setShiftError(notSavedMessage('Buka shift', outcome.error))

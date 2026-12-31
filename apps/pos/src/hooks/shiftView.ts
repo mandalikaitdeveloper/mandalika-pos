@@ -83,6 +83,29 @@ export function overlayShift(server: Shift | null, ops: readonly PendingShiftOp[
 export const shiftOpenOnServer = (server: Shift | null, ops: readonly PendingShiftOp[], ctx: OverlayContext): Shift | null =>
   server && overlayShift(server, ops, ctx)?.id === server.id ? server : null
 
+/** An opening by hand: another tablet may have opened the shift since the last answer, so the server is asked right
+ *  before queueing. Without an answer nothing is queued. */
+export async function askThenQueueOpening({ ask, ops, ctx, enqueue }: {
+  ask: () => Promise<Shift | null>
+  /** Read after the answer: a closing saved meanwhile counts. */
+  ops: () => readonly PendingShiftOp[]
+  ctx: OverlayContext
+  enqueue: () => Promise<unknown>
+}): Promise<{ answered: boolean; other: Shift | null }> {
+  let server: Shift | null
+  try {
+    server = await ask()
+  } catch {
+    return { answered: false, other: null }
+  }
+  const other = shiftOpenOnServer(server, ops(), ctx)
+  if (!other) await enqueue()
+  return { answered: true, other }
+}
+
+/** A shift with a server id while the open-shift window is up and this tablet is not opening one: opened elsewhere. */
+export const openedByAnother = (isOpening: boolean, shift: Shift | null): shift is Shift => !isOpening && !!shift?.id
+
 export const openedElsewhereMessage = (s: Shift): string =>
   `Shift sudah dibuka di perangkat lain. Kas awal ${formatRupiah(s.startingCash)}.`
 

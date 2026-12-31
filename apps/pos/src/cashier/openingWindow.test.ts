@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import type { PendingShiftOp } from '@mandalika/sync'
-import { openedElsewhereMessage, shiftOpenOnServer } from '../hooks/shiftView'
+import { askThenQueueOpening, openedByAnother, openedElsewhereMessage, shiftOpenOnServer } from '../hooks/shiftView'
 import { formatRupiah } from './pricing'
 import { openingWindowStep, type OpeningWindowInput } from './openingWindow'
 
@@ -41,6 +41,31 @@ describe('the question right before an opening is queued', () => {
   })
 })
 
+describe('an opening by hand', () => {
+  const run = async (ask: () => Promise<Shift | null>, waiting: PendingShiftOp[] = []) => {
+    let queued = 0
+    const outcome = await askThenQueueOpening({ ask, ops: () => waiting, ctx, enqueue: async () => { queued += 1 } })
+    return { ...outcome, queued }
+  }
+
+  it('queues nothing without an answer from the server', async () => {
+    expect(await run(() => Promise.reject(new Error('offline')))).toEqual({ answered: false, other: null, queued: 0 })
+  })
+  it('queues nothing when another tablet has a shift', async () => {
+    expect(await run(async () => server)).toEqual({ answered: true, other: server, queued: 0 })
+  })
+  it('queues once without a shift, and after a closing that still waits here', async () => {
+    expect(await run(async () => null)).toEqual({ answered: true, other: null, queued: 1 })
+    expect(await run(async () => server, [op('shift_close')])).toEqual({ answered: true, other: null, queued: 1 })
+  })
+  it('is not taken for another tablet while it is under way or has no id yet', () => {
+    expect(openedByAnother(false, server)).toBe(true)
+    expect(openedByAnother(true, server)).toBe(false)
+    expect(openedByAnother(false, { ...server, id: '' })).toBe(false)
+    expect(openedByAnother(false, null)).toBe(false)
+  })
+})
+
 describe('an opening is never made with an amount nobody typed', () => {
   const hook = read('../hooks/useShift.ts')
   const bar = read('./ShiftBar.tsx')
@@ -56,6 +81,8 @@ describe('an opening is never made with an amount nobody typed', () => {
     expect(asked).toBeGreaterThan(-1)
     expect(asked).toBeLessThan(open.indexOf("engine.enqueue('shift_open'"))
     expect(open.indexOf('setIsOpeningShift(true)')).toBeLessThan(asked)
+    expect(open).toContain('askThenQueueOpening({')
+    expect(bar).toContain('openedByAnother(isOpening, currentShift)')
   })
 
   it('both places keep their button off while the field is empty', () => {

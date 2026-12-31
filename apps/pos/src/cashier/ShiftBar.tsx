@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import type { components } from '@mandalika/api'
 import { formatRupiah } from './pricing'
+import { openedByAnother } from '../hooks/shiftView'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
 import { IconLock } from '../components/ui/icons'
@@ -92,7 +93,7 @@ export const ShiftBar = memo(function ShiftBar({
   // Not this tablet's own opening: that one has no id while it waits, and is still under way when it gets one.
   // With a shift there, an amount typed earlier is not offered for the next one.
   useEffect(() => {
-    if (isOpening || !currentShift?.id) return
+    if (!openedByAnother(isOpening, currentShift)) return
     setDepositStr('')
     if (!showOpenModal) return
     setShowOpenModal(false)
