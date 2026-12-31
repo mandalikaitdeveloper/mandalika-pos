@@ -86,6 +86,7 @@ import { applyPendingStock, stockFor, oversoldSizes, OVERSELL_WARNING } from './
 import { giveawayLine, giveawayStock } from './giveaway'
 import { isLineInBundle, planSizeSwitch, SIZE_SWITCH_BUNDLE_MESSAGE } from './lineSizes'
 import { decideApplyCode } from './promoValidate'
+import { codeRefusalText } from './promoCopy'
 import { BundleSwapSheet } from './BundleSwapSheet'
 import { bundleReceiptLine, collapseBundleLines, fromOrderItem } from './bundleReceipt'
 import { advanceSwapFlow, buildBundleLines, nextBundleGroup, offerLabel, pieceOut, swapCandidates, type BundleOffer, type SwapFlow, type SwapOption } from './setBundles'
@@ -938,7 +939,7 @@ export default function CashierScreen() {
         promotions,
       )
       if (!decision.ok) {
-        setPromoCodeError(decision.reason)
+        setPromoCodeError(codeRefusalText(decision, derived.subtotal))
         return
       }
       setPromoCodeError(null)

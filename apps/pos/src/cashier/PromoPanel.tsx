@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import type { components } from '@mandalika/api'
 import { calcPromoDiscount, formatRupiah, linkedPromoShape } from './pricing'
-import { BUNDLE_DISCOUNT_LABEL, tieredOneLiner } from './promoCopy'
+import { BUNDLE_DISCOUNT_LABEL, noDiscountHint, tieredOneLiner } from './promoCopy'
 import type { BundleFreedUnit } from './bundle'
 import { validatePromo, violationMessage, type AppliedPromoCode } from './promoValidate'
 import { Button } from '../components/ui/Button'
@@ -85,6 +85,7 @@ function promoRuleLabel(p: Promotion): string {
 const codeRuleLabel = (c: AppliedPromoCode): string => {
     if (c.promotion) {
       if (c.promotion.type === 'bundle_discount') return `${BUNDLE_DISCOUNT_LABEL} (via promo)`
+      if (c.promotion.type === 'tiered') return 'Potongan bertingkat (via promo)'
       return c.promotion.isBOGO
         ? 'Beli 1 gratis 1 (via promo)'
         : c.promotion.type === 'percentage'
@@ -236,9 +237,11 @@ export const PromoPanel = memo(function PromoPanel({
                 </button>
               </div>
               <div className="divide-y divide-paper-2">
-                {appliedPromotions.map((p) => (
+                {appliedPromotions.map((p) => {
+                  const hint = noDiscountHint(p, cart, subtotal)
+                  return (
                   <div key={p.id} className="flex items-center gap-2 px-3 py-2.5">
-                    <span aria-hidden="true" className="text-sm leading-none text-ok">✓</span>
+                    {!hint && <span aria-hidden="true" className="text-sm leading-none text-ok">✓</span>}
                     <div className="flex-1 min-w-0">
                       <p className="truncate text-sm font-semibold text-ink-900">
                         {p.name}
@@ -252,10 +255,13 @@ export const PromoPanel = memo(function PromoPanel({
                         )}
                       </div>
                       <p className="text-xs text-ink-700">{promoRuleLabel(p)}</p>
+                      {hint && <p className="text-xs font-semibold text-warn-strong">{hint}</p>}
                     </div>
-                    <p className="tnum whitespace-nowrap text-sm font-bold text-ok">
-                      −{formatRupiah(appliedSavings(p))}
-                    </p>
+                    {!hint && (
+                      <p className="tnum whitespace-nowrap text-sm font-bold text-ok">
+                        −{formatRupiah(appliedSavings(p))}
+                      </p>
+                    )}
                     <button type="button"
                       onClick={() => onRemovePromotion(p.id)}
                       className="press -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-control text-lg leading-none text-ink-700 active:bg-paper-1"
@@ -264,10 +270,13 @@ export const PromoPanel = memo(function PromoPanel({
                       ×
                     </button>
                   </div>
-                ))}
-                {appliedPromoCodes.map((c) => (
+                  )
+                })}
+                {appliedPromoCodes.map((c) => {
+                  const hint = c.promotion ? noDiscountHint(linkedPromoShape(c), cart, subtotal) : null
+                  return (
                   <div key={c.code} className="flex items-center gap-2 px-3 py-2.5">
-                    <span aria-hidden="true" className="text-sm leading-none text-ok">✓</span>
+                    {!hint && <span aria-hidden="true" className="text-sm leading-none text-ok">✓</span>}
                     <div className="flex-1 min-w-0">
                       <p className="truncate text-sm font-semibold text-ink-900">
                         {c.code}
@@ -278,10 +287,13 @@ export const PromoPanel = memo(function PromoPanel({
                       <p className="text-xs text-ink-700">
                         {codeRuleLabel(c)}
                       </p>
+                      {hint && <p className="text-xs font-semibold text-warn-strong">{hint}</p>}
                     </div>
-                    <p className="tnum whitespace-nowrap text-sm font-bold text-ok">
-                      −{formatRupiah(codeSavings(c))}
-                    </p>
+                    {!hint && (
+                      <p className="tnum whitespace-nowrap text-sm font-bold text-ok">
+                        −{formatRupiah(codeSavings(c))}
+                      </p>
+                    )}
                     <button type="button"
                       onClick={() => onRemovePromoCode(c.code)}
                       className="press -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-control text-lg leading-none text-ink-700 active:bg-paper-1"
@@ -290,7 +302,8 @@ export const PromoPanel = memo(function PromoPanel({
                       ×
                     </button>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}

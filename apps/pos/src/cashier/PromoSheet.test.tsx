@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { PromoSheet } from './PromoSheet'
+import { PromoPanel } from './PromoPanel'
 import { ManualDiscountSection } from './ManualDiscountSection'
 import { BxgyRewardModal } from './BxgyRewardModal'
 import { CASHIER_INITIAL_STATE } from './state/cashierReducer'
@@ -94,5 +95,32 @@ describe('BxgyRewardModal inline', () => {
 
   it('keeps the legacy overlay when not inline', () => {
     expect(html(createElement(BxgyRewardModal, base))).toContain('fixed inset-0')
+  })
+})
+
+describe('PromoPanel: an applied code or promotion that takes nothing off yet', () => {
+  const tieredConfig = { tiers: [{ minSubtotal: 200000, kind: 'fixed', value: 20000 }] }
+  const code = { code: 'TIER', value: 0, type: 'tiered', promotion: { id: 'pr', type: 'tiered', value: 0, isBOGO: false, tieredConfig } }
+  const item = { productId: 'p1', productName: 'Alpha', variantSize: 'M', quantity: 1, price: 150000, subtotal: 150000 }
+  const panel = (subtotal: number) => html(createElement(PromoPanel, {
+    promotions: [], discountCodes: [], appliedPromotions: [], appliedPromoCodes: [code], cart: [{ ...item, price: subtotal, subtotal }], bundleFreed: {},
+    promoCodeInput: '', isValidating: false, subtotal, outletId: 'o', hasCustomer: false, promoCodeError: null,
+    onSelectPromotion: noop, onRemovePromotion: noop, onClearPromotion: noop, onPromoCodeChange: noop, onApplyPromoCode: noop,
+    onRemovePromoCode: noop, onClearPromoCodeError: noop,
+  } as never))
+
+  it('says so below the first tier, without the tick and without a zero discount', () => {
+    const out = panel(150000)
+    expect(out).toContain('Potongan bertingkat (via promo)')
+    expect(out).toContain('Belum ada potongan. Belanja Rp')
+    expect(out).not.toContain('✓')
+    expect(out).not.toContain('−Rp')
+  })
+
+  it('shows the tick and the amount once the tier is reached', () => {
+    const out = panel(200000)
+    expect(out).not.toContain('Belum ada potongan')
+    expect(out).toContain('✓')
+    expect(out).toMatch(/−Rp\s?20\.000/)
   })
 })
