@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type DashboardAggregate, type Order } from '@mandalika/api'
-import { AGGREGATE_REPROBE_MS, DASHBOARD_POLL_MS, aggregateRefreshMs, fetchDashboard, resetAggregateProbe } from './fetchDashboard'
+import { AGGREGATE_REPROBE_MS, DASHBOARD_POLL_MS, aggregateRefreshMs, fetchDashboard, forgetLast30Days, resetAggregateProbe } from './fetchDashboard'
 
 const NOW = Date.parse('2026-11-04T07:00:00Z')
 const agg = {
@@ -76,12 +76,12 @@ describe('fetchDashboard', () => {
   })
 })
 
-describe('aggregate refresh cadence ("Semua" is a full scan: once a minute)', () => {
+describe('aggregate refresh cadence (the long periods are asked once a minute)', () => {
   beforeEach(() => resetAggregateProbe())
 
-  it('is 60 s for Semua and the 12 s poll for every other period', () => {
-    expect(aggregateRefreshMs('all')).toBe(60_000)
-    for (const p of ['today', '7d', '30d'] as const) expect(aggregateRefreshMs(p)).toBe(DASHBOARD_POLL_MS)
+  it('is 60 s for Semua and 30 days, and the 12 s poll for today and 7 days', () => {
+    for (const p of ['all', '30d'] as const) expect(aggregateRefreshMs(p)).toBe(60_000)
+    for (const p of ['today', '7d'] as const) expect(aggregateRefreshMs(p)).toBe(DASHBOARD_POLL_MS)
     expect(DASHBOARD_POLL_MS).toBe(12_000)
   })
 
@@ -97,10 +97,28 @@ describe('aggregate refresh cadence ("Semua" is a full scan: once a minute)', ()
     expect(reportDashboard).toHaveBeenCalledTimes(3)
   })
 
-  it.each(['today', '7d', '30d'] as const)('%s keeps asking on every 12 s poll', async (period) => {
+  it.each(['today', '7d'] as const)('%s keeps asking on every 12 s poll', async (period) => {
     const { api, reportDashboard } = fakeApi({})
     for (let i = 0; i < 5; i++) await fetchDashboard(api, period, NOW + i * DASHBOARD_POLL_MS, 'u1|o1')
     expect(reportDashboard).toHaveBeenCalledTimes(5)
+  })
+
+  it('asks for 30 days once in five polls', async () => {
+    const { api, reportDashboard } = fakeApi({})
+    for (let i = 0; i < 5; i++) await fetchDashboard(api, '30d', NOW + i * DASHBOARD_POLL_MS, 'u1|o1')
+    expect(reportDashboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for 30 days again on a new visit, and keeps the answer of Semua', async () => {
+    const { api, reportDashboard } = fakeApi({})
+    await fetchDashboard(api, '30d', NOW, 'u1|o1')
+    forgetLast30Days()
+    await fetchDashboard(api, '30d', NOW + 1_000, 'u1|o1')
+    expect(reportDashboard).toHaveBeenCalledTimes(2)
+    await fetchDashboard(api, 'all', NOW + 2_000, 'u1|o1')
+    forgetLast30Days()
+    await fetchDashboard(api, 'all', NOW + 3_000, 'u1|o1')
+    expect(reportDashboard).toHaveBeenCalledTimes(3)
   })
 
   it('never hands one scope, period or day the answer of another', async () => {
@@ -111,7 +129,7 @@ describe('aggregate refresh cadence ("Semua" is a full scan: once a minute)', ()
     expect(reportDashboard).toHaveBeenCalledTimes(3)
     await fetchDashboard(api, 'all', NOW + 24 * 3_600_000, 'u2|o1') // the next day: the window's end moved
     expect(reportDashboard).toHaveBeenCalledTimes(4)
-    await fetchDashboard(api, '30d', NOW + 24 * 3_600_000, 'u2|o1') // another period (not throttled anyway)
+    await fetchDashboard(api, '30d', NOW + 24 * 3_600_000, 'u2|o1') // another period has its own answer
     expect(reportDashboard).toHaveBeenCalledTimes(5)
   })
 

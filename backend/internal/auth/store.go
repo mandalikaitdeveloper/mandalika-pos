@@ -56,6 +56,19 @@ var (
 	ErrOpenShiftMove   = apperr.New(apperr.Conflict, "Pengguna ini masih punya shift yang buka. Tutup shift-nya dulu sebelum memindah outlet.")
 )
 
+// ErrRightsChanged refuses a save made from rights that are no longer the account's (409).
+var ErrRightsChanged = apperr.New(apperr.Conflict, "Akses pengguna ini baru saja diubah. Tutup formulir, lalu buka lagi untuk melihat akses terbaru.")
+
+// UserRights are an account's rights as the API shows them. A caller of UpdateUser passes the ones its change is
+// based on.
+type UserRights struct {
+	Role        string
+	OutletID    string // the home outlet; "" for none
+	OutletIDs   []string
+	AllOutlets  bool
+	Permissions []string
+}
+
 // ErrOutletNotFound refuses a coverage list that names an outlet that does not exist (400).
 var ErrOutletNotFound = apperr.New(apperr.Rejected, "Outlet tidak ditemukan.")
 
@@ -360,24 +373,30 @@ func withoutHash(u *User) *User {
 // written. Passwords are not changed here; admins use ResetPassword, and a user their own with
 // ChangeOwnPassword.
 // ErrNotFound when the user does not exist.
-func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID, photo *string, perms *[]string, outletIDs *[]string, allOutlets *bool) error {
+func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID, photo *string, perms *[]string, outletIDs *[]string, allOutlets *bool, basedOn *UserRights) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	var curRole string
-	var curOutlet *string
-	var curAll bool
-	var curExtras []string
-	err = tx.QueryRow(ctx,
-		`SELECT u.role, u.outlet_id::text, `+coverage.SelectCols+` FROM users u WHERE u.id=$1 FOR NO KEY UPDATE OF u`, id,
-	).Scan(&curRole, &curOutlet, &curAll, &curExtras)
+	// Lock first, read second: a statement that waited for the lock re-reads the locked row, but its subquery on
+	// user_outlets would still show what was there before the other save.
+	var locked bool
+	err = tx.QueryRow(ctx, `SELECT true FROM users WHERE id=$1 FOR NO KEY UPDATE`, id).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
+		return err
+	}
+	var curRole string
+	var curOutlet *string
+	var curAll bool
+	var curExtras []string
+	if err := tx.QueryRow(ctx,
+		`SELECT u.role, u.outlet_id::text, `+coverage.SelectCols+` FROM users u WHERE u.id=$1`, id,
+	).Scan(&curRole, &curOutlet, &curAll, &curExtras); err != nil {
 		return err
 	}
 	curHome := ""
@@ -420,6 +439,25 @@ func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID,
 		}
 	}
 	newIDs = distinctFold(newIDs)
+	newExtras := coverage.Extras(newRole, newHome, newIDs, newAll)
+	newCov := coverage.Of(newRole, newHome, newExtras, newAll)
+	// Before anything is checked or written: somebody else's change since basedOn must not be undone. A request for
+	// rights the account already has (a resend after a lost answer) changes none, so it goes through.
+	if basedOn != nil {
+		have, err := permissionsOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		current := basedOn.Role == curRole && strings.EqualFold(basedOn.OutletID, curHome) && basedOn.AllOutlets == shownAll &&
+			sameSet(lowerAll(basedOn.OutletIDs), lowerAll(shownIDs)) && sameSet(basedOn.Permissions, have)
+		if !current {
+			there := newRole == curRole && strings.EqualFold(newHome, curHome) && newAll == shownAll &&
+				sameCoverage(curCov, newCov) && (perms == nil || sameSet(have, *perms))
+			if !there {
+				return ErrRightsChanged
+			}
+		}
+	}
 	if err := coverage.Validate(newRole, newHome, newIDs, newAll); err != nil {
 		return err
 	}
@@ -433,9 +471,6 @@ func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID,
 	if err := outletsExist(ctx, tx, named); err != nil {
 		return err
 	}
-	newExtras := coverage.Extras(newRole, newHome, newIDs, newAll)
-	newCov := coverage.Of(newRole, newHome, newExtras, newAll)
-
 	rightsChanged := role != nil && *role != curRole
 	if outletID != nil && !strings.EqualFold(newHome, curHome) {
 		rightsChanged = true

@@ -64,6 +64,17 @@ gcloud run services update-traffic mandalika-pos --region asia-southeast2 \
   them). Do not drop or rename a column while an older revision can still
   receive traffic. Contract changes ship in a later release.
 
+### User rights with `basedOn`: release order
+
+- Release the server **first**, then the Backoffice. The server refuses fields it does not know, so a Backoffice that
+  sends `basedOn` to an older server gets 400 on every save of rights. Use the order in
+  [`docs/runbooks/staging.md`](docs/runbooks/staging.md), "Production, backend first": the Backoffice is published
+  only after the new server has the traffic.
+- On staging the merge publishes the Backoffice at once, before the server is deployed: deploy and promote the staging
+  server right after the merge, and test the saving of rights only after that.
+- To roll back, roll the Backoffice back **first**, then the server. Never roll back the server alone while that
+  Backoffice is live.
+
 ### Per-line refund (C4a, migration 0077) release and rollback
 
 - **Release order:** backend deploy (migration 0077 runs at revision start) -> smoke -> promote 100% -> let it soak
@@ -314,7 +325,11 @@ APK's build commit unless acknowledged (rule 4 below).
   confirmed bundle; native config, APK-only). An unconfirmed bundle is rolled
   back to the previous good bundle or the APK's builtin, and that version is
   **never retried** on that tablet: withdraw it, publish a higher version, check that at the
-  pilot outlet and open it.
+  pilot outlet and open it. The app keeps the failed version and checksum itself (`otaUpdate.ts`),
+  so this holds once the bundle the tablet goes back to contains that rule (OTA 2.38.0 or later).
+  While the broken release stays offered, its copy holds the one queue place, so another version queued
+  beside it may not apply at a cold start. Withdraw the broken one: the next check that offers the tablet
+  a version other than the one it runs queues that one in its place.
 - A bundle that has already confirmed is never auto-reverted. A later defect
   (BootError on a later launch, bad queue writes) needs an APK, or the bad release
   withdrawn and a higher-version fix, checked at the pilot outlet and then opened for every tablet.

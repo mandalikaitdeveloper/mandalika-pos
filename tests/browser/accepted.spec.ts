@@ -33,6 +33,7 @@ import { dashboardAggregateFlow } from './backoffice-dashboard-scenarios'
 import { approvalsErpFlow } from './backoffice-d3c-scenarios'
 import { reportPagerFlow, roleDeleteFlow } from './backoffice-d5a-scenarios'
 import { posRequisition } from './pos-requisition-scenarios'
+import { posReceiveTransfer, posWindows } from './pos-receive-scenarios'
 import { posRecapOffline, posRecapSentLater, posRecapTwoTablets } from './pos-recap-offline-scenarios'
 import { posOpenCart } from './pos-opencart-scenarios'
 import { posStockPending, posTwoTabs } from './pos-wave-g-scenarios'
@@ -157,6 +158,11 @@ test('POS-RECAP all pages cached and actual panel remount keeps complete snapsho
   await setupPos(p)
   await p.getByRole('button', { name: 'Menu', exact: true }).click()
   await evidence(info, await posRecap(p))
+  await evidence(info, await posWindows(p))
+})
+
+test('POS-RECEIVE-TRANSFER a refused approval keeps the counted numbers and a waiting receipt is not offered again', async ({ page }, info) => {
+  await evidence(info, await posReceiveTransfer(page as ScenarioPage))
 })
 
 test('POS-RECAP-OFFLINE the Rekapan tab without a fresh answer shows the shift of the header, counts what the tablet holds and closes it', async ({ page }, info) => {
@@ -251,7 +257,7 @@ test('BO-OVERSELL-OPEN Stok Minus shows the sync-delay note, and an opened row t
 
 test('BO-USER-PRESET choosing an access profile for an existing user lists the permissions it removes, saving asks first and names them, Kembali saves nothing, confirming saves only the profile permissions, unticking in the manual list asks too', async ({ page }, info) => {
   const result = await presetConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(4)
+  expect(result).toHaveLength(5)
   await evidence(info, result)
 })
 

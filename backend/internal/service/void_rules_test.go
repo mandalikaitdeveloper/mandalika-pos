@@ -93,6 +93,19 @@ func TestDecideVoidAuthorityOwnShift(t *testing.T) {
 	}
 }
 
+// void_any alone also covers the caller's own sale in the open shift.
+func TestDecideVoidAuthorityOwnSaleVoidAnyOnly(t *testing.T) {
+	f, in := ownShiftFacts()
+	in.CanVoidOwnShift, in.CanVoidAny = false, true
+	if got, err := decideVoidAuthority(f, in); err != nil || got != VoidAny {
+		t.Fatalf("got %q %v, want any", got, err)
+	}
+	// Without the own-shift right the amounts of a replacement are locked.
+	if inCallerOpenShift(f, in) {
+		t.Fatal("inCallerOpenShift must be false without void_own_shift")
+	}
+}
+
 // Void policy 2026-11-24: void_own_shift covers only the caller's own sales; a colleague's sale in the same open
 // shift (the shared outlet shift) needs void_any.
 func TestDecideVoidAuthorityColleaguesSale(t *testing.T) {

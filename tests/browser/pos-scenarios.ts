@@ -552,6 +552,17 @@ export const posPromoSheet = async (page: ScenarioPage) => {
   await confirm.getByRole('button', { name: 'Kosongkan', exact: true }).click()
   assert((await page.getByRole('button', { name: 'Bayar', exact: true }).count()) === 0, 'confirm clears the cart')
   out.push({ kosongkan: ['dialog', 'Batal keeps cart', 'Kosongkan clears cart'] })
+
+  // A code refused only for its minimum purchase says how much is missing.
+  page.__a24.codes.push({ id: 'code-min', code: 'BESAR', type: 'percentage', value: 10, isActive: true, combinable: true, codeOnly: false, minPurchase: 500000, usageCount: 0 })
+  page.__a24.version += 1
+  await page.reload()
+  await page.getByRole('searchbox').fill('SYN-M')
+  await page.getByRole('searchbox').press('Enter')
+  await page.getByRole('button', { name: 'Promo & Diskon', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Kode promo', exact: true }).fill('BESAR')
+  await page.getByRole('textbox', { name: 'Kode promo', exact: true }).press('Enter')
+  await page.getByText(/Belanja Rp\s*400\.000 lagi \(minimum Rp\s*500\.000\)/).waitFor()
   return out
 }
 

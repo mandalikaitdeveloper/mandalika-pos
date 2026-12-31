@@ -92,5 +92,6 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 - The waiting badges (11.4) send nothing: someone has to open the Backoffice.
 - The daily backup has two e-mail alerts, created by `ops/backup/setup.sh` (a failed run; no good run for 26 hours):
   `docs/runbooks/backup.md`. They exist only after that set-up.
-- The Backoffice polls all order pages every 12 seconds (listed under known gaps in `HANDOFF.md`); keep that in mind when
-  reading load on the database.
+- Open Backoffice screens poll. Most ask every 12 seconds; the lists that load every page (shifts, cash entries without
+  a shift, users, one customer's purchases, one page at a time) and the stock overviews every minute, as do the "30 hari"
+  and "Semua" views of Ringkasan; the heavy reports every 5 minutes. Opening Ringkasan again asks anew for "30 hari". Keep that in mind when reading load on the database.

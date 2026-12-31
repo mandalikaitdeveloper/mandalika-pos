@@ -39,4 +39,16 @@ describe('decideApplyCode', () => {
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.code).toEqual({ code: 'SAVE', value: 5000, type: 'fixed', combinable: false })
   })
+
+  it('gives the higher of the two minimums when nothing but the minimum is in the way', () => {
+    const linked = { id: 'pr', name: 'P', type: 'percentage', value: 10, isActive: true, minPurchase: 200000 } as never
+    const r = decideApplyCode('SAVE', [code({ promotionId: 'pr', minPurchase: 150000 })], ctx, [linked])
+    expect(r).toEqual({ ok: false, reason: 'Belum memenuhi minimum belanja', minimum: 200000 })
+  })
+
+  it('names the first reason that more shopping cannot solve, and keeps the reason itself', () => {
+    const elsewhere = { id: 'pr', name: 'P', type: 'percentage', value: 10, isActive: true, outletIds: ['other'] } as never
+    const r = decideApplyCode('SAVE', [code({ promotionId: 'pr', minPurchase: 150000 })], ctx, [elsewhere])
+    expect(r).toEqual({ ok: false, reason: 'Belum memenuhi minimum belanja', other: 'Tidak berlaku di outlet ini' })
+  })
 })

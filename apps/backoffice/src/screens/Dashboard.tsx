@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Promotion } from '@mandalika/api'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -23,7 +23,7 @@ import { canOpenTransactions, contextLine, paymentShareRows, transactionsLink, t
 import { useListState } from '../lib/router/useListState'
 import { DASHBOARD_SCHEMA, periodFromSlug, periodSlug } from './dashboard/periodRoute'
 import { type Period, PERIOD_TABS, dashboardFetchWindow } from './dashboard/metrics'
-import { DASHBOARD_POLL_MS, dashboardView, fetchDashboard, type DashboardData } from './dashboard/fetchDashboard'
+import { DASHBOARD_POLL_MS, dashboardView, fetchDashboard, forgetLast30Days, type DashboardData } from './dashboard/fetchDashboard'
 
 const COMPARE_TEXT: Record<Period, string> = {
   today: 'vs kemarin',
@@ -63,6 +63,8 @@ export default function Dashboard() {
   // same windows the client math used. A backend without the route (404/405) falls back to today's computation over
   // the full order lists (see fetchDashboard); the window deps below keep the poll sliding past midnight.
   const win = dashboardFetchWindow(period)
+  // Above the poll: effects run in order, so this is done before the first request of a visit.
+  useEffect(() => forgetLast30Days(), [])
   const oq = usePolledQuery<DashboardData>(
     () => fetchDashboard(api, period, Date.now(), `${user?.id ?? ''}|${outletId ?? ''}`),
     [user?.id, outletId, period, win.dateFrom, win.dateTo],

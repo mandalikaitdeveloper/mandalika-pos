@@ -1,9 +1,10 @@
-import { useReducer, useState } from 'react'
-import { fetchAllPages, type User, type CustomRole, type Outlet } from '@mandalika/api'
+import { useEffect, useReducer, useState } from 'react'
+import { ApiError, fetchAllPages, type User, type CustomRole, type Outlet } from '@mandalika/api'
 import { ChevronDown, Edit2, Users as UsersIcon, Shield, Plus, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { usePolledQuery } from '../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../hooks/fullListPoll'
 import { exportToCSV } from '../lib/csvUtils'
 import { Button } from '../ui/Button'
 import { Field, Input, ListSearch, Select } from '../ui/Field'
@@ -30,6 +31,7 @@ import { RoleModal } from './users/RoleModal'
 import { ResetPasswordModal } from './users/ResetPasswordModal'
 import { UNLOCK_PIN_NOTE, unlockReceivePin } from './users/unlockPin'
 import { RolePicker } from './users/RolePicker'
+import { formRights, keepsRights, rowRights, type UserRights } from './users/rights'
 import { ROLE_LABEL, roleFormProblem, type Role } from './users/roles'
 import { userColumns } from './users/userColumns'
 import { errorText } from './users/formError'
@@ -58,6 +60,7 @@ type EditUserAction =
   | { type: 'SET_COVERAGE'; value: CoverageValue }
   | { type: 'SET_PIN'; value: string }
   | { type: 'SET_CLEAR_PIN'; value: boolean }
+  | { type: 'SAVED'; id: string; sent: Partial<UserRights> & { displayName?: string } }
   | { type: 'CLOSE' }
 
 /** The home outlet an admin being edited already had, restored if the role is toggled away and back. */
@@ -114,6 +117,10 @@ const editUserReducer = (state: EditUserState, action: EditUserAction): EditUser
       return { ...state, pin: action.value, clearPin: false }
     case 'SET_CLEAR_PIN':
       return { ...state, clearPin: action.value }
+    // What was sent is the new base, never the server's answer: that can already hold somebody else's change.
+    // The fields and the typed PIN stay.
+    case 'SAVED':
+      return state.editingUser?.id === action.id ? { ...state, editingUser: { ...state.editingUser, ...action.sent } } : state
     case 'CLOSE':
       return { ...state, editingUser: null, pin: '', clearPin: false }
     default:
@@ -154,7 +161,7 @@ export default function Users() {
   const { user: me } = useAuth()
   const toast = useToast()
   const confirm = useConfirm()
-  const uq = usePolledQuery<User[]>(() => fetchAllPages((page, limit) => api.listUsers(page, limit)), [])
+  const uq = usePolledQuery<User[]>(() => fetchAllPages((page, limit) => api.listUsers(page, limit)), [], FULL_LIST_POLL_MS)
   const rq = usePolledQuery<CustomRole[]>(() => api.listCustomRoles(), [])
   const oq = usePolledQuery<Outlet[]>(() => api.listOutlets(), [])
   const users = uq.data ?? []
@@ -171,6 +178,9 @@ export default function Users() {
   const [resetNotice, setResetNotice] = useState<string | null>(null)
   const [unlockNote, setUnlockNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [unlocking, setUnlocking] = useState(false)
+  // The row being read for the form. A newer click, or anything that drops it, makes the older answer late.
+  const [opening, setOpening] = useState<{ id: string } | null>(null)
+  const [openError, setOpenError] = useState<string | null>(null)
 
   const [search, setSearch] = useState('')
   const [profileFilter, setProfileFilter] = useState('')
@@ -199,10 +209,33 @@ export default function Users() {
   const [addError, setAddError] = useState<string | null>(null)
   const [roleError, setRoleError] = useState<string | null>(null)
 
+  // The form is opened with the row the server has now, never with the row of the list.
+  const refetchUsers = uq.refetch
+  useEffect(() => {
+    if (!opening) return
+    let late = false
+    api.getUser(opening.id).then(
+      (fresh) => {
+        if (late) return
+        setOpening(null)
+        setPinOpen(false)
+        setUnlockNote(null)
+        setSaveError(null)
+        dispatch({ type: 'OPEN_EDIT', user: fresh })
+      },
+      (e: unknown) => {
+        if (late) return
+        setOpening(null)
+        const gone = e instanceof ApiError && e.status === 404
+        setOpenError(gone ? 'Pengguna ini sudah tidak ada. Daftar diperbarui.' : 'Gagal membuka data pengguna. Coba lagi.')
+        if (gone) void refetchUsers()
+      },
+    )
+    return () => { late = true }
+  }, [opening, refetchUsers])
+  const rights = formRights(editRole, editPerms, editCoverage)
   const editDirty = !!editingUser && (
-    editName !== editingUser.displayName || editRole !== editingUser.role || !!pin || clearPin ||
-    JSON.stringify(editCoverage) !== JSON.stringify(coverageFromUser(editingUser)) ||
-    JSON.stringify(editPerms) !== JSON.stringify(editingUser.permissions ?? [])
+    editName !== editingUser.displayName || !!pin || clearPin || !keepsRights(editingUser, rights)
   )
   const addDirty = JSON.stringify(nf) !== JSON.stringify(blankUser)
   const cancelForm = async (dirty: boolean, close: () => void) => {
@@ -220,10 +253,10 @@ export default function Users() {
     setAddOpen(false)
   }
 
-  // Compared with the latest saved row (the list is polled), not the row from when the form opened. Everything an
+  // Compared with the row the form is based on: read when it was opened, then what was last sent. Everything an
   // edit takes away is listed in one confirmation, whichever way it was made: a profile, a template, unticked boxes,
   // another role, fewer outlets. An admin stores no permission list, so demoting one is always asked.
-  const latest = editingUser ? (users.find(u => u.id === editingUser.id) ?? editingUser) : null
+  const latest = editingUser
   const loss = latest ? accessLoss(latest, { role: editRole, permissions: editPerms, coverage: editCoverage }, outletNameOf) : null
   // A profile hides the permission list, so the form says what it removes and adds.
   const presetChanges = latest && editUser.profile
@@ -235,16 +268,25 @@ export default function Users() {
 
   const saveUser = async () => {
     if (!editingUser || busy || pinError || nameError || coverageError(editRole, editCoverage)) return
+    setOpening(null)
     if (loss?.any && !(await confirm({
       title: `Lepas akses dari ${editingUser.displayName}?`, consequence: lossConsequence(loss),
       confirmLabel: 'Simpan dan lepas akses', cancelLabel: 'Kembali', tone: 'danger',
     })).confirmed) return
     const rename = renamePayload(editingUser.displayName, editName)
+    // Rights go only when they were changed here, with the ones they are based on: a rename must not send them, and
+    // the server refuses to undo a change made since the form was opened.
+    const newRights = !keepsRights(editingUser, rights)
+    const send = newRights || !!rename.displayName
     setBusy(true)
     setSaveError(null)
     let accessSaved = false
     try {
-      await api.updateUser(editingUser.id, { ...rename, role: editRole, permissions: editPerms, ...coveragePayload(editRole, editCoverage) })
+      if (send) {
+        const sent = { ...rename, ...(newRights ? rights : {}) }
+        await api.updateUser(editingUser.id, newRights ? { ...sent, basedOn: rowRights(editingUser) } : sent)
+        dispatch({ type: 'SAVED', id: editingUser.id, sent })
+      }
       accessSaved = true
       if (clearPin) {
         await api.setUserReceivePin(editingUser.id, { clear: true })
@@ -252,20 +294,31 @@ export default function Users() {
         await api.setUserReceivePin(editingUser.id, { pin })
       }
       dispatch({ type: 'CLOSE' })
-      toast({
-        message: rename.displayName ? `Nama diubah menjadi ${rename.displayName}; akses disimpan` : `Akses ${editingUser.displayName} disimpan`,
-        tone: 'ok',
-      })
+      if (send) {
+        toast({
+          message: rename.displayName
+            ? `Nama diubah menjadi ${rename.displayName}${newRights ? '; akses disimpan' : ''}`
+            : `Akses ${editingUser.displayName} disimpan`,
+          tone: 'ok',
+        })
+      } else if (pin || clearPin) {
+        toast({ message: `PIN penerimaan ${editingUser.displayName} ${clearPin ? 'dihapus' : 'diperbarui'}`, tone: 'ok' })
+      } else {
+        toast({ message: 'Tidak ada perubahan', tone: 'info' })
+      }
     } catch (e: unknown) {
       if (accessSaved) {
         setPinOpen(true)
-        setSaveError(`Akses tersimpan. Perubahan PIN belum terkonfirmasi. ${errorText(e, 'Coba lagi.')}`)
+        const stored = newRights ? 'Akses tersimpan. ' : send ? 'Nama tersimpan. ' : ''
+        setSaveError(`${stored}Perubahan PIN belum terkonfirmasi. ${errorText(e, 'Coba lagi.')}`)
       } else {
         setSaveError(errorText(e, 'Gagal menyimpan. Coba lagi.'))
+        // Refused because of somebody else's change: the list should show it.
+        if (e instanceof ApiError && e.status === 409) void uq.refetch()
       }
     } finally {
       setBusy(false)
-      if (accessSaved) await uq.refetch()
+      if (send && accessSaved) await uq.refetch()
     }
   }
 
@@ -348,12 +401,15 @@ export default function Users() {
   const columns = userColumns({
     me,
     outlets,
-    onResetPassword: setResetTarget,
+    openingId: opening?.id,
+    onResetPassword: (u) => {
+      setOpening(null)
+      setResetTarget(u)
+    },
     onEdit: (u) => {
-      setPinOpen(false)
-      setUnlockNote(null)
-      setSaveError(null)
-      dispatch({ type: 'OPEN_EDIT', user: u })
+      if (busy) return
+      setOpenError(null)
+      setOpening({ id: u.id })
     },
   })
   const exportUsers = () =>
@@ -371,7 +427,7 @@ export default function Users() {
           <>
             <Button variant="ghost" onClick={() => setMatrixOpen(true)}>Matriks akses</Button>
             {tab === 'users' && (
-              <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setAddError(null); setAddOpen(true) }}>
+              <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setOpening(null); setAddError(null); setAddOpen(true) }}>
                 Tambah
               </Button>
             )}
@@ -388,6 +444,10 @@ export default function Users() {
 
       {resetNotice && (
         <MessageStrip tone="success" onClose={() => setResetNotice(null)}>{resetNotice}</MessageStrip>
+      )}
+
+      {openError && (
+        <MessageStrip tone="error" onClose={() => setOpenError(null)}>{openError}</MessageStrip>
       )}
 
       {tab === 'users' && (

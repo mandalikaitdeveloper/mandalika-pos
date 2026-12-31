@@ -20,3 +20,9 @@ export function countedRaw(counted: Readonly<Record<string, number>>, id: string
 export function parseNoteCount(text: string): number {
   return Math.min(MAX_NOTE_COUNT, Number(text.replace(/\D/g, '').slice(0, 9)) || 0)
 }
+
+/** Whether closing the recap would lose amounts: something was typed (`typedFor`: the shift it was typed for, null =
+ *  nothing) and a field still holds it. Counts prefilled from the server are not typed. */
+export function hasTypedCounts(typedFor: string | null, closingCash: string, counted: Readonly<Record<string, number>>): boolean {
+  return typedFor !== null && (closingCash !== '' || Object.keys(counted).length > 0)
+}

@@ -10,6 +10,7 @@ import {
 } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import { localDay } from '../../lib/businessDay'
+import { saleTimeOf } from '../orderTimes'
 import { canonicalMethodLabel, groupPayRows } from '../../lib/paymentLabel'
 import { hasRefundIn, isRefundedStatus, methodNetRows, refundedMoney, refundSlices, reportTotals, stillSoldMoney, type RefundWindow } from '../reports/reportTotals'
 
@@ -230,7 +231,7 @@ export function buildTrend(
       orders: 0,
     }))
     for (const o of completed) {
-      const h = parseISO(o.createdAt).getHours()
+      const h = saleTimeOf(o).getHours()
       buckets[h].revenue += o.total
       buckets[h].orders += 1
     }

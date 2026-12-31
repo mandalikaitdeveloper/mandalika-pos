@@ -32,6 +32,9 @@ function saleAndServer(o: Pick<Order, 'createdAt' | 'clientCreatedAt'>): { sale:
   return { sale: trusted && client ? client : server, server }
 }
 
+/** When the sale happened, for a screen that shows or groups by the clock: the tablet's time under the same bounds. */
+export const saleTimeOf = (o: Pick<Order, 'createdAt' | 'clientCreatedAt'>): Date => saleAndServer(o).sale
+
 export function orderTimeLabels(o: Pick<Order, 'createdAt' | 'clientCreatedAt'>): OrderTimeLabels {
   const { sale, server } = saleAndServer(o)
   if (!valid(sale)) return { main: '-', received: null }

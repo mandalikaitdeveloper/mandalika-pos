@@ -25,15 +25,16 @@ func nullableShiftNull() nullable.Nullable[api.Shift] {
 	return nullable.NewNullNullable[api.Shift]()
 }
 
+// ListUsers is not cached: an admin edits rights from this list, and a copy from before the last change would show
+// rights the person no longer has.
 func (h *Handlers) ListUsers(w http.ResponseWriter, r *http.Request) {
-	h.cached(w, r, ckey(r), func() (any, int, error) {
-		p, l := pageLimit(r)
-		rows, total, err := h.Repo.Users(r.Context(), p, l)
-		if err != nil {
-			return nil, 500, err
-		}
-		return api.UserListResponse{Data: rows, Meta: meta(total, p, l)}, 200, nil
-	})
+	p, l := pageLimit(r)
+	rows, total, err := h.Repo.Users(r.Context(), p, l)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.UserListResponse{Data: rows, Meta: meta(total, p, l)})
 }
 
 func (h *Handlers) GetUser(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +76,7 @@ func (h *Handlers) CreateUser(w http.ResponseWriter, r *http.Request) {
 		writeUserErr(w, r, "create failed: ", err)
 		return
 	}
+	h.invalidate(r)
 	u, err := h.Repo.User(r.Context(), id)
 	if err != nil {
 		writeErr(w, r, 500, err)
@@ -121,19 +123,25 @@ func (h *Handlers) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		ids := uuidStrings(*req.OutletIds)
 		outletIDs = &ids
 	}
+	basedOn, ok := rightsBase(req.BasedOn)
+	if !ok {
+		httpx.Err(w, http.StatusBadRequest, "basedOn is incomplete")
+		return
+	}
 	if err := h.Store.UpdateUser(r.Context(), id, name, role, outlet,
-		photo, req.Permissions, outletIDs, req.AllOutlets); err != nil {
+		photo, req.Permissions, outletIDs, req.AllOutlets, basedOn); err != nil {
 		if errors.Is(err, auth.ErrNotFound) {
 			httpx.Err(w, http.StatusNotFound, "not found")
 			return
 		}
-		if errors.Is(err, auth.ErrOpenShiftMove) {
+		if errors.Is(err, auth.ErrOpenShiftMove) || errors.Is(err, auth.ErrRightsChanged) {
 			httpx.Err(w, http.StatusConflict, safeDomainText(r, http.StatusConflict, err))
 			return
 		}
 		writeUserErr(w, r, "update failed: ", err)
 		return
 	}
+	h.invalidate(r)
 	u, err := h.Repo.User(r.Context(), id)
 	if err != nil {
 		writeErr(w, r, 500, err)
@@ -160,6 +168,7 @@ func (h *Handlers) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, 500, err)
 		return
 	}
+	h.invalidate(r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -220,6 +229,23 @@ func writeUserErr(w http.ResponseWriter, r *http.Request, prefix string, err err
 		msg = prefix + msg
 	}
 	httpx.Err(w, status, msg)
+}
+
+// rightsBase turns the optional basedOn of an update into the store's form. ok is false when a list, the role or the
+// home outlet is missing, which must not be compared as if it were empty. A missing allOutlets reads as false.
+func rightsBase(in *api.UserRightsBase) (*auth.UserRights, bool) {
+	if in == nil {
+		return nil, true
+	}
+	if in.Role == "" || in.Permissions == nil || in.OutletIds == nil || !in.OutletId.IsSpecified() {
+		return nil, false
+	}
+	home := ""
+	if v, err := in.OutletId.Get(); err == nil {
+		home = v.String()
+	}
+	return &auth.UserRights{Role: string(in.Role), OutletID: home, OutletIDs: uuidStrings(in.OutletIds),
+		AllOutlets: in.AllOutlets, Permissions: in.Permissions}, true
 }
 
 func uuidStrings(ids []openapi_types.UUID) []string {

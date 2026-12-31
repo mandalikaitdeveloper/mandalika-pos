@@ -75,7 +75,7 @@ func (h *Handler) recordLogin(r *http.Request, req loginReq, o loginOutcome) {
 	ev := LoginEvent{
 		Success:   o.success,
 		Reason:    o.reason,
-		App:       ClassifyLoginApp(r.Header.Get("Origin"), h.Cfg.CORSOrigins),
+		App:       ClassifyLoginApp(r.Header.Get("Origin"), h.Cfg.CORSOrigins, h.Cfg.BrowserPOSOrigins),
 		IP:        clientip.ClientIP(r),
 		UserAgent: TrimUserAgent(r.UserAgent()),
 	}

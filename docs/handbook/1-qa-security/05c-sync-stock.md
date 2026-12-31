@@ -392,9 +392,14 @@ approval the stock of B holds exactly the counted number.
 
 **QA-STK-09: transfer receive offline** (BLOCKED until staging APK)
 
-1. Queue a transfer receive while offline. Reconnect.
+1. Cut the network. Open "Terima Transfer", open a transfer and change a count.
+2. Press "Konfirmasi Penerimaan", then "Tutup" on the approval window.
+3. Reconnect. Press "Konfirmasi Penerimaan" again, get the approval, and cut the network right after it.
+4. Reconnect.
 
-Expected: it applies once. A competing receive is parked for review, not retried forever (A03).
+Expected: offline the list and the form say that the approval needs the internet, and the counted numbers and the
+reason are still there after the approval window is closed. The approved receipt is saved on the tablet and applies
+once after step 4. A competing receive is parked for review, not retried forever (A03).
 
 **QA-STK-10: requisition and store return**
 

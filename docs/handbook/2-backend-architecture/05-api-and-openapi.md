@@ -79,6 +79,8 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
   `count_line_moved` with the moved lines; nothing is saved until it is repeated with `countedWhen`. Late sales,
   returns and receipts are read with the count (`lateSales`, each with its `kind`), recounted with `/stock-counts/{id}/recount` and closed with
   `/stock-counts/{id}/late-sales/close`.
+- **User rights.** `PUT /users/{id}` takes `basedOn`, the rights the form was opened with; when they are no longer
+  the account's and the request asks for something else, it answers 409 and writes nothing.
 - **Money** is a number of rupiah; the contract test `TestOrderAndShiftMoneyKeepsRupiahAbove2Pow24` and a float32
   guard keep generated types safe.
 - **Idempotency.** Writes that can be retried take an `Idempotency-Key` header (allowed by CORS) or, in sync items,

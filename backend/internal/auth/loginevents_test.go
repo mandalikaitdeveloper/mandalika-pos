@@ -21,7 +21,26 @@ func TestClassifyLoginApp(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := ClassifyLoginApp(c.origin, allowed); got != c.want {
+			if got := ClassifyLoginApp(c.origin, allowed, nil); got != c.want {
+				t.Fatalf("ClassifyLoginApp(%q) = %q, want %q", c.origin, got, c.want)
+			}
+		})
+	}
+}
+
+func TestClassifyLoginAppBrowserPOS(t *testing.T) {
+	allowed := []string{"https://backoffice.example", "https://kasir.example"}
+	browserPOS := []string{"https://Kasir.example/", "https://not-allowed.example"}
+	cases := []struct{ name, origin, want string }{
+		{"listed", "https://kasir.example", AppPOS},
+		{"listed, slash and capitals", "HTTPS://KASIR.EXAMPLE/", AppPOS},
+		{"listed but not allowed", "https://not-allowed.example", AppOther},
+		{"allowed but not listed", "https://backoffice.example", AppBackoffice},
+		{"native", "https://localhost", AppPOS},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ClassifyLoginApp(c.origin, allowed, browserPOS); got != c.want {
 				t.Fatalf("ClassifyLoginApp(%q) = %q, want %q", c.origin, got, c.want)
 			}
 		})

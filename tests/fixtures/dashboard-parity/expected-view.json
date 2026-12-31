@@ -54,8 +54,8 @@
    },
    {
     "label": "07",
-    "revenue": 0,
-    "orders": 0
+    "revenue": 340000,
+    "orders": 1
    },
    {
     "label": "08",
@@ -69,8 +69,8 @@
    },
    {
     "label": "10",
-    "revenue": 340000,
-    "orders": 1
+    "revenue": 0,
+    "orders": 0
    },
    {
     "label": "11",
@@ -1185,8 +1185,8 @@
    },
    {
     "label": "07",
-    "revenue": 0,
-    "orders": 0
+    "revenue": 340000,
+    "orders": 1
    },
    {
     "label": "08",
@@ -1200,8 +1200,8 @@
    },
    {
     "label": "10",
-    "revenue": 340000,
-    "orders": 1
+    "revenue": 0,
+    "orders": 0
    },
    {
     "label": "11",
@@ -3003,8 +3003,8 @@
    },
    {
     "label": "07",
-    "revenue": 0,
-    "orders": 0
+    "revenue": 340000,
+    "orders": 1
    },
    {
     "label": "08",
@@ -3018,8 +3018,8 @@
    },
    {
     "label": "10",
-    "revenue": 340000,
-    "orders": 1
+    "revenue": 0,
+    "orders": 0
    },
    {
     "label": "11",

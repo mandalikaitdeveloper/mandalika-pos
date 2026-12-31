@@ -60,6 +60,16 @@ func TestWriteSamplePages(t *testing.T) {
 	thanks.RatedComment = "Mbak Anggun sabar sekali menjelaskan, wanginya pas."
 	write("3-thanks.html", receipt(200, thanks))
 
+	cancelled := mockData(samplePNG)
+	cancelled.Cancelled = true
+	write("7-cancelled.html", receipt(200, cancelled))
+	replaced := mockData(samplePNG)
+	replaced.Cancelled, replaced.ReplacedBy = true, "BSD-AA0005"
+	write("8-replaced.html", receipt(200, replaced))
+	refunded := mockData(samplePNG)
+	refunded.RefundLabel, refunded.Refunded = "Direfund sebagian", "Rp 50.000"
+	write("9-refunded.html", receipt(200, refunded))
+
 	state := func(f func(w *httptest.ResponseRecorder, logo template.URL), logo template.URL) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		f(rec, logo)

@@ -47,6 +47,13 @@ describe('BundleButtons', () => {
     expect(html).toContain('bg-brand-strong')
     expect(html).toContain('Satuan (pilih ukuran)')
   })
+  it('two buttons that do not fit side by side stack instead of running out of the card', () => {
+    const html = render(buttons([mk(), mk({ line: 'PARFUM INTENSE', lineShort: 'PI' })]))
+    expect(html).toContain('flex flex-wrap gap-1.5')
+    // The buttons keep their automatic minimum width: it is what makes the row wrap.
+    expect(html).not.toContain('min-w-0 flex-1')
+    expect(html).not.toContain('flex-1 min-w-0')
+  })
   it('two offers render two buttons', () => {
     const html = render(buttons([mk(), mk({ line: 'PARFUM INTENSE', lineShort: 'PI', price: 795000 })]))
     expect(html).toContain('Bundle EXT 120ml')
