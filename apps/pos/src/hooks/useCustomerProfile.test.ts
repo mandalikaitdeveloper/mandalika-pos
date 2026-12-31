@@ -63,15 +63,54 @@ describe('useCustomerProfile', () => {
     const { render } = await reconnect()
     expect(render()).toMatchObject({ status: 'ready', profile, refreshFailed: true })
     render().retry()
-    render()
+    // While it is asked again the profile stays marked (its points stay off the sale), and the sheet can say it is loading.
+    expect(render()).toMatchObject({ status: 'ready', refreshFailed: true, refreshing: true })
     await settle()
-    expect(render()).toMatchObject({ status: 'ready', refreshFailed: false })
+    expect(render()).toMatchObject({ status: 'ready', refreshFailed: false, refreshing: false })
   })
 
-  it('drops a loaded profile the server no longer has', async () => {
-    fake.profile.mockResolvedValueOnce(profile).mockRejectedValueOnce(new ApiError(404, 'not found'))
+  it('offers the retry again when the retry fails too', async () => {
+    const down = new ApiError(0, 'Failed to fetch', 'network')
+    fake.profile.mockResolvedValueOnce(profile).mockRejectedValueOnce(down).mockRejectedValueOnce(down)
     const { render } = await reconnect()
-    expect(render()).toMatchObject({ status: 'unavailable', profile: null, refreshFailed: false })
+    render().retry()
+    render()
+    await settle()
+    expect(render()).toMatchObject({ status: 'ready', refreshFailed: true, refreshing: false })
+  })
+
+  it.each([[404, 'notFound'], [403, 'unavailable']])('drops a loaded profile the server answers %s for', async (code, status) => {
+    fake.profile.mockResolvedValueOnce(profile).mockRejectedValueOnce(new ApiError(code, 'refused'))
+    const { render } = await reconnect()
+    expect(render()).toMatchObject({ status, profile: null, refreshFailed: false })
+  })
+
+  it('asks again, showing loading, when a sheet with no server profile reconnects', async () => {
+    fake.profile.mockRejectedValueOnce(new ApiError(404, 'not found')).mockReturnValueOnce(new Promise(() => {}))
+    const { input, render } = open()
+    await settle()
+    expect(render().status).toBe('notFound')
+    input.online = false
+    render()
+    input.online = true
+    expect(render().status).toBe('loading')
+  })
+
+  it('ignores a late failure for the customer shown before', async () => {
+    let failFirst: (e: unknown) => void = () => {}
+    let answerSecond: (p: unknown) => void = () => {}
+    fake.profile
+      .mockReturnValueOnce(new Promise((_, reject) => { failFirst = reject }))
+      .mockReturnValueOnce(new Promise((resolve) => { answerSecond = resolve }))
+    const { input, render } = open()
+    input.customer = { id: 'c2', phone: '081200001111' }
+    render()
+    failFirst(new ApiError(500, 'internal error'))
+    await settle()
+    expect(render().status).toBe('loading')
+    answerSecond({ customer: { id: 'c2' }, lastOrders: [] })
+    await settle()
+    expect(render().status).toBe('ready')
   })
 
   it('never brings back the profile of an earlier opening', async () => {

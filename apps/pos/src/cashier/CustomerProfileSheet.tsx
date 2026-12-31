@@ -29,6 +29,8 @@ interface CustomerProfileSheetProps {
   onRetry: () => void
   /** The profile shown was loaded earlier and asking again failed. */
   refreshFailed?: boolean
+  /** A retry of that is out. */
+  refreshing?: boolean
   /** This tablet's receipts for the customer: the history when the server cannot answer. */
   localOrders: LocalHistoryOrder[]
   /** The configured payment methods, to name each purchase. Optional. */
@@ -90,7 +92,7 @@ function orderMeta(o: HistoryRow, methods?: readonly { id: string; label: string
 /** W3b Profil Pelanggan (B3, D-25): who they are, what to talk about, what they bought, and a one-tap repeat. Server
  *  data is online-only; without it the sheet shows the local record and this tablet's receipts. */
 export function CustomerProfileSheet({
-  customer, status, profile, online, onRetry, refreshFailed = false, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
+  customer, status, profile, online, onRetry, refreshFailed = false, refreshing = false, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
 }: CustomerProfileSheetProps) {
   const server = status === 'ready' && profile !== null
   const tier = server ? profile.customer.tier : customer ? knownTier(customer) : null
@@ -126,8 +128,8 @@ export function CustomerProfileSheet({
               </div>
             </div>
 
-            {status === 'loading' && <p className="text-[0.8125rem] text-ink-500">Memuat riwayat…</p>}
-            {refreshFailed && <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />}
+            {(status === 'loading' || refreshing) && <p className="text-[0.8125rem] text-ink-500">Memuat riwayat…</p>}
+            {refreshFailed && !refreshing && <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />}
 
             {server && (
               <div className="flex gap-2 rounded-control bg-paper-1 p-1.5">
@@ -194,9 +196,11 @@ export function CustomerProfileSheet({
               </section>
             )}
 
-            {!server && status !== 'loading' && (online
-              ? <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />
-              : <p className="rounded-control bg-info-bg px-3 py-2 text-[0.8125rem] font-semibold text-info">Riwayat lengkap butuh internet.</p>)}
+            {!server && status !== 'loading' && (!online
+              ? <p className="rounded-control bg-info-bg px-3 py-2 text-[0.8125rem] font-semibold text-info">Riwayat lengkap butuh internet.</p>
+              : status === 'notFound'
+                ? <p className="rounded-control bg-info-bg px-3 py-2 text-[0.8125rem] font-semibold text-info">Riwayat lengkap belum tersedia untuk pelanggan ini.</p>
+                : <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />)}
           </div>
           <div className="flex-shrink-0 border-t border-paper-2 p-3">
             {attached ? (

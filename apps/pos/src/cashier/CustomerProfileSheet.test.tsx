@@ -107,6 +107,23 @@ describe('CustomerProfileSheet when the profile could not be loaded', () => {
     expect(html).toContain('Terakhir beli Rose')
   })
 
+  it('shows that a kept profile is being loaded again, without a second button', () => {
+    const html = render({ refreshFailed: true, refreshing: true })
+    expect(html).toContain('Memuat riwayat')
+    expect(html).not.toContain('gagal dimuat')
+    expect(html).not.toContain('Coba lagi')
+    expect(html).toContain('Bahan obrolan')
+  })
+
+  it('says without a retry that the server has no history for this customer', () => {
+    const html = render({ status: 'notFound', profile: null })
+    expect(html).toContain('Riwayat lengkap belum tersedia untuk pelanggan ini.')
+    expect(html).not.toContain('gagal dimuat')
+    expect(html).not.toContain('Coba lagi')
+    expect(html).not.toContain('Belum ada pembelian tercatat')
+    expect(html).toContain('Pilih untuk transaksi ini')
+  })
+
   it('does not put the points of a kept profile on the sale', () => {
     const onSelect = vi.fn()
     const tree = CustomerProfileSheet({

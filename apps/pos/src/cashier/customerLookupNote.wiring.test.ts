@@ -7,6 +7,7 @@ const lookup = src.slice(src.indexOf('setLookupError(null)'), src.indexOf('[look
 
 describe('customer lookup failure wiring', () => {
   it('notes a failure that has no message of its own, and clears the note with the next search', () => {
+    expect(lookup.indexOf('setLookupFailed(false)')).toBeGreaterThanOrEqual(0)
     expect(lookup.indexOf('setLookupFailed(false)')).toBeLessThan(lookup.indexOf('await api.lookupCustomerByPhone'))
     expect(lookup.slice(lookup.indexOf('} catch'))).toContain('setLookupFailed(busy === null)')
     expect(src).toContain('lookupNote={lookupFailed ? LOOKUP_FAILED_NOTE : null}')
@@ -16,5 +17,6 @@ describe('customer lookup failure wiring', () => {
     const sheet = src.slice(src.indexOf('<CustomerProfileSheet'), src.indexOf('onClose={() => setProfileCustomer(null)}'))
     expect(sheet).toContain('online={offlineData.isOnline} onRetry={customerProfile.retry}')
     expect(sheet).toContain('refreshFailed={customerProfile.refreshFailed}')
+    expect(sheet).toContain('refreshing={customerProfile.refreshing}')
   })
 })
