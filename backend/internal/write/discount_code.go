@@ -279,7 +279,8 @@ func (r *Repo) UpdateDiscountCode(ctx context.Context, id string, d DiscountCode
 				return err
 			}
 		}
-		// After the two locks above: this one adds none that they do not hold.
+		// With a customer the code row is already held; without one this is its first lock. Either
+		// way the order stays promotion, code, customer.
 		logged, err := changelog.Begin(ctx, t, changelog.Code, id)
 		if err != nil {
 			return err
