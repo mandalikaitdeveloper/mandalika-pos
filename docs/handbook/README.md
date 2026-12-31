@@ -1,7 +1,7 @@
 # Mandalika POS team handbook
 
 This is the working handbook for the IT Dev team: System Analyst (SA), QA & Security, Backend & Architect dev,
-and Frontend & UI/UX dev. It describes the system as the code is today (checked against `staging` `20f08600`).
+and Frontend & UI/UX dev. It describes the system as the code is today (checked against `staging` `66250444`).
 
 Everyone reads all four parts. Each role touches the others' work, so no part is only for one person.
 

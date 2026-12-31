@@ -206,8 +206,8 @@ accordingly. The Backoffice signs the user out or shows the refusal.
 
 1. The SA tries to delete a user who has an open shift.
 
-Expected: 409 refusal (`auth.ErrOpenShiftDelete` in `backend/internal/handlers/users.go`; a "nonaktifkan"
-state is planned). A deleted user's token stops working.
+Expected: 409 refusal (`auth.ErrOpenShiftDelete` in `backend/internal/handlers/users.go`). A deleted user's
+token stops working.
 
 **QA-AUTH-06: queued work after rights change** (needs the staging app)
 

@@ -9,7 +9,7 @@
 | Disusun oleh | System Analyst, IT Dev |
 | Disetujui oleh | |
 | Klasifikasi | Internal (public repo); a private supplement holds security and design-rule detail |
-| Sumber kode | mandalikaitdeveloper/mandalika-pos, staging `20f08600` |
+| Sumber kode | mandalikaitdeveloper/mandalika-pos, staging `66250444` |
 
 ## How to use this part
 
