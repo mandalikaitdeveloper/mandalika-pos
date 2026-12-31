@@ -83,11 +83,12 @@ Consequences: a document is queued if and only if its movements commit. A POS wr
 and a refund always bump the counter once even if no line moved stock, because tablets count "one own sale equals one
 bump" to tell their own changes from foreign ones. Do not "fix" that.
 
-A sale movement also keeps `sold_at`, when it was sold on the server's clock (NULL: not known). A sale sold before a
-completed count weighed its line, but stored after it, gets one row in `stock_count_late_sales` (no foreign key, so a
-sale never locks the count). A transfer receipt that waited for approval gets such a row for a line weighed after the
-goods were first counted in (`transfer_receive_requests`) and before they were booked. The row is only a mark to count
-again or to close with a reason; stock is not changed.
+A sale, refund or void movement also keeps `sold_at`, when it was made on the server's clock (NULL: not known). One
+made before a completed count weighed its line, but stored after it, gets one row in `stock_count_late_sales` (no
+foreign key, so a sale never locks the count). A transfer receipt booked late gets such a row for a line weighed after
+the goods were first counted in (the earliest of `transfer_receive_requests.requested_at` and
+`transfer_receive_approvals.issued_at`) and before they were booked. The row is only a mark to count again or to close
+with a reason; stock is not changed, and a mark that cannot be written is only logged.
 
 After any database restore, advance `outlet_stock_seq` past its pre-restore maximum (migration 0057 explains why).
 

@@ -442,7 +442,7 @@ func restockVoidLines(ctx context.Context, tx pgx.Tx, in VoidInput, voidID, orde
 		Key: "void:" + voidID, Kind: ledger.KindVoid,
 		LocationType: ledger.LocOutlet, LocationID: in.OutletID,
 		RefType: "order", RefID: in.OrderID, RefNumber: orderNumber, Actor: in.UserID,
-		OccurredAt: time.Now(),
+		OccurredAt: time.Now(), SoldAt: timeOrNow(in.ServerTime),
 	}
 	for _, it := range items {
 		if it.Choice != string(VoidStockRestock) {
@@ -465,8 +465,12 @@ func restockVoidLines(ctx context.Context, tx pgx.Tx, in VoidInput, voidID, orde
 	if len(doc.Lines) == 0 {
 		return nil // stockless void: no outbox row, and it is never sent: the ERP tracks stock only
 	}
-	_, err := ledger.RecordDeltas(ctx, tx, doc)
-	return err
+	res, err := ledger.RecordDeltas(ctx, tx, doc)
+	if err != nil {
+		return err
+	}
+	markLateReturns(ctx, tx, doc.RefID, res)
+	return nil
 }
 
 // reverseVoidCustomer undoes the sale's customer effects as if the sale never happened: redeemed

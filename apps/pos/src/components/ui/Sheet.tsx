@@ -7,6 +7,8 @@ export type SheetZ = 40 | 50 | 60 | 70
 type Props = {
   open: boolean
   onClose?: () => void
+  /** Escape only, for a window that a tap outside must not close. Without it Escape does what onClose does. */
+  onEscape?: () => void
   title?: ReactNode
   variant: SheetVariant
   z?: SheetZ
@@ -66,6 +68,7 @@ const BACKDROP_CLASSES: Record<SheetVariant, string> = {
 export function Sheet({
   open,
   onClose,
+  onEscape,
   title,
   variant,
   z = 50,
@@ -104,7 +107,7 @@ export function Sheet({
         titleId={title ? titleId : undefined}
         ariaLabel={title ? undefined : ariaLabel}
         className={panelClasses}
-        onEscape={onClose}
+        onEscape={onEscape ?? onClose}
       >
         {hasHeader ? (
           <div className="grid flex-shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-2 py-1">

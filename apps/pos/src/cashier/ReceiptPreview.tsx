@@ -124,7 +124,7 @@ export const ReceiptPreview = memo(function ReceiptPreview({
     )
 
   return (
-    <Sheet open variant="center" maxWidth="max-w-sm" panelClassName="max-h-[90vh] flex flex-col">
+    <Sheet open variant="center" maxWidth="max-w-sm" panelClassName="max-h-[90vh] flex flex-col" ariaLabel="Pembayaran Berhasil" onEscape={onClose}>
         {/* Success header */}
         <div className="flex flex-col items-center pt-6 pb-4 border-b border-paper-2 px-5">
           <div className="w-14 h-14 rounded-full bg-ok-bg flex items-center justify-center mb-3">

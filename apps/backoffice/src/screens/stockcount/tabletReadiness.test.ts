@@ -18,7 +18,7 @@ describe('readinessLines', () => {
     ])
   })
   it('counts the sales waiting in the sync review', () => {
-    expect(readinessLines(ready({ waitingReviewSales: 3 }))[0]).toBe('3 penjualan masih menunggu di Tinjauan Sinkron.')
+    expect(readinessLines(ready({ waitingReviewSales: 3 }))[0]).toBe('3 data (penjualan, refund, pembatalan, atau penerimaan) masih menunggu di Tinjauan Sinkron.')
   })
   it('says the status is not loaded for a failed or unexpected answer', () => {
     expect(readinessLines(null)).toEqual([READINESS_FAILED])

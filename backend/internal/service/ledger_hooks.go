@@ -29,7 +29,7 @@ func recordRefundMovements(ctx context.Context, tx pgx.Tx, in RefundInput, refun
 		Key: "refund:" + refundID, Kind: ledger.KindRefund,
 		LocationType: ledger.LocOutlet, LocationID: in.OutletID,
 		RefType: "order", RefID: in.OrderID, RefNumber: orderNumber, Actor: in.UserID,
-		OccurredAt: time.Now(),
+		OccurredAt: time.Now(), SoldAt: timeOrNow(in.ServerTime),
 	}
 	for _, m := range moved {
 		doc.Lines = append(doc.Lines, ledger.Line{
@@ -38,8 +38,29 @@ func recordRefundMovements(ctx context.Context, tx pgx.Tx, in RefundInput, refun
 			RefundOfMovementID: ledger.MovementID("sale:" + m.ItemID),
 		})
 	}
-	_, err := ledger.RecordDeltas(ctx, tx, doc)
-	return err
+	res, err := ledger.RecordDeltas(ctx, tx, doc)
+	if err != nil {
+		return err
+	}
+	markLateReturns(ctx, tx, doc.RefID, res)
+	return nil
+}
+
+func timeOrNow(t *time.Time) time.Time {
+	if t == nil {
+		return time.Now()
+	}
+	return *t
+}
+
+// markLateReturns marks what a refund or void put back for a recount where a completed stock count
+// came after it. It runs after the ledger rows of all parts of the document.
+func markLateReturns(ctx context.Context, tx pgx.Tx, orderID string, res ledger.Result) {
+	ids := make([]string, len(res.Parts))
+	for i, p := range res.Parts {
+		ids[i] = p.DocumentID
+	}
+	write.TryMark(ctx, tx, orderID, func(sp pgx.Tx) error { return write.MarkLateReturns(ctx, sp, ids) })
 }
 
 // recordSaleMovements writes the stock ledger rows of one sale, in the sale's
@@ -154,20 +175,9 @@ func recordSaleMovements(ctx context.Context, tx pgx.Tx, orderID, orderNumber st
 	return nil
 }
 
-// markLateSales marks the sale for a recount where a completed stock count came after it. A sale
-// is never failed by the mark: it runs in a savepoint and an error is only logged.
+// markLateSales marks the sale for a recount where a completed stock count came after it.
 func markLateSales(ctx context.Context, tx pgx.Tx, orderID string) {
-	sp, err := tx.Begin(ctx)
-	if err == nil {
-		if err = write.MarkLateSales(ctx, sp, orderID); err == nil {
-			err = sp.Commit(ctx)
-		} else if rerr := sp.Rollback(ctx); rerr != nil {
-			err = errors.Join(err, rerr)
-		}
-	}
-	if err != nil {
-		slog.Error("late sale not marked for a stock recount", "order", orderID, "err", err)
-	}
+	write.TryMark(ctx, tx, orderID, func(sp pgx.Tx) error { return write.MarkLateSales(ctx, sp, orderID) })
 }
 
 // giveawayLine decrements the outlet's per-sale giveaway item by one (the row is already

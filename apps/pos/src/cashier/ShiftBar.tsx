@@ -96,7 +96,16 @@ export const ShiftBar = memo(function ShiftBar({
           Tap the chip to reveal Mulai / Kas-awal detail in a popover (works in
           portrait where the inline detail wouldn't fit). */}
       {currentShift ? (
-        <div className="relative flex flex-shrink-0 items-center gap-1.5">
+        // Escape closes the small popover, from its chip or from inside it, and leaves the focus on the chip.
+        <div
+          className="relative flex flex-shrink-0 items-center gap-1.5"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !showDetail) return
+            e.preventDefault()
+            setShowDetail(false)
+            detailBtnRef.current?.focus()
+          }}
+        >
           {/* Never shrinks: the header search absorbs a narrow header (cart open, wide fonts), so the label
               never truncates to "Sh..." (owner, 2026-11-08). */}
           <button type="button"
@@ -174,7 +183,8 @@ export const ShiftBar = memo(function ShiftBar({
 
       {/* Open shift modal */}
       {showOpenModal && (
-        <Sheet open variant="center" maxWidth="max-w-xs" panelClassName="p-5">
+        <Sheet open variant="center" maxWidth="max-w-xs" panelClassName="p-5" ariaLabel="Buka Shift Baru"
+          onEscape={isOpening ? () => {} : () => setShowOpenModal(false)}>
             <h3 className="mb-4 text-lg font-bold text-ink-900">Buka Shift Baru</h3>
             <label htmlFor="shift-starting-cash" className="mb-1 block text-sm font-semibold text-ink-700">
               Kas Awal

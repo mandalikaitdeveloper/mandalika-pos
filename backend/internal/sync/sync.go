@@ -426,13 +426,16 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 		if err := json.Unmarshal(it.Payload, &p); err != nil {
 			return fail(apperr.Wrap(apperr.Rejected, err))
 		}
+		arrival := e.now()
 		out, err := e.keyedOutcome(ctx, c, it, func(tx pgx.Tx) (receiptOutcome, error) {
 			orderID, rerr := e.refundSaleID(ctx, tx, c.OutletID, p.OrderID, p.SaleOrderUUID, p.DeviceID)
 			if rerr != nil {
 				return receiptOutcome{}, rerr
 			}
 			// ShiftID is only ever a shift attribute() found at the attributed outlet.
-			res, rerr := refund(ctx, tx, p.input(c, orderID))
+			in := p.input(c, orderID)
+			in.ServerTime = e.movementTime(env, arrival)
+			res, rerr := refund(ctx, tx, in)
 			return receiptOutcome{OrderID: orderID, RefundState: res.RefundState}, rerr
 		})
 		if err != nil {

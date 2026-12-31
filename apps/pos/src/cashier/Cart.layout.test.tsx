@@ -82,3 +82,23 @@ describe('Cart empty state (always-visible column)', () => {
     expect(html({ heldCount: 2 })).toContain('Tersimpan (2)')
   })
 })
+
+describe('Cart promo lines that take nothing off yet', () => {
+  const noop = () => {}
+  const tieredConfig = { tiers: [{ minSubtotal: 500000, kind: 'fixed', value: 20000 }] }
+  const code = { code: 'TIER', value: 0, type: 'tiered', promotion: { id: 'pr', type: 'tiered', value: 0, isBOGO: false, tieredConfig } }
+  const promo = { id: 'pr2', name: 'Bertingkat', type: 'tiered', value: 0, tieredConfig }
+  const html = (subtotal: number) => renderToStaticMarkup(createElement(Cart, {
+    cart: [{ ...item, subtotal }], giveaway: null, derived: { subtotal, total: subtotal, discountAmount: 0, totalCartItems: 2 } as never,
+    settings: { taxEnabled: false } as never, customerSlot: null, pendingSync: false, products, categories,
+    onRemove: noop, onSetQty: noop, onSwitchSize: () => true, heldCount: 0, onOpenHeld: noop, onClear: noop, onCheckout: noop,
+    onOpenAdjustment: noop, discountRunning: 0, discountType: 'fixed', surchargeRunning: 0, orderNotes: '',
+    appliedPromotions: [promo as never], appliedPromoCodes: [code as never], onClearDiscount: noop, onRemovePromotion: noop, onRemovePromoCode: noop,
+    wallRaised: false,
+  }))
+
+  it('says so under the code and under the tapped promotion, until the amount is reached', () => {
+    expect(html(200000).match(/Belum ada potongan\. Belanja Rp/g)).toHaveLength(2)
+    expect(html(500000)).not.toContain('Belum ada potongan')
+  })
+})

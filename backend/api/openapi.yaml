@@ -2509,18 +2509,20 @@ components:
       type: object
       description: >
         A sale sold before its line was counted and stored after it, so the line may have been taken off stock
-        twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked
-        after it, so the line may have been added twice. Stock is never corrected by itself.
+        twice; or a refund or void made before the line was counted and stored after it, or a transfer receipt
+        counted in before the line was counted and booked after it, so the line may have been added twice.
+        Stock is never corrected by itself.
       required: [movementId, productId, variantSize, qty, soldAt, arrivedAt]
       properties:
         movementId: { type: string, format: uuid }
+        kind: { type: string, description: 'What moved the stock: sale, refund, void or transfer_in. Absent from an older server.' }
         productId: { type: string }
         variantSize: { type: string }
         orderId: { type: string, format: uuid, nullable: true }
         orderNumber: { type: string, nullable: true, description: 'The sale number, or the transfer number of a receipt.' }
         transferId: { type: string, format: uuid, nullable: true, description: 'Set for a transfer receipt; orderId is then null.' }
         qty: { type: integer }
-        soldAt: { type: string, format: date-time, description: 'When the sale was made, or when the receipt was counted in.' }
+        soldAt: { type: string, format: date-time, description: 'When the sale, refund or void was made, or when the receipt was counted in.' }
         arrivedAt: { type: string, format: date-time }
         resolvedAt: { type: string, format: date-time, nullable: true }
         resolution: { type: string, enum: [recounted, closed], nullable: true }
@@ -2557,7 +2559,7 @@ components:
           type: array
           description: "Tablets with a contact in the last 30 days. Neither a recent contact nor the reported queue proves that a tablet has sent everything."
           items: { $ref: '#/components/schemas/CountReadinessTablet' }
-        waitingReviewSales: { type: integer, description: Sales of the outlet still open in the sync review. }
+        waitingReviewSales: { type: integer, description: 'Sales, refunds, voids and receipts of the outlet still open in the sync review.' }
         waitingReceipts:
           type: integer
           description: >

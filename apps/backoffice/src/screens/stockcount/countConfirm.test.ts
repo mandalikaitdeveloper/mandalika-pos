@@ -46,7 +46,9 @@ describe('sales and the count', () => {
     expect(startCountConfirm('X', true).consequence).toContain(
       'Pastikan semua tablet sudah mengirim penjualannya. Bila memakai file scanner, jangan berjualan sampai file diunggah.',
     )
-    expect(completeCountConfirm('X', summary, true).consequence).toContain('Penjualan yang masuk terlambat akan ditandai untuk dihitung ulang.')
+    expect(completeCountConfirm('X', summary, true).consequence).toContain(
+      'Penjualan, refund, pembatalan, dan penerimaan transfer yang masuk terlambat akan ditandai untuk dihitung ulang.',
+    )
     expect(completeCountConfirm('X', summary, true).consequence).not.toContain('tetap dihitung')
   })
   it('a warehouse count says nothing about tablets or sales', () => {

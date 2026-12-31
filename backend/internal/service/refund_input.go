@@ -3,6 +3,7 @@ package service
 import (
 	"math/bits"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -120,6 +121,9 @@ type RefundInput struct {
 	// recorded as payout_source 'default' while PayoutMethod is still honoured as sent. NIL (old
 	// bundles, queued payloads) or true = 'chosen'. Never changes the method or any amount.
 	PayoutPicked *bool
+	// ServerTime is when the refund was made on the server's clock, for comparing it with a stock
+	// count; nil = now (the online routes).
+	ServerTime *time.Time
 }
 
 // saleOutlet is the outlet the order row is looked up (and locked) at.

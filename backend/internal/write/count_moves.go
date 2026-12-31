@@ -30,7 +30,7 @@ type lineMove struct {
 	firstRecorded time.Time // when the first movement was stored
 	// Of the movements the question is about: those after the line's stored comparison, else all.
 	net, count      int
-	firstAt, lastAt time.Time // of a sale: when it was sold
+	firstAt, lastAt time.Time // when the stock moved at the outlet, not when the server stored it
 }
 
 // countLineMoves reads which of the items moved since the count started, by (product, size).
@@ -45,10 +45,14 @@ func countLineMoves(ctx context.Context, q pgx.Tx, countID string, loc countLoc,
 	for _, i := range items {
 		pids, sizes, since = append(pids, i.ProductID), append(sizes, i.VariantSize), append(since, i.since)
 	}
+	// A delivery moved when its goods were first counted in, which can be long before it was booked.
 	rows, err := q.Query(ctx, `
 		SELECT product_id::text, variant_size, max(seq), min(first_recorded), sum(qty), count(*), min(at), max(at)
 		  FROM (
-		    SELECT m.product_id, m.variant_size, m.seq, m.qty, COALESCE(m.sold_at, m.recorded_at) AS at, w.since,
+		    SELECT m.product_id, m.variant_size, m.seq, m.qty, COALESCE(m.sold_at,
+		             CASE WHEN m.kind = 'transfer_in' AND m.ref_type = 'transfer' AND m.qty > 0
+		                  THEN (`+fmt.Sprintf(countedInAt, "m.ref_id")+`) END,
+		             m.recorded_at) AS at, w.since,
 		           max(m.seq) OVER line AS last_seq, min(m.recorded_at) OVER line AS first_recorded
 		      FROM stock_movements m
 		      JOIN stock_counts sc ON sc.id=$1 AND sc.started_at IS NOT NULL AND m.recorded_at > sc.started_at

@@ -11,6 +11,7 @@ import type { ReactElement } from 'react'
 import type { components } from '@mandalika/api'
 import { hasFeature } from '../brand'
 import { StatusBadge } from '../components/ui/StatusBadge'
+import { Sheet } from '../components/ui/Sheet'
 import {
   IconCash as CashIcon,
   IconClose as CloseIcon,
@@ -142,12 +143,9 @@ export const MenuDrawer = memo(function MenuDrawer({
   ]
 
   return (
-    <div className="fixed inset-0 z-[60] flex">
-      {/* Backdrop (left) */}
-      <button type="button" aria-label="Tutup" tabIndex={-1} className="flex-1 bg-ink-900/40 animate-[backdropfade_var(--d-enter)_var(--ease-std)]" onClick={onClose} />
-
-      {/* Panel (right, slides in from the right under the hamburger). Compact so both columns fit the A9's 601 px (W7-03). */}
-      <div className="relative w-full max-w-lg surface-solid rounded-l-panel flex flex-col safe-top safe-bottom animate-[slideinright_var(--d-enter)_var(--ease-std)]">
+    // Panel on the right under the hamburger, sliding in. Compact so both columns fit the A9's 601 px (W7-03).
+    <Sheet open variant="side" z={60} maxWidth="max-w-lg" ariaLabel="Menu" onClose={onClose}
+      panelClassName="flex flex-col safe-top safe-bottom animate-[slideinright_var(--d-enter)_var(--ease-std)]">
         {/* Header: identity (W7-06) */}
         <div className="px-4 py-3 border-b border-paper-2 flex-shrink-0 flex items-center gap-3">
           <div className="w-10 h-10 rounded-control bg-brand-strong text-on-brand flex items-center justify-center flex-shrink-0">
@@ -197,7 +195,6 @@ export const MenuDrawer = memo(function MenuDrawer({
             {lastSyncedLabel ? ` · Data terakhir diperbarui: ${lastSyncedLabel}` : ''}
           </p>
         </div>
-      </div>
-    </div>
+    </Sheet>
   )
 })

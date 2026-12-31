@@ -6648,10 +6648,12 @@ export interface components {
             /** @description Note of the last rejection; the count is back in progress. */
             rejectedNote?: string;
         };
-        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice; or a transfer receipt that waited for approval, counted in before the line was counted and booked after it, so the line may have been added twice. Stock is never corrected by itself. */
+        /** @description A sale sold before its line was counted and stored after it, so the line may have been taken off stock twice; or a refund or void made before the line was counted and stored after it, or a transfer receipt counted in before the line was counted and booked after it, so the line may have been added twice. Stock is never corrected by itself. */
         StockCountLateSale: {
             /** Format: uuid */
             movementId: string;
+            /** @description What moved the stock: sale, refund, void or transfer_in. Absent from an older server. */
+            kind?: string;
             productId: string;
             variantSize: string;
             /** Format: uuid */
@@ -6666,7 +6668,7 @@ export interface components {
             qty: number;
             /**
              * Format: date-time
-             * @description When the sale was made, or when the receipt was counted in.
+             * @description When the sale, refund or void was made, or when the receipt was counted in.
              */
             soldAt: string;
             /** Format: date-time */
@@ -6700,7 +6702,7 @@ export interface components {
         CountReadiness: {
             /** @description Tablets with a contact in the last 30 days. Neither a recent contact nor the reported queue proves that a tablet has sent everything. */
             tablets: components["schemas"]["CountReadinessTablet"][];
-            /** @description Sales of the outlet still open in the sync review. */
+            /** @description Sales, refunds, voids and receipts of the outlet still open in the sync review. */
             waitingReviewSales: number;
             /** @description Transfer counts that wait for approval at the place that is counted: their bottles may be on the shelf but are not in the stock yet. */
             waitingReceipts?: number;

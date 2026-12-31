@@ -220,3 +220,32 @@ describe('voidAvailability: own sales only (void policy 2026-11-24)', () => {
     expect(voidAvailability({ ...base, user: user(['void_own_shift']), order: sale('u2') })).toEqual({ kind: 'void' })
   })
 })
+
+// A role may hold "Batalkan Transaksi" without the own-shift right: the server lets it cancel its own sale in the
+// open shift too, so the tablet offers it.
+describe('voidAvailability: the own sale with void_any only', () => {
+  const me = { ...user(['void_any']), id: 'c1' }
+  const offered = { kind: 'void' }
+
+  it('offers it for a sale of the open shift, from the server list and from the receipts on this tablet', () => {
+    expect(voidAvailability({ ...base, user: me, order: order() })).toEqual(offered)
+    const receipt: LocalVoidSale = { orderUuid: 'u1', orderNumber: 'BSD-0001', total: 1, shiftId: 's1', capturedAt: '2026-11-14T09:00:00Z', cashierId: 'c1' }
+    expect(voidAvailability({ ...base, user: me, order: receipt })).toEqual(offered)
+  })
+  it('offers it for an own sale without a shift number made after the opening', () => {
+    expect(voidAvailability({ ...base, user: me, order: order({ shiftId: null, deviceId: 'dev1' }) })).toEqual(offered)
+  })
+  it('keeps a sale of another shift for the Backoffice, and offers nothing without a void right', () => {
+    expect(voidAvailability({ ...base, user: me, order: order({ shiftId: 's0' }) })).toEqual({ kind: 'blocked', label: 'Batalkan lewat Backoffice' })
+    expect(voidAvailability({ ...base, user: { ...user(), id: 'c1' }, order: order() })).toEqual({ kind: 'blocked', label: 'Butuh izin batalkan transaksi' })
+  })
+  // The receipts on this tablet survive an account change.
+  it('treats a receipt of another account as a colleague\'s sale', () => {
+    const receipt: LocalVoidSale = { orderUuid: 'u1', orderNumber: 'BSD-0001', total: 1, shiftId: 's1', capturedAt: '2026-11-14T09:00:00Z', cashierId: 'c2' }
+    expect(voidAvailability({ ...base, user: { ...user(['void_own_shift']), id: 'c1' }, order: receipt })).toEqual({ kind: 'blocked', label: VOID_BLOCKED_NOT_OWN_SALE })
+    expect(voidAvailability({ ...base, user: me, order: receipt })).toEqual(offered)
+    // A receipt stored before the account was kept counts as own, as before.
+    const { cashierId: _, ...old } = receipt
+    expect(voidAvailability({ ...base, user: { ...user(['void_own_shift']), id: 'c1' }, order: old })).toEqual(offered)
+  })
+})

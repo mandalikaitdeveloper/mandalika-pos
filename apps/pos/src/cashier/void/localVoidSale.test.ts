@@ -21,6 +21,11 @@ describe('localVoidSale', () => {
     expect('serverOrderId' in s).toBe(false)
   })
 
+  it('keeps the account that made the sale, and leaves it out for a receipt archived without one', () => {
+    expect(localVoidSale(receipt({ cashierId: 'u-rina' })).cashierId).toBe('u-rina')
+    expect('cashierId' in localVoidSale(receipt())).toBe(false)
+  })
+
   it('falls back to the snapshot total, and omits lines for an unreadable snapshot', () => {
     expect(localVoidSale(receipt({ quotedTotal: null })).total).toBe(90000)
     const s = localVoidSale(receipt({ receiptSnapshot: null, serverOrderId: 'srv1', voided: true }))

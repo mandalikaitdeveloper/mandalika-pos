@@ -77,7 +77,7 @@ export function completeCountConfirm(name: string, s: CountSummary, outlet = tru
   const rest = s.uncounted > 0 && s.counted > 0 ? ` ${s.uncounted} baris yang belum dihitung tidak diubah.` : ''
   return {
     title: `Selesaikan opname ${name}?`,
-    consequence: `${effect}${rest}${outlet ? ' Penjualan yang masuk terlambat akan ditandai untuk dihitung ulang.' : ''}`,
+    consequence: `${effect}${rest}${outlet ? ' Penjualan, refund, pembatalan, dan penerimaan transfer yang masuk terlambat akan ditandai untuk dihitung ulang.' : ''}`,
     confirmLabel: 'Selesaikan opname',
   }
 }
