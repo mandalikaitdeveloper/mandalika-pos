@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, type Recipe, type RecipeVersionSummary, type RecipeIngredientLine } from '@mandalika/api'
+import { ApiError, errorText, type Recipe, type RecipeVersionSummary, type RecipeIngredientLine } from '@mandalika/api'
 import { api } from '../../api'
 
 export interface EditLine {
@@ -59,7 +59,7 @@ export function useRecipe({ productId, variantId }: UseRecipeArgs) {
       setNotes('')
       setLoadedSignature(signatureOf(loadedLines, ''))
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Gagal memuat resep.')
+      setErr(errorText(e, 'Gagal memuat data.'))
     } finally {
       setLoading(false)
     }
@@ -130,10 +130,13 @@ export function useRecipe({ productId, variantId }: UseRecipeArgs) {
   }, [productId, variantId, recipe, loadCurrent])
 
   const isViewingHistory = viewingVersionId !== null
+  // Nothing has been loaded yet: the empty lines say nothing about the recipe, and saving them would.
+  const loaded = loadedSignature !== null
+  const loadFailed = !loading && !loaded
   // An old version is read-only, so only the current one can hold unsaved edits.
   const dirty = !isViewingHistory && loadedSignature !== null && signatureOf(lines, notes) !== loadedSignature
   return {
-    recipe, versions, lines, setLines, notes, setNotes, loading, saving, dirty, err, setErr,
+    recipe, versions, lines, setLines, notes, setNotes, loading, loaded, loadFailed, saving, dirty, err, setErr,
     isViewingHistory, viewingVersionId, viewVersion, loadCurrent, save, restore,
   }
 }

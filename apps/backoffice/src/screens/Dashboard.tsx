@@ -11,6 +11,7 @@ import { Card } from '../ui/Card'
 import { PageHeader } from '../ui/PageHeader'
 import { Tabs } from '../ui/Tabs'
 import { MessageStrip } from '../ui/MessageStrip'
+import { Button } from '../ui/Button'
 import { CHART_PRIMARY } from '../ui/chartColors'
 import { canSeeNav } from '../lib/navAccess'
 import { canSeeTab, tabsOf } from '../lib/router/routes'
@@ -106,7 +107,10 @@ export default function Dashboard() {
     return (
       <div className="p-6 space-y-5">
         {header(new Date())}
-        <MessageStrip tone="error">Data penjualan belum dapat dimuat lengkap. {oq.error}</MessageStrip>
+        <MessageStrip tone="error">
+          Data penjualan belum dapat dimuat lengkap. {oq.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
+        </MessageStrip>
       </div>
     )
 
@@ -205,7 +209,10 @@ export default function Dashboard() {
       {header(now)}
       {/* A change of outlet or period clears the data, so numbers still on screen next to an error belong to this scope. */}
       {oq.error && (
-        <MessageStrip tone="warning">Pembaruan gagal. Angka terakhir yang berhasil dimuat masih ditampilkan.</MessageStrip>
+        <MessageStrip tone="warning">
+          Pembaruan gagal. Angka terakhir yang berhasil dimuat masih ditampilkan.{' '}
+          <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
+        </MessageStrip>
       )}
       {!net && <MessageStrip tone="info">Data refund belum tersedia. Penjualan menampilkan transaksi selesai.</MessageStrip>}
 

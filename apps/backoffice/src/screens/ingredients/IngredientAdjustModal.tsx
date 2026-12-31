@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Ingredient, Outlet, Warehouse } from '@mandalika/api'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
@@ -7,6 +7,8 @@ import { loadAllIngredients } from '../../lib/loadAll'
 import { Button } from '../../ui/Button'
 import { Input, Field, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 
 interface LocationTarget {
   kind: 'outlet' | 'warehouse'
@@ -45,8 +47,10 @@ export function IngredientAdjustModal({
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
 
-  useEffect(() => {
+  // Its own error: a refused save and a list that did not load are told apart, and typed rows stay.
+  const loadPickers = useCallback(() => {
     const tasks: Promise<unknown>[] = [
       loadAllIngredients((page, limit) => api.listIngredients({ page, limit })).then((r) => setIngredients(r.filter((i) => i.isActive))),
     ]
@@ -56,10 +60,12 @@ export function IngredientAdjustModal({
         api.listWarehouses().then((whs) => setWarehouses(whs.filter((w) => w.isActive))),
       )
     }
-    Promise.all(tasks)
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Gagal memuat data.'))
+    return Promise.all(tasks)
+      .then(() => setLoadErr(null))
+      .catch((e: unknown) => setLoadErr(errorText(e, 'Gagal memuat data.')))
       .finally(() => setLoading(false))
   }, [propLocation])
+  useEffect(() => { void loadPickers() }, [loadPickers])
 
   // All location options encoded as "kind:id"
   const locationOptions = [
@@ -139,6 +145,12 @@ export function IngredientAdjustModal({
         <p className="text-sm text-gray-400">Memuat...</p>
       ) : (
         <div className="space-y-4">
+          {loadErr && (!propLocation || !propIngredientId) && (
+            <MessageStrip tone="error">
+              Data pilihan gagal dimuat. {loadErr}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void loadPickers()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           {!propLocation && (
             <Field label="Lokasi *">
               <select

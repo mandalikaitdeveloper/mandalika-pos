@@ -1,6 +1,8 @@
 import { opnameIngredientsOffered } from '../lib/navAccess'
-import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { usePolledQuery } from '../hooks/usePolledQuery'
+import { Button } from '../ui/Button'
+import { MessageStrip } from '../ui/MessageStrip'
 import { useAuth } from '../auth'
 import './inventory/inventory.css'
 import { Select } from '../ui/Field'
@@ -36,18 +38,8 @@ export default function Inventori() {
     locationFromPath(route.path, ['inventori', 'stok']) !== null ||
     locationFromPath(route.path, ['inventori', 'bahan'], 1) !== null
 
-  const [recipesEnabled, setRecipesEnabled] = useState(false)
-
-  useEffect(() => {
-    api
-      .getAppSettings()
-      .then((settings) => {
-        setRecipesEnabled(settings.recipesEnabled === true)
-      })
-      .catch(() => {
-        // silently ignore — flag stays false
-      })
-  }, [])
+  const settings = usePolledQuery(() => api.getAppSettings(), [], 300000, { retryFast: true })
+  const recipesEnabled = settings.data?.recipesEnabled === true
 
   // The tab lives in the path (#/inventori/transfer). Bahan waits for recipesEnabled: until it loads, a URL naming
   // Bahan shows the first tab, then lands on Bahan (the tab set is re-resolved, nothing is rewritten).
@@ -79,6 +71,12 @@ export default function Inventori() {
             </div>
           </>}
         />
+      )}
+      {settings.error && !settings.data && (
+        <MessageStrip tone="error">
+          Pengaturan Inventori gagal dimuat. Beberapa bagian mungkin belum tampil. {settings.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void settings.refetch()}>Coba lagi</Button>
+        </MessageStrip>
       )}
       {activeTab === 'stok' && canInventory && <StokProduk />}
       {activeTab === 'transfer' && canInventory && (

@@ -32,13 +32,17 @@ interface RatingsListProps {
 }
 
 export function RatingsList({ rows, tagLabels, loading, error, canViewOrders, flaggedOnly, onRetry }: RatingsListProps) {
-  if (error) return <div role="alert" className="space-y-2 text-sm text-danger">
+  const failed = error && <div role="alert" className="space-y-2 text-sm text-danger">
     <p>Gagal memuat penilaian. {error}</p>
     {onRetry && <Button variant="secondary" onClick={onRetry}>Coba lagi</Button>}
   </div>
-  if (loading && !rows.length) return <p role="status">Memuat penilaian…</p>
-  if (!rows.length) return <EmptyState icon={<Star />} title={flaggedOnly ? 'Tidak ada penilaian yang ditandai' : 'Belum ada penilaian pada periode ini'} />
-  return (
+  if (!rows.length) {
+    if (failed) return failed
+    if (loading) return <p role="status">Memuat penilaian…</p>
+    return <EmptyState icon={<Star />} title={flaggedOnly ? 'Tidak ada penilaian yang ditandai' : 'Belum ada penilaian pada periode ini'} />
+  }
+  return (<>
+    {failed}
     <ul className="divide-y divide-paper-2">
       {rows.map(r => (
         <li key={r.id} className="space-y-2 py-4">
@@ -66,7 +70,7 @@ export function RatingsList({ rows, tagLabels, loading, error, canViewOrders, fl
         </li>
       ))}
     </ul>
-  )
+  </>)
 }
 
 interface Props {

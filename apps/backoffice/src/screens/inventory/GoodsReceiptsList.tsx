@@ -8,7 +8,9 @@ import { useListState, type ListSchema } from '../../lib/router/useListState'
 import { useResetPageOnChange } from '../../lib/useResetPageOnChange'
 import { useOutlet } from '../../outlet'
 import { usePastEndRedirect } from '../../lib/pastEndRedirect'
+import { Button } from '../../ui/Button'
 import { DataTable, type Column } from '../../ui/DataTable'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { EmptyState } from '../../ui/EmptyState'
 import { FilterBar } from '../../ui/FilterBar'
 import { ListTitle } from '../../ui/ListTitle'
@@ -98,6 +100,11 @@ export function GoodsReceiptsList() {
       .map((o) => ({ value: `outlet:${o.id}`, label: `Outlet · ${o.name}` })),
     ...(warehousesQ.data ?? []).map((w) => ({ value: `warehouse:${w.id}`, label: `Gudang · ${w.name}` })),
   ]
+  // A list that never loaded leaves the filter short; the location in the address keeps its own option.
+  const locationsMissing = (!!outletsQ.error && !outletsQ.data) || (!!warehousesQ.error && !warehousesQ.data)
+  if (state.lokasi && !locationOptions.some((o) => o.value === state.lokasi)) {
+    locationOptions.push({ value: state.lokasi, label: 'Lokasi terpilih' })
+  }
 
   const columns: Column<GoodsReceiptListItem>[] = [
     { id: 'when', header: 'Waktu', cell: (g) => fmtDateTime(g.createdAt) },
@@ -122,6 +129,16 @@ export function GoodsReceiptsList() {
           Setiap barang yang masuk ke outlet dan gudang. Outlet mencatat barang masuk di Stok Masuk/Keluar; gudang dari Kartu Stok.
         </p>
       </div>
+
+      {locationsMissing && (
+        <MessageStrip tone="error">
+          Daftar lokasi gagal dimuat, jadi filter Lokasi belum lengkap.{' '}
+          <Button variant="secondary" size="sm" onClick={() => {
+            if (outletsQ.error) void outletsQ.refetch()
+            if (warehousesQ.error) void warehousesQ.refetch()
+          }}>Coba lagi</Button>
+        </MessageStrip>
+      )}
 
       <FilterBar onReset={reset} activeCount={activeCount}>
         <FilterBar.Search labelPosition="above"

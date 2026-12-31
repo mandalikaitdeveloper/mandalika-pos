@@ -6,6 +6,7 @@ import { useCachedList } from '../../hooks/useCachedList'
 import { productCatalogue } from '../../lib/productCatalogue'
 import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Field'
+import { MessageStrip } from '../../ui/MessageStrip'
 
 const REFRESH_MS = 60_000
 
@@ -46,7 +47,17 @@ export function OutletGiveawaySection({ outletId, draft, setDraft, busy, setBusy
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   if ((q.loading && !q.data) || (catalogue.loading && !catalogue.data)) return <p className="text-xs text-ink-700">Memuat hadiah per transaksi…</p>
-  if (!q.data || !catalogue.data) return <p className="text-sm text-danger">{q.error ?? catalogue.error ?? 'Gagal memuat hadiah per transaksi.'}</p>
+  // Loads again whichever of the two reads failed.
+  const loadStrip = (
+    <MessageStrip tone="error">
+      Hadiah per transaksi gagal dimuat. {q.error ?? catalogue.error}{' '}
+      <Button variant="secondary" size="sm" onClick={() => {
+        if (q.error) void q.refetch()
+        if (catalogue.error) void catalogue.refetch()
+      }}>Coba lagi</Button>
+    </MessageStrip>
+  )
+  if (!q.data || !catalogue.data) return loadStrip
 
   const { giveaway, stock } = q.data
   // The configured item stays selectable even when it is no longer in the catalogue (name from the setting).
@@ -110,6 +121,7 @@ export function OutletGiveawaySection({ outletId, draft, setDraft, busy, setBusy
           Tidak dikembalikan saat refund, tidak tampil di kasir, dan dikirim ke ERP sebagai baris penjualan Rp0 biasa.
         </p>
       </div>
+      {(q.error || catalogue.error) && loadStrip}
       <Select
         label="Produk hadiah"
         value={cur.productId}

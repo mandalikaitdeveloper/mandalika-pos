@@ -3,7 +3,13 @@ import type { Ingredient, IngredientCategory } from '@mandalika/api'
 import { Search } from 'lucide-react'
 import { api } from '../../api'
 import { loadAllIngredients } from '../../lib/loadAll'
+import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { fieldClass } from '../../ui/Field'
+
+/** The ingredient lists change rarely. */
+const PICKER_POLL_MS = 600_000
 
 interface Props {
   excludeIds: string[]
@@ -13,8 +19,9 @@ interface Props {
 }
 
 export function RecipeIngredientPicker({ excludeIds, onPick, onClose }: Props) {
-  const [all, setAll] = useState<Ingredient[]>([])
-  const [cats, setCats] = useState<IngredientCategory[]>([])
+  const iq = usePolledQuery<Ingredient[]>(() => loadAllIngredients((page, limit) => api.listIngredients({ page, limit })), [], PICKER_POLL_MS, { retryFast: true })
+  const cq = usePolledQuery<IngredientCategory[]>(() => api.listIngredientCategories(), [], PICKER_POLL_MS, { retryFast: true })
+  const cats = cq.data ?? []
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -24,22 +31,15 @@ export function RecipeIngredientPicker({ excludeIds, onPick, onClose }: Props) {
     searchInputRef.current?.focus()
   }, [])
 
-  useEffect(() => {
-    let alive = true
-    loadAllIngredients((page, limit) => api.listIngredients({ page, limit })).then((r) => { if (alive) setAll(r) }).catch(() => {})
-    api.listIngredientCategories().then((c) => { if (alive) setCats(c) }).catch(() => {})
-    return () => { alive = false }
-  }, [])
-
   const results = useMemo(() => {
     const term = q.trim().toLowerCase()
-    return all.filter((i) =>
+    return (iq.data ?? []).filter((i) =>
       i.isActive &&
       !excludeIds.includes(i.id) &&
       (cat === '' || i.categoryId === cat) &&
       (term === '' || i.name.toLowerCase().includes(term) || (i.sku ?? '').toLowerCase().includes(term)),
     ).slice(0, 8)
-  }, [all, q, cat, excludeIds])
+  }, [iq.data, q, cat, excludeIds])
 
   return (
     <div className="rounded-xl border border-paper-2 bg-paper-1 p-2.5 space-y-2">
@@ -68,9 +68,21 @@ export function RecipeIngredientPicker({ excludeIds, onPick, onClose }: Props) {
         {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
 
+      {(iq.error ?? cq.error) && (
+        <MessageStrip tone="error">
+          {iq.error ? 'Daftar bahan gagal dimuat.' : 'Daftar kategori bahan gagal dimuat.'} {iq.error ?? cq.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => {
+            if (iq.error) void iq.refetch()
+            if (cq.error) void cq.refetch()
+          }}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+
       {/* in-flow results list (no overlay; pushes content down) */}
       <div className="rounded-lg border border-paper-2 bg-white max-h-52 overflow-auto">
-        {results.length === 0 ? (
+        {!iq.data ? (
+          !iq.error && <p className="px-3 py-3 text-xs text-ink-700">Memuat bahan…</p>
+        ) : results.length === 0 ? (
           <p className="px-3 py-3 text-xs text-ink-700">Tidak ada bahan cocok.</p>
         ) : (
           results.map((i) => (

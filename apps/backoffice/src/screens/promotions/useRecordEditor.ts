@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { errorText } from '@mandalika/api'
 import type { FormProblem } from './promotionForm'
 
 export type EditorLoad = 'loading' | 'ready' | 'missing' | 'failed'
@@ -42,6 +43,13 @@ export function useRecordEditor<Row extends { id: string }, Input>(args: RecordE
   const [baseline, setBaseline] = useState<string | null>(() => (recordId ? null : JSON.stringify(empty())))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // Counts the "Coba lagi" presses: each one loads the record again.
+  const [tries, setTries] = useState(0)
+  const reload = () => {
+    setLoad('loading')
+    setLoadError(null)
+    setTries((n) => n + 1)
+  }
   // A save can land after the editor is gone (a route change): it must not then close whatever editor is open now.
   const aliveRef = useRef(true)
   useEffect(() => {
@@ -71,7 +79,7 @@ export function useRecordEditor<Row extends { id: string }, Input>(args: RecordE
       })
       .catch((e: unknown) => {
         if (!alive) return
-        setLoadError(messageOf(e, loadFailure))
+        setLoadError(`${loadFailure} ${errorText(e, '')}`.trim())
         setLoad('failed')
       })
     return () => {
@@ -79,7 +87,7 @@ export function useRecordEditor<Row extends { id: string }, Input>(args: RecordE
     }
     // The editor is keyed by the record id, so these callbacks are fixed for its lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recordId])
+  }, [recordId, tries])
 
   const dirty = load === 'ready' && baseline !== null && JSON.stringify(form) !== baseline
   const problems = useMemo(() => problemsOf(form), [problemsOf, form])
@@ -115,5 +123,5 @@ export function useRecordEditor<Row extends { id: string }, Input>(args: RecordE
     await onSaved()
   }
 
-  return { form, setForm, row, load, loadError, dirty, busy, err, problems, shownProblems, save }
+  return { form, setForm, row, load, loadError, reload, dirty, busy, err, problems, shownProblems, save }
 }

@@ -119,7 +119,12 @@ export function OtaReleasesSection() {
             {active.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </Select>
         </div>
-        {outlets.error && <MessageStrip tone="error">Gagal memuat daftar outlet. {outlets.error}</MessageStrip>}
+        {outlets.error && (
+          <MessageStrip tone="error">
+            Gagal memuat daftar outlet. {outlets.error}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void outlets.refetch()}>Coba lagi</Button>
+          </MessageStrip>
+        )}
         {!asking && refusal && <MessageStrip tone="error">{refusal}</MessageStrip>}
         {!pilotId && <MessageStrip tone="warning">
           Outlet pilot belum dipilih. Rilis baru tidak sampai ke tablet mana pun sampai outlet dipilih atau rilis dibuka untuk semua.

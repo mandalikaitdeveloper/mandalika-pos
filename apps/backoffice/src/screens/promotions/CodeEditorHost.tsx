@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { DiscountCode, DiscountCodeInput, Promotion } from '@mandalika/api'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
+import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { useConfirm } from '../../ui/ConfirmDialog'
 import { CodeFormSlideOver } from './CodeFormSlideOver'
 import { isPhoneOnlyCustomerLookup } from './customerLookupMode'
@@ -17,6 +18,9 @@ interface CodeEditorHostProps {
   refetchList: () => Promise<unknown>
 }
 
+/** The promotions a code can follow change rarely. */
+const PICKER_POLL_MS = 600_000
+
 // Stable functions: the editor hook reads them once, at mount.
 const fetchCodes = () => api.listDiscountCodes()
 const emptyCode = (): DiscountCodeInput => ({ ...EMPTY_CODE })
@@ -26,7 +30,7 @@ const updateCode = (id: string, input: DiscountCodeInput) => api.updateDiscountC
 /** The discount-code editor overlay, mounted while `?ubah=<id>` / `?baru=1` is in the URL. */
 export function CodeEditorHost({ codeId, closeEditor, refetchList }: CodeEditorHostProps) {
   const { user } = useAuth()
-  const [promotions, setPromotions] = useState<Promotion[]>([])
+  const promos = usePolledQuery<Promotion[]>(() => api.listPromotions(), [], PICKER_POLL_MS, { retryFast: true })
   // Display-only name for a holder picked in this session (DiscountCodeInput has no customerName field; it only
   // exists on the read type, so a loaded holder's name comes from the row).
   const [pickedName, setPickedName] = useState<string | null>(null)
@@ -57,13 +61,6 @@ export function CodeEditorHost({ codeId, closeEditor, refetchList }: CodeEditorH
   })
   const requestClose = useEditorGuard({ answeredRef, leave, dirty: editor.dirty, busy: editor.busy, load: editor.load, closeEditor, subject: 'kode diskon' })
 
-  useEffect(() => {
-    let alive = true
-    api.listPromotions().then((rows) => alive && setPromotions(rows)).catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
   const { setForm } = editor
   const customerName = pickedName ?? editor.row?.customerName ?? ''
   return (
@@ -71,9 +68,12 @@ export function CodeEditorHost({ codeId, closeEditor, refetchList }: CodeEditorH
       editing={codeId !== null}
       load={editor.load}
       loadError={editor.loadError}
+      onRetryLoad={editor.reload}
       form={editor.form}
       setForm={setForm}
-      promotions={promotions}
+      promotions={promos.data ?? []}
+      promotionsError={promos.error}
+      onRetryPromotions={() => void promos.refetch()}
       customerName={customerName}
       phoneOnly={isPhoneOnlyCustomerLookup(user)}
       onCustomerChange={(id, name) => {

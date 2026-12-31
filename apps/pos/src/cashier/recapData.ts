@@ -3,7 +3,7 @@ import { cacheRead, cacheWrite } from '../lib/offlineCache'
 
 type S = components['schemas']
 type Client = Pick<Api, 'request'>
-export const RECAP_STALE_NOTICE = 'Data belum diperbarui — menampilkan snapshot lengkap terakhir'
+export const RECAP_STALE_NOTICE = 'Data belum diperbarui. Menampilkan data lengkap terakhir.'
 
 export function recapOrders(api: Client, shiftId: string) {
   return fetchAllPages((page, limit) => api.request<S['OrderListResponse']>(

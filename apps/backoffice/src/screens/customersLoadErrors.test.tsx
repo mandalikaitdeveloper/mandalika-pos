@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { answer, retry } from '../testing/loadStates'
 
-const h = vi.hoisted(() => ({ path: ['pelanggan', 'loyalitas'] as string[], standIn: false, products: [] as unknown[] | undefined }))
+const h = vi.hoisted(() => ({ path: ['pelanggan', 'loyalitas'] as string[], standIn: false, products: [] as unknown[] | undefined, filters: {} as Record<string, unknown> }))
 vi.mock('react', async (orig) => {
   const real = await orig<typeof import('react')>()
   const { hooks } = await import('../testing/hookHarness')
@@ -33,6 +33,7 @@ vi.mock('../lib/router/useScreenTabs', () => ({ useScreenTabs: () => ({ tab: h.p
 vi.mock('../api', () => ({ api: {} }))
 vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('../lib/productCatalogue', () => ({ productCatalogue: {}, activeProducts: () => [] }))
+vi.mock('./customers/CustomerFilters', () => ({ CustomerFilters: (props: Record<string, unknown>) => { h.filters = props; return null } }))
 vi.mock('./customers/CustomerDetail', () => ({
   default: ({ loyaltyEnabled }: { loyaltyEnabled: boolean }) => <p>tile poin: {String(loyaltyEnabled)}</p>,
 }))
@@ -168,5 +169,44 @@ describe('the points tile of a customer while the programme is unknown', () => {
   it('goes once the server says the programme is off', () => {
     answer({ getLoyaltySettings: { data: settings } })
     expect(view('daftar', id)).toContain('tile poin: false')
+  })
+})
+
+describe('the reminders', () => {
+  const reminder = { id: 'c1', name: 'Rina Ultah', phone: '08', kind: 'birthday', daysUntil: 1 }
+
+  it('say they did not load instead of saying there is none', () => {
+    answer({ listReminders: { error: 'gangguan' } })
+    const html = view('pengingat')
+    expect(html).toContain('Pengingat gagal dimuat. gangguan')
+    expect(html).not.toContain('Tidak ada pengingat')
+    expect(retry()).toEqual(['listReminders'])
+  })
+
+  it('stay when a later load fails', () => {
+    answer({ listReminders: { data: { data: [reminder], meta: { total: 1 } }, error: 'gangguan' } })
+    const html = view('pengingat')
+    expect(html).toContain('Rina Ultah')
+    expect(html).toContain('Pengingat gagal dimuat.')
+  })
+
+  it('still say empty when there is none', () => {
+    answer({ listReminders: { data: { data: [], meta: { total: 0 } } } })
+    expect(view('pengingat')).toContain('Tidak ada pengingat dalam rentang ini')
+  })
+})
+
+describe('the tag and segment filters', () => {
+  it('say they did not load and offer to try again', () => {
+    answer({ listTags: { error: 'gangguan' }, listSegments: { data: [] } })
+    const html = view('daftar')
+    expect(html).toContain('Filter tag dan segmen gagal dimuat. gangguan')
+    expect(retry()).toEqual(['listTags'])
+  })
+
+  it('tell the filter bar that a list is not loaded, not that it is empty', () => {
+    answer({ listTags: { error: 'gangguan' } })
+    view('daftar')
+    expect(h.filters).toMatchObject({ tags: undefined, segments: undefined })
   })
 })

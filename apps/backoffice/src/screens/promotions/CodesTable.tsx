@@ -43,7 +43,7 @@ export function CodesTable({ rows, promotions, today, loading, total, onCreate, 
             <strong className="font-semibold tracking-wide">{c.code}</strong>
             <IconButton label={`Salin ${c.code}`} onClick={() => onCopy(c)}><Copy className="h-4 w-4" /></IconButton>
           </div>
-          {c.promotionId && <p className="promo-meta">Tertaut: {promotions.find(p => p.id === c.promotionId)?.name ?? c.promotionId}</p>}
+          {c.promotionId && <p className="promo-meta">Tertaut: {promotions.find(p => p.id === c.promotionId)?.name ?? (promotions.length ? c.promotionId : '—')}</p>}
           {c.customerId && <p className="promo-meta">Khusus: {c.customerName ?? '—'}</p>}
           {c.combinable && <p className="promo-meta">Bisa dikombinasikan</p>}
         </>

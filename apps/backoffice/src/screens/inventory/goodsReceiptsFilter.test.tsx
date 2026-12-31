@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { answer, retry } from '../../testing/loadStates'
 
-const h = vi.hoisted(() => ({ activeOutletId: null as string | null, lokasi: '', at: 0 }))
+const h = vi.hoisted(() => ({ activeOutletId: null as string | null, lokasi: '', at: 0, failed: false, broken: 0, again: [] as number[] }))
+vi.mock('../../ui/Button', async () => ({ Button: (await import('../../testing/loadStates')).Button }))
 const outlets = [{ id: 'a', name: 'Outlet A' }, { id: 'c', name: 'Outlet C' }]
 
 vi.mock('../../outlet', () => ({
@@ -13,9 +15,15 @@ vi.mock('../../lib/router/useListState', () => ({
 }))
 // The page reads outlets, warehouses, then the receipts.
 vi.mock('../../hooks/usePolledQuery', () => ({
-  usePolledQuery: () => ({
-    data: [outlets, [{ id: 'w', name: 'Pusat' }], undefined][h.at++ % 3], error: null, loading: false, refetch: async () => {},
-  }),
+  usePolledQuery: () => {
+    const read = h.at++ % 3
+    // The outlet list (0) or the warehouse list (1) can fail here.
+    const failed = h.failed && read === h.broken
+    return {
+      data: failed ? undefined : [outlets, [{ id: 'w', name: 'Pusat' }], undefined][read],
+      error: failed ? 'gangguan' : null, loading: false, refetch: async () => { h.again.push(read) },
+    }
+  },
 }))
 vi.mock('../../api', () => ({ api: {} }))
 
@@ -42,5 +50,25 @@ describe('the Lokasi filter of Barang Masuk', () => {
     h.activeOutletId = 'a'
     h.lokasi = 'outlet:c'
     expect(offered()).toEqual(['Outlet · Outlet A', 'Outlet · Outlet C', 'Gudang · Pusat'])
+  })
+})
+
+describe('the Lokasi filter without the outlet list', () => {
+  it('says it is incomplete, keeps the chosen place and offers to try again', () => {
+    Object.assign(h, { failed: true, activeOutletId: null, lokasi: 'outlet:c', at: 0, again: [] })
+    answer({})
+    const html = renderToStaticMarkup(<GoodsReceiptsList />)
+    expect(html).toContain('Daftar lokasi gagal dimuat, jadi filter Lokasi belum lengkap.')
+    expect(html).toMatch(/<option value="outlet:c"[^>]*selected[^>]*>Lokasi terpilih<\/option>/)
+    retry()
+    expect(h.again).toEqual([0])
+  })
+
+  it('loads the warehouses again when those are missing', () => {
+    Object.assign(h, { failed: true, broken: 1, lokasi: '', at: 0, again: [] })
+    answer({})
+    renderToStaticMarkup(<GoodsReceiptsList />)
+    retry()
+    expect(h.again).toEqual([1])
   })
 })

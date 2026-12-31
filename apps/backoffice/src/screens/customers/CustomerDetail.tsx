@@ -20,6 +20,7 @@ import { Tabs } from '../../ui/Tabs'
 import { Input, Select, Field } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
 import { Card } from '../../ui/Card'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { IconButton } from '../../ui/IconButton'
 import { EmptyState } from '../../ui/EmptyState'
 import { Pagination } from '../../ui/Pagination'
@@ -84,6 +85,12 @@ export default function CustomerDetail({
   }
   const tagsQ = usePolledQuery<TagType[]>(() => api.listTags(), [])
   const allTags = tagsQ.data ?? []
+  const tagsStrip = tagsQ.error && (
+    <MessageStrip tone="error">
+      Daftar tag gagal dimuat. {tagsQ.error}{' '}
+      <Button variant="secondary" size="sm" onClick={() => void tagsQ.refetch()}>Coba lagi</Button>
+    </MessageStrip>
+  )
   const [tagModalOpen, setTagModalOpen] = useState(false)
   const [tagBusy, setTagBusy] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -260,7 +267,9 @@ export default function CustomerDetail({
         {/* Left: profile */}
         <ProfileCard
           customer={c}
-          allTags={allTags}
+          allTags={tagsQ.data}
+          tagsError={tagsQ.error}
+          onRetryTags={() => void tagsQ.refetch()}
           cTags={cTags}
           tagBusy={tagBusy}
           toggleTag={(tagId) => void toggleTag(tagId)}
@@ -296,12 +305,16 @@ export default function CustomerDetail({
                 Tambah Interaksi
               </Button>
             </div>
-            {iq.error ? (
-              <p role="alert" className="p-4 text-sm text-danger">Interaksi gagal dimuat. <Button variant="ghost" onClick={() => void iq.refetch()}>Coba lagi</Button></p>
-            ) : iq.loading && interactions.length === 0 ? (
-              <TableSkeleton />
-            ) : interactions.length === 0 ? (
-              <EmptyState icon={<History />} title="Belum ada interaksi" />
+            {iq.error && (
+              <div className="p-4">
+                <MessageStrip tone="error">
+                  Interaksi gagal dimuat. {iq.error}{' '}
+                  <Button variant="secondary" size="sm" onClick={() => void iq.refetch()}>Coba lagi</Button>
+                </MessageStrip>
+              </div>
+            )}
+            {interactions.length === 0 ? (
+              iq.error ? null : iq.loading ? <TableSkeleton /> : <EmptyState icon={<History />} title="Belum ada interaksi" />
             ) : (
               <div className="divide-y divide-paper-1">
                 {interactions.map((it: Interaction) => (
@@ -354,12 +367,16 @@ export default function CustomerDetail({
                 </div>
               </div>
             )}
-            {ptq.error ? (
-              <p role="alert" className="p-4 text-sm text-danger">Riwayat poin gagal dimuat. <Button variant="ghost" onClick={() => void ptq.refetch()}>Coba lagi</Button></p>
-            ) : ptq.loading && ptx.length === 0 ? (
-              <TableSkeleton />
-            ) : ptx.length === 0 ? (
-              <EmptyState icon={<Star />} title="Belum ada transaksi poin" />
+            {ptq.error && (
+              <div className="p-4">
+                <MessageStrip tone="error">
+                  Riwayat poin gagal dimuat. {ptq.error}{' '}
+                  <Button variant="secondary" size="sm" onClick={() => void ptq.refetch()}>Coba lagi</Button>
+                </MessageStrip>
+              </div>
+            )}
+            {ptx.length === 0 ? (
+              ptq.error ? null : ptq.loading ? <TableSkeleton /> : <EmptyState icon={<Star />} title="Belum ada transaksi poin" />
             ) : (
               <div className="divide-y divide-paper-1">
                 {ptx.map((t) => (
@@ -389,13 +406,21 @@ export default function CustomerDetail({
                 />
               </div>
             )}
-            {rgq.error ? <p role="alert" className="p-4 text-sm text-danger">Hadiah gagal dimuat. <Button variant="ghost" onClick={() => void rgq.refetch()}>Coba lagi</Button></p>
-              : <RewardGrantsList rewardGrants={rewardGrants} />}
+            {rgq.error && (
+              <div className="p-4">
+                <MessageStrip tone="error">
+                  Hadiah gagal dimuat. {rgq.error}{' '}
+                  <Button variant="secondary" size="sm" onClick={() => void rgq.refetch()}>Coba lagi</Button>
+                </MessageStrip>
+              </div>
+            )}
+            <RewardGrantsList rewardGrants={rewardGrants} />
           </Card>}
         </div>
       </div>
 
       <Modal open={tagModalOpen} onClose={() => setTagModalOpen(false)} title="Kelola Tag">
+        {tagsStrip}
         <TagManager tags={allTags} onChange={() => void tagsQ.refetch()} />
       </Modal>
     </div>

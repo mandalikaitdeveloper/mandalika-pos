@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
 import { useRecipe, type EditLine } from './useRecipe'
 import { RecipeIngredientPicker } from './RecipeIngredientPicker'
@@ -60,7 +61,9 @@ export function RecipeSlideOver({ productId, variantId, variantLabel, onClose, o
       width="md"
       dirty={r.dirty}
       footer={
-        !readOnly && (
+        !r.loaded ? (
+          <Button className="w-full" disabled title="Resep belum dimuat.">Simpan versi baru</Button>
+        ) : !readOnly && (
           <div className="space-y-3">
             <div className="flex justify-between text-sm">
               <span className="text-ink-700">Estimasi biaya bahan</span>
@@ -82,20 +85,20 @@ export function RecipeSlideOver({ productId, variantId, variantLabel, onClose, o
               className="w-full border border-paper-2 rounded-lg px-3 py-2 text-sm"
             />
             <SlideOver.Footer dirty={r.dirty}>
-              <Button className="w-full" loading={r.saving} onClick={() => void r.save()}>Simpan versi baru</Button>
+              <Button className="w-full" loading={r.saving} disabled={!r.loaded} onClick={() => void r.save()}>Simpan versi baru</Button>
             </SlideOver.Footer>
           </div>
         )
       }
     >
       <div className="space-y-3">
-        <VersionHistoryDropdown
+        {r.loaded && <VersionHistoryDropdown
           versions={r.versions}
           currentVersionId={r.recipe?.currentVersionId ?? null}
           viewingVersionId={r.viewingVersionId}
           onSelect={(id) => void r.viewVersion(id)}
           onBackToCurrent={() => void r.loadCurrent()}
-        />
+        />}
         {readOnly && (
           <div className="flex items-center justify-between bg-warn-bg border border-warn/30 rounded-lg px-3 py-2 text-xs text-warn-strong">
             <span>Versi {r.versions.find((v) => v.id === r.viewingVersionId)?.versionNo} — hanya-baca</span>
@@ -107,6 +110,11 @@ export function RecipeSlideOver({ productId, variantId, variantLabel, onClose, o
         )}
         {r.loading ? (
           <p className="text-sm text-ink-700">Memuat…</p>
+        ) : r.loadFailed ? (
+          <MessageStrip tone="error">
+            Resep gagal dimuat. {r.err}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void r.loadCurrent()}>Coba lagi</Button>
+          </MessageStrip>
         ) : (
           <>
             {r.lines.length === 0 && <p className="text-sm text-ink-700">Belum ada bahan.</p>}
@@ -174,7 +182,7 @@ export function RecipeSlideOver({ productId, variantId, variantLabel, onClose, o
             )}
           </>
         )}
-        {r.err && <p role="alert" className="text-sm text-danger">{r.err}</p>}
+        {r.err && !r.loadFailed && <p role="alert" className="text-sm text-danger">{r.err}</p>}
       </div>
     </SlideOver>
   )

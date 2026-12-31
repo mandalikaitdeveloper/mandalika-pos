@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { Promotion, DiscountCodeBatchInput } from '@mandalika/api'
 import { Button } from '../../ui/Button'
 import { Input, Select } from '../../ui/Field'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { Modal } from '../../ui/Modal'
 import { linkablePromotions } from './discountCodeForm'
 
@@ -13,6 +14,8 @@ interface DiscountCodeBatchModalProps {
   form: DiscountCodeBatchInput
   setForm: Dispatch<SetStateAction<DiscountCodeBatchInput>>
   promotions: Promotion[]
+  promotionsError: string | null
+  onRetryPromotions: () => void
   onGenerate: () => void
   onClose: () => void
 }
@@ -29,6 +32,8 @@ export function DiscountCodeBatchModal({
   form,
   setForm,
   promotions,
+  promotionsError,
+  onRetryPromotions,
   onGenerate,
   onClose,
 }: DiscountCodeBatchModalProps) {
@@ -55,6 +60,12 @@ export function DiscountCodeBatchModal({
     >
       <div className="promo-editor space-y-4">
         {error && <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger">{error}</p>}
+        {promotionsError && (
+          <MessageStrip tone="error">
+            Daftar promosi gagal dimuat. {promotionsError}{' '}
+            <Button variant="secondary" size="sm" onClick={onRetryPromotions}>Coba lagi</Button>
+          </MessageStrip>
+        )}
         <Input
           label="Awalan"
           type="text"
