@@ -4,12 +4,12 @@
 |---|---|
 | No. Dokumen | FRM-IT-03 |
 | Judul | Dokumentasi Sistem — Mandalika POS — Part 0: Start here |
-| Rev. | 02 |
+| Rev. | 03 |
 | Tanggal Efektif | 2027-01-01 |
 | Disusun oleh | System Analyst, IT Dev |
 | Disetujui oleh | |
 | Klasifikasi | Internal (public repo); a private supplement holds security and design-rule detail |
-| Sumber kode | mandalikaitdeveloper/mandalika-pos, main `517044e9` |
+| Sumber kode | mandalikaitdeveloper/mandalika-pos, staging `20f08600` |
 
 ## How to use this part
 

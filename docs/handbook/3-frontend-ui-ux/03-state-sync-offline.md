@@ -44,7 +44,7 @@ Rules that come from this model:
 |---|---|
 | Flush | Posts the outbox to `POST /sync/batch` in slices of at most 25 items (`BATCH_MAX_ITEMS`). The whole request is cut off after 30 seconds (`BATCH_TIMEOUT_MS`) so a hung connection cannot freeze the flush |
 | Poll | `start(12_000)` ticks every 12 seconds: flush, and check the server's content version. This also drives the online/offline dot in the header |
-| Pull | `resync()` downloads the reference bundle when the server's version is newer than the stored one. A background scheduler (`AutoPullScheduler`) picks the moment: a random wait of 5 to 15 seconds after a change is noticed, never later than 2 minutes, at most one pull a minute, at most 20 a rolling hour. It waits until the app is idle (no cart, no checkout) |
+| Pull | `resync()` downloads the reference bundle when the server's version is newer than the stored one. A background scheduler (`AutoPullScheduler`) picks the moment: a random wait of 5 to 15 seconds after a change is noticed, never later than 2 minutes, at most one pull a minute, at most 20 a rolling hour (a pull for a stock change made elsewhere has its own, lower budget). It waits until the app is idle (no cart, no checkout) |
 | Review check-in | Every 5 minutes (new items within 30 seconds) the engine reports parked items to the server so head office sees them |
 | Optimistic stock | Local counts are adjusted for queued sales and refunds so the next sale sees the effect, then retired when the server acknowledges (`pendingStockDeltas`, `pendingCredits`, `settlingDebits`) |
 
