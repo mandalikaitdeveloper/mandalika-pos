@@ -64,6 +64,7 @@ type ReceiptLinkInfo struct {
 	NetSalt, NetHash          []byte
 	SalesmanID, SalesmanName  string
 	BusinessDate              string // YYYY-MM-DD, outlet zone
+	Status                    string // the order's status now
 	Rated                     bool
 	Stars                     int
 	Tags                      []string
@@ -79,14 +80,14 @@ func (r *Repo) ReceiptLinkByHash(ctx context.Context, hash []byte) (ReceiptLinkI
 	var comment *string
 	err := r.Pool.QueryRow(ctx,
 		`SELECT l.id::text, l.order_id::text, l.outlet_id::text, l.created_at, l.net_salt, l.net_hash,
-		        COALESCE(o.salesman_id::text,''), COALESCE(o.salesman_name,''), o.business_date::text,
+		        COALESCE(o.salesman_id::text,''), COALESCE(o.salesman_name,''), o.business_date::text, o.status,
 		        rt.stars::int, rt.tags, rt.comment
 		   FROM receipt_links l
 		   JOIN orders o ON o.id = l.order_id
 		   LEFT JOIN order_ratings rt ON rt.order_id = l.order_id
 		  WHERE l.token_hash = $1 AND l.expires_at > now()`, hash).
 		Scan(&li.LinkID, &li.OrderID, &li.OutletID, &li.CreatedAt, &li.NetSalt, &li.NetHash,
-			&li.SalesmanID, &li.SalesmanName, &li.BusinessDate, &stars, &tags, &comment)
+			&li.SalesmanID, &li.SalesmanName, &li.BusinessDate, &li.Status, &stars, &tags, &comment)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return li, ErrNotFound
 	}
@@ -124,6 +125,10 @@ type ReceiptPageData struct {
 	LogoURL string
 	// PageTextRaw is the stored page text JSON (app_settings.receipt_page); nil = defaults.
 	PageTextRaw []byte
+	// Status is the order's status now, Refunded the sum paid back. ReplacedBy is the number of the
+	// last sale that replaced this one; "" when there is none or it no longer stands.
+	Status, ReplacedBy string
+	Refunded           float64
 }
 
 // ReceiptPage reads what the public receipt page shows for an order.
@@ -138,7 +143,16 @@ func (r *Repo) ReceiptPage(ctx context.Context, orderID string) (ReceiptPageData
 		        o.surcharge_amount::float8, COALESCE(o.points_redemption_amount,0)::float8,
 		        o.payment_method, COALESCE(a.payment_methods,'[]'::jsonb),
 		        COALESCE(NULLIF(btrim(COALESCE(o.customer_name,'')),''), c.name, ''), COALESCE(o.salesman_name,''),
-		        COALESCE(btrim(a.documents_logo_url),''), a.receipt_page
+		        COALESCE(btrim(a.documents_logo_url),''), a.receipt_page,
+		        o.status,
+		        COALESCE((SELECT SUM(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0)::float8,
+		        COALESCE((WITH RECURSIVE chain AS (
+		            SELECT n.id, n.order_number, n.status, 1 AS depth FROM orders n WHERE n.replaces_order_id = o.id
+		            UNION ALL
+		            SELECT n.id, n.order_number, n.status, c.depth + 1
+		              FROM chain c JOIN orders n ON n.replaces_order_id = c.id WHERE c.depth < 50)
+		          SELECT CASE WHEN status IN ('cancelled','refunded') THEN '' ELSE order_number END
+		            FROM chain ORDER BY depth DESC LIMIT 1), '')
 		   FROM orders o
 		   JOIN outlets ou ON ou.id = o.outlet_id
 		   LEFT JOIN app_settings a ON a.id = 1
@@ -146,7 +160,8 @@ func (r *Repo) ReceiptPage(ctx context.Context, orderID string) (ReceiptPageData
 		  WHERE o.id = $1::uuid`, orderID).
 		Scan(&brand, &d.OutletName, &d.OrderNumber, &d.SoldAt, &d.Zone,
 			&d.Subtotal, &d.Discount, &d.Tax, &d.Total, &d.Surcharge, &d.PointsRedeemed,
-			&method, &pm, &customer, &d.SalesmanName, &d.LogoURL, &d.PageTextRaw)
+			&method, &pm, &customer, &d.SalesmanName, &d.LogoURL, &d.PageTextRaw,
+			&d.Status, &d.Refunded, &d.ReplacedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, ErrNotFound
 	}

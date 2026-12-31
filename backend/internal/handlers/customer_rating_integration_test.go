@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -580,4 +581,93 @@ func TestCustomerRatingPostgres(t *testing.T) {
 			t.Errorf("%s: page lacks the time %q", c.num, c.want)
 		}
 	}
+
+	// 13. A link already sent says what became of its sale. A cancelled sale takes no rating.
+	sale := func(n int, num, replaces string) string {
+		t.Helper()
+		id := fmt.Sprintf("00000000-0000-4000-8f88-0000000002%02d", n)
+		exec(`INSERT INTO orders(id,order_uuid,order_number,idempotency_key,outlet_id,cashier_id,cashier_name,customer_name,
+		        subtotal,total,payment_method,status,created_at,replaces_order_id)
+		      VALUES($1,$1,$2,$2,$3,$4,'CR cashier',$5,100000,100000,'cash','completed','2026-11-20T03:00:00Z',NULLIF($6,'')::uuid)`,
+			id, num, outX, kX, "Sari "+num, replaces)
+		exec(`INSERT INTO order_items(order_id,product_id,product_name,variant_size,price,quantity,subtotal) VALUES($1,$2,$3,'30 ml',100000,1,100000)`,
+			id, prod, "Item "+num)
+		return id
+	}
+	sent := func(orderID string) string {
+		t.Helper()
+		w, l := create(kasirX, `{"orderUuid":"`+orderID+`","phone":"0812 7777 0000"}`)
+		if w.Code != 201 {
+			t.Fatalf("link = %d %s", w.Code, w.Body)
+		}
+		return "/r/" + tokenOf(l)
+	}
+	cancel := func(orderID string) { exec(`UPDATE orders SET status='cancelled' WHERE id=$1`, orderID) }
+	refund := func(orderID, status string, seq, amount int) {
+		exec(`INSERT INTO order_refunds(order_id,outlet_id,seq,scope,amount,computed_amount,payment_method,reason,ledger_document_key,refunded_at,refund_business_date)
+		      VALUES($1,$2,$3,'partial',$4,$4,'cash','CR',$5,'2026-11-20T05:00:00Z','2026-11-20')`,
+			orderID, outX, seq, amount, fmt.Sprintf("cr-rf-%s-%d", orderID, seq))
+		exec(`UPDATE orders SET status=$2 WHERE id=$1`, orderID, status)
+	}
+	shows := func(name, path string, want, not []string) {
+		t.Helper()
+		w := do(http.MethodGet, path, "", "", "", nil)
+		if w.Code != 200 {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+		for _, s := range want {
+			if !strings.Contains(w.Body.String(), s) {
+				t.Errorf("%s: page lacks %q", name, s)
+			}
+		}
+		for _, s := range not {
+			if strings.Contains(w.Body.String(), s) {
+				t.Errorf("%s: page shows %q", name, s)
+			}
+		}
+	}
+
+	voided := sale(1, "CR-V1", "")
+	voidedPath := sent(voided)
+	cancel(voided)
+	shows("cancelled", voidedPath, []string{"Pesanan ini sudah dibatalkan.", "Hubungi outlet jika ada pertanyaan."}, []string{"<form", "Direfund"})
+	if w := do(http.MethodPost, voidedPath, "", url.Values{"stars": {"4"}}.Encode(), "192.0.2.10", nil); w.Code != 303 {
+		t.Errorf("rating a cancelled sale = %d", w.Code)
+	}
+	// A page opened before the void: the insert itself refuses.
+	var bd, linkID string
+	if err := pool.QueryRow(ctx, `SELECT o.business_date::text, l.id::text FROM orders o JOIN receipt_links l ON l.order_id = o.id WHERE o.id = $1`, voided).Scan(&bd, &linkID); err != nil {
+		t.Fatal(err)
+	}
+	if inserted, err := wr.InsertOrderRating(ctx, write.OrderRatingRow{OrderID: voided, LinkID: linkID, OutletID: outX, BusinessDate: bd, Stars: 4}); err != nil || inserted {
+		t.Errorf("insert for a cancelled sale: inserted=%v err=%v", inserted, err)
+	}
+	if n := count(`SELECT count(*) FROM order_ratings WHERE order_id = $1`, voided); n != 0 {
+		t.Errorf("a cancelled sale holds %d ratings", n)
+	}
+
+	// Replaced twice: the last number, and nothing else of the later sales.
+	first := sale(2, "CR-V2", "")
+	firstPath := sent(first)
+	cancel(first)
+	second := sale(3, "CR-V3", first)
+	cancel(second)
+	third := sale(4, "CR-V4", second)
+	shows("replaced", firstPath, []string{"diganti dengan pesanan CR-V4.", "Minta tautan struk yang baru di outlet."},
+		[]string{"<form", "CR-V3", "Sari CR-V4", "Item CR-V4"})
+	// The last sale cancelled or refunded in full: no number is named.
+	refund(third, "partially_refunded", 1, 40000)
+	shows("replacement partly refunded", firstPath, []string{"diganti dengan pesanan CR-V4."}, nil)
+	refund(third, "refunded", 2, 60000)
+	shows("replacement refunded", firstPath, []string{"Pesanan ini sudah dibatalkan.", "Hubungi outlet jika ada pertanyaan."}, []string{"CR-V4", "diganti"})
+	cancel(third)
+	shows("replacement cancelled", firstPath, []string{"Hubungi outlet jika ada pertanyaan."}, []string{"CR-V4", "diganti"})
+
+	// Refunds: what was paid back, and the rating stays open.
+	back := sale(5, "CR-F1", "")
+	backPath := sent(back)
+	refund(back, "partially_refunded", 1, 50000)
+	shows("partial refund", backPath, []string{"Direfund sebagian: <b>Rp 50.000</b>", "<form"}, []string{"dibatalkan"})
+	refund(back, "refunded", 2, 50000)
+	shows("full refund", backPath, []string{"Direfund: <b>Rp 100.000</b>", "<form"}, []string{"Direfund sebagian", "dibatalkan"})
 }

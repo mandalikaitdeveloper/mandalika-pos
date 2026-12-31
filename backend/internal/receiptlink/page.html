@@ -16,7 +16,8 @@
 {{if .Text.GreetingFor .FirstName}}<p class="hello">{{.Text.GreetingFor .FirstName}}</p>{{end}}
 </header>
 <hr class="cut">
-<h2 id="struk-h">{{.Text.ReceiptTitle}}</h2>
+<h2 id="struk-h">{{.Text.ReceiptTitle}}</h2>{{if .Cancelled}}
+<p class="err"><i aria-hidden="true">!</i><span>{{if .ReplacedBy}}Dibatalkan dan diganti dengan pesanan {{.ReplacedBy}}. Struk ini tidak berlaku lagi. Minta tautan struk yang baru di outlet.{{else}}Pesanan ini sudah dibatalkan. Struk ini tidak berlaku lagi. Hubungi outlet jika ada pertanyaan.{{end}}</span></p>{{end}}
 <dl class="meta"><dt>Outlet</dt><dd>{{.Outlet}}</dd><dt>Waktu</dt><dd>{{.When}}</dd><dt>Pesanan</dt><dd>{{.OrderNumber}}</dd>{{if and .Salesman .Text.ShowSalesRow}}<dt>Sales</dt><dd>{{.Salesman}}</dd>{{end}}</dl>
 <table>
 <tbody>
@@ -29,7 +30,8 @@
 </tbody>
 </table>
 <div class="total"><span>Total</span><strong>{{.Total}}</strong></div>
-{{if and .Payment .Text.ShowPayment}}<p class="pay">Pembayaran: <b>{{.Payment}}</b></p>{{end}}
+{{if and .Payment .Text.ShowPayment}}<p class="pay">Pembayaran: <b>{{.Payment}}</b></p>{{end}}{{if .RefundLabel}}
+<p class="pay">{{.RefundLabel}}{{if .Refunded}}: <b>{{.Refunded}}</b>{{end}}</p>{{end}}
 </section>
 
 {{if .Rated}}
@@ -39,7 +41,7 @@
 {{if and .Text.ShowTags .RatedTags}}<ul class="chips">{{range .RatedTags}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{if and .Text.ShowComment .RatedComment}}<p class="quote">{{.RatedComment}}</p>{{end}}
 </section>
-{{else}}
+{{else if not .Cancelled}}
 <section class="panel rate" aria-labelledby="nilai-h">
 <h2 id="nilai-h">{{.PromptTitle}}</h2>
 {{if .Error}}<p class="err" role="alert"><i aria-hidden="true">!</i>{{.Error}}</p>{{end}}
