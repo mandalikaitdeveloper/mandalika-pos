@@ -65,6 +65,17 @@ func applySkuMappingPlan(ctx context.Context, tx pgx.Tx, plan *csvimport.SkuMapp
 	if len(plan.Mappings) == 0 && len(plan.GroupKeys) == 0 {
 		return nil // all skips: nothing written, no version bump
 	}
+	// The product rows first, the order of a product save.
+	products, variants := []string{}, []string{}
+	for id := range plan.GroupKeys {
+		products = append(products, id)
+	}
+	for _, m := range plan.Mappings {
+		variants = append(variants, m.VariantID)
+	}
+	if err := lockProducts(ctx, tx, products, variants); err != nil {
+		return err
+	}
 	if n := len(plan.Mappings); n > 0 {
 		ids, olds, codes, slugs := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 		for i, m := range plan.Mappings {
