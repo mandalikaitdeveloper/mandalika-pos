@@ -28,6 +28,8 @@ interface ShiftBarProps {
    *  attempted with no active shift). */
   promptOpen?: boolean
   onPromptConsumed?: () => void
+  /** The open-shift window is showing, however it was asked for. */
+  onOpened?: () => void
   /** A shift showed up while the open-shift window was open: it closed, and the typed amount is gone. */
   onOpenedElsewhere?: (shift: Shift) => void
   /** Android Back closes the open-shift window (returns true when it did). */
@@ -52,6 +54,7 @@ export const ShiftBar = memo(function ShiftBar({
   onRequestClose,
   promptOpen,
   onPromptConsumed,
+  onOpened,
   onOpenedElsewhere,
   backRef,
 }: ShiftBarProps) {
@@ -75,18 +78,24 @@ export const ShiftBar = memo(function ShiftBar({
   }
 
   useEffect(() => {
-    if (promptOpen && !currentShift) {
-      // Offline the modal could only fail; the header already says why.
-      if (canOpen) setShowOpenModal(true)
-      onPromptConsumed?.()
-    }
+    if (!promptOpen) return
+    // Offline the modal could only fail; the header already says why. A request that meets a shift is used up too:
+    // it must not open the window after that shift is closed.
+    if (!currentShift && canOpen) setShowOpenModal(true)
+    onPromptConsumed?.()
   }, [promptOpen, currentShift, canOpen, onPromptConsumed])
 
-  // Not this tablet's own opening: that one has no id while it waits, and is still under way when it gets one.
   useEffect(() => {
-    if (!showOpenModal || isOpening || !currentShift?.id) return
-    setShowOpenModal(false)
+    if (showOpenModal) onOpened?.()
+  }, [showOpenModal, onOpened])
+
+  // Not this tablet's own opening: that one has no id while it waits, and is still under way when it gets one.
+  // With a shift there, an amount typed earlier is not offered for the next one.
+  useEffect(() => {
+    if (isOpening || !currentShift?.id) return
     setDepositStr('')
+    if (!showOpenModal) return
+    setShowOpenModal(false)
     onOpenedElsewhere?.(currentShift)
   }, [showOpenModal, isOpening, currentShift, onOpenedElsewhere])
 

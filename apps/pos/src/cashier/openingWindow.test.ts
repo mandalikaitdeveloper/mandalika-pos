@@ -65,6 +65,12 @@ describe('an opening is never made with an amount nobody typed', () => {
     expect(bar).not.toContain('placeholder="Rp 0"')
   })
 
+  it('one window uses up the question, however it opened, and a request that meets a shift is used up', () => {
+    expect(read('./CashierScreen.tsx')).toContain('onOpened={shift.takeOpenAsked}')
+    expect(bar).toContain('if (showOpenModal) onOpened?.()')
+    expect(bar).toContain('if (!promptOpen) return')
+  })
+
   it('Android Back closes the window before anything under it', () => {
     const screen = read('./CashierScreen.tsx')
     const back = screen.slice(screen.indexOf('setBackHandler(() => {'), screen.indexOf('return () => setBackHandler(null)'))

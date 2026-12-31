@@ -434,9 +434,7 @@ function ShiftRecapPanelBody({
   // too, unless this tablet's own closing is under way: a closing that could not be saved keeps them.
   const shownId = currentShift?.id ?? null
   // An opening amount typed here has no use once a shift is there: it is not offered for the next one.
-  useEffect(() => {
-    if (shownId) setDepositAmount('')
-  }, [shownId])
+  if (shownId && depositAmount !== '') setDepositAmount('')
   const ownClosing = isClosingShift || view.closeWaiting
   useEffect(() => {
     if (typedFor.current === null || typedFor.current === shownId || (shownId === null && ownClosing)) return

@@ -1534,7 +1534,7 @@ export default function CashierScreen() {
           error={shift.shiftError}
           onRequestClose={() => openRecap(true)}
           promptOpen={shiftPrompt} onPromptConsumed={() => setShiftPrompt(false)}
-          onOpenedElsewhere={openingWindow.onOpenedElsewhere} backRef={openingWindow.backRef}
+          onOpened={shift.takeOpenAsked} onOpenedElsewhere={openingWindow.onOpenedElsewhere} backRef={openingWindow.backRef}
         />
           <SyncStatus
             open={showConnection} onOpenChange={setShowConnection}

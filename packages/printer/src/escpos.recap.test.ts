@@ -71,7 +71,9 @@ describe('shift recap slip: the whole drawer', () => {
     changedAfterClose: -big,
   }
   // Printed text lines, without the ESC/POS codes in front of them.
-  const lines = (r: RecapData) => txt(buildRecap(r, settings)).replace(/\x1b[@]|\x1b[aEd][\x00-\x03]|\x1d![\x00\x11]|\x1dVB\x00/g, '').split('\n')
+  const CODES = [[27, 64], [27, 97, 0], [27, 97, 1], [27, 69, 0], [27, 69, 1], [29, 33, 0], [29, 33, 17], [27, 100, 3], [29, 86, 66, 0]]
+    .map((c) => String.fromCharCode(...c))
+  const lines = (r: RecapData) => CODES.reduce((s, c) => s.split(c).join(''), txt(buildRecap(r, settings))).split('\n')
 
   it('prints the drawer, then the other methods, and no separate cash in/out block', () => {
     const t = lines(recap)
