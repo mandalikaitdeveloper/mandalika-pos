@@ -30,7 +30,7 @@ The router is hash-based: `#/<screen>/<tab>?<query>`. For example `#/laporan/ref
 | `lib/navGuard.ts`, `lib/useUnsavedChanges.ts` | Leave guards: ask before leaving a screen that has unsaved work |
 | `shell/ScreenHost.tsx` | One `lazy()` component per screen, with an error boundary and a retry |
 
-The route table has 17 screens in five sidebar sections:
+The route table has 18 screens in five sidebar sections:
 
 | Section | Screens (path) |
 |---|---|
