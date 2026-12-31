@@ -39,6 +39,16 @@ describe('printed bytes are unchanged', () => {
     expect(hex(buildRecap(RECAP, settings))).toBe(golden('recap', buildRecap(RECAP, settings)))
   })
 
+  it('buildRecap with the drawer figures: bytes are unchanged', () => {
+    const settings = { headerText: 'Mandalika', footerText: 'Terima kasih' } as ReceiptSettings
+    const recap = {
+      ...RECAP,
+      drawer: { startingCash: 100000, cashSales: 250000, cashIn: 50000, cashOut: 20000, cashRefunds: 0, expected: 380000, counted: 375000 },
+      changedAfterClose: 25000,
+    }
+    expect(hex(buildRecap(recap, settings))).toBe(golden('recap-drawer', buildRecap(recap, settings)))
+  })
+
   it('buildTandaTerima bytes are unchanged (clock pinned)', () => {
     vi.useFakeTimers()
     vi.setSystemTime(FIXED_DATE)

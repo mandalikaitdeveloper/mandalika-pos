@@ -59,3 +59,49 @@ describe('shift recap slip: full refunds are an info line outside Kotor (CS-4)',
     expect(txt(buildRecap(base, settings))).not.toContain('Refund penuh')
   })
 })
+
+describe('shift recap slip: the whole drawer', () => {
+  const big = 999999999
+  const recap: RecapData = {
+    title: 'Rekap Shift', outletName: 'BSD', cashierName: 'Kasir', openedAt: null, closedAt: null,
+    startingCash: big, closingCash: big, methods: [{ label: 'QRIS', recorded: big, counted: 0 }],
+    totalRecorded: big, totalCounted: big, cashIn: big, cashOut: big, gross: big, refundTotal: 0, refundCount: 0,
+    discount: 0, surcharge: 0, net: big, tax: 0, totalSales: big, totalOrders: 1, generatedAt: new Date('2026-12-28T00:00:00Z'),
+    drawer: { startingCash: big, cashSales: big, cashIn: big, cashOut: big, cashRefunds: big, expected: big, counted: 0 },
+    changedAfterClose: -big,
+  }
+  // Printed text lines, without the ESC/POS codes in front of them.
+  const lines = (r: RecapData) => txt(buildRecap(r, settings)).replace(/\x1b[@]|\x1b[aEd][\x00-\x03]|\x1d![\x00\x11]|\x1dVB\x00/g, '').split('\n')
+
+  it('prints the drawer, then the other methods, and no separate cash in/out block', () => {
+    const t = lines(recap)
+    const at = (l: string) => {
+      const i = t.indexOf(l)
+      expect(i, l).toBeGreaterThan(-1)
+      return i
+    }
+    const order = [
+      'LACI KAS', pad('Kas Awal', money(big)), pad('Penjualan Tunai', money(big)), pad('Kas Masuk', money(big)), pad('Kas Keluar', money(big)),
+      pad('Refund Tunai', money(big)), pad('Seharusnya', money(big)), pad('Dihitung', '0'), pad('Selisih', money(-big)),
+      'NON-TUNAI', 'QRIS', pad('Total Seharusnya', money(big)), pad('Total Terhitung', money(big)), pad('Selisih', '0'),
+    ]
+    let last = -1
+    for (const l of order) {
+      const i = t.indexOf(l, last + 1)
+      expect(i, l).toBeGreaterThan(last)
+      last = i
+    }
+    for (const gone of ['UANG MASUK/KELUAR', 'PEMBAYARAN', 'Kas Akhir', 'Total Tercatat']) expect(t.join('\n')).not.toContain(gone)
+    // The long amount does not cut the words: it moves to its own line.
+    const changed = at('Berubah setelah tutup')
+    expect(t[changed + 1]).toBe(pad('', money(-big)))
+    expect(at(pad('TOTAL', money(big)))).toBeLessThan(changed)
+    expect(t.filter((l) => l.length > 32)).toEqual([])
+  })
+
+  it('keeps a short change on one line, and prints no count that was not made', () => {
+    const t = lines({ ...recap, changedAfterClose: 50000, drawer: { ...recap.drawer!, counted: null } })
+    expect(t).toContain(pad('Berubah setelah tutup', '+50.000'))
+    expect(t.join('\n')).not.toContain('Dihitung')
+  })
+})
