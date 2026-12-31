@@ -392,13 +392,28 @@ export const presetConfirmFlow = async (page: ScenarioPage) => {
     if (path.endsWith('/outlets')) return route.fulfill({ json: { data: [{ id: OUTLET, name: 'MV Outlet', isActive: true, timezone: 'Asia/Jakarta' }] } })
     if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: { paymentMethods: [{ id: 'cash', label: 'Tunai' }] } } })
     if (path.endsWith(`/users/${dewi.id}`) && req.method() === 'PUT') { puts.push(JSON.parse(req.postData() ?? '{}')); return route.fulfill({ json: { data: dewi } }) }
-    if (path.endsWith(`/users/${dewi.id}`)) return route.fulfill({ json: { data: dewi } })
+    // The form reads its row first: slow enough that the row button is seen waiting.
+    if (path.endsWith(`/users/${dewi.id}`)) {
+      await new Promise(resolve => setTimeout(resolve, 200))
+      return route.fulfill({ json: { data: dewi } })
+    }
     if (path.endsWith('/users')) return route.fulfill({ json: { data: [dewi], meta: { total: 1, page: 1, limit: 200 } } })
     return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
   })
   await openBackoffice(page)
   await deepLink(page, '#/pengguna')
-  await page.getByRole('button', { name: 'Edit Dewi Kasir' }).click()
+  // By keyboard: closing the form puts the focus back on the button that opened it.
+  const editButton = page.getByRole('button', { name: 'Edit Dewi Kasir' })
+  await editButton.focus()
+  await page.keyboard.press('Enter')
+  const form = page.getByRole('dialog', { name: 'Edit akses' })
+  await form.waitFor()
+  await page.keyboard.press('Escape')
+  await form.waitFor({ state: 'detached' })
+  check(await editButton.evaluate(el => el === document.activeElement), 'the focus is back on the Edit button')
+  results.push({ step: 'focus-returns' })
+
+  await editButton.click()
   await page.getByLabel(/Profil akses \*/).selectOption('sales')
 
   // The preset replaces every permission, tablet ones included: say what goes and what comes.

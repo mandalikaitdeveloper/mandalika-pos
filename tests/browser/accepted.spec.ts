@@ -251,7 +251,7 @@ test('BO-OVERSELL-OPEN Stok Minus shows the sync-delay note, and an opened row t
 
 test('BO-USER-PRESET choosing an access profile for an existing user lists the permissions it removes, saving asks first and names them, Kembali saves nothing, confirming saves only the profile permissions, unticking in the manual list asks too', async ({ page }, info) => {
   const result = await presetConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(4)
+  expect(result).toHaveLength(5)
   await evidence(info, result)
 })
 

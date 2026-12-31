@@ -62,7 +62,9 @@ export function userColumns({ me, openingId, outlets, onResetPassword, onEdit }:
         canAct(u) ? (
           <div className="flex items-center justify-end gap-1">
             <IconButton label={`Reset kata sandi ${u.displayName}`} onClick={() => onResetPassword(u)}><KeyRound className="h-4 w-4" /></IconButton>
-            <IconButton label={`Edit ${u.displayName}`} disabled={openingId === u.id} aria-busy={openingId === u.id} onClick={() => onEdit(u)}>
+            {/* Not `disabled`: the button keeps the focus, so the form can give it back when it closes. */}
+            <IconButton label={`Edit ${u.displayName}`} aria-disabled={openingId === u.id} aria-busy={openingId === u.id}
+              onClick={() => { if (openingId !== u.id) onEdit(u) }}>
               {openingId === u.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Edit2 className="h-4 w-4" />}
             </IconButton>
           </div>

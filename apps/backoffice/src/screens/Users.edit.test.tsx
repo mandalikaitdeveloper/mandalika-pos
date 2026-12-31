@@ -122,7 +122,11 @@ describe('opening the user form', () => {
     const s = screen()
     const u = (h.list as User[])[0]
     await s.edit(u)
-    expect(s.rowButton(u).props).toMatchObject({ disabled: true, 'aria-busy': true })
+    expect(s.rowButton(u).props).toMatchObject({ 'aria-disabled': true, 'aria-busy': true })
+    // Not `disabled`, which would drop the keyboard focus. A second click asks for nothing.
+    expect(s.rowButton(u).props.disabled).toBeFalsy()
+    await s.edit(u)
+    expect(h.getUser).toHaveBeenCalledTimes(1)
     expect(s.open()).toBe(false)
   })
 
