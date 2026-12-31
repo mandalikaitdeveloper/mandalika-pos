@@ -259,6 +259,7 @@ promotions.spin_wheel_config promotion rules
 promotions.tiered_config promotion rules
 receipt_templates.blocks the company's receipt layout
 receipt_test_prints.blocks the company's receipt layout
+receive_pin_attempts.outcome one of five fixed words
 recipe_versions.notes describes a recipe
 refresh_tokens.revoke_reason one of four fixed words
 shifts.counted_by_method amounts per payment method
@@ -268,6 +269,8 @@ shifts.sales_by_method amounts per payment method
 sync_logs.counts counts
 customer_merges.field_choices which record each field came from
 transfer_receive_requests.items products, sizes and counts
+users.password_hash employees sign in with it
+users.receive_pin_hash employees approve with it
 TXT
 LC_ALL=C sort "$WORK/kept.txt" | cut -d' ' -f1 >"$WORK/kept.want"
 sql every "SELECT d.tab || '.' || a.attname FROM t.decided d
