@@ -19,8 +19,9 @@ interface UseCartOptions {
   dispatch: React.Dispatch<CashierAction>
   settings: AppSettings
   loyalty: LoyaltySettings
-  /** A21: points can only be spent online (the server checks the balance); offline prices the sale without them. Defaults to online. */
-  isOnline?: boolean
+  /** A21: points are confirmed by the server (usePointHold); false prices the sale without them, as for points the
+   *  tablet cannot get confirmed offline. Defaults to true. */
+  pointsAllowed?: boolean
 }
 
 export interface CartActions {
@@ -63,7 +64,7 @@ export function useCart(opts: UseCartOptions): {
   actions: CartActions
   derived: CartDerived
 } {
-  const { state, dispatch, settings, loyalty, isOnline = true } = opts
+  const { state, dispatch, settings, loyalty, pointsAllowed = true } = opts
 
   const pricing = computePricing({
     cart: state.cart,
@@ -76,7 +77,7 @@ export function useCart(opts: UseCartOptions): {
     settings,
     loyalty,
     hasCustomer: state.selectedCustomer !== null,
-    pointsRedeemed: isOnline ? state.pointsToRedeem : 0,
+    pointsRedeemed: pointsAllowed ? state.pointsToRedeem : 0,
     customerPoints: spendablePoints(state.selectedCustomer, correctionPoints(state.voidDraft, state.selectedCustomer?.id)),
   })
 

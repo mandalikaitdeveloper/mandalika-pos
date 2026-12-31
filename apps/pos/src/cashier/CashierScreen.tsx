@@ -44,6 +44,8 @@ import { CustomerChip } from './CustomerChip'
 import { CustomerProfileSheet } from './CustomerProfileSheet'
 import { chipRewards, localHistoryFor, planOne, planRepeat, recentCustomers, rewardsAvailableCount } from './customerProfile'
 import { useLoyaltyRewards } from '../hooks/useLoyaltyRewards'
+import { usePointHold } from '../hooks/usePointHold'
+import type { HeldPoints } from './pointHold'
 import { checkLoyaltyGifts } from './loyaltyGiftCheck'
 import { confirmLoyalty, giftGoneMessage } from './loyaltyConfirm'
 import { useCustomerProfile } from '../hooks/useCustomerProfile'
@@ -407,11 +409,19 @@ export default function CashierScreen() {
   }, [templateRefused, snapshot.receiptTemplate, snapshot.outletName])
   const loyalty = snapshot.loyaltySettings ?? DEFAULT_LOYALTY
 
-  const { actions: cartActions, derived } = useCart({ state, dispatch, settings, loyalty, isOnline: offlineData.isOnline })
-  // A21: points are spent online only. Going offline with points entered clears them, so the sale is never queued with a redemption.
+  // A21: points are confirmed by the server before a sale uses them. Offline a sale keeps only points the server holds
+  // for it; the success view keeps what the sale was priced with.
+  const [heldPoints, setHeldPoints] = useState<HeldPoints | null>(null)
+  const splitUuid = state.splitMode ? state.splitOrderUuid : null
+  const pointsFrozen = state.isProcessing || state.isSuccessOpen
+  const pointsAllowed = offlineData.isOnline || pointsFrozen || (!!heldPoints && heldPoints.customerId === state.selectedCustomer?.id &&
+    heldPoints.rate === loyalty.redemptionRate && heldPoints.splitUuid === splitUuid)
+  const { actions: cartActions, derived } = useCart({ state, dispatch, settings, loyalty, pointsAllowed })
   useEffect(() => {
-    if (!offlineData.isOnline && state.pointsToRedeem > 0) dispatch({ type: 'SET_POINTS_REDEEMED', points: 0 })
-  }, [offlineData.isOnline, state.pointsToRedeem, dispatch])
+    if (offlineData.isOnline || pointsFrozen || state.pointsToRedeem === 0) return
+    if (pointsAllowed && derived.redeemedPoints <= (heldPoints?.points ?? 0)) return
+    dispatch({ type: 'SET_POINTS_REDEEMED', points: 0 })
+  }, [offlineData.isOnline, pointsFrozen, state.pointsToRedeem, pointsAllowed, derived.redeemedPoints, heldPoints, dispatch])
   const isWide = useIsWide()
   const cartShown = cartColumnShown(isWide, derived.totalCartItems)
   // Void replacement: when the gap is booked as Penyesuaian koreksi the cart is due the ORIGINAL total. One due amount
@@ -584,6 +594,15 @@ export default function CashierScreen() {
       ...engine.outbox.all().flatMap((i) => (i.type === 'order' && typeof i.payload.orderUuid === 'string' ? [i.payload.orderUuid] : [])),
       ...engine.localReceipts().map((r) => r.orderUuid),
     ]),
+  })
+
+  // The server holds the points of the open sale before it is confirmed (never for a correction).
+  const pointHold = usePointHold({
+    held: heldPoints, setHeld: setHeldPoints, checkoutOpen: state.isCheckoutOpen, online: offlineData.isOnline, frozen: pointsFrozen,
+    isCorrection: !!state.voidDraft, customerId: state.selectedCustomer?.id ?? null, points: derived.redeemedPoints,
+    rate: loyalty.redemptionRate, splitUuid, hasLines: state.splitMode && state.tenders.length > 0,
+    saleUuid: () => openCart.saleUuidFor(state),
+    onRefused: (points, message) => { dispatch({ type: 'SET_POINTS_REDEEMED', points }); showToast(message) },
   })
 
   // After a sudden stop: say once that the last sale was saved.
@@ -1064,10 +1083,12 @@ export default function CashierScreen() {
     }
     const loyaltyCheck = confirmLoyalty({
       cart: state.cart, customerId: state.selectedCustomer?.id ?? null, rewardsKey: loyaltyRewards.key, answer: loyaltyRewards.answer,
-      online: offlineData.isOnline, rewardsLoading, redeemedPoints: derived.redeemedPoints, isCorrection: !!voidDraft, pointsConfirmed: true,
+      online: offlineData.isOnline, rewardsLoading, redeemedPoints: derived.redeemedPoints, isCorrection: !!voidDraft,
+      pointsConfirmed: pointHold.confirmed(),
     })
     if (!loyaltyCheck.ok) {
       removeGifts(loyaltyCheck.removeGifts)
+      if (loyaltyCheck.askPointsAgain) pointHold.retry()
       showToast(loyaltyCheck.message)
       return
     }
@@ -1139,11 +1160,13 @@ export default function CashierScreen() {
         // A refused void queued nothing: the draft (and its cart) stays or goes below, the stored cart draft is untouched.
         if (queued.status === 'refused') return queued
         refusedNumber.current.clear()
+        // The sale is queued: its point hold stays with it, and the next cart asks for gifts afresh.
+        pointHold.forget()
+        loyaltyRewards.forget()
         // The draft goes right after the enqueue resolved, inside the gate; a kill in between leaves a draft whose
         // uuid is already queued, which the next start drops without a prompt.
         await splitDraft.clearForSale(saleUuid)
         await openCart.clearForSale()
-        loyaltyRewards.forget()
         return queued
       })
       if (outcome.status === 'busy') return
@@ -1801,7 +1824,9 @@ export default function CashierScreen() {
         salesmen={salesmen} selectedSalesmanId={state.selectedSalesman?.id ?? null}
         onSelectSalesman={(s) => dispatch({ type: 'SET_SALESMAN', salesman: s })}
         loyaltyEnabled={loyalty.enabled}
-        customerPoints={customerSpendable}
+        customerPoints={Math.min(customerSpendable, pointHold.available ?? customerSpendable)}
+        pointStatus={pointHold.status}
+        onRetryPoints={pointHold.retry}
         rewards={rewardsLoading ? [] : rewards}
         rewardsLoading={rewardsLoading}
         rewardsFailed={rewardsFailed}

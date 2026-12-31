@@ -23,4 +23,16 @@ describe('loyalty wiring', () => {
     const gate = confirm.slice(confirm.indexOf('saleGate.current.run('))
     expect(gate.indexOf('loyaltyRewards.forget()')).toBeGreaterThan(gate.indexOf("engine.enqueue('order'"))
   })
+  it('frees no hold of a queued sale: the hold is forgotten right after the enqueue, before anything else is awaited', () => {
+    const gate = confirm.slice(confirm.indexOf('saleGate.current.run('))
+    const forget = gate.indexOf('pointHold.forget()')
+    expect(forget).toBeGreaterThan(gate.indexOf("engine.enqueue('order'"))
+    expect(forget).toBeLessThan(gate.indexOf('splitDraft.clearForSale('))
+  })
+  it('the confirm tap asks the hold, and the success view keeps the points it was priced with', () => {
+    expect(confirm).toContain('pointsConfirmed: pointHold.confirmed()')
+    expect(screen).toContain('const pointsFrozen = state.isProcessing || state.isSuccessOpen')
+    expect(screen).toContain('offlineData.isOnline || pointsFrozen ||')
+    expect(screen).toMatch(/if \(offlineData\.isOnline \|\| pointsFrozen \|\| state\.pointsToRedeem === 0\) return/)
+  })
 })

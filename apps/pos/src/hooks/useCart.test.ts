@@ -20,7 +20,7 @@ const state: CashierState = {
 function derivedFor(isOnline?: boolean, from: CashierState = state): CartDerived {
   let out: CartDerived | undefined
   const Probe = () => {
-    out = useCart({ state: from, dispatch: () => {}, settings, loyalty, ...(isOnline === undefined ? {} : { isOnline }) }).derived
+    out = useCart({ state: from, dispatch: () => {}, settings, loyalty, ...(isOnline === undefined ? {} : { pointsAllowed: isOnline }) }).derived
     return null
   }
   renderToStaticMarkup(createElement(Probe))
