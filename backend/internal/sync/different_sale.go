@@ -152,17 +152,18 @@ func SameSale(payload []byte, s syncreview.StoredSale) bool {
 }
 
 // ListedSale is read.ListedSale: what head office reads about an entry whose key has a stored sale.
-// onServer says that sale is the entry's, otherVersion that it has other contents. Both are false when
-// a described sale cannot be compared with the entry. An older sale counts as the entry's unless its
-// order uuid or total says otherwise.
+// onServer says that sale is the entry's, otherVersion that it is not. One of the two is always true: a
+// known key is never shown as nothing stored, which would invite entering the sale again. A described
+// sale that cannot be compared with the entry counts as another version, an older sale as the entry's
+// unless its order uuid or total says otherwise.
 func ListedSale(payload []byte, s syncreview.StoredSale) (onServer, otherVersion bool) {
 	if SameSale(payload, s) {
 		return true, false
 	}
-	p, ok := readSale(payload)
 	if service.SaleComparable(s.Fingerprint) {
-		return false, ok
+		return false, true
 	}
+	p, ok := readSale(payload)
 	other := ok && (p.OrderUUID != "" && !strings.EqualFold(p.OrderUUID, s.OrderUUID) ||
 		p.QuotedTotal != nil && totalCents(*p.QuotedTotal) != s.TotalCents)
 	return !other, other

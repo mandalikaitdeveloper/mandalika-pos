@@ -8017,7 +8017,7 @@ export interface components {
             resolvedByName?: string | null;
             resolutionNote?: string | null;
             appliedOnServer: boolean;
-            /** @description The server holds a sale under this key with other contents than the entry's payload. Absent means no. */
+            /** @description The server holds a sale under this key that is not the one in the entry's payload (other contents, or they cannot be compared). Absent means no. */
             otherVersionOnServer?: boolean;
         };
         SyncReviewItemListResponse: {

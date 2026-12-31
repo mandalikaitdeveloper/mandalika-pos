@@ -240,7 +240,7 @@ func TestListedSaleTellsAnotherVersion(t *testing.T) {
 	}{
 		{"same contents", differentPayload, syncreview.StoredSale{Fingerprint: fp}, true, false},
 		{"other contents", other, syncreview.StoredSale{Fingerprint: fp}, false, true},
-		{"cut payload", `{"_truncated":true}`, syncreview.StoredSale{Fingerprint: fp}, false, false},
+		{"cut payload", `{"_truncated":true}`, syncreview.StoredSale{Fingerprint: fp}, false, true},
 		{"old row, same uuid and total", other, old, true, false},
 		{"old row, no total", noTotal, old, true, false},
 		{"old row, other total", differentPayload, syncreview.StoredSale{OrderUUID: uuid, TotalCents: "1"}, false, true},

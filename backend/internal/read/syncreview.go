@@ -36,12 +36,12 @@ type SyncReviewItem struct {
 	ResolvedByName     *string         `json:"resolvedByName"`
 	ResolutionNote     *string         `json:"resolutionNote"`
 	AppliedOnServer    bool            `json:"appliedOnServer"`
-	// OtherVersionOnServer: the server holds a sale under the entry's key with other contents than the entry.
+	// OtherVersionOnServer: the server holds a sale under the entry's key that is not the entry's.
 	OtherVersionOnServer bool `json:"otherVersionOnServer,omitempty"`
 }
 
 // ListedSale compares a sale entry's payload with the sale stored under its key: whether that sale is
-// the entry's (onServer), or has other contents (otherVersion).
+// the entry's (onServer) or not (otherVersion).
 type ListedSale func(payload []byte, stored syncreview.StoredSale) (onServer, otherVersion bool)
 
 // SyncReviewItems lists review items across all outlets. Open items oldest first,
