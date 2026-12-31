@@ -2,8 +2,8 @@
 
 In short: the backend reports health on three unauthenticated endpoints, writes one structured JSON log line per
 request plus named warning keys, sends panics to Sentry and to the `error_logs` table, and exposes the ERP queue and
-sync review queue in the Backoffice. Apart from the two e-mail alerts of the daily backup job (11.6), there is no
-alerting configuration in the repo (not verified elsewhere), so someone must look.
+sync review queue in the Backoffice. Apart from the two e-mail alerts that the set-up of the daily backup job creates
+(11.6), there is no alerting configuration in the repo (not verified elsewhere), so someone must look.
 
 ## 11.1 Health endpoints
 

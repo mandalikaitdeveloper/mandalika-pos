@@ -31,7 +31,7 @@ the build and the issue link (or "private").
 | Voids | QA-VOID-01 to QA-VOID-06, with 02b | 7 | none |
 | Offline and sync | QA-SYNC-01 to QA-SYNC-12, with 04b and 04c | 14 | QA-SYNC-01, 02, 03, 04, 06, 07, 12 |
 | Stock | QA-STK-01 to QA-STK-14, with 08b | 15 | QA-STK-09 |
-| ERP | QA-ERP-01 to QA-ERP-09 | 9 | QA-ERP-05 needs the SA to arrange a refusal |
+| ERP | QA-ERP-01 to QA-ERP-09 | 9 | none |
 | Auth and permissions | QA-AUTH-01 to QA-AUTH-15 | 15 | QA-AUTH-06 |
 | OTA | QA-OTA-01 to QA-OTA-08 | 8 | all |
 | APK | QA-APK-01 to QA-APK-09 | 9 | all except QA-APK-06 and QA-APK-08 on a built APK |

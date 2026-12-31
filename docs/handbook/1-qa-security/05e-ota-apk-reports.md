@@ -271,7 +271,7 @@ Expected: all agree, allowing the documented basis differences. Any other differ
 **QA-RPT-02: refund basis**
 
 1. Refund yesterday's sale today. Compare "Ringkasan" for both days, "Refund", "Jam Ramai" and "Bandingkan
-   Periode" for yesterday.
+   Periode" for yesterday and today.
 
 Expected: "Ringkasan" and "Bandingkan Periode" show the drop in net sales today; "Jam Ramai" shows it in
 yesterday's hour.
