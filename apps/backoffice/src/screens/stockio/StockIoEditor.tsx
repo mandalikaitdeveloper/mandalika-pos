@@ -198,7 +198,7 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
         note: '',
       },
     ])
-  }, [prefill, draft, pq.data, stockQ.error, loadedStock])
+  }, [prefill, draft, pq.data, stockQ.data, stockQ.error, loadedStock])
 
   const patch = (key: string, change: (l: FormLine) => FormLine) => setLines((ls) => ls.map((l) => (l.key === key ? change(l) : l)))
 
