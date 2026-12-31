@@ -644,9 +644,9 @@ describe('page load', () => {
     expect(server.of(REFRESH_PATH).map((c) => c.refresh)).toEqual([todays])
   })
 
-  it('ending a session is tried again after 429, three times at most', async () => {
+  it.each([429, 503])('ending a session is tried again after %i, three times at most', async (status) => {
     stored('2026-03-09')
-    server.logoutTrouble = [429, 429, 429, 429]
+    server.logoutTrouble = [status, status, status, status]
     await tab().start()
     expect(server.of(LOGOUT_PATH)).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(10_000)

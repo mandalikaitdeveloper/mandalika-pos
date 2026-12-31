@@ -18,7 +18,8 @@ async function sessionApi(page: Page) {
     renewals: [] as { tab: Page; wasNewest: boolean }[],
     /** The newest refresh token each tab was given. */
     held: new Map<Page, string>(),
-    logouts: 0,
+    /** The key each sign-out carried. */
+    logouts: [] as string[],
     down: false,
     ended: false,
     serial: 0,
@@ -31,7 +32,7 @@ async function sessionApi(page: Page) {
     const tab = request.frame().page()
     const path = new URL(request.url()).pathname
     if (path.endsWith('/auth/logout')) {
-      api.logouts++
+      api.logouts.push((request.postDataJSON() as { refresh: string }).refresh)
       api.ended = true
       return route.fulfill({ json: { data: { ok: true } } })
     }
@@ -108,12 +109,14 @@ export const sessionTabsFlow = async (page: ScenarioPage) => {
 
   // Signing out in one tab signs the other one out without a reload. (No reload after this: the fixture
   // seeds a stored session again on every page load.)
+  await storesNewest(page, api.keys)
+  const signedOutKey = api.keys.at(-1)!
   await page.getByRole('button', { name: 'Akun MV Admin' }).click()
   await page.getByRole('button', { name: 'Keluar', exact: true }).click()
   await page.getByLabel('Kata sandi').waitFor()
   await other.getByLabel('Kata sandi').waitFor({ timeout: 5_000 })
-  await expect.poll(() => api.logouts).toBe(1)
-  results.push({ step: 'signed-out-in-both-tabs', logouts: api.logouts })
+  await expect.poll(() => api.logouts).toEqual([signedOutKey])
+  results.push({ step: 'signed-out-in-both-tabs', logouts: api.logouts.length })
   await other.close()
   return results
 }
@@ -133,17 +136,19 @@ export const sessionRetryFlow = async (page: ScenarioPage) => {
 
   api.down = false
   await signedIn(page)
-  expect(api.logouts).toBe(0)
+  expect(api.logouts).toEqual([])
   results.push({ step: 'opens-by-itself' })
 
   // A session from yesterday is ended on the server at a reload. The page that is left must not start that itself:
-  // the reload would cancel its request, and nothing would be left for the new page to end.
+  // the stored key would be gone, and a request that failed would not be tried again by the new page.
+  await storesNewest(page, api.keys)
+  const yesterdaysKey = api.keys.at(-1)!
   await page.evaluate((k) => {
     const day = new Date(Date.now() - 86_400_000).toLocaleDateString('sv-SE')
     localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), loginDate: day }))
   }, RECORD)
   await page.reload()
-  await expect.poll(() => api.logouts).toBe(1)
+  await expect.poll(() => api.logouts).toEqual([yesterdaysKey])
   results.push({ step: 'yesterday-ended-on-the-server' })
   return results
 }

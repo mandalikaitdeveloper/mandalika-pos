@@ -168,6 +168,9 @@ TARGET_DATABASE_URL=postgresql://restore_trial:<password>@127.0.0.1:5432/restore
   ops/backup/restore.sh /e/mandalika-backup-primary.key ~/restore-trial/<name>
 ```
 
+The restore also sets the rights of migration 0132: `PUBLIC` and the web roles `anon` and `authenticated` get no right
+on the app's tables, counters and functions.
+
 The content of a copy also runs as SQL on the database server, which here is your own computer. So the restore refuses a
 login role that is a superuser (such as `postgres`) or a member of a role that may start programs or use files on the
 server. Look into the restored database with the same login role, never as `postgres`. Afterwards:

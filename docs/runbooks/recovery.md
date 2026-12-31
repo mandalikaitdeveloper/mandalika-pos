@@ -49,6 +49,8 @@ unset TARGET_DATABASE_URL
 ```
 
 The restore may stop once and print `ALTER DEFAULT PRIVILEGES` lines: run them on the new database and start it again.
+It also sets the rights of migration 0132: neither Supabase's web roles nor `PUBLIC` have a right on the app's tables,
+counters and functions, and `service_role` keeps the rights that Supabase gives it by name.
 Both scripts check the rights of the login role, not its name: use the new project's own login from that address. If one
 refuses the role for its rights, stop and ask. The `createuser` steps in `backup.md` are only for a trial on your own
 computer.
