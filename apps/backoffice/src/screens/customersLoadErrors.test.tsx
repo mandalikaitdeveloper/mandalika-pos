@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { answer, retry } from '../testing/loadStates'
 
-const h = vi.hoisted(() => ({ path: ['pelanggan', 'loyalitas'] as string[], standIn: false, products: [] as unknown[] | undefined }))
+const h = vi.hoisted(() => ({ path: ['pelanggan', 'loyalitas'] as string[], standIn: false, products: [] as unknown[] | undefined, filters: {} as Record<string, unknown> }))
 vi.mock('react', async (orig) => {
   const real = await orig<typeof import('react')>()
   const { hooks } = await import('../testing/hookHarness')
@@ -33,6 +33,7 @@ vi.mock('../lib/router/useScreenTabs', () => ({ useScreenTabs: () => ({ tab: h.p
 vi.mock('../api', () => ({ api: {} }))
 vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('../lib/productCatalogue', () => ({ productCatalogue: {}, activeProducts: () => [] }))
+vi.mock('./customers/CustomerFilters', () => ({ CustomerFilters: (props: Record<string, unknown>) => { h.filters = props; return null } }))
 vi.mock('./customers/CustomerDetail', () => ({
   default: ({ loyaltyEnabled }: { loyaltyEnabled: boolean }) => <p>tile poin: {String(loyaltyEnabled)}</p>,
 }))
@@ -201,5 +202,11 @@ describe('the tag and segment filters', () => {
     const html = view('daftar')
     expect(html).toContain('Filter tag dan segmen gagal dimuat. gangguan')
     expect(retry()).toEqual(['listTags'])
+  })
+
+  it('tell the filter bar that a list is not loaded, not that it is empty', () => {
+    answer({ listTags: { error: 'gangguan' } })
+    view('daftar')
+    expect(h.filters).toMatchObject({ tags: undefined, segments: undefined })
   })
 })

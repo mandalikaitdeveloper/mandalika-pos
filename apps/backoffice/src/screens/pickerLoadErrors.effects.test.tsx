@@ -89,6 +89,13 @@ describe('the ingredient dialogs without their choices', () => {
     expect(all(tree, (el) => el.props.value === 'diketik')).not.toHaveLength(0)
   })
 
+  it('say nothing about lists they do not show', async () => {
+    const render = mount(() => IngredientAdjustModal({ onClose: none, onDone: none, location: { kind: 'outlet', id: 'o', name: 'Outlet A' }, ingredientId: 'i1' }))
+    render()
+    await settled()
+    expect(strips(render())).toEqual([])
+  })
+
   it('the ingredient form keeps the stored category while the list is missing', async () => {
     const editing = { id: 'i1', name: 'Oil', unit: 'g', categoryId: 'c1', categoryName: 'Fragrance Oil', isActive: true }
     const render = mount(() => IngredientFormModal({ editing: editing as never, onClose: none, onDone: none }))

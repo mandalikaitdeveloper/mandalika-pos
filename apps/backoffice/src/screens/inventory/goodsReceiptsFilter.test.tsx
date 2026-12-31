@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { answer, retry } from '../../testing/loadStates'
 
-const h = vi.hoisted(() => ({ activeOutletId: null as string | null, lokasi: '', at: 0, failed: false, again: [] as number[] }))
+const h = vi.hoisted(() => ({ activeOutletId: null as string | null, lokasi: '', at: 0, failed: false, broken: 0, again: [] as number[] }))
 vi.mock('../../ui/Button', async () => ({ Button: (await import('../../testing/loadStates')).Button }))
 const outlets = [{ id: 'a', name: 'Outlet A' }, { id: 'c', name: 'Outlet C' }]
 
@@ -17,8 +17,8 @@ vi.mock('../../lib/router/useListState', () => ({
 vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: () => {
     const read = h.at++ % 3
-    // Only the outlet list can fail here.
-    const failed = h.failed && read === 0
+    // The outlet list (0) or the warehouse list (1) can fail here.
+    const failed = h.failed && read === h.broken
     return {
       data: failed ? undefined : [outlets, [{ id: 'w', name: 'Pusat' }], undefined][read],
       error: failed ? 'gangguan' : null, loading: false, refetch: async () => { h.again.push(read) },
@@ -62,5 +62,13 @@ describe('the Lokasi filter without the outlet list', () => {
     expect(html).toMatch(/<option value="outlet:c"[^>]*selected[^>]*>Lokasi terpilih<\/option>/)
     retry()
     expect(h.again).toEqual([0])
+  })
+
+  it('loads the warehouses again when those are missing', () => {
+    Object.assign(h, { failed: true, broken: 1, lokasi: '', at: 0, again: [] })
+    answer({})
+    renderToStaticMarkup(<GoodsReceiptsList />)
+    retry()
+    expect(h.again).toEqual([1])
   })
 })

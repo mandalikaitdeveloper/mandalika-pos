@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { answer, retry } from '../testing/loadStates'
 
-const h = vi.hoisted(() => ({ catalogue: { data: [] as unknown[] | undefined, error: null as string | null } }))
+const h = vi.hoisted(() => ({ catalogue: { data: [] as unknown[] | undefined, error: null as string | null }, reloaded: 0 }))
 vi.mock('../hooks/usePolledQuery', async () => ({ usePolledQuery: (await import('../testing/loadStates')).polled }))
 vi.mock('../ui/Button', async () => ({ Button: (await import('../testing/loadStates')).Button }))
-vi.mock('../hooks/useCachedList', () => ({ useCachedList: () => ({ ...h.catalogue, loading: false, refetch: async () => {} }) }))
+vi.mock('../hooks/useCachedList', () => ({ useCachedList: () => ({ ...h.catalogue, loading: false, refetch: async () => { h.reloaded++ } }) }))
 vi.mock('../api', () => ({ api: {} }))
 vi.mock('../lib/productCatalogue', () => ({ productCatalogue: {}, activeProducts: () => [] }))
 vi.mock('../auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'admin' } }) }))
@@ -73,6 +73,25 @@ describe('the gift per sale of an outlet', () => {
     const html = section()
     expect(html).toContain('Simpan hadiah')
     expect(html).toContain('Hadiah per transaksi gagal dimuat.')
+  })
+})
+
+describe('the gift per sale without the product list', () => {
+  it('loads the products again', () => {
+    h.catalogue = { data: undefined, error: 'gangguan' }
+    h.reloaded = 0
+    answer({ getOutletGiveaway: { data: { giveaway: { configured: false }, stock: [] } } })
+    renderToStaticMarkup(<OutletGiveawaySection outletId="o1" draft={null} setDraft={() => {}} busy={false} setBusy={() => {}} />)
+    retry()
+    expect(h.reloaded).toBe(1)
+  })
+})
+
+describe('Ringkasan with numbers from an earlier load', () => {
+  it('says the update failed and offers to try again', () => {
+    answer({ fetchDashboard: { data: { kind: 'orders', now: new Date('2027-01-01T05:00:00Z'), sale: [], refund: [] }, error: 'gangguan' }, listPromotions: { data: [] } })
+    expect(renderToStaticMarkup(<Dashboard />)).toContain('Pembaruan gagal.')
+    expect(retry()).toEqual(['fetchDashboard'])
   })
 })
 

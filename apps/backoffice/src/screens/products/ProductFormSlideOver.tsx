@@ -23,7 +23,7 @@ interface ProductFormSlideOverProps {
   editing: boolean
   load: EditorLoad
   loadError: string | null
-  onRetryLoad?: () => void
+  onRetryLoad: () => void
   dirty: boolean
   busy: boolean
   /** A refused save (server message). */
