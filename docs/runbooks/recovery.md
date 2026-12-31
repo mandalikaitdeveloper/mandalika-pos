@@ -85,6 +85,7 @@ back to an older revision does not bring the old database back.
 `scripts/deploy-backend.sh` before step 13 is settled.
 
 **9. Redis: delete only the keys `idem:*`, `rd:*` and `authpv:*`** (secret `REDIS_URL`). They describe the lost database.
+Only servers from before the sale fingerprint (migration 0134) write `idem:*`.
 Never empty Redis: the `refresh:` keys keep the tablets signed in.
 
 **10. An admin repeats what happened after the copy was made:** password resets, removed accounts, changed rights,

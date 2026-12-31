@@ -35,7 +35,8 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
 - Items the server refuses appear in the Backoffice **"Tinjauan Sinkron"** (tabs "Terbuka" and "Selesai").
   A manager with `resolve_sync_review` decides. The nav badge shows the open count. An entry closes by itself
   when the same item (same kind, same outlet) arrives after all, with the note "Sudah masuk ke server lewat kirim
-  ulang."; an entry about different contents under one key stays for a person.
+  ulang."; an entry about different contents under one key stays for a person, and so does a sale's entry whose stored
+  contents differ from the sale on the server.
 - Reference data (catalog, prices, outlets, settings) is pulled automatically while the cart is empty
   (`/sync/pull`, `/sync/version`).
 - **What the server knows about a tablet's queue.** Each version check says how many items still wait to be sent
@@ -80,6 +81,12 @@ tender and promotion breakdown with the same cart sold online; they must match.
 
 Expected: one order only. The second send returns `duplicate`. Stock and shift cash moved once. Using the API,
 replay the same `POST /sync/batch` body twice and check the same.
+
+3. Through the API, send the key of a stored sale again in `POST /sync/batch` with another quantity, twice.
+
+Expected: both answers are `duplicate` with the first sale's id, nothing is sold, and "Tinjauan Sinkron" holds one
+open entry "Nomor unik sudah dipakai transaksi lain" with the badge "Versi lain sudah ada di server". Close it at
+the end.
 
 **QA-SYNC-03: kill and restart with a full queue** (BLOCKED until staging APK)
 
