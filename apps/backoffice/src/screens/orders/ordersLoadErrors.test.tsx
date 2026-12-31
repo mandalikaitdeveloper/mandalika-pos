@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { Order } from '@mandalika/api'
 import { answer, retry } from '../../testing/loadStates'
 
+const h = vi.hoisted(() => ({ list: {} as Record<string, string> }))
 vi.mock('../../hooks/usePolledQuery', async () => ({ usePolledQuery: (await import('../../testing/loadStates')).polled }))
 vi.mock('../../ui/Button', async () => ({ Button: (await import('../../testing/loadStates')).Button }))
 vi.mock('../../api', () => ({ api: {} }))
@@ -11,7 +12,7 @@ vi.mock('../../outlet', () => ({ useOutlet: () => ({ outletId: null, activeOutle
 vi.mock('../../lib/router/useRoute', () => ({ useRoute: () => ({ path: ['laporan', 'transaksi'], query: {} }) }))
 vi.mock('../../lib/router/useListState', () => ({
   useListState: (schema: Record<string, { default: unknown }>) =>
-    [Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, v.default])), () => {}],
+    [{ ...Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, v.default])), ...h.list }, () => {}],
 }))
 vi.mock('../reports/useUrlSearchText', () => ({ useUrlSearchText: () => ['', () => {}] }))
 vi.mock('../reports/useHistoricalPaymentIds', () => ({ useHistoricalPaymentIds: () => [] }))
@@ -25,7 +26,10 @@ const order = {
 const page = (rows: Order[]) => ({ data: rows, meta: { total: rows.length, page: 1, limit: 25 } })
 const view = () => renderToStaticMarkup(<OrdersPanel outlets={[]} />)
 
-beforeEach(() => answer({}))
+beforeEach(() => {
+  h.list = {}
+  answer({})
+})
 
 describe('the transaction list', () => {
   it('says it did not load instead of saying there is none', () => {
@@ -51,6 +55,14 @@ describe('the transaction list', () => {
     expect(html).toContain('TRX-1')
     expect(html).toContain('Total penjualan gagal dimuat. gangguan')
     expect(retry()).toEqual(['reportSummary'])
+  })
+
+  it('shows only the range error for dates the wrong way round', () => {
+    h.list = { dari: '2026-12-10', sampai: '2026-12-01' }
+    answer({ listOrders: { error: 'gangguan' } })
+    const html = view()
+    expect(html).toContain('lebih akhir dari')
+    expect(html).not.toContain('Daftar transaksi gagal dimuat.')
   })
 
   it('still says empty when there is none', () => {

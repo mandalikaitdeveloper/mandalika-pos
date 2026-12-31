@@ -100,6 +100,7 @@ describe('the ingredient transfers', () => {
     expect(html).toContain('Daftar transfer bahan gagal dimuat. gangguan')
     expect(html).not.toContain('Belum ada transfer bahan')
     expect(html).not.toContain('0 transfer')
+    expect(html).not.toContain('aria-label="Halaman"')
     expect(retry()).toEqual(['listIngredientTransfers'])
   })
 

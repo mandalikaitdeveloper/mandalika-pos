@@ -62,6 +62,18 @@ describe('the location of a stock view', () => {
 describe.each([
   ['Kartu Stok', () => <StockCard />],
   ['Ringkasan pergerakan', () => <MovementSummary />],
+])('%s while the locations load', (_name, screen) => {
+  it('shows neither an empty result nor the request to pick a location', () => {
+    answer({ getMovementLedgerSummary: { data: { data: [], meta: { total: 0 } } } })
+    const html = renderToStaticMarkup(screen())
+    expect(html).not.toContain('Pilih lokasi untuk melihat pergerakan.')
+    expect(html).not.toContain('Tidak ada pergerakan stok')
+  })
+})
+
+describe.each([
+  ['Kartu Stok', () => <StockCard />],
+  ['Ringkasan pergerakan', () => <MovementSummary />],
 ])('%s without the locations', (_name, screen) => {
   it('says they did not load, offers to try again and does not say there is no movement', () => {
     answer({ listOutlets: { error: 'gangguan' }, listWarehouses: { error: 'gangguan' }, getMovementLedgerSummary: { data: { data: [], meta: { total: 0 } } } })

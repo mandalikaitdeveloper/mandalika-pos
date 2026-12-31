@@ -2,17 +2,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { answer, retry } from '../testing/loadStates'
 
-const h = vi.hoisted(() => ({ path: ['pelanggan', 'loyalitas'] as string[] }))
+const h = vi.hoisted(() => ({ path: ['pelanggan', 'loyalitas'] as string[], standIn: false, products: [] as unknown[] | undefined }))
+vi.mock('react', async (orig) => {
+  const real = await orig<typeof import('react')>()
+  const { hooks } = await import('../testing/hookHarness')
+  const either = (name: keyof typeof hooks) => (...args: unknown[]) =>
+    ((h.standIn ? hooks[name] : real[name]) as (...a: unknown[]) => unknown)(...args)
+  // The screen's effects play no part in what these tests look at.
+  const useEffect = (...args: Parameters<typeof real.useEffect>) => { if (!h.standIn) real.useEffect(...args) }
+  return { ...real, useState: either('useState'), useEffect, useMemo: either('useMemo'), useRef: either('useRef') }
+})
 vi.mock('../hooks/usePolledQuery', async () => ({ usePolledQuery: (await import('../testing/loadStates')).polled }))
 vi.mock('../ui/Button', async () => ({ Button: (await import('../testing/loadStates')).Button }))
-vi.mock('../hooks/useCachedList', () => ({ useCachedList: () => ({ data: [], error: null }) }))
+vi.mock('../hooks/useCachedList', () => ({ useCachedList: () => ({ data: h.products, error: null }) }))
 vi.mock('../ui/Modal', () => ({ Modal: () => null }))
 vi.mock('../ui/ConfirmDialog', () => ({ ConfirmDialog: () => null, useConfirm: () => async () => ({ confirmed: false }) }))
 vi.mock('../ui/Toast', () => ({ useToast: () => () => {} }))
-vi.mock('../lib/router/useListState', () => ({
-  useListState: (schema: Record<string, { default: unknown }>) =>
-    [Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, v.default])), () => {}],
-}))
+vi.mock('../lib/router/useListState', () => {
+  // One object per schema, as in the app: a new one on each render never settles.
+  const states = new Map<object, unknown>()
+  return {
+    useListState: (schema: Record<string, { default: unknown }>) => {
+      if (!states.has(schema)) states.set(schema, Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, v.default])))
+      return [states.get(schema), () => {}]
+    },
+  }
+})
 vi.mock('../lib/router/useRoute', () => ({ useRoute: () => ({ path: h.path, query: {} }) }))
 vi.mock('../lib/router/useScreenTabs', () => ({ useScreenTabs: () => ({ tab: h.path[1], setTab: () => {} }) }))
 vi.mock('../api', () => ({ api: {} }))
@@ -24,6 +39,8 @@ vi.mock('./customers/CustomerDetail', () => ({
 
 import Customers from './Customers'
 import { ConditionProducts } from './customers/ConditionProducts'
+import { Select } from '../ui/Field'
+import { find, mount } from '../testing/hookHarness'
 
 const settings = { enabled: false, tierEnabled: true, pointsPerThousand: 1, redemptionRate: 100 }
 const condition = { id: 'c1', name: 'Bonus Ultah', type: 'always_on', trigger: 'birthday', rewardType: 'set_points', rewardValue: 5, isActive: true }
@@ -32,7 +49,10 @@ const view = (...path: string[]) => {
   return renderToStaticMarkup(<Customers />)
 }
 
-beforeEach(() => answer({}))
+beforeEach(() => {
+  h.standIn = false
+  answer({})
+})
 
 describe('the loyalty settings', () => {
   it('say they did not load and show no default values', () => {
@@ -91,6 +111,29 @@ describe('the products of a condition', () => {
 
   it('are loading, not empty, before the list has answered', () => {
     expect(picker(undefined, null)).toContain('Memuat produk…')
+  })
+})
+
+describe('the condition dialog without the product list', () => {
+  it.each([
+    ['Trigger', 'product_purchase'],
+    ['Reward', 'product_reward'],
+  ])('does not call the list loaded in the %s picker', (label, value) => {
+    h.standIn = true
+    h.path = ['pelanggan', 'loyalitas', 'kondisi']
+    const render = mount(() => Customers())
+    const select = (node: unknown): Record<string, unknown> | undefined => {
+      if (Array.isArray(node)) return node.map(select).find(Boolean)
+      if (!node || typeof node !== 'object' || !('props' in node)) return undefined
+      const el = node as { type: unknown; props: Record<string, unknown> }
+      return el.type === Select && el.props.label === label ? el.props : Object.values(el.props).map(select).find(Boolean)
+    }
+    ;(select(render())!.onChange as (e: unknown) => void)({ target: { value } })
+    // The stand-in for the cached product list has no data here.
+    h.products = undefined
+    expect(find(render(), ConditionProducts)!.props.loaded).toBe(false)
+    h.products = []
+    expect(find(render(), ConditionProducts)!.props.loaded).toBe(true)
   })
 })
 

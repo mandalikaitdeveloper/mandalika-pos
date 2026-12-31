@@ -5,6 +5,7 @@ import { answer, retry } from '../../testing/loadStates'
 const h = vi.hoisted(() => ({
   products: { data: undefined, error: null, loading: false, refetch: vi.fn(async () => {}) } as Record<string, unknown>,
   allowCombined: true,
+  role: 'admin',
 }))
 vi.mock('../../hooks/usePolledQuery', async () => ({ usePolledQuery: (await import('../../testing/loadStates')).polled }))
 vi.mock('../../hooks/useCachedList', () => ({ useCachedList: () => h.products }))
@@ -13,7 +14,7 @@ vi.mock('../../ui/Button', async () => ({ Button: (await import('../../testing/l
 vi.mock('../../ui/Modal', () => ({ Modal: ({ children }: { children: unknown }) => <div>{children as never}</div> }))
 vi.mock('../../api', () => ({ api: {}, authStore: {} }))
 vi.mock('../../lib/productCatalogue', () => ({ productCatalogue: {}, activeProducts: (list: unknown) => list }))
-vi.mock('../../auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'admin' } }) }))
+vi.mock('../../auth', () => ({ useAuth: () => ({ user: { id: 'me', role: h.role, permissions: [] } }) }))
 vi.mock('../../outlet', () => ({
   useOutlet: () => ({ outletId: null, activeOutletId: null, activeOutletName: null, outlets: [], allowCombined: h.allowCombined }),
 }))
@@ -29,6 +30,7 @@ const view = () => renderToStaticMarkup(<StockCount />)
 beforeEach(() => {
   answer(fine)
   h.allowCombined = true
+  h.role = 'admin'
   h.products = { data: [], error: null, loading: false, refetch: vi.fn(async () => {}) }
 })
 
@@ -53,6 +55,12 @@ describe('the new product count', () => {
     answer({ ...fine, listOutlets: { error: 'gangguan' } })
     expect(view()).toContain('Daftar lokasi gagal dimuat. gangguan')
     expect(retry()).toEqual(['listOutlets', 'listWarehouses'])
+  })
+
+  it('says nothing about warehouses to a user who may not count them', () => {
+    h.role = 'manager'
+    answer({ ...fine, listWarehouses: { error: 'gangguan' } })
+    expect(view()).not.toContain('Daftar lokasi gagal dimuat.')
   })
 
   it('says nothing about locations for a form without a location picker', () => {
