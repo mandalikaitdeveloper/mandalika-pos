@@ -22,6 +22,9 @@ const MAPS: Record<string, LabelMap<string>> = {
   ERROR_SOURCE: labels.ERROR_SOURCE,
   PAYMENT_METHOD: labels.PAYMENT_METHOD,
   DISCOUNT_CODE_STATUS: labels.DISCOUNT_CODE_STATUS,
+  LOYALTY_TYPE: labels.LOYALTY_TYPE,
+  LOYALTY_TRIGGER: labels.LOYALTY_TRIGGER,
+  LOYALTY_REWARD: labels.LOYALTY_REWARD,
 }
 
 describe.each(Object.entries(MAPS))('%s', (_name, map) => {

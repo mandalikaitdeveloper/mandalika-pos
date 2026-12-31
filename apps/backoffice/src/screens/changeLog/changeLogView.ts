@@ -1,8 +1,10 @@
 import type { ChangeLogEntry, ChangeLogField } from '@mandalika/api'
 import { money } from '../products/bundleSettings'
 import { fmtWib } from '../../lib/fmtWib'
+import { LOYALTY_REWARD, LOYALTY_TRIGGER, LOYALTY_TYPE } from '../../lib/labels/loyalty'
 import { PROMOTION_TYPE } from '../../lib/labels/promotion'
 import { ROLE } from '../../lib/labels/role'
+import type { LabelMap } from '../../lib/labels/types'
 import { formatValue, settingLabel } from '../settings/settingsDiff'
 import { permissionLabel } from '../users/permissionChanges'
 
@@ -94,6 +96,9 @@ const LISTS = new Set(['permissions', 'extraOutlets', 'unavailable', 'products',
 const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
 
+/** The codes of a loyalty rule, by field. */
+const LOYALTY: Record<string, LabelMap<string>> = { type: LOYALTY_TYPE, trigger: LOYALTY_TRIGGER, rewardType: LOYALTY_REWARD }
+
 type Side = 'old' | 'new'
 
 const rupiah = (v: string) => (Number.isFinite(Number(v)) ? money(Number(v)) : v)
@@ -116,6 +121,7 @@ function formatOne(entry: ChangeLogEntry, c: ChangeLogField, v: string, side: Si
   if (c.field === 'type' && (entry.entityType === 'promotion' || entry.entityType === 'discount_code')) {
     return PROMOTION_TYPE[v as keyof typeof PROMOTION_TYPE]?.label ?? v
   }
+  if (entry.entityType === 'loyalty' && LOYALTY[c.field]) return LOYALTY[c.field][v]?.label ?? v
   if (entry.entityType === 'settings' && (c.field === 'roundingType' || c.field === 'roundingDirection')) return formatValue(c.field, v)
   if (FREE_TEXT.has(c.field)) return v
   if (v === 'true') return 'Ya'

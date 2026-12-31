@@ -34,6 +34,16 @@ describe('labels', () => {
       'Ditarik dari ERP'])
   })
 
+  it('reads the codes of a loyalty rule as the screen that edits it does', () => {
+    const rule = { entityType: 'loyalty' }
+    expect(sides(rule, change('trigger', ['birthday'], ['first_registration'])))
+      .toEqual(['Ulang Tahun Member', 'Registrasi Pertama'])
+    expect(sides(rule, change('rewardType', ['set_points'], ['multiply_points'])))
+      .toEqual(['Set Poin (langsung diberi)', 'Pengali Poin (multiplier)'])
+    expect(sides(rule, change('type', ['always_on'], ['campaign']))).toEqual(['Always-On', 'Campaign'])
+    expect(sides(rule, change('trigger', null, ['lunar_new_year']))).toEqual(['-', 'lunar_new_year'])
+  })
+
   it('shows an unknown type, action or field as it is', () => {
     expect(typeLabel('warehouse')).toBe('warehouse')
     expect(actionLabel('archived')).toBe('archived')
