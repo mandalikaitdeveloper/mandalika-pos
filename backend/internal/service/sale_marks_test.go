@@ -22,6 +22,7 @@ func TestJudgeGifts(t *testing.T) {
 	named := func(mark string, proven bool) OrderItem {
 		return OrderItem{IsReward: true, RewardPromotionID: "promo", Quantity: 1, giftMark: mark, giftProven: proven}
 	}
+	taken := map[string]bool{"used": true}
 	for name, c := range map[string]struct {
 		items  []OrderItem
 		gone   bool
@@ -42,6 +43,8 @@ func TestJudgeGifts(t *testing.T) {
 		"quantity two":             {items: []OrderItem{loyal("c1", "P1", 2)}, reason: GiftMarkLoyalty},
 		"one condition twice": {items: []OrderItem{loyal("c1", "P1", 1), loyal("c1", "P1", 1), loyal("c2", "P1", 1)},
 			reason: GiftMarkLoyalty, earned: []int{0, 2}},
+		"yearly gift already taken": {items: []OrderItem{loyal("used", "P1", 1)}, reason: GiftMarkYearlyTaken},
+		"taken, customer gone":      {items: []OrderItem{loyal("used", "P1", 1)}, gone: true, reason: GiftMarkCustomerGone},
 		"customer gone":             {items: []OrderItem{loyal("c9", "P1", 1)}, gone: true, reason: GiftMarkCustomerGone},
 		"customer gone, no loyalty": {items: []OrderItem{{IsReward: true, Quantity: 1}}, gone: true, reason: GiftMarkNoReason},
 		"a promo gift that also proves a condition": {items: []OrderItem{{IsReward: true, RewardPromotionID: "promo",
@@ -50,7 +53,7 @@ func TestJudgeGifts(t *testing.T) {
 			items:  []OrderItem{{IsReward: true}, named(GiftMarkPromoInactive, false), {IsReward: true}},
 			reason: GiftMarkNoReason + "," + GiftMarkPromoInactive},
 	} {
-		reason, earned := judgeGifts(c.items, applied, c.gone)
+		reason, earned := judgeGifts(c.items, applied, c.gone, taken)
 		var lines []int
 		for i := range c.items {
 			if _, ok := earned[i]; ok {
@@ -116,7 +119,7 @@ func TestWithSentGiftGroups(t *testing.T) {
 // to be listed there.
 func TestWithCopiedGiftMarks(t *testing.T) {
 	declared := []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, GiftMarkPriceDiffers, GiftMarkNoReason,
-		GiftMarkLoyalty, GiftMarkCustomerGone}
+		GiftMarkLoyalty, GiftMarkCustomerGone, GiftMarkYearlyTaken}
 	for _, mark := range declared {
 		if got := withCopiedGiftMarks("", mark); got != mark {
 			t.Errorf("%s is left behind", mark)

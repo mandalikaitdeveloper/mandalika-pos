@@ -15,7 +15,8 @@ type (
 )
 
 var (
-	EvaluateLoyalty   = rules.EvaluateLoyalty
-	LoyaltyEarnReason = rules.LoyaltyEarnReason
-	ProductRewards    = rules.ProductRewards
+	EvaluateLoyalty    = rules.EvaluateLoyalty
+	LoyaltyEarnReason  = rules.LoyaltyEarnReason
+	ProductRewards     = rules.ProductRewards
+	YearlyGiftTriggers = rules.YearlyGiftTriggers
 )

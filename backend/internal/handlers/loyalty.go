@@ -39,6 +39,7 @@ type loyaltyPreviewBody struct {
 	Total           float64             `json:"total"`
 	ClientCreatedAt *time.Time          `json:"clientCreatedAt"`
 	Items           []service.OrderItem `json:"items"`
+	ReplacesOrderID string              `json:"replacesOrderId"` // "Batalkan & perbaiki": the sale being replaced, by id or sale uuid
 }
 
 // previewClock bounds the client-supplied preview time (A05): the preview is online-only,
@@ -68,7 +69,7 @@ func (h *Handlers) LoyaltyPreview(w http.ResponseWriter, r *http.Request) {
 	// Same outlet resolution as CreateOrder (caller falls back to the user's home outlet), so the
 	// preview's clock matches the commit's.
 	c, _ := h.caller(r)
-	rewards, err := h.OrderSvc.PreviewRewards(r.Context(), body.CustomerID, body.Items, body.Total, previewClock(body.ClientCreatedAt, time.Now()), c.outletID)
+	rewards, err := h.OrderSvc.PreviewRewards(r.Context(), body.CustomerID, body.Items, body.Total, previewClock(body.ClientCreatedAt, time.Now()), c.outletID, body.ReplacesOrderID)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return

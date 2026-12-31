@@ -1307,6 +1307,9 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/OrderItemInput' }
+        replacesOrderId:
+          type: string
+          description: The sale a correction replaces (id or sale uuid). What it took does not count against the replacement.
     LoyaltyPreviewResponse:
       type: object
       required: [data]

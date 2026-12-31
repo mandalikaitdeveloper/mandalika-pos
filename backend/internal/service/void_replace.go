@@ -112,6 +112,13 @@ func (s *OrderService) VoidAndReplaceTx(ctx context.Context, tx pgx.Tx, in VoidI
 	if err := insertVoidAudit(ctx, tx, in, voidID, created.OrderID, ap); err != nil {
 		return VoidResult{}, err
 	}
+	// A Backoffice correction copies the gift lines without judging them again, so their history
+	// rows go with them. A tablet's replacement picks its gifts again.
+	if in.Source == VoidSourceBackoffice && same {
+		if err := write.CopyGiftApplications(ctx, tx, in.OrderID, created.OrderID); err != nil {
+			return VoidResult{}, err
+		}
+	}
 
 	var origSide, replSide []tenderAmount
 	if voidCountedInClose(ap.Facts) {

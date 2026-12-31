@@ -5319,6 +5319,8 @@ export interface components {
             total: number;
             clientCreatedAt?: string | null;
             items: components["schemas"]["OrderItemInput"][];
+            /** @description The sale a correction replaces (id or sale uuid). What it took does not count against the replacement. */
+            replacesOrderId?: string;
         };
         LoyaltyPreviewResponse: {
             data: components["schemas"]["LoyaltyPreviewReward"][];

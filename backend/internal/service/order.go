@@ -651,14 +651,19 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			return "", false, false, e
 		}
 		pidSet := loyaltyProductSet(in.Items) // skips reward lines and bundle pieces
+		// Read under the customer lock, so that of two sales at the same time only one is unmarked.
+		taken, e := loadYearlyGifts(ctx, tx, conds, in.CustomerID, saleTime.In(saleZone), "")
+		if e != nil {
+			return "", false, false, e
+		}
 		outcome = EvaluateLoyalty(conds, EvalContext{
 			Total: res.Total, BasePoints: base, ProductIDs: pidSet,
-			SaleDate: saleTime.In(saleZone), Customer: evalCust,
+			SaleDate: saleTime.In(saleZone), Customer: evalCust, YearlyGiftTaken: taken,
 		})
 		finalEarned = outcome.FinalEarned(base)
 	}
 	// Gifts are judged here, when the customer and the loyalty outcome are known.
-	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "")
+	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "", outcome.AlreadyTaken)
 	giftWarnReason = withCopiedGiftMarks(giftWarnReason, in.replacedGiftMarks)
 	// Void replacement for the same customer: do not re-earn the points the void already wrote off.
 	deducted := 0
@@ -1053,6 +1058,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 					ConditionName: a.Name, Trigger: a.Trigger, RewardType: "product_reward",
 					RewardValue: a.RewardValue, PointsContributed: 0,
 					RewardProductIDs: []string{chosen}, // the CHOSEN product
+					RewardYear:       saleTime.In(saleZone).Year(),
 				}); e != nil {
 					return "", false, false, fmt.Errorf("record reward fulfillment: %w", e)
 				}

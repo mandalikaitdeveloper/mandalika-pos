@@ -612,7 +612,7 @@ func TestCustomerDeletePostgres(t *testing.T) {
 			VALUES('cd-reward','always_on','spending_threshold','product_reward',jsonb_build_array($1::text),1) RETURNING id::text`, product)
 		defer exec(`DELETE FROM loyalty_conditions WHERE id=$1`, conditionID)
 		for id, want := range map[string]int{live: 1, c: 0} {
-			got, err := svc.PreviewRewards(ctx, id, saleInput(id).Items, 100000, nil, outlet)
+			got, err := svc.PreviewRewards(ctx, id, saleInput(id).Items, 100000, nil, outlet, "")
 			if err != nil || len(got) != want {
 				t.Errorf("reward preview of %s: %d rewards, want %d, err=%v", id, len(got), want, err)
 			}
