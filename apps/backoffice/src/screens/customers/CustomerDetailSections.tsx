@@ -126,7 +126,8 @@ export function CustomerStatsCards({ customer: c, loyaltyEnabled }: CustomerStat
       tiles={[
         { label: 'Total belanja', value: wrapMoney(BRAND.currency.format(c.totalSpent)) },
         { label: 'Kunjungan', value: formatCount(c.visitCount) },
-        ...(loyaltyEnabled ? [{ label: 'Poin', value: formatCount(c.points) }] : []),
+        ...(loyaltyEnabled ? [{ label: 'Poin', value: formatCount(c.points),
+          note: (c.pointsDebt ?? 0) > 0 ? `Utang poin ${formatCount(c.pointsDebt ?? 0)}` : undefined }] : []),
         { label: 'Kunjungan terakhir', value: fmtDate(c.lastVisit) },
       ]} />
   )

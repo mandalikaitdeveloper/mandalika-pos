@@ -13,7 +13,7 @@ import (
 // resolveMergedCustomer follows customers.merged_into to the terminal (non-merged)
 // keeper id, so an order placed against a stale/tombstoned dup id (e.g. from an
 // offline POS cache that synced late) lands on the live keeper. Capped + cycle-safe.
-func resolveMergedCustomer(ctx context.Context, tx pgx.Tx, id string) (string, error) {
+func resolveMergedCustomer(ctx context.Context, tx rowQueryRower, id string) (string, error) {
 	cur := id
 	for i := 0; i < 10; i++ {
 		var mi *string

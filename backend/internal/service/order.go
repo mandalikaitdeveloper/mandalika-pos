@@ -653,14 +653,19 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			return "", false, false, e
 		}
 		pidSet := loyaltyProductSet(in.Items) // skips reward lines and bundle pieces
+		// Read under the customer lock, so that of two sales at the same time only one is unmarked.
+		taken, e := loadYearlyGifts(ctx, tx, conds, in.CustomerID, saleTime.In(saleZone), "")
+		if e != nil {
+			return "", false, false, e
+		}
 		outcome = EvaluateLoyalty(conds, EvalContext{
 			Total: res.Total, BasePoints: base, ProductIDs: pidSet,
-			SaleDate: saleTime.In(saleZone), Customer: evalCust,
+			SaleDate: saleTime.In(saleZone), Customer: evalCust, YearlyGiftTaken: taken,
 		})
 		finalEarned = outcome.FinalEarned(base)
 	}
 	// Gifts are judged here, when the customer and the loyalty outcome are known.
-	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "")
+	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "", outcome.AlreadyTaken)
 	giftWarnReason = withCopiedGiftMarks(giftWarnReason, in.replacedGiftMarks)
 	// Void replacement for the same customer: do not re-earn the points the void already wrote off.
 	deducted := 0
@@ -677,18 +682,59 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	if hasLoyaltyCustomer {
 		debtSettled = min(pointsDebt, finalEarned)
 	}
+	// A tablet sale is paid when it arrives: its points and its total stay as captured. A hold the server
+	// gave for this sale that covers its points confirms them, at the point value it was given at.
+	captured := in.Offline && in.ReplacesOrderID == ""
+	confirmed := false
+	if captured && in.PointsRedeemed > 0 && hasLoyaltyCustomer {
+		held, heldRate, found, e := takePointHold(ctx, tx, in.OrderUUID, in.CustomerID, in.OutletID)
+		if e != nil {
+			return "", false, false, e
+		}
+		if found && held >= in.PointsRedeemed {
+			redemptionRate, confirmed = heldRate, true
+		}
+	}
+	// What the replaced sale was marked for and what its points were worth, when they are used again.
+	replacedMarks := ""
+	if in.pointsReuse > 0 {
+		var points int
+		var amount float64
+		if e := tx.QueryRow(ctx, `SELECT COALESCE(discount_warning_reason,''), points_redeemed,
+			COALESCE(points_redemption_amount,0)::float8 FROM orders WHERE id=$1`,
+			in.ReplacesOrderID).Scan(&replacedMarks, &points, &amount); e != nil {
+			return "", false, false, fmt.Errorf("load replaced sale points: %w", e)
+		}
+		// A correction with locked amounts uses them at that value, so the same sale uses the same points.
+		if in.CorrectionTarget != nil && points > 0 && amount > 0 {
+			redemptionRate = amount / float64(points)
+		}
+	}
 	pointsRedeemed := 0
 	redeemAmount := 0.0
 	if in.PointsRedeemed > 0 && hasLoyaltyCustomer && redemptionRate > 0 {
 		pointsRedeemed = in.PointsRedeemed
+		// Any other sale spends only what the customer can use: the balance minus the points debt.
 		// Void replacement for the same customer: the points the voided sale redeemed were restored
 		// and then partly eaten by the clawback of its earn, so balanceBefore can be short of them.
 		// The replacement may redeem them again, funded by its own earn (credited first, as in the
-		// ledger): the cap is max(balance, min(reuse, balance + earn)). It never drops below the live
-		// balance, never exceeds the reusable points unless the balance itself is higher, and the
-		// balance never goes below 0 (cap <= balance + earn). A normal sale (reuse 0) is unchanged.
-		available := max(balanceBefore, min(in.pointsReuse, balanceBefore+finalEarned-debtSettled))
-		if pointsRedeemed > available {
+		// ledger): the cap is max(balance - debt, min(reuse, balance + earn)). It never drops below what
+		// the customer can use, never exceeds the reusable points unless that is higher, and the
+		// balance never goes below 0 (cap <= balance + earn).
+		available := max(balanceBefore-pointsDebt, 0, min(in.pointsReuse, balanceBefore+finalEarned))
+		switch {
+		case in.ReplacesOrderID == "" && !in.Offline:
+			// A direct sale leaves the points other sales hold to them.
+			others, e := heldByOtherSales(ctx, tx, in.CustomerID, in.OrderUUID)
+			if e != nil {
+				return "", false, false, e
+			}
+			available = max(balanceBefore-pointsDebt-others, 0)
+		case in.ReplacesOrderID != "" && in.Offline && in.CorrectionTarget == nil:
+			// A tablet's correction with editable amounts is paid when it arrives: a debt does not lower it.
+			available = max(balanceBefore, min(in.pointsReuse, balanceBefore+finalEarned))
+		}
+		if !captured && pointsRedeemed > available {
 			// Use what is there: the replacement redeems the available points, never refuses (a paid
 			// replacement must not park over points). In a locked replacement the shortfall lands in
 			// the correction below, so the sale still ends at the original total.
@@ -700,6 +746,28 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			return "", false, false, saleInputError("redemptionAmount", "tidak valid")
 		}
 		pointsRedeemed, redeemAmount = RedeemPoints(pointsRedeemed, pointsRedeemed, redemptionRate, res.Total)
+	}
+	// What the balance does not cover of a captured sale becomes points debt. Any other sale pays the
+	// debt only from what its own points leave, so that a correction uses its points again first.
+	fromBalance := pointsRedeemed
+	if captured {
+		fromBalance = min(pointsRedeemed, balanceBefore+finalEarned-debtSettled)
+	} else if hasLoyaltyCustomer {
+		debtSettled = min(debtSettled, balanceBefore+finalEarned-pointsRedeemed)
+	}
+	short := pointsRedeemed - fromBalance
+	var pointMarks []string
+	if captured && pointsRedeemed > 0 && !confirmed {
+		pointMarks = append(pointMarks, PointsMarkUnconfirmed)
+	}
+	if short > 0 {
+		pointMarks = append(pointMarks, PointsMarkDebt)
+	}
+	// A replacement that spends the same customer's points again keeps the mark of the debt they made,
+	// as long as it uses more than the balance minus the debt.
+	if short == 0 && pointsRedeemed > max(balanceBefore-pointsDebt, 0) &&
+		contains(strings.Split(replacedMarks, ","), PointsMarkDebt) {
+		pointMarks = append(pointMarks, PointsMarkDebt)
 	}
 	// Audit of a clamped void replacement: the requested and used points go on the order's warning
 	// (its reason shows as the Orders tooltip) and on the redeem ledger row's reason, so it survives
@@ -717,6 +785,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	}
 	// A Backoffice correction keeps what the replaced sale's discount was marked for. Added here, after
 	// this sale has found its own reasons.
+	discountWarnReason = withCopiedMarks(discountWarnReason, strings.Join(pointMarks, ","), pointMarks)
 	discountWarnReason = withCopiedMarks(discountWarnReason, in.replacedDiscountReason, copiedDiscountMarks)
 	discountWarning = discountWarnReason != ""
 	if customerWarnReason == "" {
@@ -765,7 +834,10 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		if err := salePoints("balanceAfterEarn", float64(balanceBefore)+float64(finalEarned)); err != nil {
 			return "", false, false, err
 		}
-		if err := salePoints("balanceAfterRedemption", float64(balanceBefore)+float64(finalEarned)-float64(debtSettled)-float64(pointsRedeemed)); err != nil {
+		if err := salePoints("pointsDebt", float64(pointsDebt)-float64(debtSettled)+float64(short)); err != nil {
+			return "", false, false, err
+		}
+		if err := salePoints("balanceAfterRedemption", float64(balanceBefore)+float64(finalEarned)-float64(debtSettled)-float64(fromBalance)); err != nil {
 			return "", false, false, err
 		}
 	}
@@ -983,8 +1055,8 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	if in.CustomerID != "" {
 		if _, e := tx.Exec(ctx, `
 			UPDATE customers SET total_spent=total_spent+$1, visit_count=visit_count+1,
-			  last_visit=now(), points=points+$2-$4-$5, points_debt=points_debt-$5 WHERE id=$3`,
-			finalTotal, finalEarned, in.CustomerID, pointsRedeemed, debtSettled); e != nil {
+			  last_visit=now(), points=points+$2-$4-$5, points_debt=points_debt-$5+$6 WHERE id=$3`,
+			finalTotal, finalEarned, in.CustomerID, fromBalance, debtSettled, short); e != nil {
 			return "", false, false, fmt.Errorf("update customer: %w", e)
 		}
 
@@ -1008,17 +1080,21 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 				if e := write.InsertPointTx(ctx, tx, write.PointTxRow{
 					CustomerID: in.CustomerID, Type: "refund", Points: -debtSettled, DebtDelta: -debtSettled,
 					BalanceAfter: balanceBefore + earned - debtSettled,
-					Reason:       fmt.Sprintf("Pelunasan utang poin refund dari transaksi %s (sisa utang %d)", orderNumber, pointsDebt-debtSettled),
+					Reason:       fmt.Sprintf("Pelunasan utang poin dari transaksi %s (sisa utang %d)", orderNumber, pointsDebt-debtSettled),
 					OrderID:      orderID, ByID: in.CashierID, ByName: in.CashierName,
 				}); e != nil {
 					return "", false, false, fmt.Errorf("ledger points debt: %w", e)
 				}
 			}
 			if pointsRedeemed > 0 {
+				shortNote := ""
+				if short > 0 {
+					shortNote = fmt.Sprintf(" (kurang %d poin, menjadi utang poin)", short)
+				}
 				if e := write.InsertPointTx(ctx, tx, write.PointTxRow{
-					CustomerID: in.CustomerID, Type: "redeem", Points: -pointsRedeemed,
-					BalanceAfter: balanceBefore + earned - debtSettled - pointsRedeemed,
-					Reason:       fmt.Sprintf("Penukaran poin di transaksi %s%s", orderNumber, redeemNote),
+					CustomerID: in.CustomerID, Type: "redeem", Points: -fromBalance, DebtDelta: short,
+					BalanceAfter: balanceBefore + earned - debtSettled - fromBalance,
+					Reason:       fmt.Sprintf("Penukaran poin di transaksi %s%s%s", orderNumber, redeemNote, shortNote),
 					OrderID:      orderID, ByID: in.CashierID, ByName: in.CashierName,
 				}); e != nil {
 					return "", false, false, fmt.Errorf("ledger redeem: %w", e)
@@ -1056,6 +1132,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 					ConditionName: a.Name, Trigger: a.Trigger, RewardType: "product_reward",
 					RewardValue: a.RewardValue, PointsContributed: 0,
 					RewardProductIDs: []string{chosen}, // the CHOSEN product
+					RewardYear:       saleTime.In(saleZone).Year(),
 				}); e != nil {
 					return "", false, false, fmt.Errorf("record reward fulfillment: %w", e)
 				}

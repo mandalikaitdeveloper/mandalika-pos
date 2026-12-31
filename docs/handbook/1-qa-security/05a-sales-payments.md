@@ -158,6 +158,27 @@ Expected: points are earned on the first sale and spent on the second; the secon
 points value. Redemption never gives money credit for zero points. While the tablet is offline the checkout shows
 "Butuh internet" (needs internet) beside points redemption; check that redemption is not possible then.
 
+Yearly gift (with a birthday or anniversary product gift switched on): sell to a customer whose date is today and
+take the gift, then sell to the same customer again. Expected: the gift is not offered a second time in the same
+year. A sale that still carries it (made before the tablet could ask) is stored as sent and marked. A date of 29
+February counts on 1 March in a year without one. "Batalkan & perbaiki" in the Backoffice keeps the gift of the
+corrected sale and the customer page lists it once. A correction to another customer gives that customer no gift
+history; a correction back to the first customer lists the gift again.
+
+Points (server side). "Nilai 1 poin" is rupiah per point, at least
+Rp1. Before a sale uses points the server can confirm and reserve them (`POST /api/v1/sync/point-holds`): it holds at
+most the balance minus the points debt minus what other sales hold, for 30 minutes; after that other sales may hold
+the points, and the hold still confirms its own sale. A paid sale from a tablet is stored with its points and its
+total as sent. Without a matching confirmation it is marked `points_unconfirmed`; points the balance does not cover
+become points debt and the sale is marked `points_debt`.
+
+In the Backoffice, "Pelanggan" > "Loyalitas" shows the field "Nilai 1 poin (Rp)" with its limits (Rp 1 to Rp 100.000)
+and an example that follows what is typed; while points are on, a value outside the limits cannot be saved, and a
+stored value below Rp 1 is named. A sale with a point mark has the chip "Diskon", with the words in its detail: "Poin
+dipakai tanpa konfirmasi server saat transaksi." or "Saldo poin kurang. Kekurangannya menjadi utang poin pelanggan."
+The filter "Tanda" > "Diskon perlu dicek" in "Transaksi" lists both. A repeated yearly gift has the chip "Hadiah". The
+customer page shows "Utang poin" beside the points while there is a debt.
+
 **QA-SALE-12: guest sale**
 
 1. Sell with no customer attached.

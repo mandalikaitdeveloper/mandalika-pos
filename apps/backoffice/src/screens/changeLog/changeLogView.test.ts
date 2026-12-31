@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChangeLogEntry, ChangeLogField } from '@mandalika/api'
+import loyaltyForm from '../customers/LoyaltyRateFields.tsx?raw'
 import {
   actionLabel, detailLines, EMPTIED, fieldLabel, listDiff, NO_DETAIL, rowLabel, summary, truncatedNote, TYPE_OPTIONS, typeLabel, whoLabel,
 } from './changeLogView'
@@ -42,6 +43,12 @@ describe('labels', () => {
       .toEqual(['Set Poin (langsung diberi)', 'Pengali Poin (multiplier)'])
     expect(sides(rule, change('type', ['always_on'], ['campaign']))).toEqual(['Always-On', 'Campaign'])
     expect(sides(rule, change('trigger', null, ['lunar_new_year']))).toEqual(['-', 'lunar_new_year'])
+  })
+
+  it('names the two loyalty rates with the words of the form', () => {
+    for (const field of ['pointsPerThousand', 'redemptionRate']) {
+      expect(loyaltyForm).toContain(`label="${fieldLabel(entry({ entityType: 'loyalty' }), change(field, null, null))}"`)
+    }
   })
 
   it('shows an unknown type, action or field as it is', () => {

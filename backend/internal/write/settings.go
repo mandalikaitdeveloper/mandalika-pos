@@ -276,9 +276,10 @@ func (r *Repo) UpdateLoyaltySettings(ctx context.Context, raw json.RawMessage) e
 }
 
 // Loyalty rate bounds: both rates divide or multiply money, so zero, negative and
-// non-finite values are refused; the ceiling only catches typos.
+// non-finite values are refused, and a point is worth at least Rp1; the ceiling only catches typos.
 const (
 	MaxPointsPerThousand = 1000
+	MinRedemptionRate    = 1
 	MaxRedemptionRate    = 100000
 	MinReceiptCopies     = 1
 	MaxReceiptCopies     = 5 // the printer clamps to the same range (packages/printer/src/print.ts)
@@ -288,8 +289,8 @@ func validateLoyaltyRates(pointsPerK, redemptionRate float64) error {
 	if math.IsNaN(pointsPerK) || math.IsInf(pointsPerK, 0) || pointsPerK <= 0 || pointsPerK > MaxPointsPerThousand {
 		return fmt.Errorf("poin per Rp 1.000 harus lebih dari 0 dan paling banyak %d", MaxPointsPerThousand)
 	}
-	if math.IsNaN(redemptionRate) || math.IsInf(redemptionRate, 0) || redemptionRate <= 0 || redemptionRate > MaxRedemptionRate {
-		return fmt.Errorf("poin untuk Rp 1.000 diskon harus lebih dari 0 dan paling banyak %d", MaxRedemptionRate)
+	if math.IsNaN(redemptionRate) || math.IsInf(redemptionRate, 0) || redemptionRate < MinRedemptionRate || redemptionRate > MaxRedemptionRate {
+		return fmt.Errorf("nilai 1 poin harus Rp %d sampai Rp %d", MinRedemptionRate, MaxRedemptionRate)
 	}
 	return nil
 }

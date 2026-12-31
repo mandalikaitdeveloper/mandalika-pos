@@ -358,9 +358,9 @@ test('BO-ROUTE-BACK Pelanggan list filters and page are URL state, opening a cus
   await evidence(info, result)
 })
 
-test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and its search and page size are URL state that survive a reload, the edit slide-over asks one question for Escape, the x, Batal and browser Back on unsaved work, a refused save and a refused delete stay visible, and delete asks first, and a points correction with an unknown answer is sent again with the same key', async ({ page }, info) => {
+test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and its search and page size are URL state that survive a reload, the edit slide-over asks one question for Escape, the x, Batal and browser Back on unsaved work, a refused save and a refused delete stay visible, and delete asks first, and a points correction with an unknown answer is sent again with the same key, and the point value in rupiah has its limits and example while the customer page shows the points debt', async ({ page }, info) => {
   const result = await customersListFlow(page as ScenarioPage)
-  expect(result).toHaveLength(7)
+  expect(result).toHaveLength(8)
   await evidence(info, result)
 })
 

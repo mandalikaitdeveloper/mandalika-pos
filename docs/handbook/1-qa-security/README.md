@@ -4,7 +4,7 @@
 |---|---|
 | No. Dokumen | FRM-IT-03 |
 | Judul | Dokumentasi Sistem — Mandalika POS — Part 1: QA & Security |
-| Rev. | 22 |
+| Rev. | 25 |
 | Tanggal Efektif | 2027-01-01 |
 | Disusun oleh | System Analyst, IT Dev |
 | Disetujui oleh | |

@@ -159,6 +159,8 @@ export type PointTransaction = S['PointTransaction']
 export type AdjustPointsInput = S['AdjustPointsInput']
 export type RewardGrant = S['RewardGrant']
 export type LoyaltyPreviewReward = S['LoyaltyPreviewReward']
+export type PointHoldInput = S['PointHoldInput']
+export type PointHold = S['PointHold']
 export type CustomerProfile = S['CustomerProfile']
 export type DupCandidate = S['DupCandidate']
 export type SyncReviewItem = S['SyncReviewItem']
@@ -424,6 +426,8 @@ export const SESSION_RENEWED_MESSAGE = 'sesi diperbarui, coba lagi'
 const MAX_REFRESH_ROUNDS = 2
 /** A hung per-line stock count save would stall that line's queue and Complete. */
 const STOCK_COUNT_SAVE_TIMEOUT_MS = 20_000
+/** A cashier waits for these two at the checkout. */
+const LOYALTY_ONLINE_TIMEOUT_MS = 8_000
 /** Every call without its own budget: the server answers by its 25 s deadline (cut at 30 s), plus 5 s of cold start. */
 export const DEFAULT_TIMEOUT_MS = 35_000
 /** CSV imports are exempt from the server deadline (60 s read + 150 s write), plus a margin. */
@@ -540,7 +544,10 @@ export interface Api {
     items: CartItem[],
     total: number,
     clientCreatedAt?: string,
+    replacesOrderId?: string,
   ) => Promise<LoyaltyPreviewReward[]>
+  /** Online-only: confirms and reserves the points one sale is about to use; points 0 releases them. */
+  holdPoints: (input: PointHoldInput) => Promise<PointHold>
 
   /** B3 (D-25): the POS customer profile. Throws ApiError 404 when the backend predates the endpoint or the customer is unknown, 404 also when a phone-only caller's `phone` does not match (A30). */
   customerProfile: (customerId: string, phone: string) => Promise<CustomerProfile>
@@ -1248,13 +1255,16 @@ export function createClient(opts: ClientOptions): Api {
     listReceiveApprovers: () => data<ReceiveApprover[]>('GET', `${API}/sync/receive-approvers`),
     createTransferReceiveApproval: (input) =>
       data<TransferReceiveApproval>('POST', `${API}/sync/transfer-receive-approvals`, input),
-    loyaltyPreview: (customerId, items, total, clientCreatedAt) =>
+    loyaltyPreview: (customerId, items, total, clientCreatedAt, replacesOrderId) =>
       data<LoyaltyPreviewReward[]>('POST', `${API}/sync/loyalty-preview`, {
         customerId,
         items,
         total,
         ...(clientCreatedAt ? { clientCreatedAt } : {}),
-      }),
+        ...(replacesOrderId ? { replacesOrderId } : {}),
+      }, { timeoutMs: LOYALTY_ONLINE_TIMEOUT_MS }),
+    holdPoints: (input) =>
+      data<PointHold>('POST', `${API}/sync/point-holds`, input, { timeoutMs: LOYALTY_ONLINE_TIMEOUT_MS }),
 
     customerProfile: (customerId, phone) =>
       data<CustomerProfile>('GET', `${API}/sync/customers/${encodeURIComponent(customerId)}/profile?phone=${encodeURIComponent(phone)}`),

@@ -24,6 +24,8 @@ import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 import { Input, Select, Field } from '../ui/Field'
 import { pointsPerThousandError, redemptionRateError } from '../lib/inputRules'
+import { LoyaltyRateFields } from './customers/LoyaltyRateFields'
+import { yearlyGiftHint } from './customers/loyaltyExample'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Modal } from '../ui/Modal'
 import { Card } from '../ui/Card'
@@ -451,21 +453,11 @@ export default function Customers() {
               </div>
               {loyaltyForm.enabled && (
                 <>
-                  <Input
-                    label="Poin per Rp 1.000 belanja"
-                    type="number"
-                    min={0}
-                    value={Number.isNaN(loyaltyForm.pointsPerThousand) ? '' : loyaltyForm.pointsPerThousand}
-                    error={loyaltyErrors.pointsPerThousand}
-                    onChange={(e) => setLoyaltyForm((f) => ({ ...f, pointsPerThousand: e.target.value === '' ? NaN : Number(e.target.value) }))}
-                  />
-                  <Input
-                    label="Poin untuk Rp 1.000 diskon"
-                    type="number"
-                    min={0}
-                    value={Number.isNaN(loyaltyForm.redemptionRate) ? '' : loyaltyForm.redemptionRate}
-                    error={loyaltyErrors.redemptionRate}
-                    onChange={(e) => setLoyaltyForm((f) => ({ ...f, redemptionRate: e.target.value === '' ? NaN : Number(e.target.value) }))}
+                  <LoyaltyRateFields
+                    pointsPerThousand={loyaltyForm.pointsPerThousand}
+                    redemptionRate={loyaltyForm.redemptionRate}
+                    storedRate={lq.data.redemptionRate}
+                    onChange={(patch) => setLoyaltyForm((f) => ({ ...f, ...patch }))}
                   />
                 </>
               )}
@@ -649,7 +641,7 @@ export default function Customers() {
               ))}
             </div>
           </Field>
-          <Select label="Trigger" value={condForm.trigger} onChange={(e) => setCondForm((f) => ({ ...f, trigger: e.target.value }))}>
+          <Select label="Trigger" hint={yearlyGiftHint(condForm.trigger, condForm.rewardType)} value={condForm.trigger} onChange={(e) => setCondForm((f) => ({ ...f, trigger: e.target.value }))}>
             {TRIGGER_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </Select>
           {condForm.trigger === 'member_day' && (

@@ -14,6 +14,8 @@ func TestValidateLoyaltyRates(t *testing.T) {
 	}{
 		{"defaults", 1, 100, false},
 		{"fraction ok", 0.5, 50, false},
+		{"one rupiah per point", 1, MinRedemptionRate, false},
+		{"less than one rupiah per point", 1, 0.5, true},
 		{"negative earn", -1, 100, true},
 		{"zero earn", 0, 100, true},
 		{"negative redeem", 1, -5, true},
