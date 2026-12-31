@@ -27,6 +27,8 @@ interface CustomerProfileSheetProps {
   /** Online without a profile means it could not be loaded; `onRetry` asks again. */
   online: boolean
   onRetry: () => void
+  /** The profile shown was loaded earlier and asking again failed. */
+  refreshFailed?: boolean
   /** This tablet's receipts for the customer: the history when the server cannot answer. */
   localOrders: LocalHistoryOrder[]
   /** The configured payment methods, to name each purchase. Optional. */
@@ -88,7 +90,7 @@ function orderMeta(o: HistoryRow, methods?: readonly { id: string; label: string
 /** W3b Profil Pelanggan (B3, D-25): who they are, what to talk about, what they bought, and a one-tap repeat. Server
  *  data is online-only; without it the sheet shows the local record and this tablet's receipts. */
 export function CustomerProfileSheet({
-  customer, status, profile, online, onRetry, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
+  customer, status, profile, online, onRetry, refreshFailed = false, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
 }: CustomerProfileSheetProps) {
   const server = status === 'ready' && profile !== null
   const tier = server ? profile.customer.tier : customer ? knownTier(customer) : null
@@ -125,6 +127,7 @@ export function CustomerProfileSheet({
             </div>
 
             {status === 'loading' && <p className="text-[0.8125rem] text-ink-500">Memuat riwayat…</p>}
+            {refreshFailed && <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />}
 
             {server && (
               <div className="flex gap-2 rounded-control bg-paper-1 p-1.5">
@@ -200,7 +203,7 @@ export function CustomerProfileSheet({
               <p className="py-3 text-center text-[0.9375rem] font-semibold text-ink-700">Sudah dipilih untuk transaksi ini</p>
             ) : (
               <button
-                type="button" onClick={() => onSelect(freshCustomer(customer, server ? profile : null))}
+                type="button" onClick={() => onSelect(freshCustomer(customer, server && !refreshFailed ? profile : null))}
                 className="bar-primary press-bar flex min-h-14 w-full items-center justify-between rounded-control px-4 text-[0.9375rem] font-bold"
               >
                 <span>Pilih untuk transaksi ini</span>

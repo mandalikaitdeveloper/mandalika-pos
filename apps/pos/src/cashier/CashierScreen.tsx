@@ -1730,7 +1730,7 @@ export default function CashierScreen() {
       <CustomerProfileSheet
         paymentMethods={settings.paymentMethods}
         customer={profileCustomer} status={customerProfile.status} profile={customerProfile.profile}
-        online={offlineData.isOnline} onRetry={customerProfile.retry}
+        online={offlineData.isOnline} onRetry={customerProfile.retry} refreshFailed={customerProfile.refreshFailed}
         localOrders={profileCustomer ? localHistoryFor(engine.localReceiptsForCustomer(profileCustomer.id)) : []}
         loyaltyEnabled={loyalty.enabled && hasFeature('loyalty')}
         rewardsCount={profileCustomer && profileCustomer.id === state.selectedCustomer?.id && offlineData.isOnline && !rewardsLoading ? rewardsAvailableCount(rewards, state.cart) : null}

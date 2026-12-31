@@ -43,18 +43,46 @@ describe('useCustomerProfile', () => {
     expect(render().status).toBe('loading')
   })
 
+  /** Loads the profile, loses the connection and gets it back, so the hook asks a second time. */
+  async function reconnect() {
+    const opened = open()
+    await settle()
+    opened.input.online = false
+    opened.render()
+    opened.input.online = true
+    opened.render()
+    await settle()
+    return opened
+  }
+
   it.each([
-    ['keeps a loaded profile when asking again fails', new ApiError(0, 'Failed to fetch', 'network'), 'ready'],
-    ['drops a loaded profile the server no longer has', new ApiError(404, 'not found'), 'unavailable'],
-  ])('%s', async (_, failure, status) => {
-    fake.profile.mockResolvedValueOnce(profile).mockRejectedValueOnce(failure)
+    ['no answer', () => Promise.reject(new ApiError(0, 'Failed to fetch', 'network'))],
+    ['an answer that is no profile', () => Promise.resolve('<html>')],
+  ])('keeps a loaded profile after %s, and says it was not refreshed until it is', async (_, second) => {
+    fake.profile.mockResolvedValueOnce(profile).mockImplementationOnce(second).mockResolvedValueOnce(profile)
+    const { render } = await reconnect()
+    expect(render()).toMatchObject({ status: 'ready', profile, refreshFailed: true })
+    render().retry()
+    render()
+    await settle()
+    expect(render()).toMatchObject({ status: 'ready', refreshFailed: false })
+  })
+
+  it('drops a loaded profile the server no longer has', async () => {
+    fake.profile.mockResolvedValueOnce(profile).mockRejectedValueOnce(new ApiError(404, 'not found'))
+    const { render } = await reconnect()
+    expect(render()).toMatchObject({ status: 'unavailable', profile: null, refreshFailed: false })
+  })
+
+  it('never brings back the profile of an earlier opening', async () => {
+    fake.profile.mockResolvedValueOnce(profile).mockRejectedValueOnce(new ApiError(0, 'Failed to fetch', 'network'))
     const { input, render } = open()
     await settle()
-    input.online = false
+    input.customer = null
     render()
-    input.online = true
-    render()
+    input.customer = rina
+    expect(render().status).toBe('loading')
     await settle()
-    expect(render().status).toBe(status)
+    expect(render()).toMatchObject({ status: 'unavailable', profile: null })
   })
 })

@@ -15,5 +15,6 @@ describe('customer lookup failure wiring', () => {
   it('gives the profile sheet the connection and the retry', () => {
     const sheet = src.slice(src.indexOf('<CustomerProfileSheet'), src.indexOf('onClose={() => setProfileCustomer(null)}'))
     expect(sheet).toContain('online={offlineData.isOnline} onRetry={customerProfile.retry}')
+    expect(sheet).toContain('refreshFailed={customerProfile.refreshFailed}')
   })
 })

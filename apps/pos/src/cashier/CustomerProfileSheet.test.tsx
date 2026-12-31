@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { CustomerProfileSheet } from './CustomerProfileSheet'
+import { elements, textOf } from '../lib/hookHarness'
 
 const NOW = Date.parse('2026-10-27T12:00:00Z')
 const rina = { id: 'c1', name: 'Rina', phone: '081200009999', points: 70, totalSpent: 2_500_000, visitCount: 4, createdAt: '2026-01-01T00:00:00Z' }
@@ -96,6 +97,26 @@ describe('CustomerProfileSheet when the profile could not be loaded', () => {
     expect(html).toContain('Riwayat lengkap butuh internet.')
     expect(html).toContain('Tidak ada pembelian di tablet ini.')
     expect(html).not.toContain('Coba lagi')
+  })
+
+  it('keeps a profile that could not be refreshed and says so above it', () => {
+    const html = render({ refreshFailed: true })
+    expect(html).toContain('Riwayat lengkap gagal dimuat.')
+    expect(html).toContain('Coba lagi')
+    expect(html.indexOf('Riwayat lengkap gagal dimuat.')).toBeLessThan(html.indexOf('Pembelian terakhir'))
+    expect(html).toContain('Terakhir beli Rose')
+  })
+
+  it('does not put the points of a kept profile on the sale', () => {
+    const onSelect = vi.fn()
+    const tree = CustomerProfileSheet({
+      customer: { ...rina, points: 5 }, status: 'ready', profile: profile as never, online: true, onRetry: vi.fn(), localOrders: [],
+      loyaltyEnabled: true, rewardsCount: null, attached: false, now: NOW, refreshFailed: true,
+      onRepeat: vi.fn(), onAddOne: vi.fn(), onSelect, onClose: vi.fn(),
+    })
+    const bar = elements(tree).find((e) => e.type === 'button' && textOf(e.props.children).includes('Pilih untuk transaksi ini'))!
+    ;(bar.props.onClick as () => void)()
+    expect(onSelect.mock.calls[0][0].points).toBe(5)
   })
 
   it('says nothing was bought only after the server answered so', () => {
