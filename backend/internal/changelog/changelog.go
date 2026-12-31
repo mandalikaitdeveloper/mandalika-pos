@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -46,7 +48,8 @@ type Tracker struct {
 	id        string
 	actorName *string // read by Begin, so someone who deletes their own account is still named
 	label     string
-	before    values // nil = the record did not exist
+	before    values   // nil = the record did not exist
+	lost      []Change // what goes with a deleted record, from Lost
 }
 
 // Begin locks the record the way its update does and reads it. Call it before the first write.
@@ -102,6 +105,14 @@ func read(ctx context.Context, tx pgx.Tx, k Kind, id string) (string, values, er
 	return label, v, err
 }
 
+// Lost notes how many rows of another table go with the record that is being deleted, so its row says
+// so without listing them. Zero is left out.
+func (t *Tracker) Lost(field string, n int) {
+	if n > 0 {
+		t.lost = append(t.lost, Change{Field: field, Old: []string{strconv.Itoa(n)}})
+	}
+}
+
 // Done writes the row for what changed since Begin; nothing changed, no row.
 func (t *Tracker) Done(ctx context.Context, tx pgx.Tx) error {
 	label, after, err := read(ctx, tx, t.kind, t.id)
@@ -121,6 +132,8 @@ func (t *Tracker) Done(ctx context.Context, tx pgx.Tx) error {
 		action = t.kind.action
 	}
 	changes, total := diff(t.before, after)
+	// First, so the limit of stored differences never drops them.
+	changes, total = append(slices.Clip(t.lost), changes...), total+len(t.lost)
 	if total == 0 {
 		return nil
 	}
@@ -229,17 +242,41 @@ func resolveNames(ctx context.Context, tx pgx.Tx, changes []Change) error {
 // ForgetCustomers empties the rows of every discount code that is, or was, assigned to one of these
 // customers: the code text can name the person. Call it in the transaction that deletes them.
 func ForgetCustomers(ctx context.Context, tx pgx.Tx, ids []string) error {
-	if _, err := tx.Exec(ctx, `
+	_, err := forgetCodes(ctx, tx, ids)
+	return err
+}
+
+// ForgetDeletedCustomers is ForgetCustomers for every customer already deleted, and returns how many
+// rows it emptied. A server without this log can delete a customer while old and new run together, or
+// after a rollback; run at start, this catches up.
+func ForgetDeletedCustomers(ctx context.Context, pool *pgxpool.Pool) (n int64, err error) {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var ids []string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(id::text), '{}') FROM customers
+			WHERE deleted_at IS NOT NULL`).Scan(&ids); err != nil {
+			return fmt.Errorf("change log: deleted customers: %w", err)
+		}
+		n, err = forgetCodes(ctx, tx, ids)
+		return err
+	})
+	return n, err
+}
+
+// forgetCodes empties every row of the codes of these customers, also the rows written before the
+// code was theirs. A row already empty is left alone.
+func forgetCodes(ctx context.Context, tx pgx.Tx, ids []string) (int64, error) {
+	ct, err := tx.Exec(ctx, `
 		UPDATE change_log SET entity_label = '', changes = '[]'::jsonb, change_count = 0
-		 WHERE entity_type = 'discount_code' AND entity_id IN (
+		 WHERE entity_type = 'discount_code' AND (entity_label <> '' OR changes <> '[]'::jsonb) AND entity_id IN (
 		   SELECT id FROM discount_codes WHERE customer_id = ANY($1::uuid[])
 		   UNION
 		   SELECT l.entity_id FROM change_log l, jsonb_array_elements(l.changes) c
 		    WHERE l.entity_type = 'discount_code' AND c->>'field' = 'customerId'
-		      AND ((c->'old') ?| $1::text[] OR (c->'new') ?| $1::text[]))`, ids); err != nil {
-		return fmt.Errorf("change log: forget customers: %w", err)
+		      AND ((c->'old') ?| $1::text[] OR (c->'new') ?| $1::text[]))`, ids)
+	if err != nil {
+		return 0, fmt.Errorf("change log: forget customers: %w", err)
 	}
-	return nil
+	return ct.RowsAffected(), nil
 }
 
 // Purge removes at most limit rows older than RetentionMonths, the oldest first.
