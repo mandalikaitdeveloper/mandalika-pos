@@ -20,7 +20,7 @@ interface BundleListSheetProps {
 export function BundleListSheet({ product, offers, products, cart, onPick, onClose }: BundleListSheetProps) {
   const groups = [...new Set(offers.map((o) => o.lineLabel))]
   return (
-    <Sheet open={product !== null} onClose={onClose} variant="center" z={50} panelClassName="overflow-hidden" header title={product ? `${product.name}: pilih bundle` : undefined}>
+    <Sheet open={product !== null} onClose={onClose} ariaLabel="Pilih bundle" variant="center" z={50} panelClassName="overflow-hidden" header title={product ? `${product.name}: pilih bundle` : undefined}>
       {product && (
         <div className="px-3 pb-3 pt-1">
           {groups.map((g) => (

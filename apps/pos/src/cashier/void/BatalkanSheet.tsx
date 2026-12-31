@@ -51,7 +51,8 @@ export function BatalkanBody({ order, preview, previewLoading = false, previewFa
   const confirmLabel = s.choice === 'perbaiki' ? 'Batalkan & perbaiki' : 'Batalkan saja'
 
   return (
-    <Sheet open variant="center" ariaLabel={`Batalkan transaksi #${order.orderNumber}`} maxWidth="max-w-lg" panelClassName="p-5 max-h-[92vh] overflow-y-auto">
+    <Sheet open variant="center" ariaLabel={`Batalkan transaksi #${order.orderNumber}`} maxWidth="max-w-lg" panelClassName="p-5 max-h-[92vh] overflow-y-auto"
+      onEscape={isProcessing ? () => {} : onClose}>
       <h3 className="font-bold text-ink-900 mb-1">Batalkan transaksi #{order.orderNumber}</h3>
       <p className="text-xs text-ink-500 mb-3">{formatHistoryStamp(order.clientCreatedAt ?? order.createdAt)} · Total {formatRupiah(order.total)}</p>
 

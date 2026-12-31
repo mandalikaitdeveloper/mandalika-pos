@@ -26,8 +26,10 @@ import { applyRefundRecap, recapFigures, refundRecap, type RefundRecap } from '.
 import { aggregate, splitRefundMoves, type Breakdown, type PaymentMethodCfg } from './recapAggregate'
 import { recapRows, differenceLines } from './recapRows'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { Sheet } from '../components/ui/Sheet'
+import { useIsWide } from '../hooks/useIsWide'
 import { CashAmountInput } from './CashAmountInput'
-import { countedRaw, withCountedRaw } from './recapEntry'
+import { countedRaw, hasTypedCounts, withCountedRaw } from './recapEntry'
 import { inRecapShift, shiftCloseVoidBlock, shiftCorrectionNote, voidRecapOverlay, voidRecapRows } from './void/voidRecap'
 import { VoidRecapList } from './void/VoidRecapList'
 import { RecapLoadGate, ownsFlags, startRefresh, switchTab } from './recapRefresh'
@@ -228,13 +230,6 @@ function ShiftRecapPanelBody({
   const inactiveIds = useMemo(() => new Set(paymentMethods.filter((m) => !m.isEnabled).map((m) => m.id)), [paymentMethods])
   // P-15: the selisih text awaiting the cashier's Tutup Shift confirmation (null = no dialog).
   const [closeConfirm, setCloseConfirm] = useState<CloseConfirm | null>(null)
-  // Android Back with the selisih dialog open closes only the dialog; the typed counts stay.
-  useEffect(() => {
-    if (!backRef || closeConfirm === null) return
-    backRef.current = () => { setCloseConfirm(null); return true }
-    return () => { backRef.current = null }
-  }, [backRef, closeConfirm])
-
   const [history, setHistory] = useState<Shift[]>([])
   const [historySearch, setHistorySearch] = useState('')
   const [dateFrom, setDateFrom] = useState('')
@@ -262,6 +257,28 @@ function ShiftRecapPanelBody({
   const markTyped = () => { typedFor.current = currentShift?.id ?? '' }
   // D-5: the payment method whose Terhitung the denomination counter is filling.
   const [denomFor, setDenomFor] = useState<string | null>(null)
+
+  // One rule for ×, Escape and Android Back: amounts typed and not saved are never dropped without asking.
+  const isWide = useIsWide()
+  const [leaveAsk, setLeaveAsk] = useState(false)
+  const requestLeave = () => {
+    if (hasTypedCounts(typedFor.current, closingCash, counted)) setLeaveAsk(true)
+    else onClose()
+  }
+  /** Escape and Back step out of what lies on top of the recap first. */
+  const stepBack = () => {
+    if (leaveAsk) setLeaveAsk(false)
+    else if (closeConfirm !== null) setCloseConfirm(null)
+    else if (denomFor !== null) setDenomFor(null)
+    else if (showMobileDetail && !isWide) setShowMobileDetail(false)
+    else requestLeave()
+  }
+  // No dependency list: it must win again over the handler the denomination window leaves behind.
+  useEffect(() => {
+    if (!backRef) return
+    backRef.current = () => { stepBack(); return true }
+    return () => { backRef.current = null }
+  })
 
   // Rekapan and Riwayat share the loading/stale/error flags, so each tab has its own ordering gate and
   // only the visible tab may touch the flags. (Ordering rules: RecapLoadGate.)
@@ -402,6 +419,7 @@ function ShiftRecapPanelBody({
     setClosingCash('')
     setDenomFor(null)
     setCloseConfirm(null)
+    setLeaveAsk(false)
     setCloseError(shownId === null ? null : RECAP_SHIFT_CHANGED)
   }, [shownId, ownClosing])
 
@@ -561,10 +579,11 @@ function ShiftRecapPanelBody({
   })
 
   return (
-    <div className="fixed inset-0 z-50 bg-paper-0 flex flex-col sm:flex-row overflow-hidden safe-top safe-bottom">
+    <Sheet open variant="full" ariaLabel="Rekap Shift" onEscape={isClosingShift ? () => {} : stepBack}
+      panelClassName="flex flex-col sm:flex-row overflow-hidden safe-top safe-bottom">
       {/* ── Mobile top bar (replaces the left rail in portrait) ── */}
       <div className="sm:hidden flex items-center gap-2 px-3 py-2 border-b border-paper-2 bg-white flex-shrink-0">
-        <button type="button" onClick={onClose} className="min-h-11 min-w-11 rounded-control hover:bg-paper-1 text-ink-500 flex-shrink-0" aria-label="Kembali ke Kasir">✕</button>
+        <button type="button" onClick={requestLeave} className="min-h-11 min-w-11 rounded-control hover:bg-paper-1 text-ink-500 flex-shrink-0" aria-label="Kembali ke Kasir">✕</button>
         <div className="flex-1 flex gap-1 bg-paper-1 rounded-control p-1">
           {([{ id: 'rekapan', label: 'Rekapan' }, { id: 'riwayat', label: 'Riwayat' }] as const).map((t) => (
             <button type="button" key={t.id} onClick={() => changeTab(t.id)}
@@ -578,7 +597,7 @@ function ShiftRecapPanelBody({
       {/* ── LEFT: nav (desktop only) ── */}
       <aside className="hidden sm:flex w-44 bg-white border-r border-paper-2 flex-col flex-shrink-0">
         <div className="px-3 pt-3 flex-shrink-0">
-          <button type="button" onClick={onClose} aria-label="Kembali ke Kasir"
+          <button type="button" onClick={requestLeave} aria-label="Kembali ke Kasir"
             className="min-h-11 flex items-center gap-1.5 px-3 text-sm font-bold text-ink-700 hover:bg-paper-1 rounded-control press">
             ‹ Kembali
           </button>
@@ -1260,6 +1279,14 @@ function ShiftRecapPanelBody({
           onApply={(total) => { markTyped(); setCounted((prev) => ({ ...prev, [denomFor]: total })); setDenomFor(null) }}
         />
       )}
-    </div>
+      <ConfirmDialog
+        open={leaveAsk}
+        message="Hitungan belum disimpan. Tutup?"
+        tone="danger"
+        confirmLabel="Tutup"
+        onCancel={() => setLeaveAsk(false)}
+        onConfirm={onClose}
+      />
+    </Sheet>
   )
 }

@@ -578,7 +578,7 @@ export const CheckoutPanel = memo(function CheckoutPanel({
       </div>
 
       {confirmLeave && (
-        <Sheet open variant="center" z={60} maxWidth="max-w-sm" panelClassName="p-5" onClose={() => setConfirmLeave(false)}>
+        <Sheet open variant="center" z={60} maxWidth="max-w-sm" panelClassName="p-5" onClose={() => setConfirmLeave(false)} ariaLabel="Hapus pembayaran yang sudah dimasukkan?">
           <h3 className="text-base font-black text-ink-900 mb-2">Hapus pembayaran yang sudah dimasukkan?</h3>
           <p className="text-xs text-ink-500 mb-4">Pastikan transaksi di mesin EDC/QRIS dibatalkan.</p>
           <div className="flex gap-2">
@@ -599,7 +599,7 @@ export const CheckoutPanel = memo(function CheckoutPanel({
 
       {/* SP-CRM-9c: overstock confirm — warn + override, above the checkout sheet */}
       {showOverstockConfirm && (
-        <Sheet open variant="center" z={60} maxWidth="max-w-sm" panelClassName="p-5" onClose={() => setShowOverstockConfirm(false)}>
+        <Sheet open variant="center" z={60} maxWidth="max-w-sm" panelClassName="p-5" onClose={() => setShowOverstockConfirm(false)} ariaLabel="Stok Tidak Mencukupi">
           <div className="flex items-center gap-2 mb-2">
             <span className="text-2xl text-warn"><IconWarning size={24} /></span>
             <h3 className="text-base font-black text-ink-900">Stok Tidak Mencukupi</h3>

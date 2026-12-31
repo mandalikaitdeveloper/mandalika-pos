@@ -57,6 +57,25 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('takes onEscape for the keyboard only: no backdrop that a tap could close', () => {
+    expect(render({ onEscape: () => {} })).not.toContain('<button')
+    const onEscape = vi.fn()
+    const tree = Sheet({ open: true, variant: 'center', onEscape }) as ReactElement<{ children: ReactElement<{ onEscape?: () => void }>[] }>
+    tree.props.children[1].props.onEscape?.()
+    expect(onEscape).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives Escape to onEscape when both are passed, and to onClose without it', () => {
+    const onClose = vi.fn()
+    const onEscape = vi.fn()
+    const escapeOf = (props: { onClose: () => void; onEscape?: () => void }) =>
+      (Sheet({ open: true, variant: 'center', ...props }) as ReactElement<{ children: ReactElement<{ onEscape?: () => void }>[] }>).props.children[1].props.onEscape
+    escapeOf({ onClose, onEscape })?.()
+    expect([onClose.mock.calls.length, onEscape.mock.calls.length]).toEqual([0, 1])
+    escapeOf({ onClose })?.()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('lays out the side variant against the right edge', () => {
     const html = render({ variant: 'side', onClose: () => {} })
     expect(html).toContain('fixed inset-0 flex justify-end z-50')

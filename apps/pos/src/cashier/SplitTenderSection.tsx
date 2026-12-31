@@ -197,7 +197,7 @@ export function SplitTenderSection(p: SplitTenderSectionProps) {
       )}
 
       {removeAt !== null && p.lines[removeAt] && (
-        <Sheet open variant="center" z={60} maxWidth="max-w-sm" panelClassName="p-5" onClose={() => setRemoveAt(null)}>
+        <Sheet open variant="center" z={60} maxWidth="max-w-sm" panelClassName="p-5" onClose={() => setRemoveAt(null)} ariaLabel={`Hapus pembayaran ${labelOf(p.lines[removeAt]!.method)}?`}>
           <h3 className="text-base font-black text-ink-900 mb-2">Hapus pembayaran {labelOf(p.lines[removeAt]!.method)}?</h3>
           <p className="text-xs text-ink-500 mb-4">Sudah dibatalkan di mesin EDC/QRIS? Pembayaran yang sudah ditagih tidak hilang dengan sendirinya.</p>
           <div className="flex gap-2">

@@ -25,7 +25,7 @@ export function PromoSheet({ onClose, picker, subtotal, children }: PromoSheetPr
       closeLabel="Tutup"
       panelClassName="flex flex-col"
       header={!picker}
-      title={picker ? undefined : (
+      ariaLabel="Promo & Diskon" title={picker ? undefined : (
         <>
           Promo &amp; Diskon
           {subtotal !== undefined && <span className="tnum ml-3 text-[0.8125rem] font-bold text-ink-700">Subtotal {formatRupiah(subtotal)}</span>}

@@ -115,7 +115,16 @@ export const ShiftBar = memo(function ShiftBar({
           </button>
 
           {showDetail && (
-            <>
+            // Escape closes the small popover and goes back to its chip; it does not hold the focus.
+            <div
+              className="contents"
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                e.preventDefault()
+                setShowDetail(false)
+                detailBtnRef.current?.focus()
+              }}
+            >
               {/* click-away */}
               <button type="button" aria-label="Tutup" tabIndex={-1} className="fixed inset-0 z-40" onClick={() => setShowDetail(false)} />
               <div
@@ -149,7 +158,7 @@ export const ShiftBar = memo(function ShiftBar({
                   Tutup Shift
                 </button>
               </div>
-            </>
+            </div>
           )}
         </div>
       ) : (
@@ -174,7 +183,8 @@ export const ShiftBar = memo(function ShiftBar({
 
       {/* Open shift modal */}
       {showOpenModal && (
-        <Sheet open variant="center" maxWidth="max-w-xs" panelClassName="p-5">
+        <Sheet open variant="center" maxWidth="max-w-xs" panelClassName="p-5" ariaLabel="Buka Shift Baru"
+          onEscape={isOpening ? () => {} : () => setShowOpenModal(false)}>
             <h3 className="mb-4 text-lg font-bold text-ink-900">Buka Shift Baru</h3>
             <label htmlFor="shift-starting-cash" className="mb-1 block text-sm font-semibold text-ink-700">
               Kas Awal

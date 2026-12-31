@@ -32,7 +32,9 @@ describe('PromoSheet', () => {
     const out = html(createElement(PromoSheet, { onClose: noop, picker: createElement('p', null, 'PICKER'), children: createElement('p', null, 'LIST-BODY') }))
     expect(out).toContain('PICKER')
     expect(out).not.toContain('LIST-BODY')
-    expect(out).not.toContain('Promo &amp; Diskon')
+    // No heading over the picker; the window still has its name.
+    expect(out).not.toContain('>Promo &amp; Diskon<')
+    expect(out).toContain('aria-label="Promo &amp; Diskon"')
   })
 })
 

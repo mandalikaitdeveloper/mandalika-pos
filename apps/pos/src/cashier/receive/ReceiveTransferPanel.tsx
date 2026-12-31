@@ -208,7 +208,8 @@ function ReceiveForm({ transfer, onBack, onConfirm }: ReceiveFormProps) {
   }
 
   return (
-    <Sheet open variant="center" maxWidth="max-w-lg" panelClassName="max-h-[90vh] flex flex-col">
+    <Sheet open variant="center" maxWidth="max-w-lg" panelClassName="max-h-[90vh] flex flex-col"
+      ariaLabel={`Terima Transfer ${transfer.transferNo}`} onEscape={onBack}>
         {/* Header: W5-02 "‹ Kembali" top-left; W7-14 title + status tag + route/rule sentence */}
         <div className="px-5 py-3 border-b border-paper-2 flex-shrink-0">
           <button type="button"
