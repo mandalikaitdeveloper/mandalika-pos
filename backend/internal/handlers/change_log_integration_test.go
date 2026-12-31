@@ -114,6 +114,8 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("import_and_product_save", g.importAndProductSave)
 	t.Run("import_locks_in_id_order", g.importLocksInIDOrder)
 	t.Run("sku_mapping_and_product_save", g.skuMappingAndProductSave)
+	t.Run("list_filters", g.listFilters)
+	t.Run("start_clean_ups", g.startCleanUps)
 	t.Run("columns_are_decided", g.columnsAreDecided)
 }
 

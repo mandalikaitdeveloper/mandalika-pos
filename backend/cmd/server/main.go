@@ -12,6 +12,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/cache"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/db"
 	"github.com/mandalika/pos-backend/internal/observability"
@@ -67,6 +68,25 @@ func main() {
 		slog.Warn("login_events_purge_failed", "err", lhErr)
 	} else if lhN > 0 {
 		slog.Info("login_events_purge", "deleted", lhN)
+	}
+
+	// Riwayat Perubahan: rows past the retention, and the rows of codes of deleted customers.
+	// Bounded, non-fatal; each may run on several instances at once.
+	clCtx, cancelCL := context.WithTimeout(ctx, 30*time.Second)
+	clN, clErr := changelog.Purge(clCtx, database.Pool, 5000)
+	cancelCL()
+	if clErr != nil {
+		slog.Warn("change_log_purge_failed", "err", clErr)
+	} else if clN > 0 {
+		slog.Info("change_log_purge", "deleted", clN)
+	}
+	fcCtx, cancelFC := context.WithTimeout(ctx, 30*time.Second)
+	fcN, fcErr := changelog.ForgetDeletedCustomers(fcCtx, database.Pool)
+	cancelFC()
+	if fcErr != nil {
+		slog.Warn("change_log_forget_failed", "err", fcErr)
+	} else if fcN > 0 {
+		slog.Info("change_log_forget", "emptied", fcN)
 	}
 
 	// Error-log retention (60 days): bounded, advisory-locked, non-fatal.
