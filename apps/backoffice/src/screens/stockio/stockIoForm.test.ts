@@ -12,12 +12,14 @@ import {
   overStockWarning,
   RETURN_HINT,
   resolveOutletZone,
+  stockNowOf,
   returnHint,
   toInput,
   totals,
   withDirection,
   type FormLine,
 } from './stockIoForm'
+import { encodeSku } from '../inventory/kartuStokUrl'
 
 const line = (over: Partial<FormLine> = {}): FormLine => ({
   key: 'k1',
@@ -240,5 +242,27 @@ describe('returnHint', () => {
     expect(returnHint('in', 'other')).toBeNull()
     expect(returnHint('in', 'damaged' as never)).toBeNull()
     expect(returnHint('out', '')).toBeNull()
+  })
+})
+
+describe('stock now of a line', () => {
+  const sku = (l: FormLine) => encodeSku(l)
+
+  it('gives no warning while it is unknown', () => {
+    expect(overStockWarning(line({ stockNow: null, qty: '99' }))).toBeNull()
+  })
+
+  it('takes the loaded stock over the value the line was made with', () => {
+    const l = line({ stockNow: null })
+    expect(stockNowOf(l, undefined)).toBeNull()
+    expect(stockNowOf(l, new Map([[sku(l), 4]]))).toBe(4)
+  })
+
+  it('is 0 for a product the loaded stock does not list', () => {
+    expect(stockNowOf(line({ stockNow: null }), new Map())).toBe(0)
+  })
+
+  it('keeps the line value while the stock is not loaded', () => {
+    expect(stockNowOf(line({ stockNow: 7 }), undefined)).toBe(7)
   })
 })

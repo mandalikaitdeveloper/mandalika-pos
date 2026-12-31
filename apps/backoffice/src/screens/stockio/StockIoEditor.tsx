@@ -14,6 +14,7 @@ import { Card } from '../../ui/Card'
 import { useConfirm } from '../../ui/ConfirmDialog'
 import { IconButton } from '../../ui/IconButton'
 import { Input, Select, Textarea, fieldClass } from '../../ui/Field'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { PageHeader } from '../../ui/PageHeader'
 import { encodeSku } from '../inventory/kartuStokUrl'
 import { notifyApprovalsChanged } from '../approvals/useApprovalCount'
@@ -32,6 +33,7 @@ import {
   overStockWarning,
   resolveOutletZone,
   returnHint,
+  stockNowOf,
   toInput,
   totals,
   withDirection,
@@ -97,6 +99,8 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
     for (const r of stockQ.data ?? []) m.set(encodeSku(r), r.stock)
     return m
   }, [stockQ.data])
+  // Undefined until the stock has loaded: a line then shows its own figure, or none.
+  const loadedStock = stockQ.data ? stockBySku : undefined
 
   const nextKey = useRef(0)
   const newKey = () => `n${nextKey.current++}`
@@ -135,7 +139,7 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
   const lineFor: LineFactory = (sku: ScanVariant, direction) => ({
     key: newKey(),
     ...sku,
-    stockNow: stockBySku.get(encodeSku(sku)) ?? 0,
+    stockNow: loadedStock ? loadedStock.get(encodeSku(sku)) ?? 0 : null,
     direction,
     qty: '1',
     reasonCode: '',
@@ -152,26 +156,31 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   useEffect(() => () => { if (scanTimer.current) clearTimeout(scanTimer.current) }, [])
+  const showScanMsg = (message: string) => {
+    setScanMsg(message)
+    if (scanTimer.current) clearTimeout(scanTimer.current)
+    scanTimer.current = setTimeout(() => setScanMsg(null), SCAN_MESSAGE_MS)
+  }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
+    // Without the product list every code would read as unknown; the text stays for another try.
+    if (!pq.data) return showScanMsg('Daftar produk belum dimuat.')
     const r = handleScanEnter(search, scanCat, lines, scanDir, lineFor)
     if (r.message === null) return
     setLines(r.lines)
     if (r.clearSearch) setSearch('')
-    setScanMsg(r.message)
-    if (scanTimer.current) clearTimeout(scanTimer.current)
-    scanTimer.current = setTimeout(() => setScanMsg(null), SCAN_MESSAGE_MS)
+    showScanMsg(r.message)
     // The search input stays mounted and no new row grabs focus, so the next scan lands here too.
     searchRef.current?.focus()
     // A failed scan keeps its text visible but selected: the scanner's next code replaces it.
     if (r.selectSearch) searchRef.current?.select()
   }
 
-  // A route prefill adds its line once, when the product list and the outlet's stock are in.
+  // A route prefill adds its line once, when the product list is in and the outlet's stock has answered or failed.
   const prefilled = useRef(false)
   useEffect(() => {
-    if (prefilled.current || !prefill || draft || !pq.data || !stockQ.data) return
+    if (prefilled.current || !prefill || draft || !pq.data || (!stockQ.data && !stockQ.error)) return
     const p = pq.data.find((x) => x.id === prefill.productId)
     prefilled.current = true
     if (!p) return
@@ -182,14 +191,14 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
         productId: prefill.productId,
         variantSize: prefill.variantSize,
         productName: p.name,
-        stockNow: stockBySku.get(encodeSku(prefill)) ?? 0,
+        stockNow: loadedStock ? loadedStock.get(encodeSku(prefill)) ?? 0 : null,
         direction: prefill.direction ?? 'in',
         qty: '1',
         reasonCode: '',
         note: '',
       },
     ])
-  }, [prefill, draft, pq.data, stockQ.data, stockBySku])
+  }, [prefill, draft, pq.data, stockQ.error, loadedStock])
 
   const patch = (key: string, change: (l: FormLine) => FormLine) => setLines((ls) => ls.map((l) => (l.key === key ? change(l) : l)))
 
@@ -236,7 +245,9 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
         title: 'Kirim dokumen ini?',
         consequence: approvalPreview(approvalOn, lines, backdated)
           ? 'Dokumen dikirim dan menunggu persetujuan. Stok berubah setelah disetujui.'
-          : 'Dokumen dikirim dan langsung diposting. Stok berubah sekarang.',
+          : settingsQ.data === undefined
+            ? 'Dokumen dikirim. Bila perlu persetujuan, stok berubah setelah disetujui.'
+            : 'Dokumen dikirim dan langsung diposting. Stok berubah sekarang.',
         confirmLabel: 'Kirim',
       })
       if (!confirmed) return
@@ -288,6 +299,19 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
         />
       </Card>
 
+      {pq.error && (
+        <MessageStrip tone="error">
+          Daftar produk gagal dimuat. {pq.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void pq.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+      {stockQ.error && (
+        <MessageStrip tone="error">
+          {`Stok kini gagal dimuat. ${stockQ.error} ${stockQ.data ? 'Angka yang tampil dari muat sebelumnya.' : 'Tanda — berarti belum diketahui.'}`}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void stockQ.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[200px] flex-1">
@@ -321,14 +345,16 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
           >
             Tambah
           </Button>
-          <Button variant="secondary" icon={<FileUp className="w-4 h-4" />} onClick={() => setImportOpen(true)}>Impor baris</Button>
+          <Button variant="secondary" icon={<FileUp className="w-4 h-4" />} disabled={!pq.data} onClick={() => setImportOpen(true)}>Impor baris</Button>
         </div>
 
         <p aria-live="polite" className="min-h-5 text-sm font-bold text-ink-700">{scanMsg}</p>
         <StockIoImportPanel open={importOpen} onClose={() => setImportOpen(false)} cat={scanCat} lines={lines} newLine={lineFor} onApply={setLines} />
 
         {lines.length === 0 ? (
-          pq.loading && prefill ? <TableSkeleton /> : <p className="text-sm text-ink-500">Belum ada barang.</p>
+          prefill && !pq.data
+            ? (pq.loading ? <TableSkeleton /> : null)
+            : <p className="text-sm text-ink-500">Belum ada barang.</p>
         ) : (
           <table className="w-full">
             <thead>
@@ -340,11 +366,12 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
             </thead>
             <tbody className="divide-y divide-paper-2">
               {lines.map((l) => {
-                const over = overStockWarning(l)
+                const stockNow = stockNowOf(l, loadedStock)
+                const over = overStockWarning({ ...l, stockNow })
                 return (
                   <tr key={l.key} className="align-top">
                     <td className="px-3 py-2 text-sm font-bold text-ink-900">{lineLabel(l)}</td>
-                    <td className="px-3 py-2 text-sm text-ink-700">{l.stockNow}</td>
+                    <td className="px-3 py-2 text-sm text-ink-700">{stockNow ?? '—'}</td>
                     <td className="px-3 py-2 w-32">
                       <select
                         className={`${fieldClass} py-1.5`} aria-label={`Arah ${lineLabel(l)}`} value={l.direction}
@@ -427,7 +454,12 @@ export function StockIoEdit({ id, outletId, onBack, onSaved }: StockIoEditProps)
     return (
       <div className="space-y-5">
         <PageHeader title="Stok Masuk/Keluar" actions={<Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onBack}>Kembali</Button>} />
-        <Card className="p-8">{q.error ? <p className="text-sm text-danger">{q.error}</p> : <TableSkeleton />}</Card>
+        {q.error ? (
+          <MessageStrip tone="error">
+            Dokumen gagal dimuat. {q.error}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>Coba lagi</Button>
+          </MessageStrip>
+        ) : <Card className="p-8"><TableSkeleton /></Card>}
       </div>
     )
   }
