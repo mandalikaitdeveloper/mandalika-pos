@@ -1,27 +1,31 @@
 package handlers
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/mandalika/pos-backend/internal/redact"
+	syncpkg "github.com/mandalika/pos-backend/internal/sync"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
 // Limits for POST /sync/review-items and the resolve note (spec §4.3/§4.4).
 const (
-	maxReviewReports      = 200
-	maxReviewKeyLen       = 200
-	maxReviewCodeLen      = 40
-	maxReviewTextRunes    = 1000
-	maxReviewPayloadBytes = 64 << 10
-	maxResolveNoteRunes   = 500
+	maxReviewReports    = 200
+	maxReviewKeyLen     = 200
+	maxReviewCodeLen    = 40
+	maxReviewTextRunes  = 1000
+	maxResolveNoteRunes = 500
 )
+
+// serverReviewKey is the form of the key of an entry the server writes itself (a sale sent under the
+// key of another: "<device>:<uuid>:<12 hex>"). No tablet key ends like this, and a report under one is
+// skipped, so it cannot stand in the place of the server's entry.
+var serverReviewKey = regexp.MustCompile(`:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}:[0-9a-f]{12}$`)
 
 var reviewOpTypes = map[string]bool{
 	"order": true, "refund": true, "void": true, "shift_open": true, "shift_close": true,
@@ -72,7 +76,7 @@ func normalizeReviewReports(in []reviewReportIn) ([]write.SyncReviewReport, erro
 	seen := make(map[string]bool, len(in))
 	for _, it := range in {
 		key := strings.TrimSpace(it.IdempotencyKey)
-		if key == "" || len(key) > maxReviewKeyLen || seen[key] || !reviewOpTypes[it.Type] {
+		if key == "" || len(key) > maxReviewKeyLen || seen[key] || !reviewOpTypes[it.Type] || serverReviewKey.MatchString(key) {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, it.ClientCreatedAt)
@@ -88,11 +92,20 @@ func normalizeReviewReports(in []reviewReportIn) ([]write.SyncReviewReport, erro
 			LastError:        clipText(it.LastError, maxReviewTextRunes),
 			OwnerUserID:      uuidOrEmpty(it.OwnerUserID),
 			CapturedOutletID: uuidOrEmpty(it.CapturedOutletID),
-			Payload:          sanitizeReviewPayload(it.Payload),
+			Payload:          reportedPayload(it.Type, it.Payload),
 			ClientCreatedAt:  at,
 		})
 	}
 	return out, nil
+}
+
+// reportedPayload cuts a large sale the way the server's own entries are cut, so that what is compared
+// when an entry closes stays on it.
+func reportedPayload(opType string, raw json.RawMessage) []byte {
+	if opType == "order" {
+		return syncpkg.ReviewPayload(raw)
+	}
+	return write.SanitizeReviewPayload(raw)
 }
 
 // clipText removes NUL (PostgreSQL rejects it in text) and caps the rune count.
@@ -109,37 +122,6 @@ func uuidOrEmpty(s string) string {
 		return ""
 	}
 	return s
-}
-
-var invalidPayload = []byte(`{"_invalid":true}`)
-
-// sanitizeReviewPayload returns a JSON object safe for jsonb: size-capped,
-// top-level pin removed and credentials redacted at any depth (backstop; the
-// tablet already strips them; customer data is kept so head office can resolve
-// the item). The payload is decoded and re-encoded so lone UTF-16 surrogate
-// escapes become U+FFFD (jsonb rejects them) and NUL is removed from every key
-// and string value.
-func sanitizeReviewPayload(raw json.RawMessage) []byte {
-	if len(raw) > maxReviewPayloadBytes {
-		b, _ := json.Marshal(map[string]any{"_truncated": true, "bytes": len(raw)})
-		return b
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return invalidPayload
-	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return invalidPayload
-	}
-	delete(m, "pin")
-	b, err := json.Marshal(redact.Value(m, redact.Secrets))
-	if err != nil {
-		return invalidPayload
-	}
-	return b
 }
 
 func normalizeResolveNote(s string) (string, error) {

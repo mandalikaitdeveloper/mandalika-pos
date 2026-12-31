@@ -85,6 +85,8 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
   an `idempotencyKey` field.
   The Backoffice makes one key per opened form and sends it again on a retry; points corrections and raw material
   receipts work this way too.
+  A sale's key or `orderUuid` answers only for the same contents: `POST /orders` with other contents gets 409 and
+  stores nothing (6.4).
 - **Outlet.** `X-Outlet-Id` names the active outlet; `?outletId=` narrows a read (chapter 3.3).
 - **Public routes are few and rate limited.** Do not add a public route without the System Analyst's review.
 

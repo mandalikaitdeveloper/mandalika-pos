@@ -1,6 +1,6 @@
 # 4. Data model and migrations
 
-In short: 112 tables in PostgreSQL, created by 127 forward-only SQL files that the server applies at every
+In short: 112 tables in PostgreSQL, created by 129 forward-only SQL files that the server applies at every
 boot. Three ideas hold the model together: an append-only stock ledger with an ERP queue written in the same
 transaction, durable idempotency records so a retried write has one effect, and a per-outlet content version that
 tells tablets when reference data changed. This chapter lists the table families, their key invariants, and the
@@ -43,8 +43,8 @@ procedure for adding a migration. It is not an ERD; read the migration files for
 
 - **One order, one idempotency key.** `orders` has a unique client `order_uuid` and a unique
   `idempotency_key` (`<device id>:<order uuid>`). `order_number` (the receipt number) is a label and can repeat: a
-  lookup returns every match, told apart by time and amount. `processed_keys` is the durable idempotency ledger ("Redis is the
-  fast path, this table is the source of truth").
+  lookup returns every match, told apart by time and amount. `processed_keys` is the durable idempotency ledger, and for a sale it also
+  keeps a fingerprint of the sale's contents (migration 0134; empty on older sales).
 - **Order numbers** are built on the tablet as `{OUTLET}-{DEVICE}{SEQ}`; the device code comes from `pos_devices`
   (registered once per install and outlet) and `order_counters`.
 - **Tenders.** A sale has one or more `order_tenders` rows (sequence 1 to 8 in the table, 4 on the wire). The
@@ -100,7 +100,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 128 files from `0001_init.sql` to `0133_waiting_signals.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 129 files from `0001_init.sql` to `0134_sale_fingerprint.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that
@@ -119,7 +119,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ### Procedure: add a migration
 
-1. Find the highest number in the folder and on open branches. Use the next free number (today `0134`). If two
+1. Find the highest number in the folder and on open branches. Use the next free number (today `0135`). If two
    branches pick the same number, both run, in filename order; agree on the order before merging.
 2. Name the file `NNNN_short_snake_case.sql`. Start with a comment that says what it does, that it is additive, and
    the rollback stance (what the previous revision does with the new objects).

@@ -18,6 +18,7 @@
 | 11 | 2026-12-31 | Tablets report unsent data; tablets to look at, waiting ERP documents, the count check (5c, 5d). | IT Dev |
 | 12 | 2026-12-31 | Marks on a sale for an unusual price or an unconfirmed gift: gifts stay in the sale, the "Tanda" filter (cases QA-SALE-09, QA-SALE-17). | IT Dev |
 | 13 | 2026-12-31 | Void and replace on the tablet brings back the same sale, gifts included (5.2, case QA-VOID-02b). | IT Dev |
+| 14 | 2026-12-31 | A repeated sale number is answered by what the sale contains: 409 on the direct route, a review entry from the tablet queue (cases QA-SALE-15, QA-SYNC-02, 5.3). | IT Dev |
 
 ## Related documents
 
