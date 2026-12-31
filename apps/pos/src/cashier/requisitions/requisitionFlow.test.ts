@@ -5,8 +5,7 @@ import {
   BUSY_PREFIX, EMPTY_FORM, FEATURE_OFF_MESSAGE, KEY_CONFLICT_PREFIX, MAX_NOTE, MAX_REQUESTED_BY, MSG_TOO_LONG, formFromRequisition, splitNote, FORBIDDEN_MESSAGE, MSG_BAD_QTY, MSG_DUPLICATE, MSG_NO_LINES, NOT_FOUND_MESSAGE,
   OFFLINE_MESSAGE, REQUEST_TIMEOUT_MS, RETRY_MESSAGE, SESSION_RENEWING_MESSAGE, buildInput, cancelRequisition, composeNote, createDraft,
   loadRequisition, loadRequisitions, submitDraft, updateDraft,
-  type FlowDeps, type RequisitionApi,
-} from './requisitionFlow'
+  type FlowDeps, type RequisitionApi, UNKNOWN_OUTCOME_MESSAGE, mapFailure } from './requisitionFlow'
 
 const pb = { id: 'r1', number: 'PB-2026-00001', status: 'draft' } as StockRequisition
 
@@ -201,5 +200,17 @@ describe('requisitionFlow words', () => {
   it('shows an English refusal in Indonesian and keeps its kind', async () => {
     expect(await failing(400, 'invalid input', { error: 'invalid input' })).toEqual({ kind: 'invalid', message: 'Data ditolak server. Periksa isian.' })
     expect(await failing(413, 'request failed (413)')).toEqual({ kind: 'unconfirmed', message: 'Data yang dikirim terlalu besar.' })
+  })
+
+  it.each([400, 408, 418])('does not call a write refused when a %s came without the server saying so', async (status) => {
+    const e = new ApiError(status, `request failed (${status})`)
+    const saved = await createDraft(deps({ createRequisition: vi.fn().mockRejectedValue(e) }).d, input, 'k')
+    expect(saved).toEqual({ kind: 'unconfirmed', message: UNKNOWN_OUTCOME_MESSAGE })
+    // A read changes nothing, so it keeps the usual words.
+    expect(mapFailure(e, 'get').message).not.toBe(UNKNOWN_OUTCOME_MESSAGE)
+  })
+
+  it('keeps the words of a server answer that is not a plain refusal', async () => {
+    expect(await failing(418, 'gudang sedang dikunci', { error: 'gudang sedang dikunci' })).toEqual({ kind: 'unconfirmed', message: 'gudang sedang dikunci' })
   })
 })
