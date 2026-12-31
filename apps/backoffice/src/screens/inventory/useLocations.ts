@@ -28,6 +28,10 @@ export interface LocationsState {
   location: LocationRef | null
   /** Timezone the picked days are read in: the outlet's own, or Asia/Jakarta for a warehouse. */
   zone: string
+  /** Why the outlets or warehouses could not be loaded, and the way to load them again. */
+  error: string | null
+  loading: boolean
+  retry: () => void
 }
 
 /** Outlets + warehouses and the selected location (first active outlet by default). */
@@ -44,6 +48,8 @@ export function useLocations(initialKey = ''): LocationsState {
   const [locationKey, setLocationKey] = useState(initialKey)
 
   const defaultKey = (() => {
+    // Without the outlets the first warehouse would take their place.
+    if (!ouq.data) return ''
     const active = outlets.find((o) => o.isActive) ?? outlets[0]
     if (active) return `outlet:${active.id}`
     if (warehouses.length) return `warehouse:${warehouses[0].id}`
@@ -58,5 +64,8 @@ export function useLocations(initialKey = ''): LocationsState {
   const location = useMemo(() => parseLocationKey(locationKey), [locationKey])
   const zone =
     location?.type === 'outlet' ? (outlets.find((o) => o.id === location.id)?.timezone ?? DEFAULT_TIMEZONE) : DEFAULT_TIMEZONE
-  return { outlets, warehouses, locationKey, setLocationKey, location, zone }
+  const error = ouq.error ?? wq.error
+  const loading = ouq.loading || wq.loading
+  const retry = () => { void ouq.refetch(); void wq.refetch() }
+  return { outlets, warehouses, locationKey, setLocationKey, location, zone, error, loading, retry }
 }

@@ -34,3 +34,40 @@ describe('OutletCoverageField', () => {
     expect(render('manager', { mode: 'all', homeId: '', outletIds: [] })).not.toContain('Outlet utama')
   })
 })
+
+describe('OutletCoverageField without the outlet list', () => {
+  const values = {
+    admin: { mode: 'all' as const, homeId: 'a', outletIds: [] },
+    cashier: { mode: 'specific' as const, homeId: 'a', outletIds: ['a'] },
+    manager: { mode: 'specific' as const, homeId: 'a', outletIds: ['a'] },
+  }
+  const without = (role: keyof typeof values, error: string | null) => renderToStaticMarkup(
+    <OutletCoverageField role={role} value={values[role]} onChange={() => {}} outlets={undefined} error={error} onRetry={() => {}} />,
+  )
+
+  it.each(['admin', 'cashier', 'manager'] as const)('shows the %s neither every outlet nor none while it failed', (role) => {
+    const html = without(role, 'gangguan')
+    expect(html).toContain('Daftar outlet gagal dimuat. gangguan')
+    expect(html).toContain('Coba lagi')
+    expect(html).not.toContain('<select')
+    expect(html).not.toContain('Semua Outlet (tanpa pembatasan)')
+    expect(html).not.toContain('dipilih')
+    expect(html).not.toContain('Belum ada outlet')
+  })
+
+  it.each(['admin', 'cashier', 'manager'] as const)('is loading for the %s before the list has answered', (role) => {
+    const html = without(role, null)
+    expect(html).toContain('Memuat daftar outlet')
+    expect(html).not.toContain('<select')
+    expect(html).not.toContain('dipilih')
+    expect(html).not.toContain('gagal dimuat')
+  })
+
+  it('keeps a loaded list when a later load fails', () => {
+    const html = renderToStaticMarkup(
+      <OutletCoverageField role="admin" value={values.admin} onChange={() => {}} outlets={outlets} error="gangguan" />,
+    )
+    expect(html).toContain('Alpha')
+    expect(html).not.toContain('gagal dimuat')
+  })
+})

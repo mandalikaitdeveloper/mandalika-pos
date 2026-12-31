@@ -89,3 +89,14 @@ describe('formatCountdown', () => {
     expect(formatCountdown(-3)).toBe('0:00')
   })
 })
+
+describe('requestReceiveGrant words', () => {
+  it.each([
+    [new ApiError(403, 'outlet not permitted', 'http'), { kind: 'failed', message: 'Akun Anda tidak punya akses ke outlet ini.' }],
+    [new ApiError(400, 'invalid input', 'http'), { kind: 'failed', message: 'Data ditolak server. Periksa isian.' }],
+    [new ApiError(429, 'rate limit exceeded', 'http'), { kind: 'locked', retryAfterSeconds: 60, hard: false, message: 'Terlalu banyak permintaan. Tunggu sebentar.' }],
+  ])('shows an English server text in Indonesian (%#)', async (err, outcome) => {
+    const request = vi.fn().mockRejectedValue(err)
+    expect(await requestReceiveGrant({ isOnline: online, request }, input)).toEqual(outcome)
+  })
+})

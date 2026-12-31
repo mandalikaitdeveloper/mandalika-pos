@@ -7,6 +7,7 @@ import { TableSkeleton } from '../../components/Skeleton'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { EmptyState } from '../../ui/EmptyState'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { PageHeader } from '../../ui/PageHeader'
 import { IngredientGoodsInModal } from './IngredientGoodsInModal'
 import { IngredientAdjustModal } from './IngredientAdjustModal'
@@ -35,10 +36,9 @@ export function IngredientLocationStockView({ location, onBack }: IngredientLoca
   const [giOpen, setGiOpen] = useState(false)
   const [adjRow, setAdjRow] = useState<IngredientStockRow | null>(null)
 
-  const subtitle =
-    location.kind === 'outlet'
-      ? `Stok outlet · ${rows.length} bahan`
-      : `Stok gudang · ${rows.length} bahan`
+  // No count before a load has answered: a failed one must not read "0 bahan".
+  const scope = location.kind === 'outlet' ? 'Stok outlet' : 'Stok gudang'
+  const subtitle = sq.data ? `${scope} · ${rows.length} bahan` : scope
 
   return (
     <div className="p-6 space-y-5">
@@ -57,8 +57,15 @@ export function IngredientLocationStockView({ location, onBack }: IngredientLoca
         }
       />
 
-      <Card className="overflow-clip">
-        {sq.loading ? (
+      {sq.error && (
+        <MessageStrip tone="error">
+          Stok bahan gagal dimuat. {sq.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void sq.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+
+      {(rows.length > 0 || !sq.error) && <Card className="overflow-clip">
+        {sq.loading && !sq.data ? (
           <TableSkeleton />
         ) : rows.length === 0 ? (
           <EmptyState
@@ -107,7 +114,7 @@ export function IngredientLocationStockView({ location, onBack }: IngredientLoca
             </table>
           </div>
         )}
-      </Card>
+      </Card>}
 
       {giOpen && (
         <IngredientGoodsInModal

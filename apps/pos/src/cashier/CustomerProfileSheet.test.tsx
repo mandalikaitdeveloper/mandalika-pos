@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { CustomerProfileSheet } from './CustomerProfileSheet'
+import { elements, textOf } from '../lib/hookHarness'
 
 const NOW = Date.parse('2026-10-27T12:00:00Z')
 const rina = { id: 'c1', name: 'Rina', phone: '081200009999', points: 70, totalSpent: 2_500_000, visitCount: 4, createdAt: '2026-01-01T00:00:00Z' }
@@ -16,7 +17,7 @@ const profile = {
 const render = (over: Partial<Parameters<typeof CustomerProfileSheet>[0]> = {}) =>
   renderToStaticMarkup(
     createElement(CustomerProfileSheet, {
-      customer: rina, status: 'ready', profile: profile as never, localOrders: [], loyaltyEnabled: true, rewardsCount: null, attached: false, now: NOW,
+      customer: rina, status: 'ready', profile: profile as never, localOrders: [], loyaltyEnabled: true, rewardsCount: null, attached: false, now: NOW, online: true, onRetry: vi.fn(),
       onRepeat: vi.fn(), onAddOne: vi.fn(), onSelect: vi.fn(), onClose: vi.fn(), ...over,
     }),
   )
@@ -31,7 +32,7 @@ describe('CustomerProfileSheet', () => {
 
   it('falls back to this tablet receipts and says the full history needs internet', () => {
     const html = render({
-      status: 'unavailable', profile: null,
+      status: 'unavailable', profile: null, online: false,
       localOrders: [{ id: 'l1', number: 'ORD-L', at: '2026-10-26T12:00:00Z', paymentMethod: 'cash', total: 100000, lines: [{ productId: 'p', name: 'Oud', size: '10ml', qty: 1, free: false }] }],
     })
     expect(html).toContain('Riwayat lengkap butuh internet')
@@ -76,5 +77,66 @@ describe('CustomerProfileSheet payment name', () => {
   it('uses the configured label of a method', () => {
     const html = render({ profile: { ...profile, lastOrders: [{ ...profile.lastOrders[0], paymentMethod: 'bca' }] } as never, paymentMethods: [{ id: 'bca', label: 'BCA' }] })
     expect(html).toContain('· BCA')
+  })
+})
+
+describe('CustomerProfileSheet when the profile could not be loaded', () => {
+  const failed = { status: 'unavailable' as const, profile: null }
+
+  it('says so, offers to try again and never says nothing was bought', () => {
+    const html = render(failed)
+    expect(html).toContain('Riwayat lengkap gagal dimuat.')
+    expect(html).toContain('Coba lagi')
+    expect(html).toContain('Tidak ada pembelian di tablet ini.')
+    expect(html).not.toContain('Belum ada pembelian tercatat.')
+    expect(html).not.toContain('butuh internet')
+  })
+
+  it('offers no retry without a connection', () => {
+    const html = render({ ...failed, online: false })
+    expect(html).toContain('Riwayat lengkap butuh internet.')
+    expect(html).toContain('Tidak ada pembelian di tablet ini.')
+    expect(html).not.toContain('Coba lagi')
+  })
+
+  it('keeps a profile that could not be refreshed and says so above it', () => {
+    const html = render({ refreshFailed: true })
+    expect(html).toContain('Riwayat lengkap gagal dimuat.')
+    expect(html).toContain('Coba lagi')
+    expect(html.indexOf('Riwayat lengkap gagal dimuat.')).toBeLessThan(html.indexOf('Pembelian terakhir'))
+    expect(html).toContain('Terakhir beli Rose')
+  })
+
+  it('shows that a kept profile is being loaded again, without a second button', () => {
+    const html = render({ refreshFailed: true, refreshing: true })
+    expect(html).toContain('Memuat riwayat')
+    expect(html).not.toContain('gagal dimuat')
+    expect(html).not.toContain('Coba lagi')
+    expect(html).toContain('Bahan obrolan')
+  })
+
+  it('says without a retry that the server has no history for this customer', () => {
+    const html = render({ status: 'notFound', profile: null })
+    expect(html).toContain('Riwayat lengkap belum tersedia untuk pelanggan ini.')
+    expect(html).not.toContain('gagal dimuat')
+    expect(html).not.toContain('Coba lagi')
+    expect(html).not.toContain('Belum ada pembelian tercatat')
+    expect(html).toContain('Pilih untuk transaksi ini')
+  })
+
+  it('does not put the points of a kept profile on the sale', () => {
+    const onSelect = vi.fn()
+    const tree = CustomerProfileSheet({
+      customer: { ...rina, points: 5 }, status: 'ready', profile: profile as never, online: true, onRetry: vi.fn(), localOrders: [],
+      loyaltyEnabled: true, rewardsCount: null, attached: false, now: NOW, refreshFailed: true,
+      onRepeat: vi.fn(), onAddOne: vi.fn(), onSelect, onClose: vi.fn(),
+    })
+    const bar = elements(tree).find((e) => e.type === 'button' && textOf(e.props.children).includes('Pilih untuk transaksi ini'))!
+    ;(bar.props.onClick as () => void)()
+    expect(onSelect.mock.calls[0][0].points).toBe(5)
+  })
+
+  it('says nothing was bought only after the server answered so', () => {
+    expect(render({ profile: { ...profile, lastOrders: [] } as never })).toContain('Belum ada pembelian tercatat.')
   })
 })

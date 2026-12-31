@@ -27,6 +27,14 @@ vi.mock('react', async (orig) => ({
 vi.mock('../../api', () => ({
   api: { getTransferLocationStock: () => Promise.reject(new Error('lokasi di luar jangkauan')) },
 }))
+// The real read of the form, answered without the polling: a failure lands in `error` on the next render.
+const read = vi.hoisted(() => ({ error: null as string | null }))
+vi.mock('../../hooks/usePolledQuery', () => ({
+  usePolledQuery: (fetcher: () => Promise<unknown>) => {
+    void fetcher().catch((e: Error) => { read.error = e.message })
+    return { data: undefined, error: read.error, loading: false, refetch: async () => {} }
+  },
+}))
 
 import { SourceStockEmpty, TransferForm } from './TransferForm'
 

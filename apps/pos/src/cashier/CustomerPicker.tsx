@@ -34,6 +34,8 @@ interface CustomerPickerProps {
   isSearching?: boolean
   /** Why the online lookup could not answer (e.g. the 429 budget message). */
   lookupError?: string | null
+  /** The online lookup failed: what is listed comes from this tablet. "Add new" stays on offer. */
+  lookupNote?: string | null
   /** A full phone is typed but not searched online yet: ask for Cari instead of offering add-new. */
   awaitingSearch?: boolean
   /** Explicit online search (Cari button / Enter). Typing alone never calls the server. */
@@ -79,7 +81,7 @@ function Row({ c, match, loyaltyEnabled, onSelect, onOpenProfile }: { c: Custome
 export const CustomerPicker = memo(function CustomerPicker({
   open, onClose, customers, recent, customerSearch, isAddingCustomer, newCustomerForm, isSaving,
   onSearchChange, onSelect, onToggleAdding, onNewFormChange, onSaveNew, onAddNewFromSearch, errorText, loyaltyEnabled,
-  isSearching = false, lookupError = null, awaitingSearch = false, onSubmitSearch, isOnline = true, onOpenProfile,
+  isSearching = false, lookupError = null, lookupNote = null, awaitingSearch = false, onSubmitSearch, isOnline = true, onOpenProfile,
 }: CustomerPickerProps) {
   // A30: phone-only. Nothing is listed until the typed text is a full phone number.
   const hasPhone = normalizePhone(customerSearch) !== ''
@@ -128,6 +130,7 @@ export const CustomerPicker = memo(function CustomerPicker({
             </div>
             {hint && <p className="mt-2 text-[0.8125rem] text-ink-500">{hint}</p>}
             {hasPhone && !awaitingSearch && lookupError && <p className="mt-2 text-[0.8125rem] font-semibold text-warn-strong">{lookupError}</p>}
+            {hasPhone && !awaitingSearch && lookupNote && <p role="alert" className="mt-2 text-[0.8125rem] font-semibold text-warn-strong">{lookupNote}</p>}
             {hasPhone && awaitingSearch && hits.length === 0 && !isSearching && !lookupError && (
               <p className="mt-2 text-[0.8125rem] text-ink-500">Tekan Cari atau Enter untuk mencari pelanggan.</p>
             )}

@@ -4,6 +4,7 @@ import { variantLabel } from '@mandalika/types'
 import type { ProfileStatus } from '../hooks/useCustomerProfile'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
+import { Banner } from '../components/ui/Banner'
 import { formatRupiah } from './pricing'
 import { compactRupiah } from './compactMoney'
 import { formatPoints } from './customerFinder'
@@ -23,6 +24,13 @@ interface CustomerProfileSheetProps {
   customer: Customer | null
   status: ProfileStatus
   profile: CustomerProfile | null
+  /** Online without a profile means it could not be loaded; `onRetry` asks again. */
+  online: boolean
+  onRetry: () => void
+  /** The profile shown was loaded earlier and asking again failed. */
+  refreshFailed?: boolean
+  /** A retry of that is out. */
+  refreshing?: boolean
   /** This tablet's receipts for the customer: the history when the server cannot answer. */
   localOrders: LocalHistoryOrder[]
   /** The configured payment methods, to name each purchase. Optional. */
@@ -84,7 +92,7 @@ function orderMeta(o: HistoryRow, methods?: readonly { id: string; label: string
 /** W3b Profil Pelanggan (B3, D-25): who they are, what to talk about, what they bought, and a one-tap repeat. Server
  *  data is online-only; without it the sheet shows the local record and this tablet's receipts. */
 export function CustomerProfileSheet({
-  customer, status, profile, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
+  customer, status, profile, online, onRetry, refreshFailed = false, refreshing = false, localOrders, paymentMethods, loyaltyEnabled, rewardsCount, attached, now, onRepeat, onAddOne, onSelect, onClose,
 }: CustomerProfileSheetProps) {
   const server = status === 'ready' && profile !== null
   const tier = server ? profile.customer.tier : customer ? knownTier(customer) : null
@@ -120,7 +128,8 @@ export function CustomerProfileSheet({
               </div>
             </div>
 
-            {status === 'loading' && <p className="text-[0.8125rem] text-ink-500">Memuat riwayat…</p>}
+            {(status === 'loading' || refreshing) && <p className="text-[0.8125rem] text-ink-500">Memuat riwayat…</p>}
+            {refreshFailed && !refreshing && <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />}
 
             {server && (
               <div className="flex gap-2 rounded-control bg-paper-1 p-1.5">
@@ -144,7 +153,7 @@ export function CustomerProfileSheet({
             <section aria-label="Pembelian terakhir">
               <h3 className="pb-2 text-[0.9375rem] font-bold text-ink-900">Pembelian terakhir</h3>
               {orders.length === 0 ? (
-                <p className="text-[0.8125rem] text-ink-500">{status === 'loading' ? 'Memuat…' : 'Belum ada pembelian tercatat.'}</p>
+                <p className="text-[0.8125rem] text-ink-500">{status === 'loading' ? 'Memuat…' : server ? 'Belum ada pembelian tercatat.' : 'Tidak ada pembelian di tablet ini.'}</p>
               ) : (
                 orders.map((o) => {
                   const paid = o.lines.filter((l) => !l.free)
@@ -187,14 +196,18 @@ export function CustomerProfileSheet({
               </section>
             )}
 
-            {!server && status !== 'loading' && <p className="rounded-control bg-info-bg px-3 py-2 text-[0.8125rem] font-semibold text-info">Riwayat lengkap butuh internet.</p>}
+            {!server && status !== 'loading' && (!online
+              ? <p className="rounded-control bg-info-bg px-3 py-2 text-[0.8125rem] font-semibold text-info">Riwayat lengkap butuh internet.</p>
+              : status === 'notFound'
+                ? <p className="rounded-control bg-info-bg px-3 py-2 text-[0.8125rem] font-semibold text-info">Riwayat lengkap belum tersedia untuk pelanggan ini.</p>
+                : <Banner tone="danger" message="Riwayat lengkap gagal dimuat." action={{ label: 'Coba lagi', onClick: onRetry }} className="rounded-control" />)}
           </div>
           <div className="flex-shrink-0 border-t border-paper-2 p-3">
             {attached ? (
               <p className="py-3 text-center text-[0.9375rem] font-semibold text-ink-700">Sudah dipilih untuk transaksi ini</p>
             ) : (
               <button
-                type="button" onClick={() => onSelect(freshCustomer(customer, server ? profile : null))}
+                type="button" onClick={() => onSelect(freshCustomer(customer, server && !refreshFailed ? profile : null))}
                 className="bar-primary press-bar flex min-h-14 w-full items-center justify-between rounded-control px-4 text-[0.9375rem] font-bold"
               >
                 <span>Pilih untuk transaksi ini</span>

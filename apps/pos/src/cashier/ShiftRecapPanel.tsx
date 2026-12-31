@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { isCashMethod } from '@mandalika/types'
-import type { components } from '@mandalika/api'
+import { errorText, type components } from '@mandalika/api'
 import type { RecapData } from '@mandalika/printer'
 import type { QueuedRefund, QueuedVoid } from '@mandalika/sync'
 import { api } from '../api'
@@ -20,6 +20,7 @@ import { Skeleton } from '../components/Skeleton'
 import { QueueGuardLine } from '../components/QueueGuardLine'
 import { useQueueCounts } from '../hooks/useQueueCounts'
 import { Button } from '../components/ui/Button'
+import { Banner } from '../components/ui/Banner'
 import { DenominationSheet } from './DenominationSheet'
 import { isCountRevealed, needsCount } from './countRules'
 import { closedRecap, liveSalesTotal, closingFromTyped, countsOfRows, drawerFigures, drawerRows, isCashOut, DRAWER_ROW_ID, type ShiftClosing } from './recapDrawer'
@@ -326,7 +327,7 @@ function ShiftRecapPanelBody({
       keep({ shift, flows, orders, savedAt }, gate.apply(ticket, stale), waitingAtStart)
     } catch (e: unknown) {
       // Swallowed only when newer data already applied; otherwise the cashier must see the failure.
-      if (gate.canApply(ticket) && tabRef.current === 'rekapan') setError(e instanceof Error ? e.message : 'Gagal memuat rekap lengkap')
+      if (gate.canApply(ticket) && tabRef.current === 'rekapan') setError(errorText(e, 'Gagal memuat rekap lengkap'))
     } finally {
       if (gate.end(ticket) && ownsFlags(tabRef.current, 'rekapan')) setIsLoading(false)
     }
@@ -346,7 +347,7 @@ function ShiftRecapPanelBody({
       setHistory(data)
       if (tabRef.current === 'riwayat') setIsStale(stale)
     } catch (e: unknown) {
-      if (gate.canApply(ticket) && tabRef.current === 'riwayat') setError(e instanceof Error ? e.message : 'Gagal memuat riwayat shift lengkap')
+      if (gate.canApply(ticket) && tabRef.current === 'riwayat') setError(errorText(e, 'Gagal memuat riwayat shift lengkap'))
     } finally {
       if (gate.end(ticket) && ownsFlags(tabRef.current, 'riwayat')) setIsLoading(false)
     }
@@ -482,7 +483,7 @@ function ShiftRecapPanelBody({
       setSelectedStale(stale)
     } catch (e: unknown) {
       if (request !== selectionRequest.current) return
-      setSelectedError(e instanceof Error ? e.message : 'Gagal memuat rekap lengkap')
+      setSelectedError(errorText(e, 'Gagal memuat rekap lengkap'))
     } finally {
       if (request === selectionRequest.current) setLoadingSelected(false)
     }
@@ -678,9 +679,9 @@ function ShiftRecapPanelBody({
             <Skeleton className="h-24 w-full rounded-control" />
             <Skeleton className="h-20 w-full rounded-control" />
           </div>
-        ) : showError ? (
+        ) : showError && !(tab === 'riwayat' && history.length > 0) ? (
           <div className="flex-1 flex items-center justify-center px-6 text-center">
-            <p className="text-sm text-danger">{error}</p>
+            <Banner tone="danger" message={error ?? ''} action={{ label: 'Coba lagi', onClick: () => void (tab === 'rekapan' ? loadRekap() : loadHistory()) }} className="rounded-control" />
           </div>
         ) : tab === 'rekapan' ? (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -978,6 +979,7 @@ function ShiftRecapPanelBody({
             const inputCls = 'flex-1 min-w-0 min-h-11 px-2.5 bg-paper-0 border border-paper-2 rounded-control text-xs focus:outline-none focus:border-ink-700'
             return (
               <div className="flex-1 flex flex-col overflow-hidden">
+                {showError && <Banner tone="danger" message={error ?? ''} action={{ label: 'Coba lagi', onClick: () => void loadHistory() }} />}
                 <div className="px-4 py-3 border-b border-paper-2 bg-white flex-shrink-0 space-y-2">
                   <input type="text" aria-label="Cari nama kasir" value={historySearch}
                     onChange={(e) => { setHistorySearch(e.target.value); setHistPage(1) }}
@@ -1217,7 +1219,7 @@ function ShiftRecapPanelBody({
                 )}
 
                 {selectedStale && <p role="status" className="text-xs text-warn-strong">{RECAP_STALE_NOTICE}</p>}
-                {selectedError ? <p role="alert" className="text-sm text-danger">{selectedError}</p> : loadingSelected ? (
+                {selectedError ? <Banner tone="danger" message={selectedError} action={{ label: 'Coba lagi', onClick: () => void selectHistoryShift(selected) }} className="rounded-control" /> : loadingSelected ? (
                   <div className="py-4 text-center">
                     <div className="w-5 h-5 border-2 border-paper-2 border-t-brand-strong rounded-full animate-spin mx-auto" />
                   </div>

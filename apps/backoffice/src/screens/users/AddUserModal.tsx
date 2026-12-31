@@ -29,13 +29,15 @@ interface AddUserModalProps {
   nf: NewUserForm
   setNf: React.Dispatch<React.SetStateAction<NewUserForm>>
   busy: boolean
-  outlets: Outlet[]
+  outlets: Outlet[] | undefined
+  outletsError?: string | null
+  onRetryOutlets?: () => void
   /** The server's refusal of the last save, shown inside the dialog. */
   error?: string | null
   onSave: () => void
 }
 
-function AddUserModal({ open, onClose, dirty, onCancel, nf, setNf, busy, outlets, error, onSave }: AddUserModalProps) {
+function AddUserModal({ open, onClose, dirty, onCancel, nf, setNf, busy, outlets, outletsError, onRetryOutlets, error, onSave }: AddUserModalProps) {
   const passwordError = passwordLengthError(nf.password)
   return (
     <SlideOver
@@ -76,7 +78,7 @@ function AddUserModal({ open, onClose, dirty, onCancel, nf, setNf, busy, outlets
         {!nf.profile && <Field label="Role">
           <RolePicker value={nf.role} onChange={(r) => setNf((f) => ({ ...f, role: r, coverage: coverageForRole(f.role, r, f.coverage), permissions: permissionsForRole(r, f.permissions, f.role) }))} />
         </Field>}
-        <OutletCoverageField specificOnly={!!nf.profile} role={nf.role} value={nf.coverage} onChange={(coverage) => setNf((f) => ({ ...f, coverage }))} outlets={outlets} />
+        <OutletCoverageField specificOnly={!!nf.profile} role={nf.role} value={nf.coverage} onChange={(coverage) => setNf((f) => ({ ...f, coverage }))} outlets={outlets} error={outletsError} onRetry={onRetryOutlets} />
         {!nf.profile && nf.role !== 'admin' && (
           <Field label="Izin akses">
             <PermissionPicker
