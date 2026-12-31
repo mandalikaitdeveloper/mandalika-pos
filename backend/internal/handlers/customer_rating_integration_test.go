@@ -573,6 +573,8 @@ func TestCustomerRatingPostgres(t *testing.T) {
 	for _, c := range []struct{ id, num, sold, want string }{
 		{"00000000-0000-4000-8f88-0000000001d1", "CR-T1", "2026-11-20T04:05:00Z", "20 Nov 2026, 11:05"},
 		{"00000000-0000-4000-8f88-0000000001d2", "CR-T2", "2026-11-10T07:23:00Z", "20 Nov 2026, 14:23"},
+		// A tablet clock that runs an hour ahead.
+		{"00000000-0000-4000-8f88-0000000001d3", "CR-T3", "2026-11-20T08:23:00Z", "20 Nov 2026, 14:23"},
 	} {
 		exec(`INSERT INTO orders(id,order_uuid,order_number,idempotency_key,outlet_id,cashier_id,cashier_name,subtotal,total,payment_method,status,created_at,client_created_at)
 		      VALUES($1,$1,$2,$2,$3,$4,'CR cashier',60000,60000,'cash','completed','2026-11-20T07:23:00Z',$5)`, c.id, c.num, outX, kX, c.sold)

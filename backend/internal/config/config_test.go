@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -255,5 +256,13 @@ func TestValidateERP(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLoadBrowserPOSOrigins(t *testing.T) {
+	t.Setenv("BROWSER_POS_ORIGINS", "https://kasir.example.test, https://kasir2.example.test")
+	want := []string{"https://kasir.example.test", "https://kasir2.example.test"}
+	if got := Load().BrowserPOSOrigins; !reflect.DeepEqual(got, want) {
+		t.Fatalf("BrowserPOSOrigins = %q, want %q", got, want)
 	}
 }
