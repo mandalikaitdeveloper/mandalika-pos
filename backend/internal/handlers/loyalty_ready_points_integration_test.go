@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +38,7 @@ type lyWorld struct {
 	synced                func(*testing.T, map[string]any) string
 	online                func(*testing.T, map[string]any) string
 	voidSale              func(t *testing.T, id, mode string, replacement map[string]any) string
+	listed                func(query string) []string
 }
 
 // Points are rupiah per point (Rp100 here), one bottle is Rp50.000. A sale from a tablet keeps its
@@ -219,6 +221,31 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 		eq(t, "unconfirmed sale without points", stored(id), "points_unconfirmed,points_debt|30000|200|0")
 		eq(t, "customer without points", balance(empty), "0/200")
 		eq(t, "ledger without points", ledger(id), "redeem/0/200/0")
+	})
+
+	// The filter "Tanda" of the office list finds a sale with either point mark.
+	t.Run("office_list_finds_point_marks", func(t *testing.T) {
+		settings(0)
+		unconfirmed := w.synced(t, spend(customer(300, 0), 1, 200))
+		owed := customer(300, 0)
+		p := spend(owed, 1, 300)
+		mustHold(t, p)
+		w.exec(`UPDATE customers SET points=100 WHERE id=$1`, owed)
+		debt := w.synced(t, p)
+		eq(t, "unconfirmed mark", stored(unconfirmed), "points_unconfirmed|30000|200|0")
+		eq(t, "debt mark", stored(debt), "points_debt|20000|300|0")
+		clean := spend(customer(300, 0), 1, 200)
+		mustHold(t, clean)
+		confirmed := w.synced(t, clean)
+		found := w.listed("mark=discount&limit=200")
+		for name, id := range map[string]string{"unconfirmed": unconfirmed, "debt": debt} {
+			if !slices.Contains(found, id) {
+				t.Errorf("the %s sale is not under the filter", name)
+			}
+		}
+		if slices.Contains(found, confirmed) {
+			t.Error("a confirmed sale is under the filter")
+		}
 	})
 
 	t.Run("void_and_refund_of_a_sale_with_debt", func(t *testing.T) {

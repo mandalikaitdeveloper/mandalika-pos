@@ -79,6 +79,7 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 	router.Post("/sync/loyalty-preview", h.LoyaltyPreview)
 	router.Post("/sync/point-holds", h.HoldPoints)
 	router.Post("/orders", h.CreateOrder)
+	router.Get("/orders", h.Orders)
 	router.Post("/orders/{id}/void", h.VoidOrder)
 	router.Post("/orders/{id}/refund", h.RefundOrder)
 	// call is safe to use from more than one goroutine.
@@ -98,6 +99,28 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 		var out map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out, w.Body.String()
+	}
+
+	// listed is the sales the office list finds under a filter.
+	listed := func(query string) []string {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/orders?"+query, nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		var out struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); w.Code != http.StatusOK || err != nil {
+			t.Fatalf("list %s: %d %s", query, w.Code, w.Body.String())
+		}
+		ids := make([]string, len(out.Data))
+		for i, o := range out.Data {
+			ids[i] = o.ID
+		}
+		return ids
 	}
 
 	var seq atomic.Int64
@@ -220,7 +243,7 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 	t.Run("points", func(t *testing.T) {
 		loyaltyReadyPoints(t, lyWorld{ctx: ctx, pool: pool, wr: wr, svc: svc, outlet: outlet, east: east, cashier: cashier,
 			paid: paid, size: size, exec: exec, str: str, call: call, newID: newID, sale: sale, batchItem: batchItem, send: send,
-			synced: synced, online: online, voidSale: voidSale, h: h})
+			synced: synced, online: online, voidSale: voidSale, h: h, listed: listed})
 	})
 
 	for _, route := range []struct {
