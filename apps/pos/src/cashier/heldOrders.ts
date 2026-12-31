@@ -7,6 +7,7 @@ import type { CashierState } from './state/cashierReducer'
 
 type CartItem = components['schemas']['CartItem']
 type Customer = components['schemas']['Customer']
+type DiscountCode = components['schemas']['DiscountCode']
 
 // D-6 "Pesanan tersimpan": carts parked on THIS tablet (Preferences on native, localStorage on the web shell).
 // Never part of the outbox or any payload: a held order is a draft, not a sale. Pure rules + a small store.
@@ -123,7 +124,25 @@ export function heldCustomerRecord(c: HeldCustomer, heldAt: number): Customer {
   return { ...c, totalSpent: 0, visitCount: 0, createdAt: new Date(heldAt).toISOString() } as Customer
 }
 
-export const heldOrdersKey = (outletId: string): string => `mandalika.pos.heldOrders.${outletId || 'unbound'}`
+/**
+ * The order without its customer: a name that only repeated the customer's becomes "Pesanan HH:MM". Of the typed
+ * codes only those the list still has for everyone stay: a personal code belongs to that customer and can name them.
+ */
+export function withoutHeldCustomer(order: HeldOrder, discountCodes: readonly DiscountCode[] = []): HeldOrder {
+  const { reusePoints: _points, ...rest } = order
+  void _points // points belong to that customer
+  const name = order.customer && order.name.trim() === order.customer.name.trim() ? defaultHeldName(null, new Date(order.heldAt)) : order.name
+  const open = new Set(discountCodes.filter((d) => d.customerId == null).map((d) => d.code.toUpperCase()))
+  return { ...rest, name, customer: null, codes: order.codes.filter((c) => open.has(c.trim().toUpperCase())) }
+}
+
+/** The order as the tablet may keep it: without its customer when head office has deleted them. */
+export function forgetInHeldOrder(order: HeldOrder, deletedIds: readonly string[] = [], discountCodes: readonly DiscountCode[] = []): HeldOrder {
+  return order.customer && deletedIds.includes(order.customer.id) ? withoutHeldCustomer(order, discountCodes) : order
+}
+
+export const HELD_ORDERS_KEY_PREFIX = 'mandalika.pos.heldOrders.'
+export const heldOrdersKey = (outletId: string): string => `${HELD_ORDERS_KEY_PREFIX}${outletId || 'unbound'}`
 
 export const HELD_ORDERS_WRITE_MESSAGE = 'Pesanan tidak bisa disimpan di tablet ini. Keranjang tidak diubah.'
 
@@ -159,6 +178,22 @@ export class HeldOrdersStore {
 
   remove(id: string): void {
     writeJSON(this.kv, this.key, this.list().filter((o) => o.id !== id))
+  }
+
+  /** Takes expired orders out of the storage and deleted customers out of the others. Writes only on a change. */
+  tidy(deletedIds: readonly string[] = [], discountCodes: readonly DiscountCode[] = []): void {
+    const raw = readJSON<unknown>(this.kv, this.key, [])
+    if (!Array.isArray(raw)) return
+    const cutoff = this.now() - HELD_ORDERS_TTL_MS
+    let changed = false
+    const kept = raw.flatMap((o: unknown) => {
+      if (!isHeldOrder(o)) return [o] // not ours to judge (another version may have written it)
+      const expired = o.heldAt < cutoff
+      const after = expired ? null : forgetInHeldOrder(o, deletedIds, discountCodes)
+      changed ||= after !== o
+      return after ? [after] : []
+    })
+    if (changed) writeJSON(this.kv, this.key, kept)
   }
 }
 

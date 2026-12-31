@@ -7959,6 +7959,8 @@ export interface components {
             products?: components["schemas"]["Product"][];
             categories?: components["schemas"]["Category"][];
             bundles?: components["schemas"]["Bundle"][];
+            /** @description Ids (never names) of customers deleted in the last 90 days; the tablet forgets them. Optional and NOT nullable; absent = no signal. */
+            deletedCustomerIds?: string[];
             /**
              * @deprecated
              * @description Always empty (A30). Kept so older POS bundles still parse; cashiers find customers by phone via lookupCustomers.
