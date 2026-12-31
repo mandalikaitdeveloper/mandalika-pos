@@ -33,6 +33,7 @@ import { catalogueIdleFlow } from './backoffice-catalogue-scenarios'
 import { dashboardAggregateFlow } from './backoffice-dashboard-scenarios'
 import { approvalsErpFlow } from './backoffice-d3c-scenarios'
 import { reportPagerFlow, roleDeleteFlow } from './backoffice-d5a-scenarios'
+import { posLoyalty } from './pos-loyalty-scenarios'
 import { posRequisition } from './pos-requisition-scenarios'
 import { posReceiveTransfer, posWindows } from './pos-receive-scenarios'
 import { posRecapOffline, posRecapSentLater, posRecapTwoTablets, posShiftOpenAsk } from './pos-recap-offline-scenarios'
@@ -141,6 +142,12 @@ test('POS-GIVEAWAY the outlet giveaway is a HADIAH/GRATIS cart and receipt line,
   await setupPos(p, { giveaway: { stock: 50 } })
   const result = await posGiveaway(p)
   expect(result).toHaveLength(3)
+  await evidence(info, result)
+})
+
+test('POS-LOYALTY points are confirmed before the sale, a gift that no longer fits leaves the cart, and loyalty off changes nothing', async ({ page }, info) => {
+  const result = await posLoyalty(page as ScenarioPage)
+  expect(result).toHaveLength(5)
   await evidence(info, result)
 })
 

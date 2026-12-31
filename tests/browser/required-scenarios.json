@@ -134,6 +134,12 @@
       "source": "tests/browser/pos-scenarios.ts"
     },
     {
+      "id": "POS-LOYALTY",
+      "finding": "loyalty-tablet",
+      "description": "Point holds (confirmed, lowered, unanswered), a gift that no longer fits, and a sale with a customer while loyalty is off",
+      "source": "tests/browser/pos-loyalty-scenarios.ts"
+    },
+    {
       "id": "POS-HELD-ORDERS",
       "finding": "UX-B4",
       "description": "Pesanan tersimpan: Simpan keranjang names and parks the cart (no confirm, cart empties, the cart column shows the count), the hamburger entry opens the list, Lanjutkan restores the line and the sale is paid in cash",
