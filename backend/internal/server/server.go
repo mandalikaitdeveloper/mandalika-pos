@@ -149,11 +149,14 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 		// (X-Scheduler-Secret), no JWT. Step 4's /internal/erp/* convention.
 		r.With(mw.RateLimit(c, "erp-relay", 30, time.Minute), mw.RequireSchedulerSecret(cfg)).Post("/internal/erp/relay", eo.SchedulerRelay)
 
-		// Credential endpoints get a strict per-IP limit to blunt
-		// brute-force and token-spray; the global limit still applies.
+		// Sign-in checks a password, so it gets a strict per-IP limit to blunt brute-force; the
+		// global limit still applies.
+		r.With(mw.RateLimit(c, "auth", 10, time.Minute)).Post("/auth/login", ah.Login)
+
+		// Renewal and sign-out check no password and refuse a bad token before the database. Their
+		// own wider limit: everybody behind one address renews from it, and neither uses up sign-ins.
 		r.Group(func(r chi.Router) {
-			r.Use(mw.RateLimit(c, "auth", 10, time.Minute))
-			r.Post("/auth/login", ah.Login)
+			r.Use(mw.RateLimit(c, "session", 120, time.Minute))
 			r.Post("/auth/refresh", ah.Refresh)
 			r.Post("/auth/logout", ah.Logout)
 		})

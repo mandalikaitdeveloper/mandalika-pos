@@ -5481,6 +5481,11 @@ paths:
       responses:
         '200': { description: ok }
         '400': { description: 'request body over the 16 KiB cap (a malformed body is ignored and still returns 200)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503':
+          description: the session could not be ended; retry after Retry-After
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /api/v1/account/password:
     post:
       operationId: changeOwnPassword

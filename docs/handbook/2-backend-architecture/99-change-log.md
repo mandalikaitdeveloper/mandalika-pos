@@ -19,6 +19,7 @@
 | 13 | 2026-12-31 | Queue report on the version check, waiting ERP documents and tablets to look at (4, 6, 7, 11). | IT Dev |
 | 14 | 2026-12-31 | Points corrections and raw material receipts keep one Idempotency-Key per opened form (5.3). | IT Dev |
 | 15 | 2026-12-31 | Marks on a sale for a price other than the price list, an item not in it and an unconfirmed gift (migration 0127), and their PostgreSQL fixture; current fixture and migration counts (2, 4.6, 6.7, 10). | IT Dev |
+| 16 | 2026-12-31 | Sign-in, and renewal with sign-out, are limited separately (3.3, 5.2). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a
