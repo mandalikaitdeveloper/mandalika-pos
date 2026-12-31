@@ -17,6 +17,7 @@
 | 10 | 2026-12-30 | Backoffice in two tabs: shared session, sign-out in all tabs, reload without a server (case QA-AUTH-14). | IT Dev |
 | 11 | 2026-12-31 | Tablets report unsent data; tablets to look at, waiting ERP documents, the count check (5c, 5d). | IT Dev |
 | 12 | 2026-12-31 | Marks on a sale for an unusual price or an unconfirmed gift: gifts stay in the sale, the "Tanda" filter (cases QA-SALE-09, QA-SALE-17). | IT Dev |
+| 13 | 2026-12-31 | Digital receipt of a cancelled, replaced or refunded sale and the time it shows (case QA-SALE-16). | IT Dev |
 
 ## Related documents
 

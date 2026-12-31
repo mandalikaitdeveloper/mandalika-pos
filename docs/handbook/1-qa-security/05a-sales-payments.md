@@ -210,10 +210,17 @@ header required".
 
 1. After a sale, create the WhatsApp receipt link. Open the public link `/r/<token>` in a private window.
 2. Submit a rating, with and without problem tags at 1 to 3 stars.
+3. Make three more sales and create a link for each. Then cancel the first, cancel and replace the second, and refund
+   part of the third. Open the three links.
 
 Expected: the page shows the receipt (no script on the page) and accepts one rating. A bad token shows
 "Tautan tidak berlaku" (404). Repeated rating posts from one address are rate limited (429, as HTML).
 "Laporan" > "Performa Sales" shows the rating. Use a made-up customer; the sample phone number must be fake.
+
+After step 3 the cancelled sale says "Pesanan ini sudah dibatalkan" and has no rating form. The replaced sale names
+the new receipt number and asks the customer to request a new link; when the replacement is itself cancelled or
+refunded in full, no number is named. The refunded sale says "Direfund sebagian" with the amount and can still be
+rated. "Waktu" on the page is the time of the sale, also for a sale that was made offline and sent later.
 
 **QA-SALE-17: input abuse on the sale**
 
