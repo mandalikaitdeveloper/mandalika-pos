@@ -7,7 +7,7 @@ const tag = (id: string, name: string) => ({ id, name, color: 'gray' }) as unkno
 const customer = { id: 'c1', name: 'Dewi', phone: '0811', email: '', notes: '' } as unknown as Customer
 
 const html = renderToStaticMarkup(
-  <ProfileCard customer={customer} allTags={[tag('t1', 'VIP'), tag('t2', 'Grosir')]} cTags={[tag('t1', 'VIP')]} tagBusy={false}
+  <ProfileCard customer={customer} tagsError={null} onRetryTags={() => {}} allTags={[tag('t1', 'VIP'), tag('t2', 'Grosir')]} cTags={[tag('t1', 'VIP')]} tagBusy={false}
     toggleTag={() => {}} onManageTags={() => {}} />,
 )
 

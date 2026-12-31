@@ -150,3 +150,36 @@ describe('the points tile of a customer while the programme is unknown', () => {
     expect(view('daftar', id)).toContain('tile poin: false')
   })
 })
+
+describe('the reminders', () => {
+  const reminder = { id: 'c1', name: 'Rina Ultah', phone: '08', kind: 'birthday', daysUntil: 1 }
+
+  it('say they did not load instead of saying there is none', () => {
+    answer({ listReminders: { error: 'gangguan' } })
+    const html = view('pengingat')
+    expect(html).toContain('Pengingat gagal dimuat. gangguan')
+    expect(html).not.toContain('Tidak ada pengingat')
+    expect(retry()).toEqual(['listReminders'])
+  })
+
+  it('stay when a later load fails', () => {
+    answer({ listReminders: { data: { data: [reminder], meta: { total: 1 } }, error: 'gangguan' } })
+    const html = view('pengingat')
+    expect(html).toContain('Rina Ultah')
+    expect(html).toContain('Pengingat gagal dimuat.')
+  })
+
+  it('still say empty when there is none', () => {
+    answer({ listReminders: { data: { data: [], meta: { total: 0 } } } })
+    expect(view('pengingat')).toContain('Tidak ada pengingat dalam rentang ini')
+  })
+})
+
+describe('the tag and segment filters', () => {
+  it('say they did not load and offer to try again', () => {
+    answer({ listTags: { error: 'gangguan' }, listSegments: { data: [] } })
+    const html = view('daftar')
+    expect(html).toContain('Filter tag dan segmen gagal dimuat. gangguan')
+    expect(retry()).toEqual(['listTags'])
+  })
+})

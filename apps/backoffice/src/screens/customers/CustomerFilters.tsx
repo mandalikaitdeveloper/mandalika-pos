@@ -13,29 +13,32 @@ const defaults: Options = { tag: '', segmen: '', urut: 'belanja' }
 interface Props {
   value: Options
   search: string
-  tags: Tag[]
-  segments: Segment[]
+  /** Undefined until the list has loaded: a chosen value is then not called unavailable. */
+  tags: Tag[] | undefined
+  segments: Segment[] | undefined
   onChange: (patch: Partial<CustomerListQuery>, options?: { replace: boolean }) => void
 }
 
 export function CustomerFilters({ value, search, tags, segments, onChange }: Props) {
   const [draft, setDraft] = useState<Options | null>(null)
   const [collapsed, setCollapsed] = useState(false)
+  const tagMissing = tags ? 'Tag tidak tersedia' : 'Tag terpilih'
+  const segmentMissing = segments ? 'Segmen tidak tersedia' : 'Segmen terpilih'
   const summary = [
-    value.tag && (tags.find(t => t.id === value.tag)?.name ?? 'Tag tidak tersedia'),
-    value.segmen && (segments.find(s => s.id === value.segmen)?.name ?? 'Segmen tidak tersedia'),
+    value.tag && (tags?.find(t => t.id === value.tag)?.name ?? tagMissing),
+    value.segmen && (segments?.find(s => s.id === value.segmen)?.name ?? segmentMissing),
     value.urut === 'terbaru' && 'Terbaru',
   ].filter(Boolean)
   const fields = (v: Options, change: (next: Options) => void) => <>
     <Select label="Tag" value={v.tag} onChange={e => change({ ...v, tag: e.target.value })}>
       <option value="">Semua tag</option>
-      {v.tag && !tags.some(t => t.id === v.tag) && <option value={v.tag}>Tag tidak tersedia</option>}
-      {tags.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+      {v.tag && !tags?.some(t => t.id === v.tag) && <option value={v.tag}>{tagMissing}</option>}
+      {tags?.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
     </Select>
     <Select label="Segmen" value={v.segmen} onChange={e => change({ ...v, segmen: e.target.value })}>
       <option value="">Semua segmen</option>
-      {v.segmen && !segments.some(s => s.id === v.segmen) && <option value={v.segmen}>Segmen tidak tersedia</option>}
-      {segments.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+      {v.segmen && !segments?.some(s => s.id === v.segmen) && <option value={v.segmen}>{segmentMissing}</option>}
+      {segments?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
     </Select>
     <Select label="Urutkan" value={v.urut} onChange={e => change({ ...v, urut: e.target.value })}>
       <option value="belanja">Belanja tertinggi</option>
