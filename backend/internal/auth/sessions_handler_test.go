@@ -488,6 +488,15 @@ func TestLogoutEndsTheSessionAfterTheRequestHasEnded(t *testing.T) {
 	assertKeysGone(t, mr, "old-jti", "a", "b")
 }
 
+// Both stores may use all of their time and the answer is still written. writeTimeout is that of
+// cmd/server/main.go.
+func TestLogoutTimeoutsFitTheWriteTimeout(t *testing.T) {
+	const writeTimeout = 30 * time.Second
+	if 2*logoutTimeout >= writeTimeout {
+		t.Fatalf("database and Redis take up to %v, the write timeout is %v", 2*logoutTimeout, writeTimeout)
+	}
+}
+
 // A database that does not answer is given up on, and Redis still gets its own time.
 func TestLogoutGivesUpOnAHungDatabase(t *testing.T) {
 	h, fb, mr, body := logoutSetup(t)

@@ -54,4 +54,6 @@ func TestRenewalAndSignOutShareTheirOwnLimit(t *testing.T) {
 	postTimes(t, router, 20, logoutPath, `{}`, http.StatusOK)
 	postTimes(t, router, 1, refreshPath, badRefresh, http.StatusTooManyRequests)
 	postTimes(t, router, 1, logoutPath, `{}`, http.StatusTooManyRequests)
+	// The count is theirs alone: a tablet's update check, which allows as many, still has all of its own.
+	postTimes(t, router, 1, "/api/v1/ota/check", `{`, http.StatusOK)
 }
