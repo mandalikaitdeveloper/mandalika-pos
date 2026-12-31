@@ -7,6 +7,7 @@ import { useCallback } from 'react'
 import type { components } from '@mandalika/api'
 import type { CashierAction, CashierState } from '../cashier/state/cashierReducer'
 import { computePricing } from '../cashier/pricing'
+import { correctionPoints, spendablePoints } from '../cashier/spendablePoints'
 
 type Product = components['schemas']['Product']
 type CartItem = components['schemas']['CartItem']
@@ -76,7 +77,7 @@ export function useCart(opts: UseCartOptions): {
     loyalty,
     hasCustomer: state.selectedCustomer !== null,
     pointsRedeemed: isOnline ? state.pointsToRedeem : 0,
-    customerPoints: state.selectedCustomer?.points ?? 0,
+    customerPoints: spendablePoints(state.selectedCustomer, correctionPoints(state.voidDraft, state.selectedCustomer?.id)),
   })
 
   const totalCartItems = state.cart.reduce((s: number, i: CartItem) => s + i.quantity, 0)

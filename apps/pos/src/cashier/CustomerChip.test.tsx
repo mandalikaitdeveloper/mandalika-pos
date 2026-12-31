@@ -8,7 +8,7 @@ const gold = { id: 'a', name: 'Rina', phone: '0812', points: 70, totalSpent: 2_5
 const chip = (over: Partial<Parameters<typeof CustomerChip>[0]> = {}) =>
   renderToStaticMarkup(
     createElement(CustomerChip, {
-      customer: gold, loyaltyEnabled: true, rewards: { kind: 'count', n: 2 }, onOpenProfile: vi.fn(), onOpenPicker: vi.fn(), onRelease: vi.fn(), ...over,
+      customer: gold, loyaltyEnabled: true, points: 70, rewards: { kind: 'count', n: 2 }, onOpenProfile: vi.fn(), onOpenPicker: vi.fn(), onRelease: vi.fn(), ...over,
     }),
   )
 

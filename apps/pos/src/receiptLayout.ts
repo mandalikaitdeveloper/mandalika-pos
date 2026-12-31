@@ -72,7 +72,10 @@ export function receiptPoints(
   loyaltyEnabled: boolean,
   customerPoints: number | null | undefined,
   derived: { earnedPoints: number; redeemedPoints: number },
+  pointsDebt = 0,
 ): ReceiptData['points'] | undefined {
   if (!loyaltyEnabled || customerPoints === undefined || customerPoints === null) return undefined
-  return { earned: derived.earnedPoints, balance: customerPoints - derived.redeemedPoints + derived.earnedPoints }
+  // What this sale earns pays the points debt first, as on the server.
+  const settled = Math.min(pointsDebt, derived.earnedPoints)
+  return { earned: derived.earnedPoints, balance: customerPoints - derived.redeemedPoints + derived.earnedPoints - settled }
 }

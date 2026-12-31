@@ -14,7 +14,7 @@ export const RECENT_CUSTOMERS_MAX = 5
 export const KNOWN_CUSTOMERS_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 /** What the memory keeps of a customer: just enough to attach one to a sale offline. */
-export type KnownCustomerInput = Pick<Customer, 'id' | 'name' | 'phone' | 'points'> & { segment?: Customer['segment'] }
+export type KnownCustomerInput = Pick<Customer, 'id' | 'name' | 'phone' | 'points' | 'pointsDebt'> & { segment?: Customer['segment'] }
 
 interface Entry {
   id: string
@@ -22,6 +22,7 @@ interface Entry {
   phone: string
   phoneNorm: string
   points: number
+  pointsDebt?: number
   segment?: Customer['segment']
   lastUsedAt: number
 }
@@ -56,7 +57,10 @@ export class KnownCustomers {
   #toEntry(c: KnownCustomerInput, lastUsedAt: number): Entry | null {
     const phoneNorm = normalizePhone(c.phone)
     if (!phoneNorm) return null
-    return { id: c.id, name: c.name, phone: c.phone, phoneNorm, points: c.points ?? 0, ...(c.segment ? { segment: c.segment } : {}), lastUsedAt }
+    return {
+      id: c.id, name: c.name, phone: c.phone, phoneNorm, points: c.points ?? 0,
+      ...(c.pointsDebt ? { pointsDebt: c.pointsDebt } : {}), ...(c.segment ? { segment: c.segment } : {}), lastUsedAt,
+    }
   }
 
   /** Remember (or move to the front) a customer the cashier looked up, selected or created. */
@@ -108,6 +112,7 @@ export class KnownCustomers {
         name: e.name,
         phone: e.phone,
         points: e.points,
+        ...(e.pointsDebt ? { pointsDebt: e.pointsDebt } : {}),
         totalSpent: 0,
         visitCount: 0,
         createdAt: new Date(e.lastUsedAt).toISOString(),
@@ -126,6 +131,7 @@ export class KnownCustomers {
         name: e.name,
         phone: e.phone,
         points: e.points,
+        ...(e.pointsDebt ? { pointsDebt: e.pointsDebt } : {}),
         totalSpent: 0,
         visitCount: 0,
         createdAt: new Date(e.lastUsedAt).toISOString(),

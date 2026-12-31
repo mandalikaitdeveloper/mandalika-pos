@@ -186,3 +186,15 @@ describe('KnownCustomers', () => {
     expect(k.recent(5)).toEqual([])
   })
 })
+
+describe('KnownCustomers points debt', () => {
+  it('keeps the debt of a customer, so the tablet shows what they can use', () => {
+    const { kv } = controllableKV()
+    const k = new KnownCustomers(kv, () => 1_000)
+    k.remember({ ...cust(1), pointsDebt: 40 })
+    expect(k.recent(1)[0].pointsDebt).toBe(40)
+    expect(k.findByPhone(cust(1).phone)[0].pointsDebt).toBe(40)
+    k.refresh(cust(1))
+    expect(k.recent(1)[0]).not.toHaveProperty('pointsDebt')
+  })
+})

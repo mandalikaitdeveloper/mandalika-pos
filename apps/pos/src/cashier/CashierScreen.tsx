@@ -31,6 +31,7 @@ import { Banner, IconMenu } from '../components/ui'
 import { useShift } from '../hooks/useShift'
 import { useTerminalLabel } from '../hooks/useTerminalLabel'
 import { useCart } from '../hooks/useCart'
+import { correctionPoints, spendablePoints } from './spendablePoints'
 import { cashierReducer, CASHIER_INITIAL_STATE } from './state/cashierReducer'
 import { ProductGrid } from './ProductGrid'
 import { buildScanIndex, resolveScan } from './scan'
@@ -1150,7 +1151,7 @@ export default function CashierScreen() {
         customerPhone: state.selectedCustomer?.phone ?? null,
         cashierName: user?.displayName ?? 'Kasir',
         outlet: receiptOutlet(snapshot),
-        points: receiptPoints(loyalty.enabled && hasFeature('loyalty'), state.selectedCustomer?.points, derived),
+        points: receiptPoints(loyalty.enabled && hasFeature('loyalty'), state.selectedCustomer?.points, derived, state.selectedCustomer?.pointsDebt),
       }, (id) => promotions.find((p) => p.id === id)?.name)
       if (voidDraft) receipt.replacesOrderRef = voidDraft.orderNumber
       lastReceipt.current = receipt
@@ -1513,11 +1514,13 @@ export default function CashierScreen() {
   const saleUuidByServerId = new Map(localReceipts.flatMap((r): [string, string][] => (r.serverOrderId ? [[r.serverOrderId, r.orderUuid]] : [])))
 
   const attached = state.selectedCustomer
+  const customerSpendable = spendablePoints(attached, correctionPoints(state.voidDraft, attached?.id))
   const customerChip = (
     <CustomerChip
       compact={derived.totalCartItems > 0}
       customer={state.selectedCustomer}
       loyaltyEnabled={loyalty.enabled && hasFeature('loyalty')}
+      points={customerSpendable}
       earnedPoints={derived.earnedPoints}
       rewards={chipRewards({ loyaltyEnabled: loyalty.enabled && hasFeature('loyalty'), online: offlineData.isOnline, loading: rewardsLoading, count: rewardsAvailableCount(rewards, state.cart) })}
       onOpenProfile={hasFeature('customerProfile') && attached ? () => openProfile(attached) : null}
@@ -1769,7 +1772,7 @@ export default function CashierScreen() {
         salesmen={salesmen} selectedSalesmanId={state.selectedSalesman?.id ?? null}
         onSelectSalesman={(s) => dispatch({ type: 'SET_SALESMAN', salesman: s })}
         loyaltyEnabled={loyalty.enabled}
-        customerPoints={state.selectedCustomer?.points ?? 0}
+        customerPoints={customerSpendable}
         rewards={rewardsLoading ? [] : rewards}
         rewardsLoading={rewardsLoading}
         stockProducts={displayProducts}

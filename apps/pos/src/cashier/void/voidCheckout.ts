@@ -151,6 +151,7 @@ export function startVoidDraftActions(order: Order, draft: VoidDraft, env: HeldR
   const started: VoidDraft = {
     ...draft, replacementUuid: ctx.replacementUuid, startedShiftId: ctx.shiftId, sale,
     ...(returnedCodes ? { returnedCodes } : {}),
+    ...(sold.customer && sold.reusePoints ? { reuse: { customerId: sold.customer.id, points: sold.reusePoints } } : {}),
   }
   return {
     actions: [...plan.actions, { type: 'VOID_DRAFT_START', draft: started }],

@@ -7,6 +7,8 @@ type Customer = components['schemas']['Customer']
 interface CustomerChipProps {
   customer: Customer | null
   loyaltyEnabled: boolean
+  /** The points the customer can use now (spendablePoints). */
+  points: number
   rewards: ChipState['rewards']
   /** Points this sale would earn (provisional), shown under the rewards. */
   earnedPoints?: number
@@ -22,7 +24,7 @@ interface CustomerChipProps {
 
 /** A2/B3 customer chip: "+ Pelanggan" when empty; otherwise name · tier · points and the reward count, with
  *  Ganti and Lepas. Tapping the name opens the profile. */
-export function CustomerChip({ customer, loyaltyEnabled, rewards, earnedPoints = 0, onOpenProfile, onOpenPicker, onRelease, compact = false }: CustomerChipProps) {
+export function CustomerChip({ customer, loyaltyEnabled, points, rewards, earnedPoints = 0, onOpenProfile, onOpenPicker, onRelease, compact = false }: CustomerChipProps) {
   if (!customer) {
     return (
       <button
@@ -40,7 +42,7 @@ export function CustomerChip({ customer, loyaltyEnabled, rewards, earnedPoints =
   const rewardText = loyaltyEnabled ? rewardChipText(rewards) : null
   if (compact) {
     const base = [
-      loyaltyEnabled ? `${customer.points} poin` : customer.phone,
+      loyaltyEnabled ? `${points} poin` : customer.phone,
       loyaltyEnabled && earnedPoints > 0 ? `+${earnedPoints} poin (sementara)` : null,
     ].filter((x): x is string => !!x).join(' · ')
     const rewardsLit = rewards.kind === 'count' && rewards.n > 0
@@ -81,7 +83,7 @@ export function CustomerChip({ customer, loyaltyEnabled, rewards, earnedPoints =
       <span className="block truncate text-[0.8125rem] text-ink-500">
         {customer.phone}
         {tier && ` · ${tier}`}
-        {loyaltyEnabled && ` · ${customer.points} poin`}
+        {loyaltyEnabled && ` · ${points} poin`}
       </span>
     </>
   )
