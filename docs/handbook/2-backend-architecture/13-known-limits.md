@@ -1,7 +1,7 @@
 # 13. Known limits and technical debt
 
 In short: the system is pre-launch and holds test data. Its weak points are mostly operational (free-tier services,
-no scheduled off-host backup, no alerting record, a release list that is filled by hand) and a few
+no scheduled off-host backup, no alerting beyond the backup job once it is set up, a release list that is filled by hand) and a few
 open audit parents. This chapter lists them so nobody learns them in production, and it lists everything this handbook
 could not verify. It also lists stale repo documents so they can be fixed.
 
@@ -11,7 +11,7 @@ could not verify. It also lists stale repo documents so they can be fixed.
 |---|---|
 | Design target | A customer base of 30,000 to 500,000 across many outlets. The local load test seeds 30 outlets, 500,000 customers and one million orders; results in `docs/qa/2026-11-10-load-test-local.md` |
 | Real volume | Pre-launch test data only. Do not infer capacity from today's traffic |
-| Connection budget | `MAX_INSTANCES x DB_MAX_CONNS` must fit the database pooler. At the 2026-11-20 switch to Supabase the session pooler allowed 15 pool sessions (Nano size, max connections 60), and production was set to `DB_MAX_CONNS=3` with up to 4 instances (12 sessions). The RUNBOOK's "default 4 x 10 = 40" is Neon-era and stale. Re-check the current production values before raising instances |
+| Connection budget | `MAX_INSTANCES x DB_MAX_CONNS` must fit the database pooler. At the 2026-11-20 switch to Supabase the session pooler allowed 15 pool sessions (Nano size, max connections 60), and production was set to `DB_MAX_CONNS=3` with up to 4 instances (12 sessions). Re-check the current production values before raising instances |
 | Cold starts | Staging runs min 0 instances; production's minimum is not set by any repo script (not verified). A cold start adds latency to the first request |
 | Pull size | `GET /sync/pull` sends the whole snapshot for the outlet. Cost grows with products, customers and promotions. It is built per request and not cached between the version and product reads |
 | Reports | Full-year report SQL can be slow on a large database. Slow-path notes are in `docs/qa` and `HANDOFF.md` (search "report SQL"); the load harness has `explain.mjs` and `slowlog.mjs` |
@@ -35,7 +35,7 @@ could not verify. It also lists stale repo documents so they can be fixed.
 | Public Cloud Run address | Ingress is direct to `run.app` with `TRUSTED_PROXY_HOPS=1`. Adding a load balancer or custom domain requires hops 2 in the same change that closes direct ingress |
 | Secrets in shell | Git Bash rewrites `--env KEY=/path` values; gcloud logs arguments unless file logging is off |
 | Public repo | The repo is public. Never put attack-surface detail, customer data or credentials in issues, PRs or commits |
-| Receive PIN step-up | The transfer-receive approval step-up (A08) still exists in code. The owner rule is "no PINs"; confirm with the System Analyst before touching it or adding any PIN |
+| Receive PIN step-up | The transfer-receive approval step-up (A08) still exists in code. The owner rule is "no new PINs"; confirm with the System Analyst before touching it or adding any PIN |
 
 Private supplement (ask the SA): access, dependency and security debt.
 
@@ -79,13 +79,11 @@ What is still stale (listed for a repo fix; this handbook follows the code):
 
 | File | What is wrong |
 |---|---|
-| `docs/runbooks/brand-builds.md` | Says the giveaway and customerProfile flags are not wired; they are |
 | `scripts/deploy-backend.sh`, `backend/internal/db/db.go` | Comments describe Neon (and Fly) behaviour |
 | `scripts/gen-secrets.sh` | Usage comment pipes to `fly secrets set` |
 | `backend/internal/config/config.go` | The `DBMaxConns` comment budgets against the Neon pooled endpoint ("4 x 10 = 40") |
-| `backend/internal/server/server.go` | A comment says the default deadline is 15 seconds; the code uses 25 |
 | `packages/sync/src/storage.ts`, `packages/ui-tokens/tokens.css` | Stale file-header comments |
-| `backend/api/openapi.yaml` | `/readyz`, `/ota/*` and `/r/{token}` are routed but not in the spec |
+| `backend/api/openapi.yaml` | `/readyz`, `/ota/check`, `/ota/publish` and `/r/{token}` are routed but not in the spec |
 | `backend/internal/sync/sync.go` | The package comment says "delta pull"; the pull sends a full snapshot |
 
 Older dated `HANDOFF.md` entries and dated plans still say `prod-hardening` and Neon: that is history, not a fix target.

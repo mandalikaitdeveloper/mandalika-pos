@@ -21,6 +21,7 @@
 | 16 | 2027-01-01 | Screen "Riwayat Perubahan" under Sistem (6.3). | IT Dev |
 | 17 | 2027-01-01 | Staging copies carry invented customers (12). | IT Dev |
 | 18 | 2027-01-01 | The remaining Backoffice buttons and pickers say what did not load and offer to try again; the tablet recap on a stored copy has a retry (3.1, 6.6). | IT Dev |
+| 19 | 2027-01-01 | Checked against the code before the release: chapters 1 to 13, names and counts by script, rules by sample. Printing follows the setting, message texts, the browser suite limit, the app version, the style report (1, 12). | IT Dev |
 
 ## How to add a row
 
@@ -35,10 +36,6 @@
 - The values of the Cloudflare Pages build settings and variables (they live in the dashboard, not in the repository, chapter 8).
 - Whether the older POS transfer-receive approval PIN flow is planned for removal (chapter 2).
 - The POS touch and motion numbers in chapter 9 (for example sheet slides of 150 to 200 ms, 44 to 48 dp chips) come from the UX direction plan and were not measured in the build.
-
-## Findings for the owner (Rev. 00 fact-check)
-
-- The POS prints after every sale when a printer is paired and does not read the Backoffice setting `receipt.autoPrint` (chapter 4). Decide whether the setting should work or be removed.
 
 ## Related documents
 

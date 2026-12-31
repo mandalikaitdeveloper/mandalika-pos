@@ -158,9 +158,10 @@ compare only the change caused by your own documents.
 
 ### What the system does
 
-- Sign in: `POST /auth/login` returns an access token (15 minutes) and a refresh token (168 hours)
-  (`JWT_ACCESS_TTL_MIN`, `JWT_REFRESH_TTL_HOURS`). Refresh tokens rotate in families
-  (`backend/internal/auth/sessions.go`).
+- Sign in: `POST /auth/login` returns an access token (15 minutes, `JWT_ACCESS_TTL_MIN`) and a refresh token
+  (30 days: both servers set `JWT_REFRESH_TTL_HOURS` to 720, the code default is 168). Refresh tokens rotate
+  in families (`backend/internal/auth/sessions.go`). The Backoffice also asks for a new sign-in every day
+  ([Part 3, 6.5](../3-frontend-ui-ux/06-backoffice-structure.md)).
 - Every private route runs `RequireAuth`: bearer token, rights-version check, active outlet from the token or
   the `X-Outlet-Id` header (chapter 3.4).
 - Rights version `pv`: a changed role, permission or outlet bumps it. An old token gets 401 "token revoked".
@@ -179,11 +180,12 @@ app; after sign out the refresh token no longer works. The email is accepted in 
 
 **QA-AUTH-02: refresh rotation**
 
-1. Run `scripts/smoke/smoke-auth.mjs` against staging (admin token from the SA), or call `POST /auth/refresh`
-   twice with the same refresh token.
+1. Call `POST /auth/refresh` twice with the same refresh token. The script `scripts/smoke/smoke-auth.mjs` does
+   the whole sequence (ask the SA to run it: it needs the admin password).
 
-Expected: the first call returns a new pair; the second call with the old token is refused (401). Record
-whether the new token still works after that replay (the design revokes the family).
+Expected: the first call returns a new pair. The second call with the same token is answered with 200 and the
+same new session: a tablet that lost the answer on a bad connection stays signed in. Once the new token has been
+used itself, the first one is refused with 401, and the session goes on. The script checks these steps.
 
 **QA-AUTH-03: tampered and missing tokens**
 
@@ -204,10 +206,10 @@ accordingly. The Backoffice signs the user out or shows the refusal.
 
 1. The SA tries to delete a user who has an open shift.
 
-Expected: 409 refusal (`auth.ErrOpenShiftDelete` in `backend/internal/handlers/users.go`; a "nonaktifkan"
-state is planned). A deleted user's token stops working.
+Expected: 409 refusal (`auth.ErrOpenShiftDelete` in `backend/internal/handlers/users.go`). A deleted user's
+token stops working.
 
-**QA-AUTH-06: queued work after rights change** (BLOCKED until staging APK)
+**QA-AUTH-06: queued work after rights change** (needs the staging app)
 
 1. Queue a refund offline as a user who has `process_refund`. Meanwhile the SA removes the permission.
    Reconnect.
@@ -254,9 +256,13 @@ Expected: all sessions of that user end; the old password stops working.
 
 **QA-AUTH-12: customer and order id guessing (IDOR)**
 
-1. As a cashier at outlet A, request customers, orders, shifts and stock counts by id from outlet B.
+1. As a cashier at outlet A, request an order, a shift and a stock count of outlet B by id. Request a customer
+   by id (`GET /customers/{id}`), and the profile (`GET /sync/customers/{id}/profile`) without the phone number.
 
-Expected: 404 or 403, never data.
+Expected: 404 for the order, the shift and the count. 403 for the customer: this depends on the role, not on the
+outlet. 404 for the profile without the matching phone number. Customers are shared by all outlets of one brand:
+a cashier finds one by the full phone number and may attach it to a sale, and a manager with `manage_customers`
+reads every customer. That is the design, not a finding.
 
 **QA-AUTH-13: change your own password**
 

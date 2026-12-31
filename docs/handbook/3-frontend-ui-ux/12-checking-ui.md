@@ -11,6 +11,7 @@ In short: a UI change is checked at four levels: unit tests and types (fast, loc
 | Backend and Postgres | `backend.yml`, `postgres.yml` | Go tests and database checks (Part 2) |
 | Dependency security | `dependency-security.yml` | Dependency policy and known-vulnerability checks |
 | React Doctor | `react-doctor.yml` | Advisory scan on pull requests only. Lists new issues in the summary of the run and writes no comment. Not a blocking gate |
+| Style report | `style-report.yml` | ESLint on pull requests, as a report only. Look at the lines you changed; older findings are not your job |
 
 Quality and the other gates run on pushes to `main`, `staging` and `gate/**` branches, and on every pull request. Android release builds call the same gates first.
 
@@ -52,7 +53,7 @@ How it is built:
 | Scenarios | `tests/browser/*-scenarios.ts` (46 files: `pos-*`, `backoffice-*` and others) and `accepted.spec.ts`. Shared helpers are in `fixture.ts` |
 | Registry | `tests/browser/required-scenarios.json` lists the required test ids. The gate rejects missing, duplicate and unregistered ids, skipped tests, expected failures and any failure. Retries are zero and the first failure stops the run |
 | Evidence | JSON and JUnit output and a short record of commands and network. A failed run may keep synthetic traces and screenshots. Output goes to a new folder per run |
-| Limits | Time-boxed: 45 s startup per app, 120 s per test, 15 minutes for the suite |
+| Limits | Time-boxed: 45 s startup per app, 120 s per test, 30 minutes for the suite |
 
 What the browser gate cannot show: the Android journal and its durability, Bluetooth printing, real provider behaviour, real database concurrency, and the real tablet's screen. Backend and database behaviour have their own gates.
 

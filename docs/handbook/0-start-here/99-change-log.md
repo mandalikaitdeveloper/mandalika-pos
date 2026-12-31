@@ -5,6 +5,7 @@
 | 00 | 2026-12-21 | First issue. Checked against `main` `517044e9`. | System Analyst |
 | 01 | 2026-12-30 | House rules: no CI skip markers in commit messages. | IT Dev |
 | 02 | 2027-01-01 | Staging copies carry invented customers (3 and the house rules). | IT Dev |
+| 03 | 2027-01-01 | Checked against the code before the release: sections 1 to 7, names by script, rules by sample. The one PIN is named; the staging app is no longer described as not installed. | IT Dev |
 
 ## How to add a row
 

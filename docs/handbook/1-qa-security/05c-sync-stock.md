@@ -60,12 +60,12 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
 
 ### Preconditions
 
-- The staging APK on a tablet (most cases are BLOCKED without it) and a QA cashier account bound to one outlet.
+- The staging app on a tablet (most cases need it) and a QA cashier account bound to one outlet.
 - The tablet at 0 items in the queue before each case.
 
 ### Test cases
 
-**QA-SYNC-01: offline sale, reconnect, one order** (BLOCKED until staging APK)
+**QA-SYNC-01: offline sale, reconnect, one order** (needs the staging app)
 
 1. Open a shift online. Turn on airplane mode. Make three sales (cash, non-cash, one with a promotion).
 2. Look at the chip: it shows offline and a count of saved items.
@@ -75,7 +75,7 @@ Expected: the count falls to 0. Each sale appears once in "Laporan" > "Transaksi
 and the right outlet. Stock fell by the right units. ERP outbox has three sale rows. Compare each order total,
 tender and promotion breakdown with the same cart sold online; they must match.
 
-**QA-SYNC-02: duplicate delivery** (BLOCKED until staging APK)
+**QA-SYNC-02: duplicate delivery** (needs the staging app)
 
 1. Make an offline sale. Reconnect, and kill the app while the batch is in flight (or cut the connection
    after the request leaves). Restart and let it send again.
@@ -89,7 +89,7 @@ Expected: both answers are `duplicate` with the first sale's id, nothing is sold
 open entry "Nomor unik sudah dipakai transaksi lain" with the badge "Versi lain sudah ada di server". Close it at
 the end.
 
-**QA-SYNC-03: kill and restart with a full queue** (BLOCKED until staging APK)
+**QA-SYNC-03: kill and restart with a full queue** (needs the staging app)
 
 1. Make five offline sales. Force-stop the app. Reopen it offline.
 2. Reboot the tablet. Reopen.
@@ -97,7 +97,7 @@ the end.
 Expected: all five items are still in the queue after each restart and sync once online. No empty queue after a
 failure. (A boot problem must show an error, never an empty queue.)
 
-**QA-SYNC-04: order of events** (BLOCKED until staging APK)
+**QA-SYNC-04: order of events** (needs the staging app)
 
 1. Open a shift online (opening needs the server), then go offline. Sell twice, add a cash flow, open
    "Rekap Shift", enter the counts and press "Tutup Shift". Reconnect.
@@ -160,7 +160,7 @@ sentence and "Detail teknis". The Backoffice "Tinjauan Sinkron" > "Terbuka" show
 A manager resolves it; the item moves to "Selesai". Nothing is deleted by the system. A receipt number can belong
 to more than one sale: compare the time and the amount too.
 
-**QA-SYNC-06: offline cap** (BLOCKED until staging APK)
+**QA-SYNC-06: offline cap** (needs the staging app)
 
 1. Leave a tablet offline past 10 hours (overnight is simplest). Check the warning at 10 hours.
 2. After 12 hours try a sale, a refund, a cash flow, and a shift close.
@@ -169,7 +169,7 @@ Expected: sale, refund and cash flow are locked with "Tablet offline lebih dari 
 After reconnecting, sales are possible again and existing queued items remain safe. Do not "test" this by
 moving the tablet clock: a changed clock is a different test (`QA-SYNC-07`).
 
-**QA-SYNC-07: clock changes** (BLOCKED until staging APK)
+**QA-SYNC-07: clock changes** (needs the staging app)
 
 1. Move the tablet clock forward a day, sell offline (once with a promotion applied), reconnect, then restore
    the clock.
@@ -214,7 +214,7 @@ reappear after reconnect (the server stock sequence prevents a stale pull from r
 
 Expected: both sync in order. A missing parent is retried, not sent to review.
 
-**QA-SYNC-12: a deleted customer leaves the tablet** (needs a tablet)
+**QA-SYNC-12: a deleted customer leaves the tablet** (needs the staging app)
 
 1. With a made-up customer: find and attach them once, then save a cart for them as a held order. Put the tablet
    in airplane mode.
@@ -405,7 +405,7 @@ Expected: B cannot send and A cannot receive (each reads who acts next). The sto
 approval, the count's start dialog names the waiting transfer, the counter has no "Setujui" or "Tolak", and after the
 approval the stock of B holds exactly the counted number.
 
-**QA-STK-09: transfer receive offline** (BLOCKED until staging APK)
+**QA-STK-09: transfer receive offline** (needs the staging app)
 
 1. Cut the network. Open "Terima Transfer", open a transfer and change a count.
 2. Press "Konfirmasi Penerimaan", then "Tutup" on the approval window.

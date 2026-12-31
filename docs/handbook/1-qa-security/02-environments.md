@@ -112,9 +112,7 @@ Rules that follow:
 - **The browser POS skips the native journal and printing.** The durable outbox journal, native printing and
   the OTA updater exist only in the Android app. Anything about durability after a crash, printing or
   updates needs the staging APK.
-- **As of 2026-12-21 the staging OTA bundle is not published, and no test tablet has the staging APK.**
-  Cases that need them are marked BLOCKED in chapter 5. The SA builds the staging APK on request
-  (chapter 4).
+- Cases about durability, printing and updates need the staging app on a tablet (chapter 4.5).
 - Staging scales to zero. The first request after idle can be slow (a cold start). A first request that
   fails right after a long idle period may also be a stale pooled database connection (not verified on
   the current database). Retry once before filing a bug, and say in the report that you retried.

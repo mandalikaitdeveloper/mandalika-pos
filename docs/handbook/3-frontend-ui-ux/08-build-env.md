@@ -136,7 +136,7 @@ Known gaps (from the runbook and the code):
 - An unknown or mistyped brand value only logs one warning and falls back to Mandalika, so a typo ships the wrong skin.
 - Per-brand OTA is not implemented. The owner decided (2026-10-27) that a second brand ships as a separate app id with its own deployment. Do not run `make ota-release` for a non-default brand.
 - `index.html` still says "Mandalika POS", and with a feature flag off some screens still show loyalty points.
-- Feature flags (`loyalty`, `requisitions`, `giveaway`, `customerProfile`) in the brand registry change only what the cashier sees. A hidden feature still exists on the server. All four are read in the POS code at this revision (`giveaway` and `customerProfile` in `CashierScreen.tsx`), although `docs/runbooks/brand-builds.md` still says those two are not wired.
+- Feature flags (`loyalty`, `requisitions`, `giveaway`, `customerProfile`) in the brand registry change only what the cashier sees. A hidden feature still exists on the server. All four are read in the POS code (`giveaway` and `customerProfile` in `CashierScreen.tsx`).
 
 ## 8.7 Response headers of the websites
 

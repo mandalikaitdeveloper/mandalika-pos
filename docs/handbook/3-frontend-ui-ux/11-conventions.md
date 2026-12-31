@@ -39,9 +39,9 @@ The POS tone is short and plain, second person implied, no blame. Every message 
 
 Message templates to copy:
 
-- Oversell: "Stok {name} tinggal {n}. Tambah {m} akan membuat stok minus. Lanjutkan?"
+- Oversell: "Stok tidak cukup. Tetap ditambahkan; stok akan minus."
 - Parked sale: "Transaksi #{local} belum bisa terkirim. Hubungi admin. Transaksi aman di tablet ini."
-- Offline lock: "Tablet offline lebih dari 12 jam. Penjualan dikunci sampai online. Transaksi yang sudah ada tetap aman." with one button **Cek koneksi**.
+- Offline lock: "Tablet offline lebih dari 12 jam. Penjualan, refund, dan kas masuk/keluar dikunci sampai online. Transaksi yang ada tetap aman." with one button **Cek koneksi**.
 - Online-only control: "Butuh internet" under the greyed control.
 
 A note for the Backoffice: it uses the same words for the same things, so a cashier and a manager speak about "Refund", "Shift" and "Struk" alike. Backoffice-only screen names (Tinjauan Sinkron, Persetujuan Stok, Retur ke Gudang, Stok Masuk/Keluar) are listed in the route table and in Part 0's glossary.

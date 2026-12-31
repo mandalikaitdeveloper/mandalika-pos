@@ -16,8 +16,12 @@ money mistakes cost most, so test every rule here, offline as well as online.
   (`backend/internal/service/refund_input.go`). Errors end with: "Data tetap tersimpan. Jika uang sudah dikembalikan, jangan bayar ulang." (the data is
   saved; if the cash was already paid out, do not pay again).
 - **Per-line refund (C4a).** A refund can return some units of some lines. The value of a unit is the line's
-  allocated net share after discounts, in whole rupiah. Quantity beyond what is left is refused. Promotion
-  groups (bundle, buy-get-free items) must be refunded together, all at once.
+  allocated net share after discounts, in whole rupiah. Quantity beyond what is left is refused. These go back
+  together, all at once: the pieces of a bundle, a promotion gift that is a line of its own with the bought lines
+  that earned it, and every bundle of a sale with a spin wheel prize. A loyalty gift goes back on its own. A
+  promotion that only lowers the price of the same products (buy 2 get 1 of one product, buy one get one) has no
+  such group: each unit is refunded alone at its share, and nothing is taken back when the rest no longer meets
+  the promotion.
 - Older tablets send a whole-order refund (no item list). If another tablet already part-refunded that order,
   the old shape is refused with "Perbarui aplikasi lalu refund sisa barang" so the remainder is never paid
   twice.
@@ -94,12 +98,14 @@ Expected: the first refund pays one unit's net share; the status is partially re
 the order (refunded). The third is refused ("Jumlah refund melebihi sisa barang yang belum direfund"). Sum
 of payouts equals the order total (allow rounding of whole rupiah; record any difference).
 
-**QA-REF-03: promotion group refund**
+**QA-REF-03: promotion refunds**
 
-1. On the sale with the bundle or buy-get-free item, try to refund only one item of the group.
+1. On a sale with a bundle or a gift line, try to refund only one item of the group.
+2. Sell three units of one product at Rp 100.000 with buy 2 get 1 (paid Rp 200.000). Refund them one at a time.
 
-Expected: refused with "Barang promo paket/beli-gratis harus direfund bersamaan seluruhnya". Refunding the
-whole group works.
+Expected for step 1: refused with "Barang promo paket/beli-gratis harus direfund bersamaan seluruhnya".
+Refunding the whole group works. Expected for step 2: each refund is accepted and pays Rp 66.666, Rp 66.667 and
+Rp 66.667, together Rp 200.000.
 
 **QA-REF-04: refund reasons and input rules**
 
@@ -118,7 +124,7 @@ document.
 
 **QA-REF-06: refund while offline**
 
-BLOCKED until the staging APK is on a tablet.
+Needs the staging app on a tablet.
 
 1. Put the tablet in airplane mode. Refund an order that was synced earlier (same outlet).
 2. Reconnect. Open the connection sheet ("Koneksi & antrean") and send now.
@@ -191,9 +197,8 @@ refund does not free it.
 1. As admin (ask the SA) open an order in "Laporan" > "Transaksi" and refund from the detail panel.
 2. As the supervisor, open the same order.
 
-Expected: refund works for admin. The supervisor with `process_refund` may or may not see a refund action in the
-Backoffice (an older test found Backoffice refunds are admin only while the API accepts `process_refund`
-holders: record the current behaviour and report the gap to the SA as a policy question).
+Expected: refund works for the admin. The supervisor sees no refund action in the Backoffice; with
+`process_refund` they refund on the tablet.
 
 ## Test cases: voids
 
@@ -266,9 +271,9 @@ Expected: every second action is refused. No double stock return.
   ("Transaksi lama hanya bisa direfund seluruhnya").
 - Refund exactly at a shift boundary: the payout belongs to the shift open at refund time. Check "Laporan" >
   "Shift" for both shifts.
-- A refund on a business day different from the sale day: net sales fall on the refund day in "Ringkasan",
-  but "Jam Ramai" and "Bandingkan Periode" take the refund off the sale's own hour (owner decision
-  2026-12-03). Do not report this difference as a bug; check each report follows its own rule.
+- A refund on a business day different from the sale day: net sales fall on the refund day in "Ringkasan" and
+  "Bandingkan Periode"; only "Jam Ramai" takes the refund off the sale's own hour (owner decision 2026-12-03).
+  Do not report this difference as a bug; check that each report follows its own rule.
 
 ## Offline, sync and ERP side effects to verify
 

@@ -44,7 +44,7 @@ Rules that come from this model:
 |---|---|
 | Flush | Posts the outbox to `POST /sync/batch` in slices of at most 25 items (`BATCH_MAX_ITEMS`). The whole request is cut off after 30 seconds (`BATCH_TIMEOUT_MS`) so a hung connection cannot freeze the flush |
 | Poll | `start(12_000)` ticks every 12 seconds: flush, and check the server's content version. This also drives the online/offline dot in the header |
-| Pull | `resync()` downloads the reference bundle when the server's version is newer than the stored one. A background scheduler (`AutoPullScheduler`) picks the moment: a random wait of 5 to 15 seconds after a change is noticed, never later than 2 minutes, at most one pull a minute, at most 20 a rolling hour. It waits until the app is idle (no cart, no checkout) |
+| Pull | `resync()` downloads the reference bundle when the server's version is newer than the stored one. A background scheduler (`AutoPullScheduler`) picks the moment: a random wait of 5 to 15 seconds after a change is noticed, never later than 2 minutes, at most one pull a minute, at most 20 a rolling hour (a pull for a stock change made elsewhere has its own, lower budget). It waits until the app is idle (no cart, no checkout) |
 | Review check-in | Every 5 minutes (new items within 30 seconds) the engine reports parked items to the server so head office sees them |
 | Optimistic stock | Local counts are adjusted for queued sales and refunds so the next sale sees the effect, then retired when the server acknowledges (`pendingStockDeltas`, `pendingCredits`, `settlingDebits`) |
 
@@ -94,7 +94,7 @@ Figure 1: an offline sale queued, sent when the network returns, acknowledged, a
 |---|---|---|
 | ok | under 10 hours | Normal |
 | warn | 10 hours | Warning chip and a banner with the time left, sales still allowed |
-| locked | 12 hours (`OFFLINE_CAP_MS`) | Selling is locked until the tablet reaches the server. Queued transactions stay safe |
+| locked | 12 hours (`OFFLINE_CAP_MS`) | Sales, refunds and cash in/out are locked until the tablet reaches the server. Queued transactions stay safe |
 
 The connection chip combines two axes: connection (online, offline, warn, locked) and queue (empty, sending, queued, stuck, parked, account problem). The matrix and the wording are in the UX direction plan, section 3.5. The pure logic is in `src/lib/connectionChip.ts`.
 
@@ -178,4 +178,4 @@ Reviews by a cheaper model are fine for copy, style, docs and config changes tha
 
 Some business rules must work offline, so they exist twice: in Go on the server and in TypeScript on the POS. Promotions, bundle prices, tender splitting and loyalty eligibility work this way. Examples in the POS: `src/cashier/promoValidate.ts` is a deliberate port of the Go validator; `allocateNet`, `setBundleDiscount` and `tenderSplit` have golden tests; `combinabilityParity.test.ts` guards the promo combination rules. The promotion sums are pinned on both sides by two files in `backend/internal/service/testdata/`: `promo_parity_golden.json` (hand-calculated cases) and `promo_random_golden.json` (random carts from a fixed seed). Regenerate the second from `backend/` with `UPDATE_GOLDEN=1 go test -run TestPromoRandomGolden ./internal/service/`, then run `promoRandomParity.test.ts`.
 
-When you change one side, change the other and the golden tests in the same pull request. Otherwise the POS shows a price the server then rejects. The server's answer is final. The POS number is a preview.
+When you change one side, change the other and the golden tests in the same pull request. Otherwise the POS and the receipt show a total that differs from the stored sale. The server flags such a sale; its total is the stored one. The POS number is a preview.

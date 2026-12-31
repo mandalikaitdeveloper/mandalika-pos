@@ -52,7 +52,7 @@ removed from storage, and an expired split payment draft loses its customer but 
 
 | Folder | What lives there |
 |---|---|
-| `src/cashier/` | The cashier screen (`CashierScreen.tsx`), its panels and sheets, and the sale logic: cart, pricing, promos, bundles, tender, refund, void, shift, receive, requisitions, spin wheel. About 280 files. Colocated tests |
+| `src/cashier/` | The cashier screen (`CashierScreen.tsx`), its panels and sheets, and the sale logic: cart, pricing, promos, bundles, tender, refund, void, shift, receive, requisitions, spin wheel. Colocated tests |
 | `src/cashier/state/` | The cart reducer (`cashierReducer.ts`) |
 | `src/components/` | `SyncStatus`, `QueueGuardLine`, `Skeleton` |
 | `src/components/ui/` | The POS component kit: `Sheet`, `ConfirmDialog`, `Toast`, `Banner`, `Chip`, `Money`, `Stepper`, `StatusBadge`, `Button`, icons (chapter 10) |
@@ -107,7 +107,7 @@ Differences you must remember:
 | Application id, production | `com.mandalika.pos`, label "Mandalika POS" |
 | Application id, staging | `com.mandalika.pos.staging`, label "Mandalika POS Staging" |
 | Chosen by | The Gradle property `posAppEnv` (`production` or `staging`), set by the APK workflow |
-| Version | `versionCode` and `versionName` in `apps/pos/android/app/build.gradle` (14 and "2.3" at this revision) |
+| Version | `versionCode` and `versionName` in `apps/pos/android/app/build.gradle` (15 and "2.4" at this revision) |
 | Native plugins (Java) | `OutboxJournalPlugin` (SQLite journal) and `ClassicPrinterPlugin` (Bluetooth Classic printing), both registered in `MainActivity.java` |
 | Web view | Served from the bundled `dist/` (no `server.url`), so the app never loads a dev server |
 | Text zoom | Pinned to 100 percent in `MainActivity`, so the system font size cannot clip the cart or the Bayar amount |
@@ -123,4 +123,4 @@ Native work (Java plugins, manifest, Gradle, Capacitor plugin versions) always n
 - The POS never shows a dark theme. That is an owner decision.
 - Owner decision: no PINs in new work, and none in the Backoffice (not for stock approvals, not for deletes). One older PIN flow still exists in the POS: approving a transfer receive (`src/cashier/receive/ReceiveApprovalModal.tsx`; the server checks the approver's PIN and returns a single-use grant, and the queued receive carries the grant id, never the PIN). Do not extend it and ask the SA before you touch it. Whether it is planned for removal was not verified. `legacyPinLockout.ts` only deletes an old local copy of a lockout.
 - Manual discount has no permission gate. This is an owner decision (D-11 in the UX direction plan). Do not add one.
-- The POS shows prices and totals itself. The server recomputes them. If the two differ, the server wins, and the fix is to make the two implementations agree (chapter 3, section 3.8).
+- The POS shows prices and totals itself. The server keeps the captured item prices and calculates the discounts and the total again. The points a tablet sale used are never cut to the customer's balance; the server uses no more of them than its own total needs, and none when loyalty is off or the customer was deleted. If the totals differ, the server's is the stored one and the sale is flagged. Then make the two implementations agree (chapter 3, section 3.10).

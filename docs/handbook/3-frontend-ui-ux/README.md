@@ -4,12 +4,12 @@
 |---|---|
 | No. Dokumen | FRM-IT-03 |
 | Judul | Dokumentasi Sistem — Mandalika POS — Part 3: Frontend & UI/UX |
-| Rev. | 18 |
+| Rev. | 19 |
 | Tanggal Efektif | 2027-01-01 |
 | Disusun oleh | System Analyst, IT Dev |
 | Disetujui oleh | |
 | Klasifikasi | Internal (public repo); a private supplement holds security and design-rule detail |
-| Sumber kode | mandalikaitdeveloper/mandalika-pos, main `517044e9` |
+| Sumber kode | mandalikaitdeveloper/mandalika-pos, staging `66250444` |
 
 ## How to use this part
 
@@ -36,6 +36,6 @@ Ground rules that apply to every chapter:
 - The repository is public. Never put customer data, credentials, screenshots with personal data or details of a security weakness into the repository, a public issue, a pull request or a commit message.
 - Screen labels are Indonesian and are kept exactly as the app shows them, with a short English gloss the first time (for example "Stok Masuk", stock in).
 - Pushes to `main`, deploys, database writes and settings changes need the System Analyst's (SA's) go-ahead.
-- The code checked for this revision is `main` at `517044e9`. Where this part and an older repository document disagree, this part reflects the code.
+- The code checked for this revision is `staging` at `66250444`. Where this part and an older repository document disagree, this part reflects the code.
 
 See also: [Part 0](../0-start-here/README.md), [Part 1](../1-qa-security/README.md), [Part 2](../2-backend-architecture/README.md). The handbook index is [docs/handbook/README.md](../README.md).

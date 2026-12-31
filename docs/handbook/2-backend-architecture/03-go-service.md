@@ -1,7 +1,7 @@
 # 3. The Go service
 
 In short: `cmd/server` is one process that loads configuration, connects to Postgres, runs migrations, then serves
-about 280 hand-wired routes through a fixed middleware chain. Packages are layered and an architecture test keeps
+about 300 hand-wired routes through a fixed middleware chain. Packages are layered and an architecture test keeps
 the import direction honest. Errors leave the server as a small JSON envelope with sanitised messages.
 
 ## 3.1 Binaries (`backend/cmd/*`)
@@ -31,11 +31,11 @@ target.
 
 | Tier | Packages | Rule |
 |---|---|---|
-| Leaf (pure) | `api` (generated), `apperr`, `bizday`, `phone`, `custrules`, `promotionkeys`, `redact`, `ota`, `csvimport`, `uploads`, `httpx`, `clientip`, `receiptlink`, `receipttpl`, `poslayout`, `rules`, `tenderlines`, `voidreview`, `integration/erp/{erpapi,erpmap,erpstub}` | No database access; anyone may import them |
-| Infrastructure | `db`, `coverage`, `ledger`, `cache`, `config`, `observability` | `db` and `ledger` are strict: leaves plus their allow-list only |
+| Leaf (pure) | `api` (generated), `apperr`, `bizday`, `phone`, `custrules`, `promotionkeys`, `redact`, `ota`, `csvimport`, `uploads`, `httpx`, `clientip`, `receiptlink`, `receipttpl`, `poslayout`, `rules`, `tenderlines`, `voidreview`, `syncreview`, `integration/erp/{erpapi,erpmap,erpstub}` | No database access; anyone may import them |
+| Infrastructure | `db`, `coverage`, `ledger`, `cache`, `config`, `observability`, `changelog` | `db` and `ledger` are strict: leaves plus their allow-list only |
 | Platform | `auth`, `middleware` | |
-| Domain | `read`, `write`, `service`, `bundles` | `read` may use `db`, `ledger`, `bundles`, `coverage`; `write` may use `db`, `ledger`, `coverage`; `service` uses `db`, `ledger`, `bundles` |
-| Adapter | `integration/erp` | May use `db` and `ledger` |
+| Domain | `read`, `write`, `service`, `bundles` | `read` may use `db`, `ledger`, `bundles`, `coverage`, `changelog`; `write` may use `db`, `ledger`, `coverage`, `changelog`; `service` uses `db`, `ledger`, `bundles` |
+| Adapter | `integration/erp` | May use `db`, `ledger` and `changelog` |
 | Transport | `handlers`, `sync` | May use the domain, `auth`, `cache`, `integration/erp` |
 | Root | `server` | Composition root: builds everything and wires routes |
 | Tools | `codegen`, `fsmigrate`, `promotionpreflight` | Offline tools; may not reach the domain, transport or root |
@@ -56,6 +56,7 @@ What the main packages do:
 | `sync` | The offline contract: batch processing, attribution, offline cap, version and pull |
 | `handlers` | HTTP handlers; classify and sanitise errors |
 | `integration/erp` | ERP client, catalog pull, outlet push, stock-document relay, generated client |
+| `changelog` | The rows of "Riwayat Perubahan": written inside the transaction of the change, cleaned after 24 months |
 | `bizday` | Outlet time zone rules for business dates |
 | `coverage` | Which outlets a manager may act on |
 | `redact` | Scrubs credentials and customer data from logged or stored payloads |
@@ -164,7 +165,7 @@ secrets (each at least 32 bytes), a missing seed password, empty, wildcard, `htt
 | `JWT_ACCESS_SECRET` | weak dev value | secret | Access-token signing key |
 | `JWT_REFRESH_SECRET` | weak dev value | secret | Refresh-token signing key |
 | `JWT_ACCESS_TTL_MIN` | 15 | plain | Access token lifetime in minutes |
-| `JWT_REFRESH_TTL_HOURS` | 168 | plain | Refresh token lifetime in hours |
+| `JWT_REFRESH_TTL_HOURS` | 168 | plain | Refresh token lifetime in hours; staging and production set 720 |
 | `CORS_ORIGINS` | `http://localhost:5173` | plain | Comma-separated allowed browser origins |
 | `BROWSER_POS_ORIGINS` | empty | plain | Allowed origins that serve the browser POS; the login history names a sign-in from them "POS". A label only. Set on staging. |
 | `PUBLIC_LINK_BASE_URL` | production's address | plain | Base address of public receipt and rating links; https only |
@@ -176,6 +177,7 @@ secrets (each at least 32 bytes), a missing seed password, empty, wildcard, `htt
 | `XO_LOOKUP_LIMIT` / `XO_LOOKUP_WINDOW_SECONDS` | see the private supplement | plain | Cross-outlet lookup budget |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_NAME` | local defaults | plain | Bootstrap admin identity (`cmd/seed`) |
 | `SEED_ADMIN_PASSWORD` | none | secret | Bootstrap admin password; required by `cmd/seed` and in production |
+| `OTA_BUCKET` | empty | plain | Bucket this server publishes tablet updates from; publishing is refused without it |
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` | empty | plain | Image upload account |
 | `CLOUDINARY_API_SECRET` | empty | secret | Signs uploads; stays server-side |
 | `SENTRY_DSN` | empty (off) | secret | Error reporting |
@@ -199,7 +201,8 @@ messages never include secret values. Secrets come from Secret Manager; `--env` 
 2. Connect the pool and ping Postgres. Failure exits the process.
 3. Run every pending migration (chapter 4). Failure exits the process, so a bad migration crash-loops the new
    revision while the old one keeps serving.
-4. Run three bounded, non-fatal sweeps (30 s each): expired refresh tokens, login history past its retention, and
-   `error_logs` older than 60 days.
+4. Run bounded, non-fatal clean-ups (30 s each): expired refresh tokens, login history past its retention,
+   change-log rows past 24 months, the content of the change-log rows of deleted customers' codes (emptied, the rows
+   stay), and `error_logs` older than 60 days.
 5. Connect Redis. A bad URL logs an error and runs without a cache.
 6. Serve. On SIGTERM the server drains for up to 10 s.

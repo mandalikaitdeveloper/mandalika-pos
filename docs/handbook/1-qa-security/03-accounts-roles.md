@@ -10,7 +10,7 @@ You ask the SA for staging accounts; the password is handed over privately and n
 |---|---|---|
 | `admin` | Backoffice, POS | Full access. Bypasses permission checks (`backend/internal/auth/permissions.go`). Only admins reach user management, custom roles, the error log and the ERP admin routes. |
 | `manager` | Backoffice, POS | Has only the permissions ticked on the account, and only the outlets in its coverage. |
-| `cashier` | POS only | Sells at exactly one outlet. The Backoffice refuses a cashier at sign-in. By default a cashier may void a sale in the shift that is open on the POS (`void_own_shift`). |
+| `cashier` | POS only | Sells at exactly one outlet. The Backoffice refuses a cashier at sign-in. By default a cashier may void their own sale in the shift that is open on the POS (`void_own_shift`). |
 
 Custom roles in the Backoffice ("Manajemen Role" tab under "Pengguna") are **templates**. A user has no
 link to a custom role, so editing a role later does not change users who were given it.
@@ -44,7 +44,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 | `manage_settings` | Pengaturan | "Pengaturan" screen. |
 | `process_refund` | Proses Refund | Refund and cross-outlet return routes. |
 | `void_any` | Batalkan Transaksi | Void routes in the Backoffice (within the void window). On the POS: voids any sale in the open shift, the own one included, and makes replacements. |
-| `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids a sale in the open shift (POS). |
+| `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids their own sale in the open shift (POS). |
 | `manage_inventory` | Kelola Gudang | "Inventori" tabs, "Persetujuan Stok", warehouses, transfers, Stok Masuk/Keluar. |
 | `manage_stock_count` | Stock Count | Stock count ("Opname") routes. |
 | `request_stock` | Ajukan Permintaan Barang | "Permintaan Barang" and "Retur ke Gudang". |
@@ -54,8 +54,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 
 Two more Backoffice screens are admin only: "Integrasi ERP" and "Log Kesalahan" (error log).
 "Log Pencarian Outlet Lain" (cross-outlet lookup log) and "Pengguna" (users) are admin only on the server.
-A manager who has `manage_users` ticked in the UI sees "Pengguna" but the server still refuses; that was an
-open UI finding (not re-verified).
+The menu shows these screens to admins only, and the permission picker does not offer a users permission.
 
 "Riwayat Perubahan" (change log, under Sistem) is admin only; no permission opens it. It shows who changed which
 user, right or custom role, product price or outlet price, bundle price or price group, promotion, discount code,
@@ -69,7 +68,8 @@ maximum stock, Tim Sales and bottle targets. Rows are kept for 24 months.
 
 - `GET /orders`, `GET /reports/dashboard`, shifts, stock counts and cash flows are readable by
   any signed-in role, limited to its outlet. This is by design (`server.go` comments).
-- There is no permission gate on manual discount, and no PINs. These are owner decisions.
+- There is no permission gate on manual discount, and no new PINs. These are owner decisions. One PIN exists: a
+  second person approves a transfer receipt on the tablet.
 
 ## 3.4 Outlet coverage
 
@@ -80,6 +80,7 @@ Owner rules (`docs/plans/2026-11-23-multi-outlet-coverage-design.md`, HANDOFF de
 - "Semua outlet" means every outlet for every admin, whether the admin has a home outlet or not. A save with
   no outlet chosen must ask the user to pick.
 - A manager or cashier with no outlet is blocked.
+- Customers are not bound to an outlet: all outlets of one brand share them.
 - Catalogue-wide actions (shared product catalogue, bottle targets and bottle sizes) need an admin or a
   "Semua Outlet" manager (`RequireCatalogueWide` in `backend/internal/middleware/`).
 
