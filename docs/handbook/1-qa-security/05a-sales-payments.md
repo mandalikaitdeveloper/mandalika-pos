@@ -9,8 +9,8 @@ sales and payments (this file), 5.2 refunds and voids, 5.3 offline sync, 5.4 sto
 
 - **Run on staging.** Use the staging browser POS for sale logic, and the staging APK for anything that
   needs offline durability, printing or updates.
-- **BLOCKED** means the case needs the staging APK on a tablet or the staging OTA bundle. As of 2026-12-21
-  neither exists. Do not report a BLOCKED case as passed or failed.
+- A case marked **needs the staging app** cannot be run in the browser POS, because it has no native journal,
+  printing or updates. Ask the SA for a tablet. Without one, record the case as Blocked.
 - "Ask the SA" means the step needs admin access or a change you may not make yourself.
 - Use made-up customers. Do not use real names or phone numbers from the copied data.
 - Amounts are Indonesian rupiah, whole numbers in practice. The payment tolerance is Rp1.

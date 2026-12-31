@@ -54,8 +54,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 
 Two more Backoffice screens are admin only: "Integrasi ERP" and "Log Kesalahan" (error log).
 "Log Pencarian Outlet Lain" (cross-outlet lookup log) and "Pengguna" (users) are admin only on the server.
-A manager who has `manage_users` ticked in the UI sees "Pengguna" but the server still refuses; that was an
-open UI finding (not re-verified).
+The menu shows these screens to admins only, and the permission picker does not offer a users permission.
 
 "Riwayat Perubahan" (change log, under Sistem) is admin only; no permission opens it. It shows who changed which
 user, right or custom role, product price or outlet price, bundle price or price group, promotion, discount code,
@@ -69,7 +68,8 @@ maximum stock, Tim Sales and bottle targets. Rows are kept for 24 months.
 
 - `GET /orders`, `GET /reports/dashboard`, shifts, stock counts and cash flows are readable by
   any signed-in role, limited to its outlet. This is by design (`server.go` comments).
-- There is no permission gate on manual discount, and no PINs. These are owner decisions.
+- There is no permission gate on manual discount, and no new PINs. These are owner decisions. One PIN exists: a
+  second person approves a transfer receipt on the tablet.
 
 ## 3.4 Outlet coverage
 

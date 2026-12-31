@@ -52,7 +52,7 @@ Values are never written in the repo, in chat, in issues or in commit messages.
 | Secret name | Used for | Notes |
 |---|---|---|
 | `DATABASE_URL_SUPABASE` | Production database | Session pooler address |
-| `DATABASE_URL` | The retired Neon database | **Never use it.** Old docs and one CLI example still reference it. |
+| `DATABASE_URL` | The retired Neon database | **Never use it.** Older dated notes still name it. |
 | `DATABASE_URL_STAGING` | Staging database | Own Supabase project |
 | `REDIS_URL` / `REDIS_URL_STAGING` | Redis | |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` and `_STAGING` pairs | Token signing | Staging tokens are useless on production and the reverse |

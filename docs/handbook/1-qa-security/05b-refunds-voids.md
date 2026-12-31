@@ -124,7 +124,7 @@ document.
 
 **QA-REF-06: refund while offline**
 
-BLOCKED until the staging APK is on a tablet.
+Needs the staging app on a tablet.
 
 1. Put the tablet in airplane mode. Refund an order that was synced earlier (same outlet).
 2. Reconnect. Open the connection sheet ("Koneksi & antrean") and send now.

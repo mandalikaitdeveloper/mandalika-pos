@@ -2,8 +2,8 @@
 
 In short: the backend reports health on three unauthenticated endpoints, writes one structured JSON log line per
 request plus named warning keys, sends panics to Sentry and to the `error_logs` table, and exposes the ERP queue and
-sync review queue in the Backoffice. There is no alerting configuration in the repo (not verified elsewhere), so
-someone must look.
+sync review queue in the Backoffice. Apart from the two e-mail alerts of the daily backup job (11.6), there is no
+alerting configuration in the repo (not verified elsewhere), so someone must look.
 
 ## 11.1 Health endpoints
 
@@ -57,7 +57,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
   (credentials, customer phone, email, name and address, bearer tokens, URL secrets). Rows live **60 days**: a sweep
   deletes old rows in batches of 1000 (at most 20 batches, advisory-locked so one instance sweeps) at boot and at most
   hourly after that, and the read endpoint hides older rows anyway.
-- **Who can read them.** Only the admin role (`GET /error-logs`); the Backoffice "Log Error" tab shows for admin only.
+- **Who can read them.** Only the admin role (`GET /error-logs`); the Backoffice screen "Log Kesalahan" shows for admin only.
 - Private supplement (ask the SA): error-log rows written before redaction existed.
 
 ## 11.4 Operational views in the Backoffice and database

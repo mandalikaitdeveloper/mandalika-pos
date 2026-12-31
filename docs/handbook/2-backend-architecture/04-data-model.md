@@ -1,6 +1,6 @@
 # 4. Data model and migrations
 
-In short: 112 tables in PostgreSQL, created by 130 forward-only SQL files that the server applies at every
+In short: 114 tables in PostgreSQL, created by 134 forward-only SQL files that the server applies at every
 boot. Three ideas hold the model together: an append-only stock ledger with an ERP queue written in the same
 transaction, durable idempotency records so a retried write has one effect, and a per-outlet content version that
 tells tablets when reference data changed. This chapter lists the table families, their key invariants, and the

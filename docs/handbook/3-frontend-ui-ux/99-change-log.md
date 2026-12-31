@@ -35,10 +35,6 @@
 - Whether the older POS transfer-receive approval PIN flow is planned for removal (chapter 2).
 - The POS touch and motion numbers in chapter 9 (for example sheet slides of 150 to 200 ms, 44 to 48 dp chips) come from the UX direction plan and were not measured in the build.
 
-## Findings for the owner (Rev. 00 fact-check)
-
-- The POS prints after every sale when a printer is paired and does not read the Backoffice setting `receipt.autoPrint` (chapter 4). Decide whether the setting should work or be removed.
-
 ## Related documents
 
 These repository paths feed Part 3.

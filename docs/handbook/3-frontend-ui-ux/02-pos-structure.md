@@ -52,7 +52,7 @@ removed from storage, and an expired split payment draft loses its customer but 
 
 | Folder | What lives there |
 |---|---|
-| `src/cashier/` | The cashier screen (`CashierScreen.tsx`), its panels and sheets, and the sale logic: cart, pricing, promos, bundles, tender, refund, void, shift, receive, requisitions, spin wheel. About 280 files. Colocated tests |
+| `src/cashier/` | The cashier screen (`CashierScreen.tsx`), its panels and sheets, and the sale logic: cart, pricing, promos, bundles, tender, refund, void, shift, receive, requisitions, spin wheel. Colocated tests |
 | `src/cashier/state/` | The cart reducer (`cashierReducer.ts`) |
 | `src/components/` | `SyncStatus`, `QueueGuardLine`, `Skeleton` |
 | `src/components/ui/` | The POS component kit: `Sheet`, `ConfirmDialog`, `Toast`, `Banner`, `Chip`, `Money`, `Stepper`, `StatusBadge`, `Button`, icons (chapter 10) |
@@ -107,7 +107,7 @@ Differences you must remember:
 | Application id, production | `com.mandalika.pos`, label "Mandalika POS" |
 | Application id, staging | `com.mandalika.pos.staging`, label "Mandalika POS Staging" |
 | Chosen by | The Gradle property `posAppEnv` (`production` or `staging`), set by the APK workflow |
-| Version | `versionCode` and `versionName` in `apps/pos/android/app/build.gradle` (14 and "2.3" at this revision) |
+| Version | `versionCode` and `versionName` in `apps/pos/android/app/build.gradle` (15 and "2.4" at this revision) |
 | Native plugins (Java) | `OutboxJournalPlugin` (SQLite journal) and `ClassicPrinterPlugin` (Bluetooth Classic printing), both registered in `MainActivity.java` |
 | Web view | Served from the bundled `dist/` (no `server.url`), so the app never loads a dev server |
 | Text zoom | Pinned to 100 percent in `MainActivity`, so the system font size cannot clip the cart or the Bayar amount |

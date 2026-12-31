@@ -33,7 +33,7 @@ flowchart TD
     BRW["Browser POS, staging project"] -->|"HTTPS with JWT"| BE
     BO["Backoffice in the browser, Cloudflare Pages"] -->|"HTTPS with JWT"| BE
     TAB -->|"public OTA check"| BE
-    BE["Cloud Run: Go backend, mandalika-pos or mandalika-pos-staging. Inside: chi router, middleware, handlers, service, read, write, db. Migrations, then refresh-token, login-event and error-log sweeps at boot"]
+    BE["Cloud Run: Go backend, mandalika-pos or mandalika-pos-staging. Inside: chi router, middleware, handlers, service, read, write, db. Migrations, then refresh-token, login-event, change-log and error-log clean-ups at boot"]
     BE -->|"SQL, own database per environment"| PG["Supabase Postgres"]
     BE -->|"cache, counters, rights mirror"| RD["Upstash Redis"]
     BE -->|"errors"| SEN["Sentry"]

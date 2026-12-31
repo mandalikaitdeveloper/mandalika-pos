@@ -138,7 +138,7 @@ Never build the release APK on a laptop. It is built by GitHub Actions and signe
    ```
 
    `release_type=production` runs the release debug gate and fails on any debug setting. The workflow refuses a mismatch between `app_env` and `api_url`, and refuses a production app built from the `staging` branch.
-4. The workflow runs the quality, database, backend and browser gates first. If Docker Hub rate-limits the build (`toomanyrequests`), re-run the failed jobs with `gh run rerun <id> --failed`.
+4. The workflow runs the quality, database, backend, browser and dependency gates first. If Docker Hub rate-limits the build (`toomanyrequests`), re-run the failed jobs with `gh run rerun <id> --failed`.
 5. When it finishes, download the artifact. It holds the APK and `release-manifest.json` (commit, ref, run id, release type, app environment, app id, server address, version name and code, APK checksum, build time). The workflow has already verified the package id, label, bundled config and signature. Store the files outside the repository.
 6. Install on a tablet. First confirm the tablet has 0 pending sales. Then install over the existing app and never uninstall:
 

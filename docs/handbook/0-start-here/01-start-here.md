@@ -125,7 +125,7 @@ In short: ask the SA. Nothing in this handbook contains a credential, and none s
 
 1. **GitHub.** The repository `mandalikaitdeveloper/mandalika-pos` is public. Anyone can read it. Team members get write access as collaborators. Admin work (settings, rulesets, secrets, collaborators) is done signed in as the company account, by the SA.
 2. **Staging Backoffice account.** The SA creates one account per person, with the least role your tests need, and hands the password over privately (not in chat groups, tickets, issues or this repository). Ask for a different role when a test needs it.
-3. **Staging tablet and APK.** A test tablet runs the staging app "Mandalika POS Staging". Ask the SA for the APK and a test outlet to bind it to. (As of 2026-12-21 the staging app was built but not yet installed on a tablet.)
+3. **Staging tablet and APK.** A test tablet runs the staging app "Mandalika POS Staging". Ask the SA for the APK and a test outlet to bind it to.
 4. **Local stack.** Follow `ONBOARDING.md` and [Part 2](../2-backend-architecture/02-repo-and-local-dev.md) to run the backend, Backoffice and POS on your laptop; read the ONBOARDING caveats in section 7 first. Use test accounts on localhost only.
 5. **The private supplement.** A small set of security and design-rule notes is kept privately in the team Drive folder. The SA shares it with the team. Do not re-share it outside the team.
 
@@ -153,7 +153,7 @@ In short: the repo is public, so keep secrets and weakness detail out of it. Pro
 - Never auto-merge duplicate customers.
 - Never weaken a stock, sync or refund guard to make a test pass. Fix the cause.
 - Never re-add the chi `RealIP` middleware. Client IP comes only from `backend/internal/clientip/`.
-- No PINs anywhere, no dark theme, and no permission gate on manual discount. These are owner decisions.
+- No new PINs, no dark theme, and no permission gate on manual discount. These are owner decisions. One PIN exists: a second person approves a transfer receipt on the tablet.
 
 **Reviews.** Any change to the sync engine, stock or inventory, the offline outbox, optimistic updates, generated types, auth, payments or client-IP trust needs a review by someone else, even a one-line change.
 

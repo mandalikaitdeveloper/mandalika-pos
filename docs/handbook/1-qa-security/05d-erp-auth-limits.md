@@ -209,7 +209,7 @@ accordingly. The Backoffice signs the user out or shows the refusal.
 Expected: 409 refusal (`auth.ErrOpenShiftDelete` in `backend/internal/handlers/users.go`; a "nonaktifkan"
 state is planned). A deleted user's token stops working.
 
-**QA-AUTH-06: queued work after rights change** (BLOCKED until staging APK)
+**QA-AUTH-06: queued work after rights change** (needs the staging app)
 
 1. Queue a refund offline as a user who has `process_refund`. Meanwhile the SA removes the permission.
    Reconnect.

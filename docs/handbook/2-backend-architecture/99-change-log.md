@@ -43,7 +43,7 @@ row above. Chapter 13.8 lists the facts that still need an owner's confirmation;
 
 | Path | Used for |
 |---|---|
-| `RUNBOOK.md` | Production release, rollback, backups, monitoring, per-feature release notes (fixed 2026-12-21, PR #233; one monitoring line is still stale, see 13.7) |
+| `RUNBOOK.md` | Production release, rollback, backups, monitoring, per-feature release notes (fixed 2026-12-21, PR #233) |
 | `HANDOFF.md` | Current state and dated progress entries (very long lines: search by date) |
 | `AGENTS.md` | Project working rules |
 | `AUDIT_REPORT.md`, `docs/AUDIT_COVERAGE_TRACKER.md`, `docs/audits/2026-10-20-pre-reaudit-status.md` | Audit findings A01 to A44 and their status |

@@ -138,7 +138,7 @@ test at anything but localhost.
 
 ### About the Go tests that need PostgreSQL
 
-34 test files read a DSN variable of the form `MANDALIKA_<X>_TEST_DSN`. If it is unset, the test skips with
+35 test files read a DSN variable of the form `MANDALIKA_<X>_TEST_DSN`. If it is unset, the test skips with
 "isolated PostgreSQL fixture not configured". When it is set, the test refuses any target that is not the exact
 synthetic fixture (host `127.0.0.1`, a fixed port and database name). `scripts/ci/postgres_gate.py` starts disposable
 PostgreSQL 18.3 containers on ports 26439 to 26521 (73 fixtures) and runs the named tests with `-race`. So a plain

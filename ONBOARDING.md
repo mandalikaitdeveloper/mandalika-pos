@@ -403,7 +403,7 @@ docker exec -i backend-postgres-1 psql -U mandalika -d mandalika_pos < sample_se
 `backend/internal/db/migrations/`, embedded into the binary at compile time, and
 applied **automatically on every boot** in filename order. Each applied file is
 recorded in a `schema_migrations` table and skipped thereafter. There's no
-separate migration tool and no `migrate up` command. Currently at `0118` (check the newest file in `backend/internal/db/migrations/`).
+separate migration tool and no `migrate up` command. Check the newest file in `backend/internal/db/migrations/`.
 
 ### Terminal 3 — a frontend
 
