@@ -194,6 +194,20 @@ type CreateOrderInput struct {
 	Offline        bool
 }
 
+// appliedSelections is the promotions and codes of a sale. SP-Promo-3a: the plural lists, else the
+// singular fields, so old APKs (which send only promotionId/discountCode) keep working during rollout.
+func appliedSelections(in CreateOrderInput) (promoIDs, codes []string) {
+	promoIDs = in.PromotionIDs
+	if len(promoIDs) == 0 && in.PromotionID != "" {
+		promoIDs = []string{in.PromotionID}
+	}
+	codes = in.DiscountCodes
+	if len(codes) == 0 && in.DiscountCode != "" {
+		codes = []string{in.DiscountCode}
+	}
+	return promoIDs, codes
+}
+
 // pickSaleTime is the time promo and loyalty rules evaluate at: the bounded EvalTime,
 // else the client's capture time, else now.
 func pickSaleTime(evalTime, clientCreated *time.Time) time.Time {
@@ -446,16 +460,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	}
 	promoEvalCtx := PromoEvalContext{SaleTimeLocal: saleTime.In(saleZone), OutletID: in.OutletID, Subtotal: promoSubtotal, HasCustomer: in.CustomerID != "", CustomerID: in.CustomerID, KeptCodeRows: in.keptCodes}
 
-	// SP-Promo-3a: prefer the plural lists; fall back to the singular fields so old
-	// APKs (which send only promotionId/discountCode) keep working during rollout.
-	promoIDs := in.PromotionIDs
-	if len(promoIDs) == 0 && in.PromotionID != "" {
-		promoIDs = []string{in.PromotionID}
-	}
-	codes := in.DiscountCodes
-	if len(codes) == 0 && in.DiscountCode != "" {
-		codes = []string{in.DiscountCode}
-	}
+	promoIDs, codes := appliedSelections(in)
 	// A deleted or refused customer must not count as the customer a code asks for. This look takes
 	// no lock (codes are locked before customers); it is confirmed under the customer lock below.
 	lookedGone := false
