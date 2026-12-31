@@ -104,6 +104,18 @@ export const posWindows = async (page: ScenarioPage) => {
   };
   const gone = (name: string) => page.getByRole('dialog', { name }).waitFor({ state: 'detached' });
 
+  // The small shift popover: Escape closes it with the focus still on its chip, and from inside it.
+  const chip = page.getByRole('button', { name: /^Shift aktif/ });
+  const popover = page.getByRole('button', { name: 'Tutup Shift', exact: true });
+  const chipFocused = () => page.evaluate(() => document.activeElement?.getAttribute('title') === 'Detail shift');
+  for (const from of ['chip', 'popover']) {
+    await chip.click();
+    await popover.waitFor();
+    if (from === 'popover') await popover.focus();
+    await page.keyboard.press('Escape');
+    await popover.waitFor({ state: 'detached' });
+    assert(await chipFocused(), 'the focus is on the shift chip (' + from + ')');
+  }
   await open('Menu');
   await page.keyboard.press('Escape');
   await gone('Menu');

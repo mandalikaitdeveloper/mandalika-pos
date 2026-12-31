@@ -844,7 +844,7 @@ function ShiftRecapPanelBody({
                     onRawChange={setDepositAmount} placeholder="Rp 0"
                     className="w-full px-3 py-2.5 bg-paper-0 border-2 border-paper-2 focus:border-ink-700 rounded-control font-bold text-lg focus:outline-none" />
                 </div>
-                {closeError && closeError !== shiftError && (
+                {closeError === SHIFT_GONE_MESSAGE && closeError !== shiftError && (
                   <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeError}</p>
                 )}
                 {shiftError && (

@@ -96,7 +96,16 @@ export const ShiftBar = memo(function ShiftBar({
           Tap the chip to reveal Mulai / Kas-awal detail in a popover (works in
           portrait where the inline detail wouldn't fit). */}
       {currentShift ? (
-        <div className="relative flex flex-shrink-0 items-center gap-1.5">
+        // Escape closes the small popover, from its chip or from inside it, and leaves the focus on the chip.
+        <div
+          className="relative flex flex-shrink-0 items-center gap-1.5"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !showDetail) return
+            e.preventDefault()
+            setShowDetail(false)
+            detailBtnRef.current?.focus()
+          }}
+        >
           {/* Never shrinks: the header search absorbs a narrow header (cart open, wide fonts), so the label
               never truncates to "Sh..." (owner, 2026-11-08). */}
           <button type="button"
@@ -115,16 +124,7 @@ export const ShiftBar = memo(function ShiftBar({
           </button>
 
           {showDetail && (
-            // Escape closes the small popover and goes back to its chip; it does not hold the focus.
-            <div
-              className="contents"
-              onKeyDown={(e) => {
-                if (e.key !== 'Escape') return
-                e.preventDefault()
-                setShowDetail(false)
-                detailBtnRef.current?.focus()
-              }}
-            >
+            <>
               {/* click-away */}
               <button type="button" aria-label="Tutup" tabIndex={-1} className="fixed inset-0 z-40" onClick={() => setShowDetail(false)} />
               <div
@@ -158,7 +158,7 @@ export const ShiftBar = memo(function ShiftBar({
                   Tutup Shift
                 </button>
               </div>
-            </div>
+            </>
           )}
         </div>
       ) : (

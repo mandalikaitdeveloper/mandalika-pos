@@ -338,7 +338,8 @@ export default function CashierScreen() {
   const inbound = engine.getInboundTransfers()
   // A receipt still on its way to the server: its transfer is not offered again.
   const queuedReceives = engine.queuedReceives()
-  const waitingReceipt = (transferId: string) => queuedReceives.some((r) => r.transferId === transferId && !r.parked)
+  // Reads the queue when called: the approval window calls back after a request.
+  const waitingReceipt = (transferId: string) => engine.queuedReceives().some((r) => r.transferId === transferId && !r.parked)
   const products = (snapshot.products ?? []).filter((p) => p.isActive)
   const pendingStockDeltas = engine.pendingStockDeltas()
   const displayProducts = useMemo(

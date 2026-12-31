@@ -95,8 +95,9 @@ describe('the notice that the shift changed elsewhere', () => {
   it('is shown once in the recap, also without an open shift', () => {
     const panel = read('ShiftRecapPanel.tsx')
     expect(panel).toContain('setCloseError(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)')
-    // Both places that show the closing failure stay quiet when the shift error says the same.
-    expect(panel.match(/\{closeError && closeError !== shiftError && /g)).toHaveLength(2)
+    // Both places stay quiet when the shift error says the same; without an open shift only "closed elsewhere" is said.
+    expect(panel).toContain('{closeError && closeError !== shiftError && (')
+    expect(panel).toContain('{closeError === SHIFT_GONE_MESSAGE && closeError !== shiftError && (')
   })
 
   it('leaves the main screen with the recap and with a newer shift answer', () => {
