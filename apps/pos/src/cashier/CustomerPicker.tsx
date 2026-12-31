@@ -5,6 +5,7 @@ import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
 import { formatPoints, phoneHint } from './customerFinder'
 import { knownTier } from './customerProfile'
+import { spendablePoints } from './spendablePoints'
 
 type Customer = components['schemas']['Customer']
 
@@ -53,7 +54,7 @@ const PHONE_FIELD = 'w-full min-h-12 rounded-control border-2 border-brand bg-wh
  *  The mock's "N hadiah tersedia" is not shown: the tablet only knows a reward count for the attached customer. */
 function Row({ c, match, loyaltyEnabled, onSelect, onOpenProfile }: { c: Customer; match: boolean; loyaltyEnabled: boolean; onSelect: (c: Customer) => void; onOpenProfile?: (c: Customer) => void }) {
   const tier = knownTier(c)
-  const sub = [tier, loyaltyEnabled ? `${formatPoints(c.points)} poin` : null].filter((p) => p !== null).join(' · ')
+  const sub = [tier, loyaltyEnabled ? `${formatPoints(spendablePoints(c))} poin` : null].filter((p) => p !== null).join(' · ')
   const avatar = match ? 'bg-reward text-white' : 'bg-paper-2 text-ink-700'
   return (
     <div className={`mb-2 flex items-stretch gap-1 rounded-control border pr-2 ${match ? 'border-reward bg-reward-bg' : 'border-paper-2 bg-white'}`} data-match={match || undefined}>
