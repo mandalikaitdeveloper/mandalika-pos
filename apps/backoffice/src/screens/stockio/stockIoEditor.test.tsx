@@ -15,6 +15,8 @@ vi.mock('../../ui/ConfirmDialog', () => ({
 
 import { Input } from '../../ui/Field'
 import { PageHeader } from '../../ui/PageHeader'
+import { TableSkeleton } from '../../components/Skeleton'
+import { IconButton } from '../../ui/IconButton'
 import { StockIoForm } from './StockIoEditor'
 import { DEFAULT_TIMEZONE, dayInZone } from '../../lib/businessDay'
 
@@ -76,6 +78,89 @@ describe('the line that comes with a link', () => {
   it('waits for the product list instead of saying there is nothing yet', () => {
     answer({ ...fine, listProducts: { error: 'gangguan' } })
     expect(text(form({ prefill })())).not.toContain('Belum ada barang.')
+  })
+})
+
+/** The props of the search box. */
+const searchBox = (tree: unknown): Record<string, unknown> => {
+  const inputs: Array<Record<string, unknown>> = []
+  const walk = (n: unknown) => {
+    if (Array.isArray(n)) return n.forEach(walk)
+    if (!n || typeof n !== 'object' || !('props' in n)) return
+    const el = n as { type: unknown; props: Record<string, unknown> }
+    if (el.type === Input && el.props.label === 'Cari produk / SKU') inputs.push(el.props)
+    Object.values(el.props).forEach(walk)
+  }
+  walk(tree)
+  return inputs[0]
+}
+const scan = (render: () => unknown, code: string) => {
+  ;(searchBox(render()).onChange as (e: unknown) => void)({ target: { value: code } })
+  ;(searchBox(render()).onKeyDown as (e: unknown) => void)({ key: 'Enter', preventDefault: () => {} })
+}
+
+describe('the stock of a line while it is not loaded', () => {
+  const failed = { ...fine, getTransferLocationStock: { error: 'gangguan' } }
+  const stocked = (stock: number) => ({ ...fine, getTransferLocationStock: { data: [{ productId: 'p1', variantSize: '30ml', stock }] } })
+
+  it('is not the figure of the outlet a new document was on before', () => {
+    let outletId = 'o1'
+    answer(stocked(40))
+    const render = mount(() => StockIoForm({ outletId, onCancel: () => {}, onSaved: () => {} }))
+    scan(render, '111')
+    expect(stockCell(render())).toBe('40')
+    outletId = 'o2'
+    answer(failed)
+    expect(text(render())).toContain('Parfum A')
+    expect(stockCell(render())).toBe('—')
+  })
+
+  it('is unknown, not 0, for a line added to a draft', () => {
+    answer(failed)
+    const draft = { id: 'd1', number: 'SIO-1', outletId: 'o1', status: 'draft', transactionDate: '2026-05-10', lines: [] }
+    const render = form({ draft: draft as never })
+    scan(render, '111')
+    expect(stockCell(render())).toBe('—')
+  })
+
+  it('stays the figure of a saved draft', () => {
+    answer(failed)
+    const draft = {
+      id: 'd1', number: 'SIO-1', outletId: 'o1', status: 'draft', transactionDate: '2026-05-10',
+      lines: [{ id: 'l1', productId: 'p1', variantSize: '30ml', liveQty: 7, direction: 'in', qty: 1, reasonCode: 'found' }],
+    }
+    expect(stockCell(form({ draft: draft as never })())).toBe('7')
+  })
+
+  it('warns about going below zero once the stock has loaded', () => {
+    answer(failed)
+    const render = form({ prefill: { ...prefill, direction: 'out' } })
+    expect(text(render())).not.toContain('Stok akan minus')
+    answer(stocked(0))
+    expect(text(render())).toContain('Qty keluar melebihi stok kini (0). Stok akan minus.')
+  })
+})
+
+describe('the empty text of a new document with a link', () => {
+  const waiting = { listOutlets: { data: [] }, listProducts: { data: products }, getAppSettings: { data: {} } }
+
+  it('waits while the stock has not answered', () => {
+    answer(waiting)
+    const tree = form({ prefill })()
+    expect(text(tree)).not.toContain('Belum ada barang.')
+    expect(find(tree, TableSkeleton)).toBeDefined()
+  })
+
+  it('shows once the linked product is not in the list', () => {
+    expect(text(form({ prefill: { ...prefill, productId: 'gone' } })())).toContain('Belum ada barang.')
+  })
+
+  it('shows once the linked line is removed, also while the stock loads again', () => {
+    const render = form({ prefill })
+    ;(find(render(), IconButton)!.props.onClick as () => void)()
+    expect(text(render())).toContain('Belum ada barang.')
+    answer(waiting)
+    expect(text(render())).toContain('Belum ada barang.')
   })
 })
 

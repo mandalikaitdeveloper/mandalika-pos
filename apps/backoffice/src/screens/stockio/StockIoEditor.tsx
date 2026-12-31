@@ -99,7 +99,8 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
     for (const r of stockQ.data ?? []) m.set(encodeSku(r), r.stock)
     return m
   }, [stockQ.data])
-  // Undefined until the stock has loaded: a line then shows its own figure, or none.
+  // Undefined until the stock has loaded: a saved draft's line then shows its own figure, any other line none.
+  // A new document can change outlet, so a figure taken earlier may belong to another one.
   const loadedStock = stockQ.data ? stockBySku : undefined
 
   const nextKey = useRef(0)
@@ -179,10 +180,13 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
 
   // A route prefill adds its line once, when the product list is in and the outlet's stock has answered or failed.
   const prefilled = useRef(false)
+  // The same, for the render.
+  const [prefillDone, setPrefillDone] = useState(false)
   useEffect(() => {
     if (prefilled.current || !prefill || draft || !pq.data || (!stockQ.data && !stockQ.error)) return
     const p = pq.data.find((x) => x.id === prefill.productId)
     prefilled.current = true
+    setPrefillDone(true)
     if (!p) return
     setLines((ls) => [
       ...ls,
@@ -201,6 +205,9 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
   }, [prefill, draft, pq.data, stockQ.data, stockQ.error, loadedStock])
 
   const patch = (key: string, change: (l: FormLine) => FormLine) => setLines((ls) => ls.map((l) => (l.key === key ? change(l) : l)))
+
+  // The line from a link is still on its way while the products or the stock have not answered.
+  const prefillPending = prefill && !draft && !prefillDone && (!pq.data || (!stockQ.data && !stockQ.error))
 
   const dupError = duplicateLineError(lines)
   const noteTooLong = Array.from(note).length > MAX_NOTE_LEN
@@ -352,8 +359,8 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
         <StockIoImportPanel open={importOpen} onClose={() => setImportOpen(false)} cat={scanCat} lines={lines} newLine={lineFor} onApply={setLines} />
 
         {lines.length === 0 ? (
-          prefill && !pq.data
-            ? (pq.loading ? <TableSkeleton /> : null)
+          prefillPending
+            ? (pq.data || pq.loading ? <TableSkeleton /> : null)
             : <p className="text-sm text-ink-500">Belum ada barang.</p>
         ) : (
           <table className="w-full">
@@ -366,7 +373,7 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
             </thead>
             <tbody className="divide-y divide-paper-2">
               {lines.map((l) => {
-                const stockNow = stockNowOf(l, loadedStock)
+                const stockNow = stockNowOf(draft ? l : { ...l, stockNow: null }, loadedStock)
                 const over = overStockWarning({ ...l, stockNow })
                 return (
                   <tr key={l.key} className="align-top">
