@@ -228,7 +228,7 @@ test('BO-PERIOD-COMPARE Bandingkan Periode sends A and B ranges, tiles go green 
 
 test('BO-CHANGE-LOG Riwayat Perubahan shows changes in words, Jenis reaches the API, a row opens its detail, a failed read is not an empty list', async ({ page }, info) => {
   const result = await changeLogFlow(page as ScenarioPage)
-  expect(result).toHaveLength(3)
+  expect(result).toHaveLength(6)
   await evidence(info, result)
 })
 

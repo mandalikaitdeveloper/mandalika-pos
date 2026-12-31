@@ -1,6 +1,6 @@
-// Riwayat Perubahan (Sistem): rows render in words, also a long one and one whose content is gone, Jenis reaches
-// the API, a row opens its detail, and a failed read says so instead of showing an empty list (synthetic API,
-// no real backend).
+// Riwayat Perubahan (Sistem): rows render in words, also a long one and one whose content is gone, Jenis, the
+// page and the search reach the API, a range that ends before it starts does not, a row opens its detail, and a
+// failed read says so instead of showing an empty list (synthetic API, no real backend).
 import type { ScenarioPage } from './fixture'
 import { deepLink, openBackoffice } from './fixture'
 import { BO_SHOT_VIEWPORTS, captureShot } from './shots'
@@ -33,6 +33,10 @@ const ENTRIES = [
   entry(5, { entityType: 'customer', action: 'deleted' }),
 ]
 
+const SECOND_PAGE = [entry(6, { entityLabel: 'Citra Lestari' })]
+/** More than one page of 50, so the pager has a second page. */
+const TOTAL = 120
+
 export const changeLogFlow = async (page: ScenarioPage) => {
   const results: object[] = []
   const check = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg) }
@@ -49,8 +53,11 @@ export const changeLogFlow = async (page: ScenarioPage) => {
       listCalls.push(url.searchParams)
       if (failing) return route.fulfill({ status: 500, json: { error: 'synthetic' } })
       const type = url.searchParams.get('type')
-      const data = type ? ENTRIES.filter((e) => e.entityType === type) : ENTRIES
-      return route.fulfill({ json: { data, meta: { total: data.length, page: 1, limit: 50 } } })
+      const q = url.searchParams.get('q')
+      const at = Number(url.searchParams.get('page'))
+      const found = ENTRIES.filter((e) => (!type || e.entityType === type) && (!q || e.entityLabel.includes(q)))
+      const data = at > 1 ? SECOND_PAGE : found
+      return route.fulfill({ json: { data, meta: { total: type || q ? found.length : TOTAL, page: at, limit: 50 } } })
     }
     return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
   })
@@ -91,5 +98,28 @@ export const changeLogFlow = async (page: ScenarioPage) => {
   check(listCalls.some((q) => q.get('type') === 'user'), 'type=user not sent')
   await rights.waitFor()
   results.push({ step: 'type-filter' })
+
+  const last = () => listCalls[listCalls.length - 1]
+  await page.getByLabel('Jenis', { exact: true }).selectOption('')
+  await pulled.waitFor()
+  await page.getByRole('button', { name: 'Berikutnya' }).click()
+  await page.getByRole('row', { name: /Citra Lestari/ }).waitFor()
+  check(last().get('page') === '2', `second page asked with ${last().toString()}`)
+  results.push({ step: 'second-page' })
+
+  const search = page.getByLabel('Cari nama pengguna atau data', { exact: true })
+  await search.fill('Budi')
+  await pulled.waitFor({ state: 'detached' })
+  await rights.waitFor()
+  check(last().get('q') === 'Budi' && last().get('page') === '1', `search asked with ${last().toString()}`)
+  results.push({ step: 'search' })
+
+  await deepLink(page, '#/riwayat-perubahan?periode=sendiri&dari=2026-12-10&sampai=2026-12-01')
+  await page.getByText('Tanggal akhir harus sama dengan atau setelah tanggal awal.', { exact: true }).waitFor()
+  // A later valid read: whatever the refused range would have sent is recorded by now.
+  await page.getByRole('button', { name: /Atur ulang/ }).click()
+  await pulled.waitFor()
+  check(listCalls.every((c) => c.get('from')! <= c.get('to')!), 'a range that ends before it starts was sent')
+  results.push({ step: 'invalid-range' })
   return results
 }

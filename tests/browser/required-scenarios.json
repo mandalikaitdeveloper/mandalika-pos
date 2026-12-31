@@ -310,7 +310,7 @@
     {
       "id": "BO-CHANGE-LOG",
       "finding": "change-log",
-      "description": "Sistem > Riwayat Perubahan: a failed read says so and Coba lagi loads the rows, never an empty list; rows read in words (rights added, a row emptied with a deleted customer, an ERP pull counted by item, a deleted customer), Jenis sends type, a row opens its detail with before and after",
+      "description": "Sistem > Riwayat Perubahan: a failed read says so and Coba lagi loads the rows, never an empty list; rows read in words (rights added, a row emptied with a deleted customer, an ERP pull counted by item, a deleted customer), Jenis sends type, a row opens its detail with before and after, Berikutnya sends page=2, the search sends q from page 1, a range that ends before it starts sends nothing",
       "source": "tests/browser/backoffice-changelog-scenarios.ts"
     },
     {
