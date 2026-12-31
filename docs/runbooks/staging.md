@@ -108,7 +108,7 @@ afterwards):
 - Discount codes of one customer, and code texts that are no longer a code for everybody: `PRIBADI-…`.
 - Typed notes: `Catatan disamarkan`. Saved receipts, stored answers of repeated sends and fingerprints: emptied or
   replaced.
-- Emptied: `cross_outlet_lookups`, `error_logs`, `login_events`, `receipt_links`, `sync_review_items`.
+- Emptied: `change_log`, `cross_outlet_lookups`, `error_logs`, `login_events`, `receipt_links`, `sync_review_items`.
 
 Names and email addresses of employees stay. Ids, amounts, dates, points and purchase history stay.
 Never fill staging with `scripts/db-restore.sh` or `ops/backup/restore.sh`: they do not replace customers.
@@ -129,7 +129,8 @@ What `neutralise` changes:
 Steps for a refresh:
 
 1. Staging tablets and browsers at 0 pending, then cleared (their device codes go away with the refresh).
-2. `dump`. It says when production is too old to be copied; staging is still filled then.
+2. `dump`, from a checkout at least as new as production's code: `restore` stops at a table or column that its
+   `mask.sql` does not know. `dump` says when production is too old to be copied; staging is still filled then.
 3. Close every staging page and tablet and pause the `-staging` scheduler jobs, so that no server starts and fills the
    emptied database.
 4. In the SQL editor of the **staging** Supabase project (check the project ref):
@@ -137,7 +138,9 @@ Steps for a refresh:
 5. At once: `restore`, then `neutralise`, `reset-admin`, `counts`.
 6. Resume the jobs.
 
-The dump holds customer data. Keep it outside the repo and delete it when done.
+The dump holds customer data. Keep it outside the repo and delete it when done. If `restore` was cut off (power loss,
+closed window), also delete its work folder, a `tmp.*` folder in the temporary folder (`$TMPDIR`, else `/tmp`): it
+holds the copy as readable text.
 
 Do a refresh after 2027. The document sequences were only moved for 2026 and 2027.
 

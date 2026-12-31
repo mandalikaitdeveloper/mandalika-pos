@@ -109,7 +109,7 @@ What `restore` replaces (`scripts/staging/mask.sql`), in the same transaction as
   merge records and duplicate pairs.
 - Discount codes of one customer (`PRIBADI-…`), typed notes (`Catatan disamarkan`), saved receipts, stored answers of
   repeated sends and fingerprints.
-- `cross_outlet_lookups`, `error_logs`, `login_events`, `receipt_links` and `sync_review_items` arrive empty.
+- `change_log`, `cross_outlet_lookups`, `error_logs`, `login_events`, `receipt_links` and `sync_review_items` arrive empty.
 
 Names and email addresses of employees stay. Never fill staging with `scripts/db-restore.sh` or
 `ops/backup/restore.sh`: they do not replace customers.
@@ -126,12 +126,14 @@ What `neutralise` changes so staging cannot hurt production or the ERP:
 ### Procedure: refresh staging data (needs the System Analyst's go-ahead)
 
 1. Staging tablets and browsers at 0 pending, then cleared (their device codes disappear with the refresh).
-2. `dump`. It says when production is too old to be copied, while staging is still filled.
+2. `dump`, from a checkout at least as new as production's code (`restore` stops at a table or column that its
+   `mask.sql` does not know). It says when production is too old to be copied, while staging is still filled.
 3. Close every staging page and tablet and pause the `-staging` scheduler jobs (a server start would fill the emptied
    database).
 4. In the SQL editor of the **staging** project: `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`
 5. At once: `restore`, `neutralise`, `reset-admin`, `counts staging` against `counts prod`.
-6. Resume the jobs. Delete the dump file: it holds customer data.
+6. Resume the jobs. Delete the dump file: it holds customer data. If `restore` was cut off, also delete its `tmp.*`
+   work folder in the temporary folder (`$TMPDIR`, else `/tmp`): it holds the copy as readable text.
 
 ## 8.5 Accounts on staging
 
