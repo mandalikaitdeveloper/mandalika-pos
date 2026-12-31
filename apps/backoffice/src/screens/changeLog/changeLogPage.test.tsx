@@ -20,6 +20,11 @@ describe('ChangeBody', () => {
     expect(html).not.toContain('yang disimpan')
   })
 
+  it('says when fewer parts are kept than the row counts', () => {
+    const html = renderToStaticMarkup(<ChangeBody entry={{ ...entry, changeCount: 205 }} />)
+    expect(html).toContain('Hanya 2 dari 205 perubahan yang disimpan.')
+  })
+
   it('says why a row has no parts', () => {
     const none = { ...entry, changes: [], changeCount: 0 }
     expect(renderToStaticMarkup(<ChangeBody entry={{ ...none, action: 'pin_set' }} />)).toContain(NO_DETAIL)
