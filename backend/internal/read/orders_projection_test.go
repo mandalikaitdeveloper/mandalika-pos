@@ -38,3 +38,27 @@ func TestOrderClientCreatedAtDecodesAndIsNullForOldRows(t *testing.T) {
 		t.Fatal("a null client_created_at must decode as null")
 	}
 }
+
+// The marks of a sale and the list price of a line are read, and absent on a sale without them.
+func TestOrderSaleMarksDecodeAndAreAbsentWithoutThem(t *testing.T) {
+	for _, field := range []string{"'priceWarningReason',o.price_warning_reason", "'giftWarningReason',o.gift_warning_reason", "'listPrice',it.list_price"} {
+		if !strings.Contains(orderObj, field) {
+			t.Errorf("orderObj must project %s", field)
+		}
+	}
+	var marked, plain api.Order
+	if err := json.Unmarshal([]byte(`{"priceWarningReason":"list_price_differs","giftWarningReason":"gift_no_reason","items":[{"listPrice":50000}]}`), &marked); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"items":[{}]}`), &plain); err != nil {
+		t.Fatal(err)
+	}
+	price, errPrice := marked.PriceWarningReason.Get()
+	gift, errGift := marked.GiftWarningReason.Get()
+	if errPrice != nil || errGift != nil || price != "list_price_differs" || gift != "gift_no_reason" || *marked.Items[0].ListPrice != 50000 {
+		t.Errorf("marked = %q %q %v", price, gift, marked.Items[0].ListPrice)
+	}
+	if plain.PriceWarningReason.IsSpecified() || plain.GiftWarningReason.IsSpecified() || plain.Items[0].ListPrice != nil {
+		t.Errorf("plain sale carries marks: %+v", plain)
+	}
+}

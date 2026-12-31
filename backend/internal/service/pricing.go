@@ -242,38 +242,106 @@ func bundleSlotIndex(c *BundleConfig, productID, size string) int {
 	return -1
 }
 
-// bundleFreedNets is the PURE core of resolveBundleLines (no DB, no tx — unit
-// tested). Given a bundle config, the PAID (non-reward) lines and the qty-expanded
-// freed units (with their catalog full prices), it:
+// bundleSets judges the freed units of one bundle promo (qty-expanded, with their catalog full
+// prices) against the PAID (non-reward) lines. A number of sets k is allowed when every slot holds
+// its freed units in k sets and enough other units, the dearest of which are not cheaper than the
+// dearest freed unit of that slot: no unit of a set stays paid while a dearer one is freed. A unit at
+// Rp0 is such a unit too, because there is nothing to free on it. Cheaper units beyond that are bought
+// at full price outside the bundle, so they are never compared.
 //
-//	(a) confirms a complete set exists (bundleApplications >= 1), every freed unit
-//	    is slot-eligible, no slot is over-freed, and — the security crux — no PAID
-//	    eligible unit is strictly cheaper than the most expensive FREED unit in the
-//	    same slot (the "free the cheapest" invariant that blocks the free-the-
-//	    expensive-anchor exploit); and
-//	(b) reprices each freed unit via bundleAllocate over the reconstructed CONSUMED
-//	    set (freed units + the PRICIEST paid anchors needed to complete nApp sets —
-//	    mirroring the POS, which keeps the pricier consumed unit as the anchor and
-//	    frees the cheapest; cheaper excess paid units are STANDALONE extras outside
-//	    the bundle, never over-discounted).
+// The tablet keeps the sets it applied when more units go into the cart, so any allowed k may be the
+// one it used. Its freed units then come to k x bundle price minus the other units of the sets: at
+// least with the dearest other units, at most with the cheapest allowed ones.
 //
-// Returns per-unit nets aligned to `freed`, ok=false on any illegality. The freed
-// units are placed before anchors of equal price so equal-price ties zero the freed
-// unit (customer-favouring, matches the POS-computed selection).
-func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit) (nets []float64, ok bool) {
+// sets is the largest k whose range holds the captured sum (fits), else the largest allowed k, else 0.
+func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, captured float64) (sets int, fits bool) {
 	if cfg == nil || len(freed) == 0 || bundleKeysOverlap(cfg) {
-		return nil, false
+		return 0, false
 	}
-
-	// Application count over the combined owned units (bundleApplications ignores
-	// price, so freed units carry their full price harmlessly here).
-	owned := make([]LineItem, 0, len(paid)+len(freed))
-	owned = append(owned, paid...)
+	type slotUnits struct {
+		freed    int
+		maxFreed float64
+		paid     []float64 // ascending
+		sums     []float64 // sums[n] is the total of the n cheapest
+		first    int       // the cheapest paid unit that is not cheaper than maxFreed
+		zeros    int       // paid units at Rp0 below first
+	}
+	slots := make([]slotUnits, len(cfg.Slots))
+	// bundleApplications ignores price, so freed units carry their full price harmlessly here.
+	owned := append(make([]LineItem, 0, len(paid)+len(freed)), paid...)
+	full := 0.0
 	for _, f := range freed {
+		si := bundleSlotIndex(cfg, f.ProductID, f.VariantSize)
+		if si < 0 {
+			return 0, false // freed unit not eligible for any slot (tamper)
+		}
+		slots[si].freed++
+		slots[si].maxFreed = max(slots[si].maxFreed, f.FullPrice)
+		full += f.FullPrice
 		owned = append(owned, LineItem{ProductID: f.ProductID, VariantSize: f.VariantSize, Price: f.FullPrice, Quantity: 1})
 	}
-	nApp := bundleApplications(cfg, owned)
-	if nApp < 1 {
+	for _, p := range paid {
+		si := bundleSlotIndex(cfg, p.ProductID, p.VariantSize)
+		if si < 0 {
+			continue // not part of this bundle
+		}
+		for n := 0; n < p.Quantity; n++ {
+			slots[si].paid = append(slots[si].paid, p.Price)
+		}
+	}
+	for si := range slots {
+		u := &slots[si]
+		sort.Float64s(u.paid)
+		u.sums = make([]float64, len(u.paid)+1)
+		for i, price := range u.paid {
+			u.sums[i+1] = u.sums[i] + price
+		}
+		u.first = sort.SearchFloat64s(u.paid, u.maxFreed)
+		u.zeros = min(sort.Search(len(u.paid), func(i int) bool { return u.paid[i] > 0 }), u.first)
+	}
+
+	// Each k costs only the number of slots: the sale's transaction holds locks.
+	allowed, upper := 0, bundleApplications(cfg, owned)
+	for k := 1; k <= upper; k++ {
+		dearest, cheapest, ok := 0.0, 0.0, true
+		for si, slot := range cfg.Slots {
+			u := &slots[si]
+			n := k*slot.Quantity - u.freed // other units the slot needs
+			if n < 0 || n > len(u.paid)-u.first+u.zeros {
+				ok = false
+				break
+			}
+			dearest += u.sums[len(u.paid)] - u.sums[max(len(u.paid)-n, u.first)]
+			cheapest += u.sums[u.first+max(n-u.zeros, 0)] - u.sums[u.first]
+		}
+		if !ok {
+			continue
+		}
+		allowed = k
+		total := float64(k) * cfg.BundlePrice
+		least, most := min(max(total-dearest, 0), full), min(max(total-cheapest, 0), full)
+		if math.Round(captured) >= math.Round(least) && math.Round(captured) <= math.Round(most) {
+			sets, fits = k, true
+		}
+	}
+	if !fits {
+		sets = allowed
+	}
+	return sets, fits
+}
+
+// bundleFreedNets is the PURE core of resolveBundleLines (no DB, no tx — unit
+// tested). It reprices each freed unit of `sets` sets, a number bundleSets allows, via
+// bundleAllocate over the reconstructed CONSUMED set: the freed units + the PRICIEST paid
+// anchors needed to complete the sets, mirroring the POS, which keeps the pricier consumed
+// unit as the anchor and frees the cheapest. When too few paid units are as dear as the dearest
+// freed one, units at Rp0 complete the set, not cheaper ones bought outside it.
+//
+// Returns per-unit nets aligned to `freed`, ok=false when there is no such set. The freed
+// units are placed before anchors of equal price so equal-price ties zero the freed
+// unit (customer-favouring, matches the POS-computed selection).
+func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, sets int) (nets []float64, ok bool) {
+	if cfg == nil || len(freed) == 0 || sets < 1 {
 		return nil, false
 	}
 
@@ -287,7 +355,7 @@ func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit
 	for i, f := range freed {
 		si := bundleSlotIndex(cfg, f.ProductID, f.VariantSize)
 		if si < 0 {
-			return nil, false // freed unit not eligible for any slot (tamper)
+			return nil, false
 		}
 		slots[si] = append(slots[si], ownedUnit{price: f.FullPrice, freedIdx: i})
 	}
@@ -306,7 +374,7 @@ func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit
 	var consumed []float64
 	var consumedFreed []int
 	for si, slot := range cfg.Slots {
-		need := nApp * slot.Quantity
+		need := sets * slot.Quantity
 		var freedUnits, paidUnits []ownedUnit
 		for _, u := range slots[si] {
 			if u.freedIdx >= 0 {
@@ -315,37 +383,22 @@ func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit
 				paidUnits = append(paidUnits, u)
 			}
 		}
-		if len(freedUnits) > need {
-			return nil, false // over-freed this slot
-		}
 		sort.SliceStable(paidUnits, func(a, b int) bool { return paidUnits[a].price < paidUnits[b].price })
 		anchorsNeeded := need - len(freedUnits)
-		if anchorsNeeded > len(paidUnits) {
-			return nil, false // not enough real units to complete nApp sets (guard)
+		if anchorsNeeded < 0 || anchorsNeeded > len(paidUnits) {
+			return nil, false
 		}
-		// "free the cheapest of the CONSUMED set": the bundle consumes the PRICIEST
-		// anchorsNeeded paid units as anchors (the tail of the ascending sort), mirroring
-		// the POS, which keeps the pricier consumed unit as the anchor and frees the
-		// cheapest. Cheaper paid units beyond that are STANDALONE extras bought at full
-		// price outside the bundle, so they are NEVER compared — a cashier may make a
-		// pricier eligible unit the freebie and pay full price for a cheaper eligible unit
-		// as an ordinary standalone item. No unit actually CONSUMED as an anchor may be
-		// cheaper than a freed unit: freeing a pricier consumed unit while a cheaper
-		// CONSUMED unit stays paid would underpay the set (the real exploit) → reject.
 		anchors := paidUnits[len(paidUnits)-anchorsNeeded:] // priciest anchorsNeeded; empty when anchorsNeeded==0
-		if len(freedUnits) > 0 && anchorsNeeded > 0 {
-			maxFreed := 0.0
-			for _, f := range freedUnits {
-				if f.price > maxFreed {
-					maxFreed = f.price
-				}
-			}
-			for _, p := range anchors {
-				if p.price < maxFreed {
-					return nil, false
-				}
-			}
+		maxFreed := 0.0
+		for _, f := range freedUnits {
+			maxFreed = max(maxFreed, f.price)
 		}
+		dear := len(paidUnits) - sort.Search(len(paidUnits), func(i int) bool { return paidUnits[i].price >= maxFreed })
+		zeros := sort.Search(len(paidUnits), func(i int) bool { return paidUnits[i].price > 0 })
+		if rest := anchorsNeeded - dear; rest > 0 && rest <= zeros {
+			anchors = append(paidUnits[:rest:rest], paidUnits[len(paidUnits)-dear:]...)
+		}
+
 		for _, f := range freedUnits { // freed first → equal-price ties zero the freed unit
 			consumed = append(consumed, f.price)
 			consumedFreed = append(consumedFreed, f.freedIdx)
@@ -356,7 +409,7 @@ func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit
 		}
 	}
 
-	allocated := bundleAllocate(consumed, cfg.BundlePrice, nApp)
+	allocated := bundleAllocate(consumed, cfg.BundlePrice, sets)
 	nets = make([]float64, len(freed))
 	for i, fi := range consumedFreed {
 		if fi >= 0 {
@@ -591,7 +644,7 @@ func calcPromotionDiscount(p *PromoSpec, items []LineItem, sub float64) float64 
 		return 0
 	}
 	if p.Kind == DiscountBundle {
-		// The saving is realized as zeroed reward lines (server resolveBundleLines),
+		// The saving is realized as reward lines priced at their nets (resolveBundleLines),
 		// so the promo itself contributes 0 to the additive discount stack — same
 		// rationale as buy_x_get_y separate-set. Prevents double-discount.
 		return 0

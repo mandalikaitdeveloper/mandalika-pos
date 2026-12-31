@@ -186,3 +186,18 @@ func TestPaymentMethodRuleListSummaryAndSplit(t *testing.T) {
 		t.Error("isMethodLimited: method yes, split/none no")
 	}
 }
+
+// Each mark is one condition on the order, with no argument of its own.
+func TestBuildOrderWhereMark(t *testing.T) {
+	for mark, want := range map[string]string{
+		"discount": "WHERE 1=1 AND o.discount_warning",
+		"price":    "WHERE 1=1 AND o.price_warning_reason IS NOT NULL",
+		"gift":     "WHERE 1=1 AND o.gift_warning_reason IS NOT NULL",
+		"":         "WHERE 1=1",
+	} {
+		where, args := buildOrderWhere(OrderFilter{Scope: Scope{CrossAll: true}, Mark: mark})
+		if where != want || len(args) != 0 {
+			t.Errorf("mark %q: where=%q args=%v", mark, where, args)
+		}
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,9 +18,9 @@ import (
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
-// spinWheelSaleSubtests: the server sale path for Spin Wheel prize lines (online 422, offline
-// keep-and-flag, Rp0 pricing, grants, order_items.reward_promotion_id). Runs inside TestBundlesPostgres
-// after bundleSaleSubtests, reusing its cashier, swap atomizer and bundle prices; sets its own stock.
+// spinWheelSaleSubtests: the server sale path for Spin Wheel prize lines (kept as captured and
+// marked when not confirmed, Rp0 pricing, grants, order_items.reward_promotion_id). Runs inside
+// TestBundlesPostgres after bundleSaleSubtests, reusing its cashier, swap atomizer and bundle prices; sets its own stock.
 func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 	const (
 		cashier = "00000000-0000-4000-8f00-000000000021"
@@ -199,9 +198,6 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 	orderID := func(p map[string]any) string {
 		return str(`SELECT id::text FROM orders WHERE order_uuid=$1`, p["orderUuid"].(string))
 	}
-	orders := func(p map[string]any) string {
-		return str(`SELECT count(*)::text FROM orders WHERE order_uuid=$1`, p["orderUuid"].(string))
-	}
 	grants := func(promo string) string {
 		return str(`SELECT count(*)::text FROM promo_reward_grants WHERE promotion_id=$1`, promo)
 	}
@@ -215,7 +211,6 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		return id
 	}
 	p1Prize := write.SpinWheelPrizeInput{ProductID: p1, VariantSize: p1Size}
-	const rewardInvalid = "Hadiah promo tidak valid"
 
 	t.Run("spin_online_ok", func(t *testing.T) {
 		setStock()
@@ -256,53 +251,61 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		}
 	})
 
-	t.Run("spin_online_client_price_forced_zero", func(t *testing.T) {
+	t.Run("spin_online_client_price_is_kept_and_marked", func(t *testing.T) {
 		setStock()
 		s := newSpin(nil, p1Prize)
-		p := sale(append(bundleLines(2), prize(p1, p1Size, 1, 5000, s)), 1700000)
+		p := sale(append(bundleLines(2), prize(p1, p1Size, 1, 5000, s)), 1705000)
 		if code, raw := online(p); code != 201 {
 			t.Fatalf("got %d %s", code, raw)
 		}
 		oid := orderID(p)
-		if got := str(`SELECT price::text||'/'||subtotal::text FROM order_items WHERE order_id=$1 AND product_id=$2`, oid, p1); got != "0.00/0.00" {
+		if got := str(`SELECT price::text||'/'||subtotal::text FROM order_items WHERE order_id=$1 AND product_id=$2`, oid, p1); got != "5000.00/5000.00" {
 			t.Errorf("prize line = %s", got)
 		}
-		if got := str(`SELECT total::text FROM orders WHERE id=$1`, oid); got != "1700000.00" {
-			t.Errorf("total = %s, want the sale without the prize", got)
+		if got := str(`SELECT total::text||'/'||gift_warning_reason FROM orders WHERE id=$1`, oid); got != "1705000.00/gift_price_differs" {
+			t.Errorf("total/mark = %s, want the captured total", got)
 		}
 	})
 
-	reject := func(t *testing.T, p map[string]any) {
+	// keptOnline sells direct: the sale stands, the prize units leave stock, get a grant each and the
+	// sale is marked.
+	keptOnline := func(t *testing.T, p map[string]any, s, pid, size, stockLeft, wantGrants string) {
 		t.Helper()
-		code, raw := online(p)
-		if code != 422 || !strings.Contains(raw, rewardInvalid) {
+		if code, raw := online(p); code != 201 {
 			t.Fatalf("got %d %s", code, raw)
 		}
-		if orders(p) != "0" || stock(p1, p1Size) != "5" || stock(p2, p2Size) != "5" {
-			t.Errorf("a refused sale left effects: orders=%s p1=%s p2=%s", orders(p), stock(p1, p1Size), stock(p2, p2Size))
+		oid := orderID(p)
+		if got := str(`SELECT count(*)::text FROM order_items WHERE order_id=$1 AND product_id=$2 AND reward_promotion_id=$3`, oid, pid, s); got != "1" {
+			t.Errorf("prize line kept = %s, want 1", got)
+		}
+		if got := grants(s); got != wantGrants {
+			t.Errorf("grants = %s, want %s", got, wantGrants)
+		}
+		if got := stock(pid, size); got != stockLeft {
+			t.Errorf("prize stock = %s, want %s", got, stockLeft)
+		}
+		if got := str(`SELECT gift_warning_reason||'/'||discount_warning::text FROM orders WHERE id=$1`, oid); got != "gift_promo_mismatch/false" {
+			t.Errorf("mark = %s", got)
 		}
 	}
 
-	t.Run("spin_online_too_many_prizes_422", func(t *testing.T) {
+	t.Run("spin_online_too_many_prizes_kept_and_marked", func(t *testing.T) {
 		setStock()
 		s := newSpin(nil, p1Prize)
-		reject(t, sale(append(bundleLines(2), prize(p1, p1Size, 2, 0, s)), 1700000))
-		if grants(s) != "0" {
-			t.Errorf("grants = %s, want 0", grants(s))
-		}
+		keptOnline(t, sale(append(bundleLines(2), prize(p1, p1Size, 2, 0, s)), 1700000), s, p1, p1Size, "3", "2")
 	})
 
-	t.Run("spin_online_not_on_list_422", func(t *testing.T) {
+	t.Run("spin_online_not_on_list_kept_and_marked", func(t *testing.T) {
 		setStock()
 		s := newSpin(nil, p1Prize)
-		reject(t, sale(append(bundleLines(2), prize(p2, p2Size, 1, 0, s)), 1700000))
+		keptOnline(t, sale(append(bundleLines(2), prize(p2, p2Size, 1, 0, s)), 1700000), s, p2, p2Size, "4", "1")
 	})
 
-	t.Run("spin_online_below_min_422", func(t *testing.T) {
+	t.Run("spin_online_below_min_kept_and_marked", func(t *testing.T) {
 		setStock()
 		min := 10000000.0
 		s := newSpin(&min, p1Prize)
-		reject(t, sale(append(bundleLines(2), prize(p1, p1Size, 1, 0, s)), 1700000))
+		keptOnline(t, sale(append(bundleLines(2), prize(p1, p1Size, 1, 0, s)), 1700000), s, p1, p1Size, "4", "1")
 	})
 
 	t.Run("spin_online_prize_price_cannot_meet_min", func(t *testing.T) {
@@ -311,7 +314,7 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		setStock()
 		min := 1900000.0
 		s := newSpin(&min, p1Prize)
-		reject(t, sale(append(bundleLines(2), prize(p1, p1Size, 1, 300000, s)), 1700000))
+		keptOnline(t, sale(append(bundleLines(2), prize(p1, p1Size, 1, 300000, s)), 2000000), s, p1, p1Size, "4", "1")
 		// control: the same minimum met by the bundles alone is honoured
 		min = 1700000.0
 		s = newSpin(&min, p1Prize)
@@ -319,9 +322,12 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		if code, raw := online(p); code != 201 {
 			t.Fatalf("control sale: %d %s", code, raw)
 		}
+		if got := str(`SELECT COALESCE(gift_warning_reason,'-') FROM orders WHERE id=$1`, orderID(p)); got != "-" {
+			t.Errorf("control sale mark = %s", got)
+		}
 	})
 
-	keptAndFlagged := func(t *testing.T, p map[string]any, s string) {
+	keptAndFlagged := func(t *testing.T, p map[string]any, s, mark string) {
 		t.Helper()
 		syncSale(p)
 		oid := orderID(p)
@@ -334,22 +340,22 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		if got := stock(p1, p1Size); got != "4" {
 			t.Errorf("prize stock = %s, want 4", got)
 		}
-		if got := str(`SELECT discount_warning_reason FROM orders WHERE id=$1`, oid); !strings.Contains(got, "spin_wheel_invalid") {
-			t.Errorf("reason = %s", got)
+		if got := str(`SELECT gift_warning_reason FROM orders WHERE id=$1`, oid); got != mark {
+			t.Errorf("mark = %s, want %s", got, mark)
 		}
 	}
 
 	t.Run("spin_offline_zero_spins_keeps_prize", func(t *testing.T) {
 		setStock()
 		s := newSpin(nil, p1Prize)
-		keptAndFlagged(t, sale(append(bundleLines(1), prize(p1, p1Size, 1, 0, s)), 850000), s)
+		keptAndFlagged(t, sale(append(bundleLines(1), prize(p1, p1Size, 1, 0, s)), 850000), s, "gift_promo_mismatch")
 	})
 
 	t.Run("spin_offline_inactive_keeps_prize", func(t *testing.T) {
 		setStock()
 		s := newSpin(nil, p1Prize)
 		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, s)
-		keptAndFlagged(t, sale(append(bundleLines(2), prize(p1, p1Size, 1, 0, s)), 1700000), s)
+		keptAndFlagged(t, sale(append(bundleLines(2), prize(p1, p1Size, 1, 0, s)), 1700000), s, "gift_promo_inactive")
 	})
 
 	t.Run("spin_offline_stripped_bundles_zero_spins", func(t *testing.T) {
@@ -357,7 +363,7 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		s := newSpin(nil, p1Prize)
 		items := bundleLines(2)
 		items[0]["bundleRole"] = "nonsense" // structurally invalid: the bundle fields are stripped
-		keptAndFlagged(t, sale(append(items, prize(p1, p1Size, 1, 0, s)), 1700000), s)
+		keptAndFlagged(t, sale(append(items, prize(p1, p1Size, 1, 0, s)), 1700000), s, "gift_promo_mismatch")
 	})
 
 	t.Run("bxgy_line_stores_reward_promotion_id", func(t *testing.T) {

@@ -65,6 +65,9 @@ type OrderItem struct {
 	IsReward          bool   `json:"isReward"`
 	RewardConditionID string `json:"rewardConditionId"`
 	RewardPromotionID string `json:"rewardPromotionId"` // SP-Promo-3b reward fulfillment: the buy_x_get_y promo that gave this line
+	// SentRefundGroup is the tablet's refund group of this line. It is used only for a gift the
+	// server could not confirm (withSentGiftGroups).
+	SentRefundGroup string `json:"refundGroup"`
 
 	// Bundles (migration 0090): a bundle is three lines (large, atomizer, vial), qty 1 each,
 	// sharing one per-order BundleGroup (1..32767). BundlePrice is the list price before any
@@ -76,21 +79,31 @@ type OrderItem struct {
 	BundleBasisPrice float64 `json:"bundleBasisPrice"`
 
 	// C4a, server-internal (never decoded from JSON): payloadLine is the 0-based index of
-	// this line in the sale payload (stamped at the top of createOrderCore, survives the
-	// reward-line compaction); group marks a validated bundle/BXGY reward line.
+	// this line in the sale payload (stamped at the top of createOrderCore); group marks a
+	// validated bundle/BXGY reward line.
 	payloadLine int
 	group       *refundGroupInfo
 	bundle      *setBundleInfo // filled by resolveSetBundles
+	listPrice   *float64       // the list price, only on a line sold at another price (markListPrices)
 
 	// Spin Wheel (migration 0115), server-internal: spinPrize marks a reward line whose
 	// RewardPromotionID names a spin_wheel promo (markSpinWheelLines); rewardPromoOK marks a
-	// BXGY/bundle reward line the server honoured. Both gate order_items.reward_promotion_id.
+	// line that names its promotion in order_items.reward_promotion_id. Both gate that column.
 	spinPrize     bool
 	rewardPromoOK bool
 
-	// soldAsGift, server-internal: a rebuilt line that was a gift in the original sale. It only
-	// keeps the line out of the promotions that count units.
+	// giftProven marks a gift line its promotion confirmed; giftMark is what speaks against it.
+	// hadGrant, on a rebuilt line, is a gift the replaced sale had a grant for: it is not judged
+	// again by the promotion's dates, hours, outlet, minimum or code.
+	giftProven bool
+	giftMark   string
+	hadGrant   bool
+
+	// soldAsGift, server-internal: a rebuilt line that was a gift in the replaced sale. It is no paid
+	// unit of any promotion or loyalty rule, also when it comes back without its promotion.
 	soldAsGift bool
+	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
+	storedPromo string
 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).
@@ -157,6 +170,16 @@ type CreateOrderInput struct {
 	pointsReuse int
 	// warnReason (void replacement only, never taken from the caller) is added to the discount warning.
 	warnReason string
+	// copiedLines (Backoffice correction only, never taken from the caller) says that the server copied
+	// the lines, with their list prices, from the replaced sale: they get no new price mark.
+	// replacedPriceReason and replacedGiftMarks are that sale's price and gift reasons.
+	copiedLines         bool
+	replacedPriceReason string
+	replacedGiftMarks   string
+	// replacedDiscountReason and replacedCustomerReason (Backoffice correction only, never taken from
+	// the caller) are those reasons of the replaced sale, as far as they still apply to this one.
+	replacedDiscountReason string
+	replacedCustomerReason string
 	// keptCodes (void replacement only) is PromoEvalContext.KeptCodeRows of the sale being replaced.
 	keptCodes map[string]string
 	// EvalTime and ClockSkew are set by the sync batch only (A05): the bounded time promo
@@ -395,10 +418,16 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			return "", false, false, err
 		}
 	}
-	// Reward resolution compacts/reprices in place; retain the caller's capture.
+	// The bundle steps reprice in place; retain the caller's capture.
 	in.Items = append([]OrderItem(nil), in.Items...)
 	for i := range in.Items {
 		in.Items[i].payloadLine = i // C4a: order_items.line_no = index in the sale payload
+	}
+	priceWarnReason := in.replacedPriceReason
+	if !in.copiedLines {
+		if priceWarnReason, err = markListPrices(ctx, tx, &in); err != nil {
+			return "", false, false, err
+		}
 	}
 
 	// SP-Promo-1: validate the applied discount against its stored rules. Subtotal
@@ -470,43 +499,34 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		return "", false, false, err
 	}
 
-	// SP-Promo-3b reward fulfillment: validate every buy_x_get_y reward line against
-	// its promo's get-set + earned quota, reprice it to the SERVER net (never the
-	// client value), drop offline-invalid lines, and 422 an online-invalid one. The
-	// returned grants are written after the order row exists (orderID FK). This MUST
-	// run before pricing/stock/order_items so all of them see the corrected lines.
+	// SP-Promo-3b reward fulfillment: judge every gift line against its promotion, in the sale's
+	// own context. A gift line is never removed or repriced; one the server cannot confirm is
+	// marked. The returned grants are written after the order row exists (orderID FK).
+	gc := giftContext{ec: promoEvalCtx, applied: map[string]bool{}, copied: in.copiedLines}
+	for _, p := range promos {
+		if p.ID != "" {
+			gc.applied[strings.ToLower(p.ID)] = true
+		}
+	}
+	canonicalRewardPromos(in.Items)
+	if !gc.copied {
+		if gc.sold, err = loadSoldGifts(ctx, tx, in.ReplacesOrderID, in.Items); err != nil {
+			return "", false, false, err
+		}
+	}
 	if err := markSpinWheelLines(ctx, tx, in.Items); err != nil {
 		return "", false, false, err
 	}
-	rewardGrants, rewardWarnReason, err := s.resolveRewardLines(ctx, tx, &in)
+	rewardGrants, err := s.resolveRewardLines(ctx, tx, &in, gc)
 	if err != nil {
 		return "", false, false, err
-	}
-	if rewardWarnReason != "" {
-		// an offline order dropped an unfulfillable reward line — flag for admin
-		// reconciliation, joining onto any existing discount warning reason.
-		discountWarning = true
-		if discountWarnReason == "" {
-			discountWarnReason = rewardWarnReason
-		} else {
-			discountWarnReason += "," + rewardWarnReason
-		}
 	}
 
-	// SP-Promo-3b-bundle: validate/reprice bundle-freed lines (server-authoritative),
-	// conserve stock, emit grants. Runs after resolveRewardLines (partitioned by promo
-	// type) and before pricing/stock/order_items so all of them see the corrected lines.
-	bundleGrants, bundleWarnReason, err := s.resolveBundleLines(ctx, tx, &in)
+	// SP-Promo-3b-bundle: judge bundle-freed lines and emit grants. Runs after
+	// resolveRewardLines (partitioned by promo type).
+	bundleGrants, err := s.resolveBundleLines(ctx, tx, &in, gc)
 	if err != nil {
 		return "", false, false, err
-	}
-	if bundleWarnReason != "" {
-		discountWarning = true
-		if discountWarnReason == "" {
-			discountWarnReason = bundleWarnReason
-		} else {
-			discountWarnReason += "," + bundleWarnReason
-		}
 	}
 	// Bundles (migration 0090): validate each three-piece bundle, reprice its pieces to their
 	// share of the bundle price. Before pricing/stock/order_items so all of them see the shares.
@@ -525,23 +545,15 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	// Spin Wheel: validate prize lines after the bundles (it counts the groups kept above). The
 	// minimum spend is checked on a copy of the eval context whose subtotal leaves out the prize
 	// lines' own client subtotals, so a prize priced above Rp0 cannot buy the spin that grants it.
-	spinEC := promoEvalCtx
+	spinGC := gc
 	for _, it := range in.Items {
 		if it.spinPrize {
-			spinEC.Subtotal -= it.Subtotal
+			spinGC.ec.Subtotal -= it.Subtotal
 		}
 	}
-	spinGrants, spinWarn, err := s.resolveSpinWheelLines(ctx, tx, &in, spinEC)
+	spinGrants, err := s.resolveSpinWheelLines(ctx, tx, &in, spinGC)
 	if err != nil {
 		return "", false, false, err
-	}
-	if spinWarn != "" {
-		discountWarning = true
-		if discountWarnReason == "" {
-			discountWarnReason = spinWarn
-		} else {
-			discountWarnReason += "," + spinWarn
-		}
 	}
 	rewardGrants = append(rewardGrants, bundleGrants...)
 	rewardGrants = append(rewardGrants, spinGrants...)
@@ -640,6 +652,9 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		})
 		finalEarned = outcome.FinalEarned(base)
 	}
+	// Gifts are judged here, when the customer and the loyalty outcome are known.
+	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "")
+	giftWarnReason = withCopiedGiftMarks(giftWarnReason, in.replacedGiftMarks)
 	// Void replacement for the same customer: do not re-earn the points the void already wrote off.
 	deducted := 0
 	if in.PointsDeduction > 0 && in.CustomerID != "" {
@@ -692,6 +707,13 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		} else {
 			discountWarnReason += "," + reason
 		}
+	}
+	// A Backoffice correction keeps what the replaced sale's discount was marked for. Added here, after
+	// this sale has found its own reasons.
+	discountWarnReason = withCopiedMarks(discountWarnReason, in.replacedDiscountReason, copiedDiscountMarks)
+	discountWarning = discountWarnReason != ""
+	if customerWarnReason == "" {
+		customerWarnReason = in.replacedCustomerReason
 	}
 	finalTotal := res.Total - redeemAmount
 	// Void replacement: the sale ends at the target and the gap is "Penyesuaian koreksi". Points
@@ -835,10 +857,10 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		  stock_warning, points_redeemed, points_redemption_amount, discount_label, discount_breakdown, points_earned, discount_warning, discount_warning_reason, applied_discount_codes, tender_warning, tender_warning_reason,
 		  receipt_snapshot, quote_warning, quote_warning_reason,
 		  replaces_order_id, business_date, correction_amount, pending_shift_open_key, points_debt_settled,
-		  customer_warning_reason, applied_discount_code_rows, arrived_after_close)
+		  customer_warning_reason, applied_discount_code_rows, arrived_after_close, price_warning_reason, gift_warning_reason)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
 		        $19,$20,$21,$22,$23,$24,'completed',$25,$26,$27,$28,$29,$30,$31,$32,$33::jsonb,$34,$35,$36,$37::jsonb,$38,$39,$40::jsonb,$41,$42,
-		        $43,$44::date,$45,$46,$47,$48,$49::jsonb,false)
+		        $43,$44::date,$45,$46,$47,$48,$49::jsonb,false,$50,$51)
 		RETURNING id`,
 		orderNumber, in.OrderUUID, in.IdempotencyKey, nullUUID(in.DeviceID), in.OutletID,
 		in.CashierID, in.CashierName, nullUUID(in.SalesmanID), nullStr(in.SalesmanName),
@@ -853,7 +875,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		tenderWarning, nullStr(tenderReason),
 		nullBytes(snapStored), quoteReason != "", nullStr(quoteReason),
 		nullUUID(in.ReplacesOrderID), nullStr(in.BusinessDate), correction, nullStr(in.PendingShiftOpenKey), debtSettled,
-		nullStr(customerWarnReason), nullBytes(codeRows),
+		nullStr(customerWarnReason), nullBytes(codeRows), nullStr(priceWarnReason), nullStr(giftWarnReason),
 	).Scan(&orderID)
 	if err != nil {
 		if isIdempotencyConflict(err) {
@@ -888,7 +910,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	allocLines, allocOK := allocateOrderLines(in.Items, pricingIn, finalTotal)
 	var groupKeys []string
 	if allocOK {
-		groupKeys = refundGroups(in.Items)
+		groupKeys = withSentGiftGroups(in.Items, refundGroups(in.Items))
 	}
 	itemIDs := make([]string, len(in.Items))
 	for i, it := range in.Items {
@@ -905,12 +927,12 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			  variant_size, price, quantity, subtotal, is_bundle,
 			  line_no, net_amount, refund_group,
 			  bundle_group, bundle_role, bundle_line, bundle_size, bundle_discount, bundle_promotion_id,
-			  reward_promotion_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+			  reward_promotion_id, list_price, sold_as_gift)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 			itemIDs[i], orderID, it.ProductID, it.ProductName, it.VariantSize,
 			it.Price, it.Quantity, it.Subtotal, it.IsBundle,
 			lineNoArg, netArg, groupArg, bundleCols[0], bundleCols[1], bundleCols[2],
-			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn()); e != nil {
+			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice, it.IsReward || it.soldAsGift); e != nil {
 			return "", false, false, fmt.Errorf("insert item: %w", e)
 		}
 	}
@@ -995,12 +1017,10 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 				}
 			}
 			// Audit. set_points / multiply_points record on match (unchanged).
-			// product_reward records ONLY when a validated reward line fulfills it
-			// (SP-CRM-9 "actually received"); collect the matched menus for that.
-			rewardMenu := make(map[string]AppliedCondition) // conditionID -> matched product_reward
+			// product_reward records ONLY when a proven reward line fulfills it
+			// (SP-CRM-9 "actually received"), see judgeGifts.
 			for _, a := range outcome.Applied {
 				if a.RewardType == "product_reward" {
-					rewardMenu[a.ConditionID] = a
 					continue
 				}
 				if e := write.InsertConditionApplication(ctx, tx, write.ConditionApplicationRow{
@@ -1012,30 +1032,13 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 					return "", false, false, fmt.Errorf("record condition application: %w", e)
 				}
 			}
-			// One validated grant per reward line; ≤1 per condition (also enforced
-			// by UNIQUE(order_id, condition_id)). Invalid lines are dropped + logged
-			// (lenient — the staff POS already trusts client item prices).
-			seenReward := make(map[string]bool)
-			for _, it := range in.Items {
-				if !it.IsReward {
+			// One row per proven reward line; ≤1 per condition (also enforced by
+			// UNIQUE(order_id, condition_id)).
+			for i, it := range in.Items {
+				a, ok := earnedGifts[i]
+				if !ok {
 					continue
 				}
-				// Promo-reward lines (bundle freed units, BXGY giveaways) are IsReward with
-				// an EMPTY RewardConditionID — they are fulfilled by resolveBundleLines /
-				// resolveRewardLines, NOT loyalty. Loyalty product_reward lines always carry
-				// a non-empty condition ID (rewardMenu is keyed by loyalty ConditionID), so
-				// skipping the empty ones here drops no real loyalty audit — it only silences
-				// the false "unfulfillable reward line" warn spam they used to trigger.
-				if it.RewardConditionID == "" {
-					continue
-				}
-				a, ok := rewardMenu[it.RewardConditionID]
-				if !ok || seenReward[it.RewardConditionID] || !rewardLineAllowed(a.RewardProductIDs, it.ProductID, it.VariantSize) {
-					slog.Warn("dropping unfulfillable reward line from audit",
-						"order_id", orderID, "condition_id", it.RewardConditionID, "product_id", it.ProductID, "variant_size", it.VariantSize)
-					continue
-				}
-				seenReward[it.RewardConditionID] = true
 				chosen := it.ProductID // grant records the CHOSEN item; "pid|size" when the size is known
 				if it.VariantSize != "" {
 					chosen = variantKey(it.ProductID, it.VariantSize)
