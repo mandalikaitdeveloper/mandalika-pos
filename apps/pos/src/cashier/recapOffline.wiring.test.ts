@@ -94,10 +94,18 @@ describe('the notice that the shift changed elsewhere', () => {
 
   it('is shown once in the recap, also without an open shift', () => {
     const panel = read('ShiftRecapPanel.tsx')
-    expect(panel).toContain('setCloseError(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)')
+    expect(panel).toContain('setShiftNotice(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)')
     // Both places stay quiet when the shift error says the same; without an open shift only "closed elsewhere" is said.
-    expect(panel).toContain('{closeError && closeError !== shiftError && (')
-    expect(panel).toContain('{closeError === SHIFT_GONE_MESSAGE && closeError !== shiftError && (')
+    expect(panel).toContain('{closeMessage && closeMessage !== shiftError && (')
+    expect(panel).toContain('{closeMessage === SHIFT_GONE_MESSAGE && closeMessage !== shiftError && (')
+  })
+
+  // Android Back cannot be pressed in a browser: it runs stepBack, which closes the question before anything else.
+  it('lets Android Back close the question about unsaved counts first, and do nothing while a closing is saved', () => {
+    const panel = read('ShiftRecapPanel.tsx')
+    const stepBack = panel.slice(panel.indexOf('const stepBack ='), panel.indexOf('// Rekapan and Riwayat share'))
+    expect(stepBack).toMatch(/if \(savingClose\) return\s+if \(leaveAsk\) setLeaveAsk\(false\)/)
+    expect(stepBack).toContain('backRef.current = () => { stepBack(); return true }')
   })
 
   it('leaves the main screen with the recap and with a newer shift answer', () => {

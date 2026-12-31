@@ -177,6 +177,9 @@ function ShiftRecapPanelBody({
   const printer = usePrinter()
   const [printMsg, setPrintMsg] = useState<string | null>(null)
   const [closeError, setCloseError] = useState<string | null>(null)
+  // Why the typed counts went. Kept apart from closeError: changing tabs must not drop it.
+  const [shiftNotice, setShiftNotice] = useState<string | null>(null)
+  const closeMessage = closeError ?? shiftNotice
   const [tab, setTab] = useState<Tab>('rekapan')
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -261,12 +264,16 @@ function ShiftRecapPanelBody({
   // One rule for ×, Escape and Android Back: amounts typed and not saved are never dropped without asking.
   const isWide = useIsWide()
   const [leaveAsk, setLeaveAsk] = useState(false)
+  // While a closing is being saved the recap stays: its counts are not unsaved, and a refusal must be read here.
+  const [savingClose, setSavingClose] = useState(false)
   const requestLeave = () => {
+    if (savingClose) return
     if (hasTypedCounts(typedFor.current, closingCash, counted)) setLeaveAsk(true)
     else onClose()
   }
   /** Escape and Back step out of what lies on top of the recap first. */
   const stepBack = () => {
+    if (savingClose) return
     if (leaveAsk) setLeaveAsk(false)
     else if (closeConfirm !== null) setCloseConfirm(null)
     else if (denomFor !== null) setDenomFor(null)
@@ -420,11 +427,12 @@ function ShiftRecapPanelBody({
     setDenomFor(null)
     setCloseConfirm(null)
     setLeaveAsk(false)
-    setCloseError(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)
+    setCloseError(null)
+    setShiftNotice(shownId === null ? SHIFT_GONE_MESSAGE : RECAP_SHIFT_CHANGED)
   }, [shownId, ownClosing])
   // "Closed elsewhere" is not said under the shift opened after it.
   useEffect(() => {
-    if (shownId !== null) setCloseError((e) => (e === SHIFT_GONE_MESSAGE ? null : e))
+    if (shownId !== null) setShiftNotice((n) => (n === SHIFT_GONE_MESSAGE ? null : n))
   }, [shownId])
 
   // Grey boxes give way to what the tablet knows after RECAP_WAIT_MS, offline at once.
@@ -477,10 +485,11 @@ function ShiftRecapPanelBody({
       void onRefreshShift()
       return
     }
+    setSavingClose(true)
     const saved = await onCloseShift(
       parseInt(closingCash, 10) || 0,
       Object.keys(counted).length ? counted : undefined,
-    )
+    ).finally(() => setSavingClose(false))
     if (!saved) return // not stored: keep the counted amounts for a retry
     typedFor.current = null
     setCounted({})
@@ -496,6 +505,7 @@ function ShiftRecapPanelBody({
     blindCount || view.source !== 'server' || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0
 
   const handleClose = async () => {
+    setShiftNotice(null)
     const needCount = rows.filter((r) => needsCount(r) && counted[r.id] === undefined)
     if (needCount.length > 0) {
       setCloseError(`Isi Terhitung dulu untuk: ${needCount.map((m) => m.label).join(', ')}`)
@@ -583,11 +593,11 @@ function ShiftRecapPanelBody({
   })
 
   return (
-    <Sheet open variant="full" ariaLabel="Rekap Shift" onEscape={isClosingShift ? () => {} : stepBack}
+    <Sheet open variant="full" ariaLabel="Rekap Shift" onEscape={stepBack}
       panelClassName="flex flex-col sm:flex-row overflow-hidden safe-top safe-bottom">
       {/* ── Mobile top bar (replaces the left rail in portrait) ── */}
       <div className="sm:hidden flex items-center gap-2 px-3 py-2 border-b border-paper-2 bg-white flex-shrink-0">
-        <button type="button" onClick={requestLeave} className="min-h-11 min-w-11 rounded-control hover:bg-paper-1 text-ink-500 flex-shrink-0" aria-label="Kembali ke Kasir">✕</button>
+        <button type="button" onClick={requestLeave} disabled={savingClose} className="min-h-11 min-w-11 rounded-control hover:bg-paper-1 text-ink-500 flex-shrink-0 disabled:opacity-40" aria-label="Kembali ke Kasir">✕</button>
         <div className="flex-1 flex gap-1 bg-paper-1 rounded-control p-1">
           {([{ id: 'rekapan', label: 'Rekapan' }, { id: 'riwayat', label: 'Riwayat' }] as const).map((t) => (
             <button type="button" key={t.id} onClick={() => changeTab(t.id)}
@@ -601,8 +611,8 @@ function ShiftRecapPanelBody({
       {/* ── LEFT: nav (desktop only) ── */}
       <aside className="hidden sm:flex w-44 bg-white border-r border-paper-2 flex-col flex-shrink-0">
         <div className="px-3 pt-3 flex-shrink-0">
-          <button type="button" onClick={requestLeave} aria-label="Kembali ke Kasir"
-            className="min-h-11 flex items-center gap-1.5 px-3 text-sm font-bold text-ink-700 hover:bg-paper-1 rounded-control press">
+          <button type="button" onClick={requestLeave} disabled={savingClose} aria-label="Kembali ke Kasir"
+            className="min-h-11 flex items-center gap-1.5 px-3 text-sm font-bold text-ink-700 hover:bg-paper-1 rounded-control press disabled:opacity-40">
             ‹ Kembali
           </button>
         </div>
@@ -844,8 +854,8 @@ function ShiftRecapPanelBody({
                     onRawChange={setDepositAmount} placeholder="Rp 0"
                     className="w-full px-3 py-2.5 bg-paper-0 border-2 border-paper-2 focus:border-ink-700 rounded-control font-bold text-lg focus:outline-none" />
                 </div>
-                {closeError === SHIFT_GONE_MESSAGE && closeError !== shiftError && (
-                  <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeError}</p>
+                {closeMessage === SHIFT_GONE_MESSAGE && closeMessage !== shiftError && (
+                  <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeMessage}</p>
                 )}
                 {shiftError && (
                   <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{shiftError}</p>
@@ -865,8 +875,8 @@ function ShiftRecapPanelBody({
 
             {currentShift && (
               <div className="space-y-2">
-                {closeError && closeError !== shiftError && (
-                  <p className="text-xs text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeError}</p>
+                {closeMessage && closeMessage !== shiftError && (
+                  <p className="text-xs text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{closeMessage}</p>
                 )}
                 {shiftError && (
                   <p role="alert" className="text-xs font-semibold text-danger bg-danger-bg border border-danger/30 rounded-control px-3 py-2">{shiftError}</p>
