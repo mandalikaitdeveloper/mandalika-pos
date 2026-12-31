@@ -59,43 +59,9 @@ func AllocateNet(in AllocInput) (nets []int64, ok bool) {
 	if n == 0 || in.Total < 0 {
 		return nil, false
 	}
-	cur := make([]int64, n)
-	for i, l := range in.Lines {
-		if l.Base < 0 {
-			return nil, false
-		}
-		cur[i] = l.Base
-	}
-	for _, c := range in.Components {
-		if c.Amount <= 0 {
-			continue
-		}
-		w := make([]int64, n)
-		var sum int64
-		if c.Eligible == nil {
-			copy(w, cur)
-		} else {
-			for _, idx := range c.Eligible {
-				if idx < 0 || idx >= n {
-					return nil, false
-				}
-				w[idx] = cur[idx]
-			}
-		}
-		for _, v := range w {
-			sum += v
-		}
-		amt := c.Amount
-		if amt > sum {
-			amt = sum
-		}
-		if amt == 0 {
-			continue
-		}
-		shares := spreadLargestRemainder(amt, w, in.Lines)
-		for i, s := range shares {
-			cur[i] -= s
-		}
+	cur, ok := discountedBases(in.Lines, in.Components)
+	if !ok {
+		return nil, false
 	}
 
 	var sum int64
@@ -133,6 +99,51 @@ func AllocateNet(in AllocInput) (nets []int64, ok bool) {
 	}
 	if check != in.Total {
 		return nil, false
+	}
+	return cur, true
+}
+
+// discountedBases takes the components off the line bases, in order (step one of AllocateNet). ok=false for a
+// negative base or a component that names a line that does not exist.
+func discountedBases(lines []AllocLine, components []AllocComponent) ([]int64, bool) {
+	n := len(lines)
+	cur := make([]int64, n)
+	for i, l := range lines {
+		if l.Base < 0 {
+			return nil, false
+		}
+		cur[i] = l.Base
+	}
+	for _, c := range components {
+		if c.Amount <= 0 {
+			continue
+		}
+		w := make([]int64, n)
+		var sum int64
+		if c.Eligible == nil {
+			copy(w, cur)
+		} else {
+			for _, idx := range c.Eligible {
+				if idx < 0 || idx >= n {
+					return nil, false
+				}
+				w[idx] = cur[idx]
+			}
+		}
+		for _, v := range w {
+			sum += v
+		}
+		amt := c.Amount
+		if amt > sum {
+			amt = sum
+		}
+		if amt == 0 {
+			continue
+		}
+		shares := spreadLargestRemainder(amt, w, lines)
+		for i, s := range shares {
+			cur[i] -= s
+		}
 	}
 	return cur, true
 }
