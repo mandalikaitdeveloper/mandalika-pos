@@ -97,6 +97,13 @@ When a request fails, the Backoffice client has already put an English text into
 7), so a screen shows `e.message`. A screen that compares a server text reads `serverMessage ?? message`. An error
 made in the browser never passes the client: `usePolledQuery` and `useCachedList` use `errorText` for it.
 
+A read that failed never looks like an empty answer. In this order: the message with "Coba lagi" (`DataTable`
+`error`/`onRetry`, else `MessageStrip` with a button) whenever there is an error; a skeleton while loading without
+data; the empty text only after an answer and without an error; rows whenever there are rows, also old ones. A count,
+a total or a pagination shows only once the data is there. A form keeps what was typed, holds the load error apart
+from the error of a refused save, and shows no choice or figure it does not have (a dash for an unknown stock, no
+outlet select before the outlet list).
+
 `usePolledQuery` takes `{ retryFast: true }` for a cheap read with a long interval (the menu counts, the choices of the
 Stok Masuk/Keluar form): after no answer, a timeout, 429 or 5xx it tries again after 15, 30, 60 seconds and so on up to
 the interval, not before the server's `Retry-After`, and when the tab becomes visible. Do not use it for a report.

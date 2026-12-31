@@ -111,7 +111,12 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
     return (
       <div className="space-y-5">
         <PageHeader title="Transfer" actions={<Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onBack}>Kembali ke Transfer</Button>} />
-        {q.error ? <MessageStrip tone="error">{q.error}</MessageStrip> : <Card className="p-8"><TableSkeleton /></Card>}
+        {q.error ? (
+          <MessageStrip tone="error">
+            Transfer gagal dimuat. {q.error}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>Coba lagi</Button>
+          </MessageStrip>
+        ) : <Card className="p-8"><TableSkeleton /></Card>}
       </div>
     )
   }
@@ -189,6 +194,13 @@ export function TransferDetail({ id, onBack }: TransferDetailProps) {
             Buka Retur
           </Button>
         </Card>
+      )}
+
+      {q.error && (
+        <MessageStrip tone="error">
+          Data terbaru gagal dimuat. {q.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void q.refetch()}>Coba lagi</Button>
+        </MessageStrip>
       )}
 
       {nextActor && <MessageStrip tone="info">{nextActor}</MessageStrip>}

@@ -15,6 +15,9 @@ vi.mock('react', async (orig) => ({
   useEffect: () => {},
 }))
 vi.mock('../../api', () => ({ api: {} }))
+vi.mock('../../hooks/usePolledQuery', () => ({
+  usePolledQuery: () => ({ data: undefined, error: null, loading: false, refetch: async () => {} }),
+}))
 
 import { Select } from '../../ui/Field'
 import { TransferForm } from './TransferForm'

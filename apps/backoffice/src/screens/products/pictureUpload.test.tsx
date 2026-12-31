@@ -14,6 +14,7 @@ vi.mock('react', async (orig) => ({
     return [h.state[i], (v: unknown) => { h.state[i] = typeof v === 'function' ? v(h.state[i]) : v }]
   },
   useMemo: (make: () => unknown) => make(),
+  useRef: (init: unknown) => ({ current: init }),
   useEffect: () => {},
 }))
 vi.mock('../../api', () => ({ api: {} }))

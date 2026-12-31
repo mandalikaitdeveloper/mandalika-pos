@@ -23,6 +23,7 @@ import { TransactionFilters } from './orders/TransactionFilters'
 import { Badge } from '../ui/Badge'
 import { DataTable, type Column } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
+import { MessageStrip } from '../ui/MessageStrip'
 import { Pagination } from '../ui/Pagination'
 import { canViewSummary, lastDaysRange, orderFilterParams, paymentFilterHint, transaksiFilters, transaksiTotalLabel, transaksiTotalNote } from './reports/orderQuery'
 import { useOrderReport } from './reports/useOrderReport'
@@ -218,7 +219,12 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
           Kembali ke Ringkasan
         </Link>
       )}
-      {(q.error || sq.error) && <p role="alert" className="text-sm text-danger">Gagal memuat data. Data sebelumnya mungkin ditampilkan. {q.error || sq.error}</p>}
+      {sq.error && !q.error && (
+        <MessageStrip tone="error">
+          Total penjualan gagal dimuat. {sq.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void sq.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {exportError && <p role="alert" className="text-sm text-danger">{exportError}</p>}
       {exportCutoff?.scope === exportScope && !exportError && <p role="status" className="text-sm text-ink-500">{exportCutoff.label}</p>}
       <TransactionFilters
@@ -272,6 +278,8 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
           rows={rangeError ? [] : orders}
           rowKey={(o) => o.id}
           loading={!rangeError && q.loading}
+          error={!rangeError && q.error ? `Daftar transaksi gagal dimuat. ${q.data ? 'Data sebelumnya masih ditampilkan. ' : ''}${q.error}` : null}
+          onRetry={() => { void q.refetch(); void sq.refetch() }}
           empty={
             rangeError ? (
               <p role="alert" data-testid="range-error" className="px-5 py-8 text-sm text-danger">{rangeError}</p>

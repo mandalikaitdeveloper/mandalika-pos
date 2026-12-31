@@ -402,6 +402,26 @@ func TestCustomerDeletePostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("earlier_deletions_backfill", func(t *testing.T) {
+		before, live := newCustomer("Backfillgone", "+628110000511"), newCustomer("Backfillstays", "+628110000512")
+		del(before)
+		// As a server before the list left it: the blanked record is there, its row in the list is not.
+		exec(`DELETE FROM customer_deletions WHERE customer_id=$1`, before)
+		exec(`UPDATE customers SET deleted_at = now() - interval '10 days' WHERE id=$1`, before)
+		raw, err := os.ReadFile("../db/migrations/0136_earlier_customer_deletions.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(string(raw))
+		exec(string(raw)) // repeatable
+		if n := count(`SELECT count(*) FROM customer_deletions WHERE customer_id=$1 AND deleted_at BETWEEN now() - interval '11 days' AND now() - interval '9 days'`, before); n != 1 {
+			t.Errorf("earlier deletion recorded %d times with its own time", n)
+		}
+		if n := count(`SELECT count(*) FROM customer_deletions WHERE customer_id=$1`, live); n != 0 {
+			t.Error("a customer who is there was recorded")
+		}
+	})
+
 	t.Run("deleted_customer_refuses_writes", func(t *testing.T) {
 		c, live := newCustomer("Gone", "+628110000601"), newCustomer("Live", "+628110000602")
 		var codeID string

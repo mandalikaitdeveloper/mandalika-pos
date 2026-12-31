@@ -48,6 +48,8 @@ interface ProductFormSlideOverProps {
   // per-outlet wiring
   ocfgLoading: boolean
   ocfgOutlets: OcfgOutlet[]
+  ocfgFailed?: boolean
+  onRetryOutletConfig?: () => void
   ocGet: (oid: string, size: string) => OcRow
   ocSet: (oid: string, size: string, patch: Partial<OcRow>) => void
   setOutletAllAvailable: (oid: string, available: boolean) => void
@@ -60,7 +62,7 @@ export function ProductFormSlideOver({
   catalogueLocked = false, onClose, editing, load, loadError, dirty, busy, err, imageErr, errors, onSave,
   form, setForm, categories, uploading, onImage, removeImage, makeMainImage,
   recipesEnabled, recipeVariantIds, onUpdVariant, onAddVariant, onRemoveVariant, setRecipeFor,
-  ocfgLoading, ocfgOutlets, ocGet, ocSet, setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
+  ocfgLoading, ocfgOutlets, ocfgFailed, onRetryOutletConfig, ocGet, ocSet, setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
 }: ProductFormSlideOverProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const erpLinked = form.erpLinked === true
@@ -182,6 +184,8 @@ export function ProductFormSlideOver({
               variants={form.variants}
               ocfgLoading={ocfgLoading}
               ocfgOutlets={ocfgOutlets}
+              ocfgFailed={ocfgFailed}
+              onRetry={onRetryOutletConfig}
               ocGet={ocGet}
               ocSet={ocSet}
               setOutletAllAvailable={setOutletAllAvailable}

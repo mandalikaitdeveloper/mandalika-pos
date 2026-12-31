@@ -24,7 +24,7 @@ const settings = {
 interface MockIngredient { id: string; name: string; unit: string; sku: string; categoryId: string; categoryName: string; isActive: boolean; createdAt: string }
 interface Call { method: string; path: string; query: Record<string, string> }
 interface Receipt { key: string; body: string }
-interface State { all: MockIngredient[]; calls: Call[]; failDelete: boolean; receipts: Receipt[]; answer: Promise<void> }
+interface State { all: MockIngredient[]; calls: Call[]; failDelete: boolean; failStock: boolean; receipts: Receipt[]; answer: Promise<void> }
 
 // Minyak 001..060 in the oil category, Botol 061..090 in the bottle category, interleaved by id so a page of the unfiltered list
 // holds both kinds (a client-side category filter over one page would then drop rows that exist on other pages).
@@ -56,6 +56,11 @@ async function mockApi(page: ScenarioPage, state: State) {
       const pageNo = Number(query.page) || 1
       const limit = Number(query.limit) || 50
       return json({ data: rows.slice((pageNo - 1) * limit, pageNo * limit), meta: { total: rows.length, page: pageNo, limit } })
+    }
+    if (path === '/inventory/ingredient-overview') return json({ locations: [{ kind: 'warehouse', id: WAREHOUSE, name: 'MV Gudang' }], rows: [] })
+    if (path === '/inventory/ingredient-location-stock') {
+      if (state.failStock) return json({ error: 'internal error (ref b1)' }, 500)
+      return json({ data: [{ ingredientId: ingId(1), name: 'Minyak 001', unit: 'ml', qty: 500 }] })
     }
     if (path === '/warehouses') return json({ data: [{ id: WAREHOUSE, name: 'MV Gudang', isActive: true }] })
     if (path === '/inventory/ingredient-goods-receipt' && method === 'POST') {
@@ -90,7 +95,7 @@ const hashOf = (page: ScenarioPage) => page.evaluate(() => location.hash)
 export const bahanDaftarFlow = async (page: ScenarioPage) => {
   const results: object[] = []
   let answer = () => {}
-  const state: State = { all: makeIngredients(), calls: [], failDelete: true, receipts: [], answer: new Promise<void>((resolve) => { answer = resolve }) }
+  const state: State = { all: makeIngredients(), calls: [], failDelete: true, failStock: true, receipts: [], answer: new Promise<void>((resolve) => { answer = resolve }) }
   await mockApi(page, state)
   await openBackoffice(page)
   await navItem(page, 'dashboard').waitFor()
@@ -204,5 +209,16 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
   check(state.receipts.length === 4 && state.receipts[3].key !== '' && state.receipts[3].key !== lost.key, `one send for a new receipt, with its own key: ${JSON.stringify(state.receipts)}`)
   check((await dialog.count()) === 0, 'a saved receipt closes without a question')
   results.push({ step: 'goods-in-retry-same-key' })
+
+  // (f) a location whose ingredient stock cannot be read says so, never "empty", and loads on "Coba lagi"
+  await deepLink(page, `#/inventori/bahan/ikhtisar/lokasi/gudang/${WAREHOUSE}`)
+  const failed = page.getByRole('alert').filter({ hasText: 'Stok bahan gagal dimuat. Terjadi gangguan di server (ref b1).' })
+  await failed.waitFor()
+  check((await page.getByText('Stok kosong').count()) === 0, 'a failed read is not an empty location')
+  state.failStock = false
+  await failed.getByRole('button', { name: 'Coba lagi' }).click()
+  await page.getByRole('cell', { name: 'Minyak 001', exact: true }).waitFor()
+  check((await failed.count()) === 0, 'the message goes once the stock is in')
+  results.push({ step: 'location-stock-failure-is-not-empty' })
   return results
 }

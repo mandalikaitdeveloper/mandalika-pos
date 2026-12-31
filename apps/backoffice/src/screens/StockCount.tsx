@@ -25,6 +25,7 @@ import { Badge } from '../ui/Badge'
 import { IconButton } from '../ui/IconButton'
 import { EmptyState } from '../ui/EmptyState'
 import { ListTitle } from '../ui/ListTitle'
+import { MessageStrip } from '../ui/MessageStrip'
 import { Pagination } from '../ui/Pagination'
 import { countStatusLabel, countStatusTone, isApprovalRequired, varianceLines } from '../lib/inventoryApproval'
 import { useConfirm } from '../ui/ConfirmDialog'
@@ -181,6 +182,9 @@ export default function StockCount() {
     return () => { live = false }
   }, [wantsGoLive, createOutletId])
   const goLiveText = goLiveWarningFor(goLive, createOutletId)
+  // The form's location picker: the outlets may already be known from the outlet switcher, and a warehouse is only for some.
+  const locationError = allowCombined ? (ctxOutlets.length ? null : ouq.error) ?? (canWarehouse ? wq.error : null) : null
+  const retryLocations = () => { void ouq.refetch(); if (canWarehouse) void wq.refetch() }
   // Closing the form drops a go-live choice, so the next open starts as a regular count.
   const closeForm = () => {
     setOpen(false)
@@ -729,6 +733,12 @@ export default function StockCount() {
             <CountLocationSelect outlets={outlets} warehouses={warehouses} canWarehouse={canWarehouse} value={form.locationKey}
               onChange={(key) => setForm((f) => ({ ...f, locationKey: key, type: typeForLocation(f.type, allowCombined, key) }))} />
           )}
+          {locationError && (
+            <MessageStrip tone="error">
+              Daftar lokasi gagal dimuat. {locationError}{' '}
+              <Button variant="secondary" size="sm" onClick={retryLocations}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           {(allowCombined ? form.locationKey.startsWith('o:') : true) && (
             <Select label="Jenis opname" value={form.type} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value as 'regular' | 'go_live' }))}>
               <option value="regular">Biasa</option>
@@ -749,8 +759,14 @@ export default function StockCount() {
           )}
           <Input label="Tanggal Rencana" type="date" value={form.plannedDate} onChange={(e) => setForm((f) => ({ ...f, plannedDate: e.target.value }))} />
           <Textarea label="Catatan" rows={2} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+          {pq.error && (
+            <MessageStrip tone="error">
+              Daftar produk gagal dimuat. {pq.error}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void pq.refetch()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           <div className="rounded-xl border border-gray-200 bg-paper-0 p-3 text-xs text-ink-700">
-            Cakupan yang dibekukan: <span className="font-bold text-ink-900">{form.locationKey.startsWith('w:') ? 'semua varian produk di gudang ini' : freezeSummary(products)}</span>
+            Cakupan yang dibekukan: <span className="font-bold text-ink-900">{form.locationKey.startsWith('w:') ? 'semua varian produk di gudang ini' : pq.data ? freezeSummary(products) : 'belum dimuat'}</span>
           </div>
           {err && <p className="text-sm text-danger">{err}</p>}
         </div>

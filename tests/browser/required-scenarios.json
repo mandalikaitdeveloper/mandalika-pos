@@ -82,13 +82,19 @@
     {
       "id": "POS-RECAP-TWO-TABLETS",
       "finding": "A26",
-      "description": "With the recap open and counts and Kas Akhir typed, another tablet closes the shift (the new-shift card appears, nothing is queued) or opens the next one under the difference dialog (nothing is queued, the next shift shows with empty counts)",
+      "description": "With the recap open and the counts typed, another tablet closes the shift (the new-shift card appears, nothing is queued) or opens the next one under the difference dialog (nothing is queued, the next shift shows with empty counts)",
       "source": "tests/browser/pos-recap-offline-scenarios.ts"
     },
     {
       "id": "POS-RECAP-SENT-LATER",
       "finding": "A26",
       "description": "A sale made without network is still unsent when the recap is opened online: it stays in the figures, which are shown as provisional, and the server figures replace them once it is sent",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
+      "id": "POS-SHIFT-OPEN-ASK",
+      "finding": "A26",
+      "description": "With the automatic shift opening on, at 1006x601 and 1280x800: the window appears by itself and queues nothing, takes no empty answer, comes once, waits behind an open panel, opens nothing when another tablet was first and never follows a closing",
       "source": "tests/browser/pos-recap-offline-scenarios.ts"
     },
     {
@@ -454,7 +460,7 @@
     {
       "id": "BO-BAHAN-DAFTAR",
       "finding": "D5b",
-      "description": "Bahan Daftar: the category filter is the server parameter categoryId (not a filter over one fetched page), so 60 matching ingredients span three pages and every page request carries it and shows only that category; the category is URL state, changing it returns to page 1, a reload restores the select and the request, and Semua kategori sends no parameter; delete blocks an ingredient used by a recipe (variants listed, no delete button) and otherwise asks, keeping a refused delete's server reason inside the dialog; the raw material receipt dialog cannot be closed while sending, asks after an unknown answer (also browser Back, and also after a rate-limit refusal of the retry), sends the same request with the same Idempotency-Key again and gives the next receipt a new key",
+      "description": "Bahan Daftar: the category filter is the server parameter categoryId (not a filter over one fetched page), so 60 matching ingredients span three pages and every page request carries it and shows only that category; the category is URL state, changing it returns to page 1, a reload restores the select and the request, and Semua kategori sends no parameter; delete blocks an ingredient used by a recipe (variants listed, no delete button) and otherwise asks, keeping a refused delete's server reason inside the dialog; the raw material receipt dialog cannot be closed while sending, asks after an unknown answer (also browser Back, and also after a rate-limit refusal of the retry), sends the same request with the same Idempotency-Key again and gives the next receipt a new key; the ingredient stock of a location that cannot be read says so instead of empty and loads on Coba lagi",
       "source": "tests/browser/backoffice-bahan-scenarios.ts"
     },
     {
@@ -472,7 +478,7 @@
     {
       "id": "BO-TRANSFER-CONFIRM",
       "finding": "D3b",
-      "description": "Transfer detail: Kirim opens a question naming the unit count and the source and sends nothing; Batal leaves the draft; a refused send keeps the dialog open with the reason and the retry carries the same Idempotency-Key while a reopened dialog gets a new one; a transfer cancelled by another user under the open Batalkan dialog is refused with no write; Batalkan states that the stock returns, and a double click on the confirm calls the write exactly once with a key of its own. Between two outlets the manager of the source sends and takes back and reads who receives, the new transfer form offers only covered sources and destinations, the manager of the destination receives and reads who sends; a waiting difference tells the counter why they cannot decide, and another approver rejects and approves the count that was looked at",
+      "description": "Transfer detail: Kirim opens a question naming the unit count and the source and sends nothing; Batal leaves the draft; a refused send keeps the dialog open with the reason and the retry carries the same Idempotency-Key while a reopened dialog gets a new one; a transfer cancelled by another user under the open Batalkan dialog is refused with no write; Batalkan states that the stock returns, and a double click on the confirm calls the write exactly once with a key of its own. Between two outlets the manager of the source sends and takes back and reads who receives, the new transfer form offers only covered sources and destinations, the manager of the destination receives and reads who sends; a waiting difference tells the counter why they cannot decide, and another approver rejects and approves the count that was looked at; a new transfer whose source stock cannot be read says so instead of no stock, loads on Coba lagi, and shows no rows of the source picked before",
       "source": "tests/browser/backoffice-transfer-scenarios.ts"
     },
     {

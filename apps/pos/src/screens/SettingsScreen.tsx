@@ -13,11 +13,11 @@
 import { memo, use, useRef, useState } from 'react'
 import type { components } from '@mandalika/api'
 import { SyncContext } from '../cashier/SyncProvider'
-import { formatRupiah } from '../cashier/pricing'
 import { usePrinter } from '../printer'
 import { receiptOutlet, chooseTestPrintLayout, deviceGraphics, devicePaperWidth, setDeviceGraphics, setDevicePaperWidth } from '../receiptLayout'
 import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import { cashEntryRefusal } from '../lib/cashEntry'
+import { CashAmountInput } from '../cashier/CashAmountInput'
 import { offlineLockMessage } from '../lib/offlineCap'
 import { TerminalSection } from './TerminalSection'
 import { DisplaySection } from './DisplaySection'
@@ -128,7 +128,7 @@ export const SettingsScreen = memo(function SettingsScreen({
 
   const handleSaveCashFlow = async () => {
     if (!engine || cashFlowGate.current.isBusy()) return
-    const amt = parseFloat(cashFlowAmount)
+    const amt = Number(cashFlowAmount)
     // Checked again here, not only at the menu: the shift can close while this dialog is open.
     const refusal = cashEntryRefusal({
       hasShift: currentShift !== null,
@@ -354,18 +354,13 @@ export const SettingsScreen = memo(function SettingsScreen({
                   Kas Keluar
                 </button>
               </div>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={cashFlowAmount}
-                onChange={(e) => { setCashFlowAmount(e.target.value); setCashFlowMsg(null) }}
+              <CashAmountInput
+                raw={cashFlowAmount}
+                onRawChange={(raw) => { setCashFlowAmount(raw); setCashFlowMsg(null) }}
                 aria-label="Jumlah kas (Rp)"
                 placeholder="Jumlah (Rp)"
-                className="w-full min-h-11 border border-paper-2 bg-white rounded-control px-3 py-2 text-sm text-ink-900 focus:outline-none focus:border-ink-700"
+                className="tnum w-full min-h-11 border border-paper-2 bg-white rounded-control px-3 py-2 text-sm text-ink-900 focus:outline-none focus:border-ink-700"
               />
-              {cashFlowAmount && !isNaN(parseFloat(cashFlowAmount)) && (
-                <p className="tnum text-[10px] text-ink-700">= {formatRupiah(parseFloat(cashFlowAmount))}</p>
-              )}
               <input
                 value={cashFlowDesc}
                 onChange={(e) => { setCashFlowDesc(e.target.value); setCashFlowMsg(null) }}

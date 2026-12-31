@@ -73,7 +73,8 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await openRecap()
   await page.getByText('1 Uang Masuk', { exact: true }).waitFor()
   assert((await page.getByTestId('recap-provisional').count()) === 0, 'no banner online')
-  assert((await text()).includes('Rp 250.000'), 'server total online')
+  // Opening cash 1.100.000 + cash sales 250.000 + cash in 75.000.
+  assert((await text()).includes('Rp 1.425.000'), 'server total online')
   await closeRecap()
 
   // Copy of the same shift, offline: the copy plus one unsent sale and one unsent cash entry.
@@ -82,7 +83,7 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.getByRole('button', { name: 'Kas Masuk/Keluar', exact: true }).click()
   await page.getByRole('textbox', { name: 'Keterangan kas', exact: true }).fill('Beli es')
-  await page.getByRole('spinbutton', { name: 'Jumlah kas (Rp)', exact: true }).fill('15000')
+  await page.getByRole('textbox', { name: 'Jumlah kas (Rp)', exact: true }).fill('15000')
   await page.getByRole('button', { name: 'Simpan', exact: true }).click()
   await page.getByText('Berhasil disimpan (akan terkirim)', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Tutup', exact: true }).click()
@@ -90,13 +91,17 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await page.getByText(COPY).waitFor()
   await page.getByText('Termasuk 1 penjualan belum terkirim').waitFor()
   await page.getByText('Termasuk 1 kas masuk/keluar belum terkirim.').waitFor()
-  assert((await text()).includes('Rp 350.000'), 'copy plus the unsent sale')
+  // The drawer 1.440.000 (with the queued 15.000) and the unsent QRIS sale 100.000.
+  assert((await text()).includes('Rp 1.540.000'), 'copy plus the unsent sale and cash entry')
   await shots('recap-offline-copy')
   await buttonShots('recap-offline-copy')
-  await counts.nth(0).fill('250000')
   await counts.nth(1).fill('100000')
-  assert((await text()).includes('Sesuai'), 'a right count has no difference')
+  await counts.nth(0).fill('250000')
+  assert((await text()).includes('Kurang'), 'the cash sales alone are not what the drawer holds')
+  await counts.nth(0).fill('1440000')
+  assert((await text()).includes('Sesuai ·'), 'the whole drawer counted has no difference')
   await shots('recap-offline-copy-counted')
+  await captureShot(page, 'recap-offline-copy-counted', ['pos-a9-portrait'])
   await counts.nth(1).fill('90000')
   await close.click()
   await page.getByRole('alert').filter({ hasText: 'selisih ini belum pasti' }).waitFor()
@@ -110,13 +115,14 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await openRecap()
   await page.getByText(TABLET).waitFor()
   assert((await text()).includes('Rp 100.000') && !(await text()).includes('Rp 250.000'), 'only the tablet sale')
+  assert((await text()).includes('Rp 1.115.000'), 'opening cash and the queued cash entry are still counted')
   assert((await page.getByText('Buka Shift Baru').count()) === 0, 'the shift of the header stays')
   await shots('recap-offline-tablet')
   await buttonShots('recap-offline-tablet')
   // A method without recorded money needs its count too: the figure here may be missing something.
   await counts.nth(1).fill('100000')
   await close.click()
-  await page.getByText('Isi Terhitung dulu untuk: Tunai').waitFor()
+  await page.getByText('Isi Terhitung dulu untuk: Uang di laci').waitFor()
 
   // Blind count: numbers of items before the counts, money after.
   await page.addInitScript(() => { localStorage.setItem('pos_blindCount', '1') })
@@ -128,11 +134,11 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await network(false)
   await openRecap()
   await page.getByText('Termasuk 1 penjualan belum terkirim').waitFor()
-  assert(!(await text()).includes('Total Tercatat') && !(await text()).includes('Rp 100.000'), 'blind count shows no money')
+  for (const hidden of ['Total seharusnya', 'Seharusnya di laci', 'Penjualan tunai', 'Rp 100.000']) assert(!(await text()).includes(hidden), `blind count shows no ${hidden}`)
   await shots('recap-offline-blind')
   await counts.nth(0).fill('0')
   await counts.nth(1).fill('100000')
-  await page.getByText('Total Tercatat', { exact: true }).waitFor()
+  await page.getByText('Total seharusnya', { exact: true }).waitFor()
   await shots('recap-offline-blind-counted')
 
   // Closed offline: saved, no count fields, no new shift until the network is back.
@@ -141,6 +147,12 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await page.getByTestId('recap-close-saved').waitFor()
   assert((await counts.count()) === 0 && (await page.getByText('Buka Shift Baru').count()) === 0, 'nothing to count or open offline')
   await shots('recap-closed-offline')
+  // What is queued: the drawer as counted, and the cash entry that leaves an older reader with the same difference
+  // (0 counted - 1.100.000 opening - 15.000 queued cash in).
+  const closing = await page.evaluate(() => (JSON.parse(localStorage.getItem('mandalika.pos.outbox') ?? '[]') as { type: string; payload: Record<string, unknown> }[])
+    .find((i) => i.type === 'shift_close')?.payload)
+  assert(closing?.closingCash === 0 && JSON.stringify(closing.drawerMethods) === '["cash"]', 'drawer count and drawer methods are queued: ' + JSON.stringify(closing))
+  assert(JSON.stringify(closing?.countedByMethod) === '{"qris":100000,"cash":-1115000}', 'counts by method: ' + JSON.stringify(closing?.countedByMethod))
   await page.waitForTimeout(2500) // the delayed reload after a closing must not bring the shift back
   await page.getByTestId('recap-close-saved').waitFor()
   assert((await close.count()) === 0, 'no second closing')
@@ -209,7 +221,6 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
     await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
     await counts.nth(0).fill(cash)
     await counts.nth(1).fill('0')
-    await page.getByLabel('Kas Akhir (Rp)').fill('70000')
   }
   const tutup = page.getByRole('button', { name: 'Tutup Shift', exact: true })
 
@@ -281,7 +292,7 @@ export const posRecapTwoTablets = async (page: ScenarioPage) => {
   server.id = NEXT
   await page.getByRole('button', { name: 'Konfirmasi & Tutup Shift' }).click()
   await page.getByText('Data shift baru saja berubah', { exact: false }).first().waitFor()
-  await page.getByLabel('Kas Akhir (Rp)').and(page.locator('[value=""]')).waitFor()
+  await counts.nth(0).and(page.locator('[value=""]')).waitFor()
   assert((await counts.nth(0).inputValue()) === '' && (await counts.nth(1).inputValue()) === '', 'the counts of the other shift are gone')
   assert((await closings()) === 0, 'neither shift is closed with them')
   assert(await said('Data shift baru saja berubah') === 1, 'the changed shift is said once')
@@ -314,6 +325,10 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
   const item = { productId: 'p', productName: 'Synthetic Scent', variantSize: 'M', quantity: 1, price: 100000, subtotal: 100000 }
   const orders: Record<string, unknown>[] = [{ id: 'srv-1', orderNumber: 'SYN-ZZ0001', status: 'completed', paymentMethod: 'cash', total: 250000, subtotal: 250000, discountAmount: 0, taxAmount: 0, shiftId: SHIFT, createdAt: now, items: [item] }]
   const server = { accept: false }
+  // A closed shift with the whole drawer counted; its sales have grown by 50.000 since.
+  const closed = { ...shift, id: '00000000-0000-4000-8300-000000000078', cashierName: 'Synthetic Earlier', status: 'closed', closedAt: now, closingCash: 294000, totalSales: 300000,
+    salesByMethod: { cash: 200000, qris: 100000 }, countedByMethod: { cash: 190000, qris: 100000 },
+    drawer: { startingCash: 100000, cashSales: 200000, cashIn: 5000, cashOut: 1000, cashRefunds: 0, officeRefunds: 0, expected: 304000, counted: 294000, difference: -10000, cashMethodIds: ['cash'] } }
   await setupPos(page, {
     extraRoute: async (route, path, method, req) => {
       if (method === 'POST' && server.accept && path.endsWith('/sync/batch')) {
@@ -328,6 +343,7 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
       if (method !== 'GET') return false
       const rows = path.endsWith('/orders') ? orders : path.endsWith('/cash-flows') ? [] : null
       if (rows) { await route.fulfill({ json: { data: rows, meta: { total: rows.length, page: 1, limit: 200 } } }); return true }
+      if (path.endsWith('/shifts')) { await route.fulfill({ json: { data: [closed], meta: { total: 1, page: 1, limit: 200 } } }); return true }
       if (!path.endsWith('/shifts/current')) return false
       await route.fulfill({ json: { data: shift } })
       return true
@@ -362,7 +378,7 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
   await page.getByRole('button', { name: /^Synthetic Scent/ }).first().waitFor()
 
   await openRecap()
-  await page.getByText('Total Tercatat', { exact: true }).waitFor()
+  await page.getByText('Total seharusnya', { exact: true }).waitFor()
   await closeRecap()
   await network(false)
   await page.getByRole('searchbox').fill('SYN-M')
@@ -394,5 +410,145 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
   assert((await text()).includes('Rp 350.000'), 'the sent sale is in the server figures')
   assert((await queue()).join() === 'SYN-OLD', 'the older sale still waits: ' + (await queue()).join())
   assert((await page.getByLabel('Terhitung').nth(0).inputValue()).replace(/\D/g, '') === '250000', 'the typed count stays')
-  return ['unsent sale counted with a fresh answer', 'server figures after sending']
+
+  // Riwayat of a shift counted as a whole drawer: what was stored at its closing, although its sales have grown.
+  await page.getByRole('button', { name: 'Riwayat', exact: true }).click()
+  await page.getByText('Synthetic Earlier', { exact: true }).click()
+  await page.getByText('Produk Terjual', { exact: true }).waitFor()
+  const past = await text()
+  for (const shown of ['Uang di laci', 'Rp 304.000', 'Rp 294.000', '10.000', 'Total seharusnya', 'Rp 404.000']) assert(past.includes(shown), `the closed shift shows ${shown}: ${past}`)
+  assert(!past.includes('Kas Masuk') && !past.includes('Kas Keluar'), 'no separate cash in and out lines')
+  return ['unsent sale counted with a fresh answer', 'server figures after sending', 'stored drawer figures in Riwayat']
+}
+
+/** The outlet asks for the opening cash by itself: the window comes once, takes no empty answer, waits behind other
+ *  panels, and opens nothing when another tablet was first. */
+export const posShiftOpenAsk = async (page: ScenarioPage) => {
+  const assert = (v: unknown, m: string) => { if (!v) throw Error(m) }
+  const server: { shift: Record<string, unknown> | null; slow: number; failing: boolean } = { shift: null, slow: 0, failing: false }
+  const other = { id: SHIFT, status: 'open', startingCash: 300000, outletId: '00000000-0000-4000-8300-000000000090', cashierId: '00000000-0000-4000-8300-000000000092', cashierName: 'Synthetic Second', openedAt: new Date().toISOString() }
+  await setupPos(page, {
+    autoOpenShift: true,
+    extraRoute: async (route, path, method) => {
+      if (method !== 'GET') return false
+      if (path.endsWith('/orders') || path.endsWith('/cash-flows')) { await route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 200 } } }); return true }
+      if (!path.endsWith('/shifts/current')) return false
+      if (server.slow) await new Promise((done) => setTimeout(done, server.slow))
+      if (server.failing) await route.fulfill({ status: 503, json: { error: 'synthetic outage' } })
+      else await route.fulfill({ json: { data: server.shift } })
+      return true
+    },
+  })
+  const window_ = page.getByRole('dialog', { name: 'Buka Shift Baru' })
+  const field = window_.getByLabel('Kas Awal')
+  const buka = window_.getByRole('button', { name: 'Buka', exact: true })
+  const openings = () => page.evaluate(() => (JSON.parse(localStorage.getItem('mandalika.pos.outbox') || '[]') as { type: string; payload: { startingCash?: number } }[])
+    .filter((i) => i.type === 'shift_open').map((i) => i.payload.startingCash))
+  const scan = async () => {
+    await page.getByRole('searchbox').fill('SYN-M')
+    await page.getByRole('searchbox').press('Enter')
+  }
+  const restart = async () => {
+    await page.reload()
+    await page.getByRole('button', { name: /^Synthetic Scent/ }).first().waitFor()
+  }
+  const staysAway = async (why: string) => {
+    await page.waitForTimeout(1500)
+    assert((await window_.count()) === 0, why)
+  }
+
+  // By itself, with nothing queued and no empty answer.
+  await window_.waitFor()
+  assert((await openings()).length === 0, 'nothing is opened by itself')
+  assert(await buka.isDisabled(), 'no empty answer')
+  await field.fill('0')
+  assert(await buka.isEnabled(), '0 is an answer')
+  await field.fill('')
+  assert(await buka.isDisabled(), 'emptied again')
+  await captureShot(page, 'shift-open-ask', [...POS_BOTH_SHOT_VIEWPORTS, 'pos-a9-portrait'])
+  await page.setViewportSize({ width: 1440, height: 1000 })
+
+  // Batal: it does not come back by itself; the next sale asks again.
+  await window_.getByRole('button', { name: 'Batal', exact: true }).click()
+  await staysAway('not again by itself after Batal')
+  await scan()
+  await window_.waitFor()
+  await field.fill('250000')
+  // No answer before the opening: nothing is queued and the typed amount stays.
+  server.failing = true
+  await buka.click()
+  await window_.getByRole('alert').getByText('Buka Shift butuh koneksi internet', { exact: false }).waitFor()
+  assert((await openings()).length === 0, 'no opening without an answer')
+  assert((await field.inputValue()).replace(/\D/g, '') === '250000', 'the typed amount stays')
+  server.failing = false
+  // While the answer is under way the window cannot be left: the opening would be queued behind the back of the cashier.
+  server.slow = 2500
+  await buka.click()
+  assert(await window_.getByRole('button', { name: 'Batal', exact: true }).isDisabled(), 'no Batal during the opening')
+  await page.keyboard.press('Escape')
+  assert((await window_.count()) === 1, 'no Escape during the opening')
+  await window_.waitFor({ state: 'detached' })
+  server.slow = 0
+  await page.getByRole('button', { name: /^Shift aktif/ }).click()
+  await page.getByText('Rp 250.000', { exact: true }).waitFor()
+  assert((await openings()).join() === '250000', 'one opening with the typed amount')
+  assert((await page.getByText('Shift sudah dibuka di perangkat lain', { exact: false }).count()) === 0, 'its own opening is not another tablet')
+
+  // Another tablet is first while the window is open: nothing is queued.
+  await page.evaluate(() => localStorage.removeItem('mandalika.pos.outbox'))
+  await restart()
+  await window_.waitFor()
+  await field.fill('100000')
+  server.shift = other
+  await buka.click()
+  await window_.waitFor({ state: 'detached' })
+  await page.getByText('Shift sudah dibuka di perangkat lain. Kas awal Rp', { exact: false }).waitFor()
+  await page.getByRole('button', { name: /^Shift aktif/ }).waitFor()
+  assert((await openings()).length === 0, 'no second opening')
+
+  // Behind an open panel it waits.
+  server.shift = null
+  server.slow = 2500
+  await restart()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.waitForTimeout(4000)
+  assert((await window_.count()) === 0, 'the window waits while the menu is open')
+  await page.keyboard.press('Escape')
+  await window_.waitFor()
+  server.slow = 0
+
+  // An opening by hand answers the waiting question, also when it fails.
+  server.slow = 2500
+  await restart()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
+  const card = page.locator('#shift-kas-awal')
+  await card.waitFor()
+  await page.waitForTimeout(3000)
+  server.slow = 0
+  server.failing = true
+  await card.fill('50000')
+  await page.getByRole('button', { name: 'Buka Shift', exact: true }).last().click()
+  await page.getByText('Buka Shift butuh koneksi internet', { exact: false }).first().waitFor()
+  server.failing = false
+  await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  await staysAway('not by itself after an opening by hand')
+  assert((await openings()).length === 0, 'the failed opening by hand queued nothing')
+
+  // Never after a closing.
+  server.shift = other
+  await restart()
+  await page.getByRole('button', { name: /^Shift aktif/ }).waitFor()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
+  const counts = page.getByLabel('Terhitung')
+  await counts.nth(0).fill('300000')
+  await counts.nth(1).fill('0')
+  server.shift = other
+  await page.getByRole('button', { name: 'Tutup Shift', exact: true }).click()
+  await page.getByTestId('recap-close-saved').waitFor()
+  server.shift = null
+  await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  await staysAway('never by itself after a closing')
+  return ['asked without opening', 'empty refused, 0 taken', 'once per start', 'another tablet first', 'waits behind a panel', 'not after a closing']
 }
