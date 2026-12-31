@@ -41,7 +41,7 @@ export function usePolledQuery<T>(
     { failures: 0, due: false, notBefore: 0 },
   )
 
-  const run = useCallback(async (owner: number) => {
+  const run = useCallback(async function attempt(owner: number) {
     // A queued interval callback from a cleaned-up effect must not start work.
     if (!active.current || owner !== generation.current) return
     const token = ++request.current
@@ -70,15 +70,13 @@ export function usePolledQuery<T>(
       // A wait as long as the interval is the interval's own job.
       if (wait < intervalMs) {
         retry.current.timer = setTimeout(() => {
-          if (document.visibilityState === 'visible') void run(owner)
+          if (document.visibilityState === 'visible') void attempt(owner)
         }, wait)
       }
     } finally {
       if (mayPublish()) setLoading(false)
     }
-    // Callers give a fixed interval and option, so the first render's values stay right.
-    // eslint-disable-next-line react-hooks/exhaustive-deps, react-doctor/exhaustive-deps
-  }, [])
+  }, [intervalMs, retryFast])
 
   useEffect(() => {
     const owner = ++generation.current
