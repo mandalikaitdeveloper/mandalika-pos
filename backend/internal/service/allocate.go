@@ -261,7 +261,7 @@ func DiscountComponents(in PricingInput) []AllocComponent {
 // for "every line" (an empty list means none). calcPromotionDiscount prices from the same lines:
 //   - limited percentage/fixed: the lines p.scope() matches (listed sizes, else listed products);
 //   - BOGO: the unit lines (no bundle piece, no gift), within the scope when the promo is limited;
-//   - BXGY same-set (the only BXGY that discounts here): the unit lines calcBXGY counts into the
+//   - BXGY same-set (the only BXGY that discounts here): the unit lines cheapestUnits counts into the
 //     get pool, i.e. keyMatchesLine over BuyProductIDs, or every unit line when that list is empty;
 //   - tiered and whole-cart promos: every line (base > 0 is implicit: weight is the base).
 func promoEligibleLines(p *PromoSpec, items []LineItem) []int {
