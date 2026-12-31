@@ -37,6 +37,7 @@ movement, and the balance is the sum of the movements. Test the edges: kills, re
   when the same item (same kind, same outlet) arrives after all, with the note "Sudah masuk ke server lewat kirim
   ulang."; an entry about different contents under one key stays for a person, and so does a sale's entry whose stored
   contents differ from the sale on the server.
+  For such a sale the list and the detail show "Versi lain sudah ada di server", never "Sudah masuk ke server".
 - Reference data (catalog, prices, outlets, settings) is pulled automatically while the cart is empty
   (`/sync/pull`, `/sync/version`).
 - **What the server knows about a tablet's queue.** Each version check says how many items still wait to be sent

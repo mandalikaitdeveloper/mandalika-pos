@@ -22,7 +22,7 @@ import { useScreenTabs } from '../../lib/router/useScreenTabs'
 import { useListState, type ListSchema } from '../../lib/router/useListState'
 import { Pagination } from '../../ui/Pagination'
 import { StatusBadge } from '../../ui/StatusBadge'
-import { REASON_FILTERS, fmtWib, isStale, outletOf, reasonFilterOf, reasonLabel, shouldStepBack, typeLabel, keptByServer } from './reviewLabels'
+import { REASON_FILTERS, fmtWib, isStale, outletOf, reasonFilterOf, reasonLabel, shouldStepBack, typeLabel, keptByServer, serverCopy } from './reviewLabels'
 import { SyncReviewDetail } from './SyncReviewDetail'
 
 type Status = 'open' | 'resolved'
@@ -161,9 +161,8 @@ const COMMON: Column<SyncReviewItem>[] = [
   { id: 'reason', header: 'Alasan', cell: it => (
     <div className="space-y-1">
       <p>{reasonLabel(it.reviewCode)}</p>
-      {/* A used key: what the server holds under it is another version, not this item. */}
-      {it.reviewCode === 'key_conflict' ? <StatusBadge tone="warn" label="Versi lain sudah ada di server" />
-        : it.appliedOnServer && <StatusBadge tone="ok" label="Sudah masuk ke server" />}
+      {serverCopy(it) === 'other' && <StatusBadge tone="warn" label="Versi lain sudah ada di server" />}
+      {serverCopy(it) === 'same' && <StatusBadge tone="ok" label="Sudah masuk ke server" />}
     </div>
   ) },
 ]

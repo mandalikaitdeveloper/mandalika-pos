@@ -3994,6 +3994,9 @@ components:
         resolvedByName: { type: string, nullable: true }
         resolutionNote: { type: string, nullable: true }
         appliedOnServer: { type: boolean }
+        otherVersionOnServer:
+          type: boolean
+          description: The server holds a sale under this key with other contents than the entry's payload. Absent means no.
     SyncReviewItemListResponse:
       type: object
       required: [data, meta, openCount]

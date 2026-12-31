@@ -162,6 +162,27 @@ func (e *sfEnv) report(o spOutlet, key string, p map[string]any) {
 	}
 }
 
+// listed wants what head office reads about the sale stored under the entry's key.
+func (e *sfEnv) listed(o spOutlet, key string, onServer, otherVersion bool, label string) {
+	e.t.Helper()
+	for _, status := range []string{"open", "resolved"} {
+		items, _, err := e.rd.SyncReviewItems(e.ctx, read.SyncReviewFilter{OutletID: o.id, Status: status, Limit: 200}, syncpkg.ListedSale)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.Key != key {
+				continue
+			}
+			if it.AppliedOnServer != onServer || it.OtherVersionOnServer != otherVersion {
+				e.t.Fatalf("%s: appliedOnServer=%v otherVersionOnServer=%v", label, it.AppliedOnServer, it.OtherVersionOnServer)
+			}
+			return
+		}
+	}
+	e.t.Fatalf("%s: entry not listed", label)
+}
+
 func TestSaleFingerprintPostgres(t *testing.T) {
 	pool, ctx := gatePool(t, "SF", 26519)
 	e := newSFEnv(t, ctx, pool)
@@ -227,7 +248,7 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		if !strings.Contains(reason, "struk "+number+" (total Rp200.000, ") || !strings.Contains(payload, `"quantity": 3`) || owner != x.user {
 			e.t.Fatalf("entry: owner=%s reason=%s payload=%s", owner, reason, payload)
 		}
-		items, _, err := e.rd.SyncReviewItems(e.ctx, read.SyncReviewFilter{OutletID: x.id, Status: "open", Limit: 50})
+		items, _, err := e.rd.SyncReviewItems(e.ctx, read.SyncReviewFilter{OutletID: x.id, Status: "open", Limit: 50}, syncpkg.ListedSale)
 		if err != nil || len(items) != 1 || items[0].AppliedOnServer {
 			e.t.Fatalf("list: %+v %v", items, err)
 		}
@@ -467,6 +488,7 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		if e.open(key) != 1 {
 			e.t.Fatal("a report with other contents closed itself")
 		}
+		e.listed(o, key, false, true, "other contents")
 		e.queue(o, key, other(p), id, "queue")
 		if e.open(key) != 2 {
 			e.t.Fatalf("open = %d, want the reported entry and the differing sale", e.open(key))
@@ -485,6 +507,19 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		if e.open(key3) != 0 {
 			e.t.Fatal("a report of an old sale stayed open")
 		}
+		e.listed(o, key3, true, false, "old sale, same uuid and total")
+		s, key4 := e.sold(pid), e.newKey("open")
+		e.created(o, s, key4)
+		e.exec(`UPDATE processed_keys SET sale_fingerprint=NULL WHERE idempotency_key=$1`, key4)
+		e.report(o, key4, other(s))
+		e.listed(o, key4, false, true, "old sale, other total")
+		// Without a total there is nothing to tell them apart: an old sale stays as it was.
+		u, key5 := e.sold(pid), e.newKey("open")
+		e.created(o, u, key5)
+		e.exec(`UPDATE processed_keys SET sale_fingerprint=NULL WHERE idempotency_key=$1`, key5)
+		delete(u, "quotedTotal")
+		e.report(o, key5, u)
+		e.listed(o, key5, true, false, "old sale, no total")
 	})
 
 	sub("a batch closes an entry by what it stores too", func() {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/service"
+	"github.com/mandalika/pos-backend/internal/syncreview"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -134,9 +135,9 @@ func ReviewPayload(raw json.RawMessage) []byte {
 // SameSale is write.SameSale: whether the stored sale is the one the payload holds. A payload without
 // a readable sale is not. A stored sale without a fingerprint is the same with the same order uuid and
 // total.
-func SameSale(payload []byte, s write.StoredSale) bool {
-	var p orderPayload
-	if json.Unmarshal(payload, &p) != nil || len(p.Items) == 0 {
+func SameSale(payload []byte, s syncreview.StoredSale) bool {
+	p, ok := readSale(payload)
+	if !ok {
 		return false
 	}
 	sent, err := saleFingerprintOf(p)
@@ -147,5 +148,31 @@ func SameSale(payload []byte, s write.StoredSale) bool {
 		return service.SaleRepeats(s.Fingerprint, sent)
 	}
 	return p.OrderUUID != "" && strings.EqualFold(p.OrderUUID, s.OrderUUID) && p.QuotedTotal != nil &&
-		strconv.FormatFloat(math.Round(*p.QuotedTotal*100), 'f', 0, 64) == s.TotalCents
+		totalCents(*p.QuotedTotal) == s.TotalCents
 }
+
+// ListedSale is read.ListedSale: what head office reads about an entry whose key has a stored sale.
+// onServer says that sale is the entry's, otherVersion that it has other contents. Both are false when
+// a described sale cannot be compared with the entry. An older sale counts as the entry's unless its
+// order uuid or total says otherwise.
+func ListedSale(payload []byte, s syncreview.StoredSale) (onServer, otherVersion bool) {
+	if SameSale(payload, s) {
+		return true, false
+	}
+	p, ok := readSale(payload)
+	if service.SaleComparable(s.Fingerprint) {
+		return false, ok
+	}
+	other := ok && (p.OrderUUID != "" && !strings.EqualFold(p.OrderUUID, s.OrderUUID) ||
+		p.QuotedTotal != nil && totalCents(*p.QuotedTotal) != s.TotalCents)
+	return !other, other
+}
+
+// readSale is the sale an entry's payload holds; a cut or unreadable payload holds none.
+func readSale(payload []byte) (orderPayload, bool) {
+	var p orderPayload
+	ok := json.Unmarshal(payload, &p) == nil && len(p.Items) > 0
+	return p, ok
+}
+
+func totalCents(v float64) string { return strconv.FormatFloat(math.Round(v*100), 'f', 0, 64) }

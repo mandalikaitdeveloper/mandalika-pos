@@ -29,7 +29,7 @@ type SyncReviewReport struct {
 }
 
 // SameSale says whether the sale stored under a key is the one an entry's payload holds.
-type SameSale func(payload []byte, stored StoredSale) bool
+type SameSale func(payload []byte, stored syncreview.StoredSale) bool
 
 // MaxReviewPayloadBytes caps the stored payload of a review entry.
 const MaxReviewPayloadBytes = 64 << 10
@@ -57,9 +57,6 @@ func (r *Repo) RecordDifferentSale(ctx context.Context, d DifferentSale) error {
 		d.Key, d.OutletID, d.Reason, owner, string(d.Payload), d.CapturedAt, d.UserID)
 	return err
 }
-
-// StoredSale is what the server holds under the key of a reported sale.
-type StoredSale struct{ Fingerprint, OrderUUID, TotalCents string }
 
 // SyncReviewResolution is head office's decision on one item.
 type SyncReviewResolution struct {
@@ -132,7 +129,7 @@ func closableEntries(ctx context.Context, db interface {
 	for rows.Next() {
 		var key, opType, payload string
 		var stored bool
-		var sale StoredSale
+		var sale syncreview.StoredSale
 		if err := rows.Scan(&key, &opType, &payload, &stored, &sale.Fingerprint, &sale.OrderUUID, &sale.TotalCents); err != nil {
 			return nil, err
 		}

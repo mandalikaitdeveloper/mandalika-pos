@@ -44,4 +44,9 @@ describe('a sale the server kept for head office', () => {
     expect(parked).toContain('lebih dari 3 hari')
     expect(parked).not.toContain('Versi lain')
   })
+  it('says another version is stored when the server compared the contents and they differ', () => {
+    const other = detail(item({ reviewCode: 'rejected', otherVersionOnServer: true }))
+    expect(other).toContain('Versi lain sudah ada di server')
+    expect(other).not.toContain('Sudah masuk ke server')
+  })
 })

@@ -8017,6 +8017,8 @@ export interface components {
             resolvedByName?: string | null;
             resolutionNote?: string | null;
             appliedOnServer: boolean;
+            /** @description The server holds a sale under this key with other contents than the entry's payload. Absent means no. */
+            otherVersionOnServer?: boolean;
         };
         SyncReviewItemListResponse: {
             data: components["schemas"]["SyncReviewItem"][];

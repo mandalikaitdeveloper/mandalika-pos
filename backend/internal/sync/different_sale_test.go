@@ -14,6 +14,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/service"
+	"github.com/mandalika/pos-backend/internal/syncreview"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -207,21 +208,49 @@ func TestReportedSaleRecognisesItself(t *testing.T) {
 	uuid := "0B8F4E2A-1111-4C2B-9A9E-000000000001"
 	cases := []struct {
 		name, payload string
-		stored        write.StoredSale
+		stored        syncreview.StoredSale
 		want          bool
 	}{
-		{"same contents", differentPayload, write.StoredSale{Fingerprint: fp, OrderUUID: "x", TotalCents: "1"}, true},
-		{"other contents, same uuid and total", other, write.StoredSale{Fingerprint: fp, OrderUUID: uuid, TotalCents: "10000000"}, false},
-		{"old row, same uuid and total", other, write.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}, true},
-		{"old row, other total", differentPayload, write.StoredSale{OrderUUID: uuid, TotalCents: "10000001"}, false},
-		{"old row, other uuid", differentPayload, write.StoredSale{OrderUUID: "x", TotalCents: "10000000"}, false},
-		{"old row, no total", strings.Replace(differentPayload, `"quotedTotal":100000,`, ``, 1), write.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}, false},
-		{"cut payload", `{"_truncated":true}`, write.StoredSale{Fingerprint: fp}, false},
-		{"unreadable", `[`, write.StoredSale{Fingerprint: fp}, false},
+		{"same contents", differentPayload, syncreview.StoredSale{Fingerprint: fp, OrderUUID: "x", TotalCents: "1"}, true},
+		{"other contents, same uuid and total", other, syncreview.StoredSale{Fingerprint: fp, OrderUUID: uuid, TotalCents: "10000000"}, false},
+		{"old row, same uuid and total", other, syncreview.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}, true},
+		{"old row, other total", differentPayload, syncreview.StoredSale{OrderUUID: uuid, TotalCents: "10000001"}, false},
+		{"old row, other uuid", differentPayload, syncreview.StoredSale{OrderUUID: "x", TotalCents: "10000000"}, false},
+		{"old row, no total", strings.Replace(differentPayload, `"quotedTotal":100000,`, ``, 1), syncreview.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}, false},
+		{"cut payload", `{"_truncated":true}`, syncreview.StoredSale{Fingerprint: fp}, false},
+		{"unreadable", `[`, syncreview.StoredSale{Fingerprint: fp}, false},
 	}
 	for _, c := range cases {
 		if got := SameSale([]byte(c.payload), c.stored); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestListedSaleTellsAnotherVersion(t *testing.T) {
+	fp := orderFingerprint(json.RawMessage(differentPayload))
+	other := strings.Replace(differentPayload, `"quantity":1`, `"quantity":2`, 1)
+	noTotal := strings.Replace(differentPayload, `"quotedTotal":100000,`, ``, 1)
+	uuid := "0b8f4e2a-1111-4c2b-9a9e-000000000001"
+	old := syncreview.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}
+	cases := []struct {
+		name, payload          string
+		stored                 syncreview.StoredSale
+		onServer, otherVersion bool
+	}{
+		{"same contents", differentPayload, syncreview.StoredSale{Fingerprint: fp}, true, false},
+		{"other contents", other, syncreview.StoredSale{Fingerprint: fp}, false, true},
+		{"cut payload", `{"_truncated":true}`, syncreview.StoredSale{Fingerprint: fp}, false, false},
+		{"old row, same uuid and total", other, old, true, false},
+		{"old row, no total", noTotal, old, true, false},
+		{"old row, other total", differentPayload, syncreview.StoredSale{OrderUUID: uuid, TotalCents: "1"}, false, true},
+		{"old row, other uuid", noTotal, syncreview.StoredSale{OrderUUID: "x", TotalCents: "10000000"}, false, true},
+		{"old row, cut payload", `{"_truncated":true}`, old, true, false},
+	}
+	for _, c := range cases {
+		onServer, otherVersion := ListedSale([]byte(c.payload), c.stored)
+		if onServer != c.onServer || otherVersion != c.otherVersion {
+			t.Errorf("%s: onServer=%v otherVersion=%v", c.name, onServer, otherVersion)
 		}
 	}
 }

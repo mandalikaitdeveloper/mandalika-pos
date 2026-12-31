@@ -90,7 +90,7 @@ func (h *Handlers) ListSyncReviewItems(w http.ResponseWriter, r *http.Request) {
 	page, limit := pageLimit(r)
 	items, total, err := h.Repo.SyncReviewItems(r.Context(), read.SyncReviewFilter{
 		Status: status, OutletID: outletID, ReviewCode: code, Page: page, Limit: limit,
-	})
+	}, syncpkg.ListedSale)
 	if err != nil {
 		slog.Error("sync review list failed", "err", err)
 		httpx.Err(w, http.StatusInternalServerError, "gagal memuat item tinjauan")

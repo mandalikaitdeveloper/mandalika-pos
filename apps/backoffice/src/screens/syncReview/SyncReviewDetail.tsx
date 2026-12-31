@@ -8,7 +8,7 @@ import { ConfirmDialog, useConfirm } from '../../ui/ConfirmDialog'
 import { Textarea } from '../../ui/Field'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
-import { fmtWib, isStale, keptByServer, payloadSummary, reasonLabel, refundReviewLabel, resolveEffect, reviewFreshness, typeLabel } from './reviewLabels'
+import { fmtWib, isStale, keptByServer, payloadSummary, reasonLabel, refundReviewLabel, resolveEffect, reviewFreshness, typeLabel, serverCopy } from './reviewLabels'
 import { SYNC_REVIEW_CHANGED } from './useSyncReviewCount'
 
 const NOTE_MAX = 500
@@ -108,8 +108,8 @@ export function SyncReviewDetail({ item, current, loadError, onRetry, onClose, o
         </div>
       }>
       <div className="sync-detail space-y-5 text-sm">
-        {item.reviewCode === 'key_conflict' ? <MessageStrip tone="warning">Versi lain sudah ada di server</MessageStrip>
-          : item.appliedOnServer && <MessageStrip tone="success">Sudah masuk ke server</MessageStrip>}
+        {serverCopy(item) === 'other' && <MessageStrip tone="warning">Versi lain sudah ada di server</MessageStrip>}
+        {serverCopy(item) === 'same' && <MessageStrip tone="success">Sudah masuk ke server</MessageStrip>}
         <MessageStrip tone={item.resolvedAt ? 'info' : 'warning'} title={reasonLabel(item.reviewCode)}>
           {reason || 'Server tidak memberikan keterangan tambahan.'}
         </MessageStrip>
