@@ -51,6 +51,13 @@ const config: CapacitorConfig = {
       // VITE_API_URL the APK workflow injects (production's address when unset or empty).
       updateUrl: env.updateUrl,
       autoUpdate: true,
+      // The updater talks to our server only. Empty switches statistics and channel calls off; leaving the
+      // keys out would use the plugin's own addresses.
+      statsUrl: '',
+      channelUrl: '',
+      // autoDeleteFailed stays at its default: a kept failed bundle is matched by version number alone, so a
+      // rebuilt file under the same number would not be downloaded until the next APK. otaUpdate.ts keeps the
+      // failed versions itself.
     },
   },
 }
