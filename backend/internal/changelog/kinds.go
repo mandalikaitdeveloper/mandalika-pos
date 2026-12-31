@@ -35,6 +35,14 @@ func byID(table string, k Kind) Kind {
 	return k
 }
 
+// bySingle sets the two row locks of a table that holds the one row with id 1.
+func bySingle(table string, k Kind) Kind {
+	k.single = true
+	k.lock = `SELECT 1 FROM ` + table + ` WHERE id=1 FOR NO KEY UPDATE`
+	k.lockDelete = `SELECT 1 FROM ` + table + ` WHERE id=1 FOR UPDATE`
+	return k
+}
+
 // jsonList is the SQL for a JSON list column, which may hold SQL NULL or JSON null.
 func jsonList(col string) string {
 	return `CASE WHEN jsonb_typeof(` + col + `)='array' THEN ` + col + ` ELSE '[]'::jsonb END`
@@ -84,7 +92,7 @@ var Product = byID("products", Kind{
 		            FROM product_variants WHERE product_id = p.id) v) s
 		WHERE p.id = $1`,
 	ignore: []string{"products.id", "products.created_at", "products.images", "products.image_url", "products.upc",
-		"products.erp_group_key", "products.erp_slug", "products.erp_synced_at",
+		"products.erp_group_key",
 		"product_variants.id", "product_variants.product_id", "product_variants.stock", "product_variants.erp_slug",
 		"product_variants.erp_synced_at", "product_variants.erp_name", "product_variants.erp_category"},
 })
@@ -168,8 +176,8 @@ var Code = byID("discount_codes", Kind{
 
 // Settings: the app settings with the WhatsApp text and the receipt page. Payment methods are read
 // by their id, so a change of order alone is not logged.
-var Settings = Kind{
-	Type: "settings", single: true,
+var Settings = bySingle("app_settings", Kind{
+	Type: "settings",
 	// No stored receipt page means the default texts; without them the first edit would list them all.
 	extra: func() []any {
 		raw, err := json.Marshal(receiptlink.StoredFrom(receiptlink.DefaultPageText()))
@@ -195,16 +203,16 @@ var Settings = Kind{
 		'waReceiptTemplate', wa_receipt_template, 'receiptPage', COALESCE(receipt_page, $1::jsonb))
 		FROM app_settings WHERE id = 1`,
 	ignore: []string{"app_settings.id", "app_settings.split_tender_enabled_at", "app_settings.receipt_page_version"},
-}
+})
 
 // Loyalty: the loyalty settings.
-var Loyalty = Kind{
-	Type: "loyalty", single: true,
+var Loyalty = bySingle("loyalty_settings", Kind{
+	Type: "loyalty",
 	snapshot: `SELECT '', jsonb_build_object('enabled', enabled, 'tierEnabled', tier_enabled,
 		'pointsPerThousand', points_per_thousand, 'redemptionRate', redemption_rate)
 		FROM loyalty_settings WHERE id = 1`,
 	ignore: []string{"loyalty_settings.id"},
-}
+})
 
 // LoyaltyCondition: one loyalty rule.
 var LoyaltyCondition = byID("loyalty_conditions", Kind{
@@ -272,6 +280,50 @@ var OtaPilot = Kind{
 	snapshot: `SELECT '', jsonb_build_object('pilotOutlet', pilot_outlet_id::text) FROM ota_settings WHERE id = 1`,
 	ignore:   []string{"ota_settings.id", "ota_settings.updated_at", "ota_settings.updated_by"},
 }
+
+// Columns lists the tables the log follows and, of each, the columns a snapshot reads. Every other
+// column of these tables is named in the ignore list of a Kind.
+var Columns = map[string][]string{
+	"users":                   {"display_name", "email", "role", "outlet_id", "all_outlets"},
+	"user_permissions":        {"permission"},
+	"user_outlets":            {"outlet_id"},
+	"custom_roles":            {"name"},
+	"custom_role_permissions": {"permission"},
+	"products": {"name", "brand", "category_id", "description", "sellable", "is_active", "is_featured",
+		"is_favourite"},
+	"product_variants":     {"size", "price", "sku", "barcode", "is_active"},
+	"outlet_variant_price": {"outlet_id", "variant_size", "price"},
+	"outlet_variant_stock": {"outlet_id", "variant_size", "available"},
+	"bundle_prices":        {"group_id", "line", "size", "price"},
+	"price_groups":         {"name"},
+	"promotions": {"name", "description", "type", "value", "min_purchase", "applicable_product_ids",
+		"applicable_variant_keys", "applicable_variant_sizes", "outlet_ids", "combinable", "combinable_with",
+		"active_from_hour", "active_to_hour", "active_days", "is_active", "start_date", "end_date", "code_only",
+		"auto_apply", "bxgy_config", "tiered_config", "bundle_config", "bundle_discount_config", "spin_wheel_config"},
+	"discount_codes": {"code", "promotion_id", "type", "value", "min_purchase", "usage_limit", "is_active",
+		"start_date", "end_date", "combinable", "per_customer_limit", "customer_id"},
+	"app_settings": {"tax_enabled", "tax_rate", "rounding_enabled", "rounding_type", "rounding_amount",
+		"rounding_direction", "rounding_apply_to_tax", "auto_open_shift", "allow_negative_stock", "payment_methods",
+		"receipt", "receive_approver_roles", "documents_logo_url", "documents_brand_name", "documents_address_lines",
+		"documents_phone", "documents_npwp", "recipes_enabled", "split_tender_enabled", "void_window_days",
+		"login_history_days", "dead_stock_days", "lead_time_days", "cover_days", "safety_days",
+		"inventory_approval_required", "wa_receipt_template", "receipt_page"},
+	"loyalty_settings": {"enabled", "tier_enabled", "points_per_thousand", "redemption_rate"},
+	"loyalty_conditions": {"name", "type", "trigger", "reward_type", "reward_value", "reward_product_ids",
+		"campaign_start_date", "campaign_end_date", "active_days", "applicable_product_ids", "minimum_spend",
+		"is_active"},
+	"outlets": {"name", "code", "address", "phone", "logo_url", "is_active", "timezone", "lead_time_days",
+		"price_group_id", "receipt_template_id", "pos_layout_id"},
+	"receipt_templates": {"name", "is_default", "paper_width", "blocks"},
+	"pos_layouts":       {"name", "is_default", "config"},
+	"ota_settings":      {"pilot_outlet_id"},
+}
+
+// Ignored is the columns this kind leaves out on purpose, as "table.column".
+func (k Kind) Ignored() []string { return k.ignore }
+
+// Snapshot is the statement that reads the kind's fields.
+func (k Kind) Snapshot() string { return k.snapshot }
 
 // Kinds lists every kind.
 func Kinds() []Kind {

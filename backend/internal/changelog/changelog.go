@@ -67,7 +67,11 @@ func begin(ctx context.Context, tx pgx.Tx, k Kind, id, lock string) (*Tracker, e
 	t := &Tracker{kind: k, id: id}
 	// The lock is its own statement: one that waited would still read child rows from before the wait.
 	if lock != "" {
-		if _, err := tx.Exec(ctx, lock, id); err != nil {
+		var args []any
+		if !k.single {
+			args = []any{id}
+		}
+		if _, err := tx.Exec(ctx, lock, args...); err != nil {
 			return nil, fmt.Errorf("change log: lock %s: %w", k.Type, err)
 		}
 	}
