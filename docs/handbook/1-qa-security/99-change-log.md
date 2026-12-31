@@ -24,6 +24,7 @@
 | 17 | 2026-12-31 | A tablet update that failed to start is not tried again; the app file's updater contacts only our server (5.10, cases QA-OTA-06 and QA-APK-09, 10.2). | IT Dev |
 | 18 | 2026-12-31 | Stock counts: refunds, voids and deliveries stored after a count are marked like late sales (5.4, case QA-STK-06). | IT Dev |
 | 19 | 2026-12-31 | A deleted customer leaves the tablet (case QA-SYNC-12). | IT Dev |
+| 20 | 2026-12-31 | A birthday or anniversary gift is given once a year; 29 February counts on 1 March (cases QA-SALE-11 and QA-REF-10). | IT Dev |
 
 ## Related documents
 

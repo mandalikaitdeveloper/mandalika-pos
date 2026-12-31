@@ -158,6 +158,12 @@ Expected: points are earned on the first sale and spent on the second; the secon
 points value. Redemption never gives money credit for zero points. While the tablet is offline the checkout shows
 "Butuh internet" (needs internet) beside points redemption; check that redemption is not possible then.
 
+Yearly gift (with a birthday or anniversary product gift switched on): sell to a customer whose date is today and
+take the gift, then sell to the same customer again. Expected: the gift is not offered a second time in the same
+year. A sale that still carries it (made before the tablet could ask) is stored as sent and marked. A date of 29
+February counts on 1 March in a year without one. "Batalkan & perbaiki" in the Backoffice keeps the gift of the
+corrected sale and the customer page lists it once.
+
 **QA-SALE-12: guest sale**
 
 1. Sell with no customer attached.

@@ -36,7 +36,7 @@ Top-level documents: `AGENTS.md` (working rules), `HANDOFF.md` (current state an
 backend/
   cmd/            one directory per binary (chapter 3.1)
   internal/       all packages; nothing is importable from outside the module
-    db/migrations/  130 embedded SQL files (chapter 4)
+    db/migrations/  131 embedded SQL files (chapter 4)
   api/            openapi.yaml, oapi-codegen.yaml, erp/ snapshots
   Dockerfile      two-stage build, distroless final image, runs as non-root
   docker-compose.yml  local Postgres 16 (host port 5433) and Redis 7 (host port 6379)
@@ -141,7 +141,7 @@ test at anything but localhost.
 34 test files read a DSN variable of the form `MANDALIKA_<X>_TEST_DSN`. If it is unset, the test skips with
 "isolated PostgreSQL fixture not configured". When it is set, the test refuses any target that is not the exact
 synthetic fixture (host `127.0.0.1`, a fixed port and database name). `scripts/ci/postgres_gate.py` starts disposable
-PostgreSQL 18.3 containers on ports 26439 to 26521 (70 fixtures) and runs the named tests with `-race`. So a plain
+PostgreSQL 18.3 containers on ports 26439 to 26521 (71 fixtures) and runs the named tests with `-race`. So a plain
 `go test ./...` on a laptop does not exercise these database tests; the PostgreSQL gate does. Run the gate locally
 before any change to SQL, locking or transactions.
 

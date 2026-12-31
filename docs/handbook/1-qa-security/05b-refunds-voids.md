@@ -170,6 +170,9 @@ Expected: redeemed points are restored first, then earned points are clawed back
 spent the points, the balance stops at 0 and the shortfall is recorded as points debt, recovered from future
 earnings (rule A20, `backend/internal/service/refund.go`). The balance never goes negative.
 
+The yearly gift (QA-SALE-11) is free again after the sale that gave it is cancelled or fully refunded. A partial
+refund does not free it.
+
 **QA-REF-11: Backoffice refund**
 
 1. As admin (ask the SA) open an order in "Laporan" > "Transaksi" and refund from the detail panel.
