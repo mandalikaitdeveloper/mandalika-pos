@@ -97,6 +97,13 @@ func TestAllocateNetInvalidInputs(t *testing.T) {
 	}
 }
 
+// The free-unit count reads the discounted bases without the checks AllocateNet makes afterwards.
+func TestDiscountedBasesRefusesNegativeBase(t *testing.T) {
+	if _, ok := discountedBases([]AllocLine{{LineNo: 0, Base: -5}}, nil); ok {
+		t.Error("expected ok=false")
+	}
+}
+
 func TestAllocateNetDeterministicAndInvariantRandom(t *testing.T) {
 	rng := rand.New(rand.NewSource(7))
 	for iter := 0; iter < 500; iter++ {

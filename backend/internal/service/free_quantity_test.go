@@ -84,6 +84,16 @@ func TestFreeQuantities(t *testing.T) {
 		{"BOGO before a free bottle", []LineItem{line("a", p, 1), line("b", p, 1), line("c", p, 1)}, []PromoSpec{bogo(), pct(100, "a")}, []int{1, 1, 0}},
 		{"promos reach the subtotal together", []LineItem{line("a", p, 1), line("b", p, 1)}, []PromoSpec{fixed(p), bogo()}, []int{1, 1}},
 
+		// A freed unit takes only its own share of a line that another promotion already lowered.
+		{"BOGO and half price, two on a line", []LineItem{line("a", p, 2), line("b", p, 1)}, []PromoSpec{pct(50), bogo()}, []int{1, 0}},
+		{"BOGO and half price, the single first", []LineItem{line("b", p, 1), line("a", p, 2)}, []PromoSpec{pct(50), bogo()}, []int{1, 0}},
+		{"BOGO and half price, one per line", []LineItem{line("a", p, 1), line("a", p, 1), line("b", p, 1)}, []PromoSpec{pct(50), bogo()}, []int{1, 0, 0}},
+		{"BOGO and half price, three lines", []LineItem{line("a", p, 2), line("b", p, 1), line("c", p, 1)}, []PromoSpec{pct(50), bogo()}, []int{1, 0, 0}},
+		{"buy 1 get 1 and half price", []LineItem{line("a", p, 4), line("b", p, 1)}, []PromoSpec{pct(50), bxgy(1, 1, DiscountPercentage, 100, 0)}, []int{2, 0}},
+		{"two halves make one bottle free", []LineItem{line("a", p, 1), line("b", p, 1)}, []PromoSpec{pct(50), bxgy(1, 1, DiscountPercentage, 50, 0)}, []int{1, 0}},
+		{"the next line must be in the promo", []LineItem{line("a", p, 1), line("b", p, 1), line("c", p, 1)}, []PromoSpec{pct(100, "a"), bogo("a", "c")}, []int{1, 0, 1}},
+		{"no unit left on a line with a rupiah to pay", []LineItem{line("a", 100.4, 2)}, []PromoSpec{bogo(), bogo(), bogo()}, []int{2}},
+
 		{"bundle pieces", []LineItem{piece("a", p), piece("b", 1000), piece("c", 500)}, []PromoSpec{bogo(), pct(50)}, []int{0, 0, 0}},
 		{"no promotion", []LineItem{line("a", p, 2)}, nil, []int{0}},
 	}
@@ -119,5 +129,10 @@ func TestFreeQuantitiesOfRebuiltLines(t *testing.T) {
 	items[0].keptFree, items[1].keptFree, items[2].keptFree = &zero, &one, &nine
 	if got := freeQuantities(items, pin); !slices.Equal(got, []int{0, 1, 1}) {
 		t.Fatalf("kept = %v, want [0 1 1]", got)
+	}
+	minus := -1
+	items[0].keptFree = &minus
+	if got := freeQuantities(items, pin); got[0] != 0 {
+		t.Fatalf("a stored number below 0 = %d, want 0", got[0])
 	}
 }

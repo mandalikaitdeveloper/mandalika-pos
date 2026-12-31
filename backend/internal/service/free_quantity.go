@@ -1,7 +1,5 @@
 package service
 
-import "slices"
-
 // freeQuantities is, per line, how many units the customer got for free: a gift line at Rp0, a unit whose whole price
 // a cheapest-unit promotion took off, and every unit of a line that promotions and codes together bring to Rp0. A
 // manual discount, points and rounding free nothing. It only counts: it never changes or refuses the sale.
@@ -50,28 +48,39 @@ func freeQuantities(items []OrderItem, pin PricingInput) []int {
 }
 
 // takeCheapestUnits takes each unit of the cheapest-unit promotions off one line: the line of the unit while it has
-// something to pay and a unit left, else the lowest such line of the same price the promotion counts, else none. It
+// something to pay and a unit left, else the lowest such line of the same price the promotion counts, else none. A unit
+// takes at most its own share of what the line has left to pay, so the other units of a line never pay for it. It
 // counts into free the units whose whole price came off.
 func takeCheapestUnits(promos []*PromoSpec, items []LineItem, left []int64, free []int) {
+	open := func(i int) bool { return left[i] > 0 && free[i] < items[i].Quantity }
 	for _, p := range promos {
 		idx := promoEligibleLines(p, items)
-		for _, u := range p.cheapestUnits(items) {
-			open := func(i int) bool { return left[i] > 0 && free[i] < items[i].Quantity }
+		counted := make([]bool, len(items))
+		for i := range counted {
+			counted[i] = idx == nil
+		}
+		for _, i := range idx {
+			counted[i] = true
+		}
+		units := p.cheapestUnits(items)
+		next := 0 // the search for another line of this price goes on here: a line that is not open stays so
+		for k, u := range units {
+			if k > 0 && u.price != units[k-1].price {
+				next = 0
+			}
 			line := u.line
 			if !open(line) {
-				line = -1
-				for i := range items {
-					if items[i].Price == u.price && (idx == nil || slices.Contains(idx, i)) && open(i) {
-						line = i
-						break
-					}
+				for next < len(items) && !(items[next].Price == u.price && counted[next] && open(next)) {
+					next++
 				}
+				if next == len(items) {
+					continue
+				}
+				line = next
 			}
-			if line < 0 {
-				continue
-			}
-			left[line] -= min(roundRupiah(u.off), left[line])
-			if u.price > 0 && u.off >= u.price {
+			rest := int64(items[line].Quantity - free[line])
+			left[line] -= min(roundRupiah(u.off), (left[line]+rest-1)/rest)
+			if u.off >= u.price {
 				free[line]++
 			}
 		}
