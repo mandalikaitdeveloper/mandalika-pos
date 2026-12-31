@@ -1023,7 +1023,7 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		got := lateOf(id)
 		if len(got) != 3 || got[0]["productId"] != p || got[0]["variantSize"] != "110ml" || got[0]["qty"] != float64(2) ||
 			got[0]["orderNumber"] != first["payload"].(map[string]any)["orderNumber"] || got[0]["orderId"] == nil ||
-			got[0]["movementId"] == nil || got[0]["soldAt"] == nil || got[0]["arrivedAt"] == nil || got[0]["resolvedAt"] != nil {
+			got[0]["kind"] != "sale" || got[0]["movementId"] == nil || got[0]["soldAt"] == nil || got[0]["arrivedAt"] == nil || got[0]["resolvedAt"] != nil {
 			t.Fatalf("late sales: %v", got)
 		}
 		want("lines to recount", openCount(counter), 2)
