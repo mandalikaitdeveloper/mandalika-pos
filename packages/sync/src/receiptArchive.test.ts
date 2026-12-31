@@ -361,7 +361,8 @@ describe('gift promotions and discounts from the sale payload', () => {
     expect(receiptEntryFromItem(sale({}))).not.toHaveProperty('discountBreakdown')
     const good = discounts[1]
     for (const bad of [
-      'x', {}, [null], [good, { amount: 1 }], [{ label: 'a' }], [{ label: 'a', amount: '5' }], [{ ...good, kind: 1 }],
+      'x', {}, [null], [good, { amount: 1 }], [{ label: 'a' }], [{ label: 'a', amount: '5' }], [{ ...good, amount: NaN }], [{ ...good, amount: Infinity }],
+      [{ ...good, kind: 1 }],
       [{ ...good, value: '1' }], [{ ...good, promotionId: 7 }], [{ ...good, promotionId: '' }],
       [{ ...good, promotionVersion: '3' }], [{ ...good, codeVersion: null }],
     ]) expect(receiptEntryFromItem(sale({ discountBreakdown: bad })), JSON.stringify(bad)).not.toHaveProperty('discountBreakdown')

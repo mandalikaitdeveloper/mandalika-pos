@@ -89,6 +89,11 @@ describe('acked sales are archived before the acked row is pruned', () => {
     await engine.enqueue('order', { ...sale(2), discountBreakdown: null })
     expect(engine.localReceipts()[0]?.discountBreakdown).toEqual([])
     expect(engine.localReceipts()[0]).not.toHaveProperty('lineRewards')
+    // [] (no discount) stays apart from "not known" after the sale is archived too.
+    online()
+    await engine.flushNow()
+    offline()
+    expect(engine.localReceipts()[0]).toMatchObject({ state: 'synced', discountBreakdown: [] })
   })
 
   it('does not archive a refused (parked) sale and keeps it in the outbox', async () => {

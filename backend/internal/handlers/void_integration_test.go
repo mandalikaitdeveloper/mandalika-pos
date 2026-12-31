@@ -1484,6 +1484,22 @@ func TestVoidPostgres(t *testing.T) {
 		if got := stored(repl); got != want {
 			t.Errorf("replacement = %s, want %s", got, want)
 		}
+		// The order read names the gift's promotion on the gift line, at any gift price.
+		order, err := read.New(pool).Order(ctx, read.Scope{CrossAll: true}, repl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		named := ""
+		for _, it := range order.Items {
+			if it.RewardPromotionId == nil {
+				named += "- "
+			} else {
+				named += *it.RewardPromotionId + " "
+			}
+		}
+		if named != "- "+promo+" " {
+			t.Errorf("order read names %q, want the gift line only to carry %s", named, promo)
+		}
 		if got := stocks(); got != afterSale {
 			t.Errorf("stock %v, want %v as after the sale", got, afterSale)
 		}
