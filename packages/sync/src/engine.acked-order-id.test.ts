@@ -39,4 +39,21 @@ describe('applyBatch passes the result id into the ack', () => {
     expect(rows[0].payload).toEqual(sent[0].payload)
     expect(rows[1].payload).toEqual(sent[1].payload)
   })
+
+  it('stores the id of a cash entry on its acked row', async () => {
+    const { kv, store, ctl } = controllableKV()
+    ctl.modeFor = (k) => (k === SYNCED_REFUNDS_KEY ? 'reject' : undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const engine = new SyncEngine(api, {}, kv, { actor: null })
+    // The refund keeps the rows: its memory write fails, so nothing is pruned.
+    await engine.enqueue('refund', { orderId: 'o1', reason: 'rusak' })
+    await engine.enqueue('cash_flow', { shiftId: 's', type: 'in', amount: 5000, description: 'parkir' })
+    vi.stubGlobal('navigator', { onLine: true })
+    await engine.flushNow()
+    const rows: Acked[] = JSON.parse(store.get('mandalika.pos.outbox') ?? '[]')
+    expect(rows.map((r) => [r.type, r.status, r.ackedOrderId])).toEqual([
+      ['refund', 'acked', 'srv-refund'],
+      ['cash_flow', 'acked', 'srv-refund'],
+    ])
+  })
 })
