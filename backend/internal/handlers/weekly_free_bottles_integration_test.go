@@ -138,7 +138,7 @@ func TestWeeklyFreeBottlesPostgres(t *testing.T) {
 			t.Fatalf("return: %v", err)
 		}
 	}
-	// bottles adds up this month and the next, so that a run over midnight counts the same.
+	// bottles adds up last month, this one and the next, so that a run over midnight counts the same.
 	bottles := func(t *testing.T, s shop) int {
 		t.Helper()
 		now := time.Now().UTC()

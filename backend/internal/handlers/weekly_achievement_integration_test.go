@@ -470,7 +470,7 @@ func TestWeeklyAchievementPostgres(t *testing.T) {
 		}
 	})
 
-	// Lines with a stored number of free units. one, none and both are free_quantity values.
+	// Values for free_quantity: none, one or two free units on a line.
 	none, one, two := 0, 1, 2
 	yes, no := true, false
 
