@@ -70,6 +70,8 @@ gcloud run services update-traffic mandalika-pos --region asia-southeast2 \
   sends `basedOn` to an older server gets 400 on every save of rights. Use the order in
   [`docs/runbooks/staging.md`](docs/runbooks/staging.md), "Production, backend first": the Backoffice is published
   only after the new server has the traffic.
+- On staging the merge publishes the Backoffice at once, before the server is deployed: deploy and promote the staging
+  server right after the merge, and test the saving of rights only after that.
 - To roll back, roll the Backoffice back **first**, then the server. Never roll back the server alone while that
   Backoffice is live.
 
