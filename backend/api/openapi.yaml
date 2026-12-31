@@ -360,6 +360,17 @@ components:
         allOutlets: { type: boolean }
         photoURL: { type: string, nullable: true }
         permissions: { type: array, items: { type: string } }
+        basedOn: { $ref: '#/components/schemas/UserRightsBase' }
+    UserRightsBase:
+      type: object
+      description: The rights a form was opened with, as User shows them. When they are no longer the account's and the update asks for other rights than the account has now, it answers 409 and writes nothing.
+      required: [role, permissions, outletIds, allOutlets, outletId]
+      properties:
+        role: { type: string, enum: [admin, manager, cashier] }
+        permissions: { type: array, items: { type: string } }
+        outletIds: { type: array, items: { type: string, format: uuid } }
+        allOutlets: { type: boolean }
+        outletId: { type: string, format: uuid, nullable: true, description: The home outlet. }
     Outlet:
       type: object
       required: [id, name, isActive, timezone, createdAt, setupPending]
@@ -5618,6 +5629,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/UserResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The rights were changed since basedOn, or an open shift blocks the move', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     delete:
       operationId: deleteUser
       tags: [users]

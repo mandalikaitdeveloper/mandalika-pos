@@ -76,14 +76,14 @@ func (r *Repo) DashboardAggregate(ctx context.Context, f DashboardFilter) (api.D
 	case DashboardTrendHour:
 		n := arg(f.TzOffsetMin)
 		// The viewer's local hour: UTC wall clock shifted by the viewer's offset.
-		saleBucket = fmt.Sprintf("to_char((b.created_at AT TIME ZONE 'UTC') + make_interval(mins => $%d::int),'HH24')", n)
+		saleBucket = fmt.Sprintf("to_char((b.sold_at AT TIME ZONE 'UTC') + make_interval(mins => $%d::int),'HH24')", n)
 		refundBucket = fmt.Sprintf("to_char((x.refunded_at AT TIME ZONE 'UTC') + make_interval(mins => $%d::int),'HH24')", n)
 	}
 	const sold = "b.status IN ('completed','partially_refunded')"
 	sql := fmt.Sprintf(`
 WITH win(w, f, t) AS (VALUES %[1]s),
 sb AS MATERIALIZED (
-  SELECT o.id, o.total, o.status, o.payment_method, o.business_date, o.created_at, o.customer_id,
+  SELECT o.id, o.total, o.status, o.payment_method, o.business_date, o.created_at, %[8]s AS sold_at, o.customer_id,
          o.cashier_id, o.cashier_name, o.discount_label, o.discount_amount, o.discount_breakdown,
          o.total - COALESCE(rs.refunded, 0) AS net_total, w.w AS win,
          row_number() OVER (ORDER BY o.created_at DESC, o.id DESC) AS rk
@@ -197,6 +197,6 @@ SELECT json_build_object(
 FROM trend, gpay, rpay`,
 		windows, saleWhere, refundWhere, sold,
 		strings.TrimSpace(tenderlines.SetLines("(SELECT id, payment_method, total FROM sb WHERE win = 'cur')", nil)),
-		saleBucket, refundBucket)
+		saleBucket, refundBucket, saleTimeSQL)
 	return oneJSON[api.DashboardAggregate](ctx, r.Pool, sql, args...)
 }

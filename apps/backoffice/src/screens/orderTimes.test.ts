@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { csvDateTime, orderTimeCsv, orderTimeLabels, pointsRedemptionCell, receiptWhenAndTotal, RECEIVED_LATE_MS } from './orderTimes'
+import { csvDateTime, orderTimeCsv, orderTimeLabels, pointsRedemptionCell, receiptWhenAndTotal, RECEIVED_LATE_MS, saleTimeOf } from './orderTimes'
 
 // Built from local parts so the assertions hold in any browser/runner time zone.
 const at = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).toISOString()
@@ -37,6 +37,19 @@ describe('orderTimeLabels', () => {
 
   it('does not throw on an unparseable time', () => {
     expect(orderTimeLabels({ createdAt: 'bad' }).main).toBe('-')
+  })
+})
+
+describe('saleTimeOf', () => {
+  const createdAt = at(9, 9, 0)
+  const sold = (clientCreatedAt: string | null) => saleTimeOf({ createdAt, clientCreatedAt }).toISOString()
+
+  it('is the tablet time while the backend would trust it', () => {
+    expect(sold(at(9, 6, 0))).toBe(at(9, 6, 0))
+  })
+
+  it('is the server time when the tablet time is too old, too far ahead or missing', () => {
+    for (const clientCreatedAt of [at(1, 9, 0), at(9, 9, 6), null]) expect(sold(clientCreatedAt)).toBe(createdAt)
   })
 })
 

@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { IngredientOverviewRow, InventoryOverviewLocation } from '@mandalika/api'
 import { FlaskConical } from 'lucide-react'
 import { api } from '../../api'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../../hooks/fullListPoll'
 import { TableSkeleton } from '../../components/Skeleton'
 import { Button } from '../../ui/Button'
 import { DataTable, type Column } from '../../ui/DataTable'
@@ -56,7 +57,7 @@ function ingredientColumns(locations: InventoryOverviewLocation[]): Column<Ingre
 }
 
 export function IngredientOverviewMatrix() {
-  const q = usePolledQuery(() => api.getIngredientOverview(), [])
+  const q = usePolledQuery(() => api.getIngredientOverview(), [], FULL_LIST_POLL_MS)
   const data = q.data
 
   // Search, location type, page and page size are in the URL; so is the location opened from the list of locations.
@@ -70,6 +71,13 @@ export function IngredientOverviewMatrix() {
     const hit = picked && data ? data.locations.find((l) => l.kind === picked.kind && l.id === picked.id) : undefined
     return hit ? { kind: hit.kind, id: hit.id, name: hit.name } : null
   }, [picked?.kind, picked?.id, data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Stock can change while one location is open, so closing it asks again.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !picked) void q.refetch()
+    wasOpen.current = !!picked
+  }, [picked?.kind, picked?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // All hooks must run unconditionally before any early return
   const filteredLocations = useMemo(() => {

@@ -19,7 +19,8 @@
 | 12 | 2026-12-31 | Marks on a sale for an unusual price or an unconfirmed gift: gifts stay in the sale, the "Tanda" filter (cases QA-SALE-09, QA-SALE-17). | IT Dev |
 | 13 | 2026-12-31 | Void and replace on the tablet brings back the same sale, gifts included (5.2, case QA-VOID-02b). | IT Dev |
 | 14 | 2026-12-31 | A repeated sale number is answered by what the sale contains: 409 on the direct route, a review entry from the tablet queue (cases QA-SALE-15, QA-SYNC-02, 5.3). | IT Dev |
-| 15 | 2026-12-31 | On the tablet a user with "Batalkan Transaksi" can cancel the own sale of the open shift; receiving goods without the server keeps the count (3.4, 5.2, case QA-STK-09). | IT Dev |
+| 15 | 2026-12-31 | Digital receipt of a cancelled, replaced or refunded sale and the time it shows (case QA-SALE-16). | IT Dev |
+| 16 | 2026-12-31 | On the tablet a user with "Batalkan Transaksi" can cancel the own sale of the open shift; receiving goods without the server keeps the count (3.4, 5.2, case QA-STK-09). | IT Dev |
 
 ## Related documents
 

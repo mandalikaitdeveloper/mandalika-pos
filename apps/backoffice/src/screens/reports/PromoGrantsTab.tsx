@@ -58,7 +58,7 @@ const GRANT_COLUMNS: Column<Grant>[] = [
     id: 'order', header: 'No. struk', cell: g => (
       <span className="block py-2">
         <span className="block font-semibold text-brand-strong">{g.orderNumber || '—'}</span>
-        <span className="block mt-1 text-xs text-ink-500">{whenShort(g.createdAt)}</span>
+        <span className="block mt-1 text-xs text-ink-500">Tercatat di server {whenShort(g.createdAt)}</span>
         <span className="trx-compact mt-1 text-xs">{productLabel(g)}</span>
         <span className="trx-compact mt-1 text-xs text-ink-500">{g.promotionName || '—'}</span>
       </span>

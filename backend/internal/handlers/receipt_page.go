@@ -68,13 +68,13 @@ func (h *Handlers) ReceiptPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // SubmitReceiptRating is POST /r/{token}: the first rating of the order wins; a repeat changes
-// nothing. Success redirects (303) back to the page, which then shows the thank-you state.
+// nothing, and a cancelled sale takes none. Success redirects (303) back to the page, which then shows the thank-you state.
 func (h *Handlers) SubmitReceiptRating(w http.ResponseWriter, r *http.Request) {
 	link, ok := h.receiptLinkFor(w, r)
 	if !ok {
 		return
 	}
-	if link.Rated {
+	if link.Rated || link.Status == "cancelled" {
 		redirectToReceipt(w, chi.URLParam(r, "token"))
 		return
 	}
@@ -184,12 +184,25 @@ func buildReceiptPage(d read.ReceiptPageData, link read.ReceiptLinkInfo, form ra
 	p := receiptlink.PageData{
 		Brand: d.Brand, Outlet: d.OutletName, FirstName: d.CustomerFirstName, OrderNumber: d.OrderNumber,
 		Salesman: strings.TrimSpace(d.SalesmanName),
-		When:     receiptlink.FormatWhen(d.CreatedAt, loc), Subtotal: receiptlink.FormatRupiah(d.Subtotal),
+		When:     receiptlink.FormatWhen(d.SoldAt, loc), Subtotal: receiptlink.FormatRupiah(d.Subtotal),
 		Total: receiptlink.FormatRupiah(d.Total), Payment: d.Payment, PromptTitle: receiptlink.PromptTitle(link.SalesmanName, text), Text: text,
 		Error: form.err, Comment: form.comment,
 	}
 	for _, l := range d.Lines {
 		p.Lines = append(p.Lines, receiptlink.Line{Name: l.Name, Variant: l.Variant, Qty: l.Qty, Subtotal: receiptlink.FormatRupiah(l.Subtotal)})
+	}
+	p.Cancelled = d.Status == "cancelled"
+	if p.Cancelled {
+		p.ReplacedBy = d.ReplacedBy
+	}
+	switch d.Status {
+	case "refunded":
+		p.RefundLabel = "Direfund"
+	case "partially_refunded":
+		p.RefundLabel = "Direfund sebagian"
+	}
+	if p.RefundLabel != "" && d.Refunded > 0 {
+		p.Refunded = receiptlink.FormatRupiah(d.Refunded)
 	}
 	if d.Discount > 0 {
 		p.Discount = receiptlink.FormatRupiah(-d.Discount)

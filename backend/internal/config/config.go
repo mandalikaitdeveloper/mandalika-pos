@@ -40,7 +40,10 @@ type Config struct {
 	// falls back to production's address, which a staging server must refuse.
 	publicLinkUnset bool
 	CORSOrigins     []string
-	DatabaseURL     string
+	// BrowserPOSOrigins are the allowed origins that serve the browser POS, so the login history
+	// names them "POS". A label only: it allows and refuses nothing.
+	BrowserPOSOrigins []string
+	DatabaseURL       string
 	// RedisURL: unset = local dev default; set-but-empty = Redis disabled (the
 	// cache is optional; Postgres is the auth authority).
 	RedisURL string
@@ -360,6 +363,7 @@ func Load() *Config {
 		Port:              getenv("PORT", "8080"),
 		Env:               getenv("ENV", "development"),
 		CORSOrigins:       splitTrim(getenv("CORS_ORIGINS", "http://localhost:5173")),
+		BrowserPOSOrigins: splitTrim(getenv("BROWSER_POS_ORIGINS", "")),
 		DatabaseURL:       getenv("DATABASE_URL", "postgres://mandalika:mandalika@localhost:5432/mandalika_pos?sslmode=disable"),
 		RedisURL:          redisURL(),
 		redisURLUnset:     redisURLUnset(),

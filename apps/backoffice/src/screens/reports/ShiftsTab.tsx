@@ -3,6 +3,7 @@ import { fetchAllPages, type AppSettings, type Outlet, type Shift } from '@manda
 import { ChevronDown, Clock3, Info } from 'lucide-react'
 import { api } from '../../api'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../../hooks/fullListPoll'
 import { exportToCSV, buildExportName } from '../../lib/csvUtils'
 import { activeOutletName, exportScopeOf } from '../../lib/outletCoverage'
 import { BRAND } from '../../lib/brand'
@@ -90,7 +91,7 @@ function ShiftResults({ dateFrom, dateTo, outletId, activeOutletId, outlets, met
   // Fetch the complete business-day range, then filter, summarize and export the same set before paging.
   const sq = usePolledQuery<Shift[]>(() => fetchAllPages((p, limit) =>
     api.listShifts({ dateFrom: dateFrom || undefined, dateTo: dateTo || undefined, page: p, limit })),
-  [outletId, dateFrom, dateTo])
+  [outletId, dateFrom, dateTo], FULL_LIST_POLL_MS)
   const shifts = (sq.data ?? []).filter(s => matchesShift(s, view, cashier))
   const names = new Map(outlets.map(o => [o.id, o.name]))
   const outletName = (id: string) => names.get(id) || 'Outlet tidak diketahui'

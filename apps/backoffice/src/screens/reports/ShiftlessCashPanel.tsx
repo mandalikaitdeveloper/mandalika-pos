@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { fetchAllPages, type CashFlow } from '@mandalika/api'
 import { api } from '../../api'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../../hooks/fullListPoll'
 import { BRAND } from '../../lib/brand'
 import { DataTable, type Column } from '../../ui/DataTable'
 import { Pagination } from '../../ui/Pagination'
@@ -33,7 +34,7 @@ export function ShiftlessCashPanel({ dateFrom, dateTo, outletId, allOutlets, out
   const [size, setSize] = useState(DEFAULT_PAGE_SIZE)
   const q = usePolledQuery<CashFlow[]>(async () => withoutShift(await fetchAllPages((p, limit) =>
     api.listCashFlows({ withoutShift: true, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined, page: p, limit }))),
-  [outletId, dateFrom, dateTo])
+  [outletId, dateFrom, dateTo], FULL_LIST_POLL_MS)
   const all = q.data ?? []
   if (!q.error && all.length === 0) return null
   const totalPages = totalPagesOf(all.length, size)

@@ -103,6 +103,12 @@ type PageData struct {
 	Total         string
 	Payment       string
 
+	// What became of the sale after the link was sent. All empty for a sale that stands.
+	Cancelled   bool   // no rating form
+	ReplacedBy  string // number of the sale that replaced a cancelled one
+	RefundLabel string // "" = nothing refunded
+	Refunded    string // amount paid back; "" = not shown
+
 	Rated        bool
 	RatedStars   int
 	RatedStarRow []bool // 5 entries, true = filled

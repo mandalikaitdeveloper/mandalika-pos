@@ -46,6 +46,7 @@ type dpOrder struct {
 	Subtotal, DiscountAmount, Total         float64
 	DiscountLabel                           *string
 	BreakdownJSON                           *string `json:"breakdownJson"`
+	ClientCreatedAt                         *string
 	Items                                   []dpItem
 	Tenders                                 []dpTender
 	Refunds                                 []dpRefund
@@ -122,10 +123,10 @@ func dpSeedDB(ctx context.Context, t *testing.T, pool *pgxpool.Pool, s dpSeed) {
 			cust, custNm = &id, &nm
 		}
 		exec(`INSERT INTO orders(id,order_number,order_uuid,idempotency_key,outlet_id,cashier_id,cashier_name,customer_id,customer_name,
-		        subtotal,discount_amount,discount_label,discount_breakdown,total,payment_method,amount_paid,status,created_at,business_date)
-		      VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$13,$15,$16,$17::text::date)`,
+		        subtotal,discount_amount,discount_label,discount_breakdown,total,payment_method,amount_paid,status,created_at,business_date,client_created_at)
+		      VALUES($1,$2,$1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$13,$15,$16,$17::text::date,$18)`,
 			o.ID, o.OrderNumber, "dp:"+o.OrderNumber, outletID[o.Outlet], cashierID[o.Cashier], cashierName[o.Cashier], cust, custNm,
-			o.Subtotal, o.DiscountAmount, o.DiscountLabel, o.BreakdownJSON, o.Total, o.Method, insertStatus, o.CreatedAt, o.BusinessDate)
+			o.Subtotal, o.DiscountAmount, o.DiscountLabel, o.BreakdownJSON, o.Total, o.Method, insertStatus, o.CreatedAt, o.BusinessDate, o.ClientCreatedAt)
 		for i, it := range o.Items {
 			exec(`INSERT INTO order_items(id,order_id,product_id,product_name,variant_size,price,quantity,subtotal,line_no,net_amount)
 			      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$8)`, it.ID, o.ID, it.ProductID, it.ProductName, it.VariantSize, it.Price, it.Quantity, it.Subtotal, i+1)

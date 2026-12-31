@@ -630,6 +630,23 @@ func TestLoginStoresAppVersionForPOS(t *testing.T) {
 	}
 }
 
+// A sign-in from the browser POS is a POS row; a browser sends no version, so none is stored.
+func TestLoginBrowserPOSOriginStoresPOS(t *testing.T) {
+	fb := newFake()
+	fb.user = &User{ID: targetID, Email: "ani@b.com", DisplayName: "Ani", Role: "cashier", Permissions: []string{}}
+	sink := &fakeSink{}
+	h := lhHandler(t, fb, sink)
+	h.Cfg.BrowserPOSOrigins = []string{"https://backoffice.example"}
+	req := lhReq("198.51.100.20", lhBody("ani@b.com"))
+	req.Header.Set("Origin", "https://backoffice.example")
+	if rec := lhDo(h, req); rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if ev := sink.only(t); ev.App != AppPOS || ev.AppVersion != nil || ev.NativeVersionCode != nil {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
 func TestLoginStoresVersionWithoutTerminal(t *testing.T) {
 	ev := versionLogin(t, "https://localhost", versionLoginBody(`"2.29.0"`, `14`))
 	if ev.TerminalStatus != TerminalNone || ev.AppVersion == nil || ev.NativeVersionCode == nil {

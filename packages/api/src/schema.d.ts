@@ -4451,6 +4451,20 @@ export interface components {
             allOutlets?: boolean;
             photoURL?: string | null;
             permissions?: string[];
+            basedOn?: components["schemas"]["UserRightsBase"];
+        };
+        /** @description The rights a form was opened with, as User shows them. When they are no longer the account's and the update asks for other rights than the account has now, it answers 409 and writes nothing. */
+        UserRightsBase: {
+            /** @enum {string} */
+            role: "admin" | "manager" | "cashier";
+            permissions: string[];
+            outletIds: string[];
+            allOutlets: boolean;
+            /**
+             * Format: uuid
+             * @description The home outlet.
+             */
+            outletId: string | null;
         };
         Outlet: {
             /** Format: uuid */
@@ -9940,6 +9954,15 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            /** @description The rights were changed since basedOn, or an open shift blocks the move */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     deleteUser: {
