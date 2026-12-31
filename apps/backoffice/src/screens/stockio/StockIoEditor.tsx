@@ -81,15 +81,15 @@ export function StockIoForm({ outletId, draft, prefill, onCancel, onSaved }: Sto
   const ask = useConfirm()
   const outletName = draft?.outletName ?? outlets.find((o) => o.id === outletId)?.name ?? 'Outlet'
   // The outlet's zone comes from its own list call: the switcher's outlets are empty for a user who cannot switch.
-  const zoneQ = usePolledQuery(() => api.listOutlets(), [], 600000)
+  const zoneQ = usePolledQuery(() => api.listOutlets(), [], 600000, { retryFast: true })
   const zone = resolveOutletZone(zoneQ.data, outletId, zoneQ.error !== null)
   const zoneReady = zone !== null
   // "Today" and the allowed window are the outlet's local days, as on the server.
   const today = dayInZone(new Date().toISOString(), zone ?? DEFAULT_TIMEZONE)
   const earliest = shiftDay(today, -MAX_BACKDATE_DAYS)
-  const pq = usePolledQuery<Product[]>(() => fetchAllPages((page, limit) => api.listProducts(page, limit)), [], 600000)
+  const pq = usePolledQuery<Product[]>(() => fetchAllPages((page, limit) => api.listProducts(page, limit)), [], 600000, { retryFast: true })
   const stockQ = usePolledQuery(() => api.getTransferLocationStock('outlet', outletId), [outletId], 60000)
-  const settingsQ = usePolledQuery(() => api.getAppSettings(), [], 600000)
+  const settingsQ = usePolledQuery(() => api.getAppSettings(), [], 600000, { retryFast: true })
   const approvalOn = settingsQ.data?.inventoryApprovalRequired === true
 
   const stockBySku = useMemo(() => {
@@ -414,7 +414,7 @@ interface StockIoEditProps {
 /** The edit form for a draft, loaded by id so a reload or a pasted link lands on it. */
 export function StockIoEdit({ id, outletId, onBack, onSaved }: StockIoEditProps) {
   // Loaded once: the form seeds its fields from the draft, and a poll must not re-seed what the user is typing.
-  const q = usePolledQuery<StockIoDocument>(() => api.getStockIo(id, outletId ? outletOpts(outletId) : undefined), [id, outletId], 24 * 3600 * 1000)
+  const q = usePolledQuery<StockIoDocument>(() => api.getStockIo(id, outletId ? outletOpts(outletId) : undefined), [id, outletId], 24 * 3600 * 1000, { retryFast: true })
   const doc = q.data
   const bounced = useRef(false)
   const mayEdit = !!doc && doc.status === 'draft'
