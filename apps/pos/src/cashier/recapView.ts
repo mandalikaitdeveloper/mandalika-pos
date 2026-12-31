@@ -1,5 +1,5 @@
 import type { components } from '@mandalika/api'
-import type { LocalReceipt, PaidRefund, QueuedCashFlow, SyncEngine } from '@mandalika/sync'
+import type { LocalReceipt, PaidRefund, QueuedCashFlow, SentCashFlow, SyncEngine } from '@mandalika/sync'
 import { SHIFT_MOVED_MESSAGE } from '../hooks/shiftView'
 import { isSnapshot, localReceiptOrder } from './localReceipts'
 import type { PaymentMethodCfg } from './recapAggregate'
@@ -23,7 +23,7 @@ export const RECAP_REOPEN_LATER = 'Setelah ditutup, shift baru bisa dibuka saat 
 export const RECAP_DIFF_UNSURE = 'Angka di tablet ini masih sementara, jadi selisih ini belum pasti. Jangan ubah hitungan yang sudah benar.'
 export const RECAP_CLOSE_SAVED = 'Tutup Shift sudah tersimpan di tablet dan dikirim otomatis saat terhubung ke server.'
 export const RECAP_SHIFT_CHANGED = SHIFT_MOVED_MESSAGE
-export const RECAP_FLOWS_MAY_MISS = 'Kas masuk/keluar yang sudah terkirim mungkin belum tampil.'
+export const RECAP_FLOWS_MAY_MISS = 'Kas masuk/keluar dari tablet lain mungkin belum tampil.'
 
 /** The last recap answer of this panel: from the server just now, or a stored copy (`stale`). */
 export interface LoadedRecap { shift: Shift | null; orders: Order[]; flows: CashFlow[]; stale: boolean; savedAt?: number }
@@ -45,6 +45,8 @@ export interface LocalShiftData {
   partialRefunded: (ids: readonly string[]) => number
   /** What the refunds the server has confirmed paid out, per shift and method. */
   paidRefunds: readonly PaidRefund[]
+  /** The cash entries the server has confirmed, each with the id it got. */
+  sentFlows: readonly SentCashFlow[]
 }
 
 type Bucket = { count: number; total: number }
@@ -60,6 +62,8 @@ export interface RecapView {
   notCounted: Bucket
   unsentFlows: number
   parkedFlows: number
+  /** Cash entries without a known shift: in no figure. */
+  notCountedFlows: number
 }
 
 /** How an answer is kept: an open shift whose closing, or a sale, refund, void or cash entry, was waiting when it was
@@ -77,7 +81,7 @@ export function loadedAnswer(
 }
 
 export function localShiftData(engine: Pick<SyncEngine,
-  'localReceipts' | 'queuedCashFlows' | 'paidRefunds' | 'queuedRefunds' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
+  'localReceipts' | 'queuedCashFlows' | 'sentCashFlows' | 'paidRefunds' | 'queuedRefunds' | 'pendingShiftOps' | 'queuedVoids' | 'syncedVoidOrderIds' | 'syncedRefundOrderIds' | 'partialRefundedAmount'>): LocalShiftData {
   const voids = engine.queuedVoids()
   const receipts = engine.localReceipts()
   const cashFlows = engine.queuedCashFlows()
@@ -99,13 +103,14 @@ export function localShiftData(engine: Pick<SyncEngine,
     refundedIds: engine.syncedRefundOrderIds(),
     partialRefunded: (ids) => engine.partialRefundedAmount(ids),
     paidRefunds: engine.paidRefunds(),
+    sentFlows: engine.sentCashFlows(),
   }
 }
 
 const none = (): Bucket => ({ count: 0, total: 0 })
 const addTo = (b: Bucket, total: number) => { b.count += 1; b.total += total }
 const emptyView = (over: Pick<RecapView, 'source' | 'shift' | 'orders' | 'flows' | 'closeWaiting'>): RecapView =>
-  ({ ...over, unsent: none(), parked: none(), notCounted: none(), unsentFlows: 0, parkedFlows: 0 })
+  ({ ...over, unsent: none(), parked: none(), notCounted: none(), unsentFlows: 0, parkedFlows: 0, notCountedFlows: 0 })
 
 /** A sale with the refunds the server has acknowledged since its figures were read (`since`). Their payout method is
  *  added as refund rows, so a split sale's money leaves through the method that was chosen. Of partial refunds the larger
@@ -195,6 +200,33 @@ function addLocalSales(view: RecapView, copied: readonly Order[], local: LocalSh
   view.orders = orders
 }
 
+/** Cash entries of this tablet that are in no figure of the shown shift: parked for review, or without a known shift.
+ *  A sent one without a shift counts only if the list (`held`) does not have it and it is newer than the shift. */
+function countUncountedFlows(view: RecapView, held: ReadonlySet<string>, local: LocalShiftData) {
+  const shift = view.shift
+  if (!shift) return
+  for (const f of local.cashFlows) {
+    if (f.parked) { if (f.shiftId === shift.id) view.parkedFlows += 1 }
+    else if (f.shiftId === null) view.notCountedFlows += 1
+  }
+  const opened = Date.parse(shift.openedAt)
+  view.notCountedFlows += local.sentFlows.filter((f) => f.shiftId === null && !held.has(f.flowId) && Date.parse(f.capturedAt) > opened).length
+}
+
+/** Beside a fresh answer the figures stay the server's; what this tablet holds and they lack is only named. */
+function serverView(loaded: LoadedRecap, local: LocalShiftData): RecapView {
+  const view = emptyView({ source: 'server', shift: loaded.shift, orders: loaded.shift ? loaded.orders : null, flows: loaded.flows, closeWaiting: false })
+  const ids = new Set(loaded.orders.map((o) => o.id))
+  const numbers = new Set(loaded.orders.map((o) => o.orderNumber))
+  for (const r of local.receipts) {
+    if (r.state !== 'parked' || !loaded.shift || r.shiftId !== loaded.shift.id) continue
+    if (r.serverOrderId ? ids.has(r.serverOrderId) : numbers.has(r.orderNumber)) continue
+    addTo(view.parked, r.quotedTotal ?? 0)
+  }
+  countUncountedFlows(view, new Set(loaded.flows.map((f) => f.id)), local)
+  return view
+}
+
 export function recapView({ header, loaded, local, methods }: {
   header: Shift | null
   loaded: LoadedRecap | null
@@ -204,7 +236,7 @@ export function recapView({ header, loaded, local, methods }: {
   const closing = !!loaded?.shift && local.closeWaitingIds.includes(loaded.shift.id)
   // "No shift" from the server does not end a shift whose opening is still queued here.
   if (loaded && !loaded.stale && !closing && !(loaded.shift === null && header?.id === '')) {
-    return emptyView({ source: 'server', shift: loaded.shift, orders: loaded.shift ? loaded.orders : null, flows: loaded.flows, closeWaiting: false })
+    return serverView(loaded, local)
   }
   if (!header) return emptyView({ source: 'none', shift: null, orders: null, flows: [], closeWaiting: local.closeWaitingIds.length > 0 })
   const copy = header.id !== '' && loaded?.shift?.id === header.id ? loaded : null
@@ -214,12 +246,17 @@ export function recapView({ header, loaded, local, methods }: {
   const since = copy?.savedAt ?? Number.POSITIVE_INFINITY
   addLocalSales(view, copy?.orders ?? [], local, methods, since)
   if (view.shift) view.shift = withPaidRefunds(view.shift, view.orders ?? [], local, !!copy, since)
+  const held = new Set(view.flows.map((f) => f.id))
+  for (const f of local.sentFlows) {
+    if (f.shiftId !== view.shift?.id || held.has(f.flowId)) continue
+    view.flows.push({ id: f.flowId, type: f.type, amount: f.amount, description: f.description, createdAt: f.capturedAt } as CashFlow)
+  }
   for (const f of local.cashFlows) {
-    if (f.shiftId !== view.shift?.id) continue
-    if (f.parked) { view.parkedFlows += 1; continue }
+    if (f.shiftId !== view.shift?.id || f.parked) continue
     view.unsentFlows += 1
     view.flows.push({ id: f.idempotencyKey, type: f.type, amount: f.amount, description: f.description, createdAt: f.capturedAt } as CashFlow)
   }
+  countUncountedFlows(view, held, local)
   return view
 }
 

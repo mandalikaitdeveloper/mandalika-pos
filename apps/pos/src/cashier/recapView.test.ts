@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
-import type { LocalReceipt, PaidRefund, QueuedCashFlow, QueuedRefund, QueuedVoid } from '@mandalika/sync'
+import type { LocalReceipt, PaidRefund, QueuedCashFlow, QueuedRefund, QueuedVoid, SentCashFlow } from '@mandalika/sync'
 import { aggregate } from './recapAggregate'
 import { recapFigures } from './refundRecap'
 import { differenceLines, recapRows } from './recapRows'
@@ -31,7 +31,7 @@ const sale = (uuid: string, total: number, over: Partial<LocalReceipt> = {}): Lo
 })
 const local = (over: Partial<LocalShiftData> = {}): LocalShiftData => ({
   receipts: [], cashFlows: [], closeWaitingIds: [], unsentShiftIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
-  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], ...over,
+  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], sentFlows: [], ...over,
 })
 const copy = (s: Shift | null, orders: Order[] = [], flows: CashFlow[] = [], over: Partial<LoadedRecap> = {}): LoadedRecap =>
   ({ shift: s, orders, flows, stale: true, ...over })
@@ -274,6 +274,7 @@ describe('localShiftData', () => {
       syncedRefundOrderIds: () => new Set(['f']),
       partialRefundedAmount: (ids: readonly string[]) => ids.length,
       paidRefunds: () => [],
+      sentCashFlows: () => [],
       queuedRefunds: () => [],
     })
     expect(data.closeWaitingIds).toEqual(['A'])
@@ -295,6 +296,7 @@ describe('what still waits to be sent', () => {
       syncedRefundOrderIds: () => new Set(),
       partialRefundedAmount: () => 0,
       paidRefunds: () => [],
+      sentCashFlows: () => [],
     })
     expect([...data.unsentShiftIds].sort()).toEqual(['C', 'R', 'S', 'V'])
   })
@@ -444,5 +446,52 @@ describe('local sales that depend on each other', () => {
     // Not added a second time through the void, but named.
     expect(gone.notCounted.count).toBe(1)
     expect(figures(gone).total).toBe(0)
+  })
+})
+
+describe('cash entries this tablet has sent', () => {
+  const sent = (key: string, over: Partial<SentCashFlow> = {}): SentCashFlow => ({
+    key, flowId: `srv-${key}`, shiftId: 'A', type: 'in', amount: 5000, description: 'x', capturedAt: '2026-12-28T03:00:00Z', at: 1, ...over,
+  })
+  const inCopy = { id: 'srv-k1', type: 'in', amount: 5000 } as CashFlow
+
+  it('adds a sent entry of this shift that the copy does not hold, matched by its id', () => {
+    const data = local({ sentFlows: [sent('k1'), sent('k2'), sent('k3', { shiftId: 'OTHER' })] })
+    const v = view(shift('A'), copy(shift('A'), [], [inCopy]), data)
+    expect(v.flows.map((f) => f.id)).toEqual(['srv-k1', 'srv-k2'])
+    expect(v.unsentFlows).toBe(0)
+  })
+
+  it('counts a queued entry without a known shift, without adding it to the figures', () => {
+    const v = view(shift('A'), null, local({ cashFlows: [flow('q', { shiftId: null }), flow('p', { shiftId: null, parked: true })] }))
+    expect(v.flows).toEqual([])
+    expect(v.notCountedFlows).toBe(1)
+  })
+
+  it('counts a sent entry without a shift only when it is newer than the shown shift and in no list', () => {
+    const later = sent('n', { shiftId: null, capturedAt: '2026-12-28T01:30:00.000Z' })
+    const earlier = sent('e', { shiftId: null, capturedAt: '2026-12-28T00:30:00.000Z' })
+    expect(view(shift('A'), null, local({ sentFlows: [later, earlier] })).notCountedFlows).toBe(1)
+  })
+
+  it('gives nothing for a sent entry without a shift that the copy holds, also in the next shift', () => {
+    const data = local({ sentFlows: [sent('k1', { shiftId: null })] })
+    expect(view(shift('A'), copy(shift('A'), [], [inCopy]), data).notCountedFlows).toBe(0)
+    const next = shift('B', { openedAt: '2026-12-28T09:00:00Z' })
+    expect(view(next, copy(next), data).notCountedFlows).toBe(0)
+  })
+
+  it('names what is not counted also beside a fresh answer, and leaves its figures alone', () => {
+    const loaded = copy(shift('A'), [order('o1', 50000)], [inCopy], { stale: false })
+    const data = local({
+      receipts: [sale('p', 45000, { state: 'parked' }), sale('q', 1000, { state: 'parked', shiftId: 'OTHER' })],
+      cashFlows: [flow('a', { parked: true }), flow('b', { shiftId: null }), flow('c', { parked: true, shiftId: 'OTHER' })],
+      sentFlows: [sent('k1', { shiftId: null }), sent('k2')],
+    })
+    const v = view(shift('A'), loaded, data)
+    expect(v.source).toBe('server')
+    expect(v.orders).toBe(loaded.orders)
+    expect(v.flows).toBe(loaded.flows)
+    expect(v).toMatchObject({ parked: { count: 1, total: 45000 }, parkedFlows: 1, notCountedFlows: 1, unsent: { count: 0, total: 0 }, unsentFlows: 0 })
   })
 })
