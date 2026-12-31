@@ -8,7 +8,7 @@ import { ConfirmDialog, useConfirm } from '../../ui/ConfirmDialog'
 import { Textarea } from '../../ui/Field'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
-import { fmtWib, isStale, payloadSummary, reasonLabel, refundReviewLabel, reviewFreshness, typeLabel } from './reviewLabels'
+import { fmtWib, isStale, keptByServer, payloadSummary, reasonLabel, refundReviewLabel, resolveEffect, reviewFreshness, typeLabel } from './reviewLabels'
 import { SYNC_REVIEW_CHANGED } from './useSyncReviewCount'
 
 const NOTE_MAX = 500
@@ -108,7 +108,8 @@ export function SyncReviewDetail({ item, current, loadError, onRetry, onClose, o
         </div>
       }>
       <div className="sync-detail space-y-5 text-sm">
-        {item.appliedOnServer && <MessageStrip tone="success">Sudah masuk ke server</MessageStrip>}
+        {item.reviewCode === 'key_conflict' ? <MessageStrip tone="warning">Versi lain sudah ada di server</MessageStrip>
+          : item.appliedOnServer && <MessageStrip tone="success">Sudah masuk ke server</MessageStrip>}
         <MessageStrip tone={item.resolvedAt ? 'info' : 'warning'} title={reasonLabel(item.reviewCode)}>
           {reason || 'Server tidak memberikan keterangan tambahan.'}
         </MessageStrip>
@@ -139,7 +140,7 @@ export function SyncReviewDetail({ item, current, loadError, onRetry, onClose, o
             <div><dt>Laporan pertama</dt><dd>{fmtWib(item.firstReportedAt)} WIB</dd></div>
             <div><dt>Laporan terakhir</dt><dd>{fmtWib(lastReported)} WIB</dd></div>
           </dl>
-          {!item.resolvedAt && isStale(lastReported) && <p className="text-warn-strong">Tablet belum melaporkan item ini lagi selama lebih dari 3 hari.</p>}
+          {!item.resolvedAt && !keptByServer(item) && isStale(lastReported) && <p className="text-warn-strong">Tablet belum melaporkan item ini lagi selama lebih dari 3 hari.</p>}
         </section>
         {!item.resolvedAt && (
           <div className="border-t border-paper-2 pt-4">
@@ -158,7 +159,7 @@ export function SyncReviewDetail({ item, current, loadError, onRetry, onClose, o
         consequence={<span className="block space-y-3">
           <strong className="block">{title}{typeof reference === 'string' && ` · ${reference}`}</strong>
           <span className="block max-h-36 overflow-y-auto whitespace-pre-wrap">{trimmed}</span>
-          <span className="block">Item akan dihapus dari antrean tablet saat terhubung kembali. Perbaikan transaksi dilakukan terpisah.</span>
+          <span className="block">{resolveEffect(item)}</span>
         </span>}
         initialFocus="cancel" cancelLabel="Periksa lagi" confirmLabel="Ya, selesaikan" busy={saving} error={error}
         onCancel={() => { if (!pending.current) setConfirming(false) }} onConfirm={resolve} />
