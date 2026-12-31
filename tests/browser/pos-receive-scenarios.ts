@@ -7,13 +7,20 @@ import { setupPos } from './pos-scenarios';
 const CASHIER = { role: 'cashier', permissions: ['create_order'] };
 
 const receiveServer = (page: ScenarioPage) => {
-  const state = { refuse: true, received: false };
+  const state = { refuse: true, received: false, park: false };
   const transfer = {
     id: 'tr-1', transferNo: 'TR-2026-00007', status: 'in_transit', createdAt: '2026-10-26T01:00:00.000Z',
     source: { kind: 'warehouse', id: 'w', name: 'Gudang Sintetis' }, dest: { kind: 'outlet', id: 'o', name: 'Synthetic Outlet' },
     items: [{ productId: '00000000-0000-4000-8300-000000000001', productName: 'Synthetic Scent', variantSize: 'M', sentQty: 5 }],
   };
-  const extraRoute = async (route: any, path: string) => {
+  const extraRoute = async (route: any, path: string, _method: string, req: any) => {
+    if (state.park && path.endsWith('/sync/batch')) {
+      const sent = req.postDataJSON();
+      page.__a24.writes.push(sent);
+      const results = sent.items.map((i: any) => ({ idempotencyKey: i.idempotencyKey, status: 'error', error: 'Synthetic review', code: 'rejected', retryable: false }));
+      await route.fulfill({ status: 200, json: { data: { processed: results.length, version: 1, results } } });
+      return true;
+    }
     if (path.endsWith('/sync/inbound-transfers')) {
       await route.fulfill({ status: 200, json: { data: state.received ? [] : [transfer] } });
       return true;
@@ -56,7 +63,19 @@ export const posReceiveTransfer = async (page: ScenarioPage) => {
     await page.getByRole('button', { name: 'Setujui', exact: true }).click();
   };
 
+  const network = async (up: boolean) => {
+    page.__a24.netDown = !up;
+    await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline');
+  };
+  const needsServer = page.getByText('Persetujuan penerimaan butuh internet.', { exact: false });
+
   await openList();
+  await row().waitFor();
+  assert(await needsServer.count() === 0, 'no notice while online');
+  await network(false);
+  await needsServer.waitFor();
+  await network(true);
+  await needsServer.waitFor({ state: 'detached' });
   await row().click();
   await count.fill('3');
   await reason.fill('botol pecah');
@@ -78,12 +97,24 @@ export const posReceiveTransfer = async (page: ScenarioPage) => {
   assert(await row().count() === 0, 'a waiting receipt is not offered again');
   result.push({ waiting: true });
 
+  // Held for review: the transfer is offered again, and a second count of it is saved.
+  srv.state.park = true;
+  await network(true);
+  await page.getByText('Perlu ditinjau', { exact: true }).waitFor();
+  await row().click();
+  await count.fill('5');
+  await askApproval();
+  await page.getByRole('heading', { name: /Terima Transfer/ }).waitFor({ state: 'detached' });
+  await openList();
+  await page.getByText('Menunggu dikirim', { exact: true }).waitFor();
+  result.push({ countedAgain: true });
+
+  srv.state.park = false;
   srv.state.received = true;
-  page.__a24.netDown = false;
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await network(true);
   await page.getByText('Tidak ada transfer masuk.').waitFor();
   const sent = page.__a24.writes.flatMap((w: any) => w.items ?? []).filter((i: any) => i.type === 'transfer_receive');
-  assert(new Set(sent.map((i: any) => i.idempotencyKey)).size === 1, 'one receipt was sent');
+  assert(new Set(sent.map((i: any) => i.idempotencyKey)).size === 2, 'the held receipt and the second count were sent');
   result.push({ sent: sent.length, listCleared: true });
   return result;
 };
