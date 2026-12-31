@@ -123,12 +123,18 @@ function formatOne(entry: ChangeLogEntry, c: ChangeLogField, v: string, side: Si
   return ISO_TIME.test(v) ? fmtWib(v) : v
 }
 
+/** The content of a new or a deleted record: it did not change. */
+const oneSidedContent = (c: ChangeLogField) => c.field === 'content' && (!c.old?.length || !c.new?.length)
+
 /** One side of a change in words. An empty side of an outlet assignment is the default template or layout. */
 function sideText(entry: ChangeLogEntry, c: ChangeLogField, side: Side): string {
   const values = c[side]
   if (!values?.length) return entry.action === 'assigned' ? 'Standar' : '-'
-  // The content of a template or layout is kept as a fingerprint: only that it changed is worth showing.
-  if (c.field === 'content') return side === 'new' ? 'Isi diubah' : '-'
+  // The content of a template or layout is kept as a fingerprint: only that it changed, or was there, is worth showing.
+  if (c.field === 'content') {
+    if (oneSidedContent(c)) return 'Ada isi'
+    return side === 'new' ? 'Isi diubah' : '-'
+  }
   return values.map((v) => formatOne(entry, c, v, side)).join(', ')
 }
 
@@ -146,13 +152,16 @@ export interface DetailLine {
 }
 
 export function detailLines(entry: ChangeLogEntry): DetailLine[] {
-  return entry.changes.map((c) => {
+  return entry.changes.map((c, i) => {
+    // Numbered: two records of one name give two changes of one field and key.
     const line: DetailLine = {
-      id: `${c.field}|${c.key ?? ''}`, label: fieldLabel(entry, c),
+      id: `${i}|${c.field}|${c.key ?? ''}`, label: fieldLabel(entry, c),
       before: sideText(entry, c, 'old'), after: sideText(entry, c, 'new'),
     }
     if (!LISTS.has(c.field)) return line
     const diff = listDiff(c.old ?? [], c.new ?? [])
+    // Lists that differ in their ids alone read the same by name: both sides are shown then.
+    if (!diff.added.length && !diff.removed.length) return line
     return {
       ...line,
       list: {
@@ -178,10 +187,11 @@ function pulledText(entry: ChangeLogEntry, c: ChangeLogField): string {
 /** The first difference of a row, and how many others there are. */
 export function summary(entry: ChangeLogEntry): { text: string; more: number } {
   if (isEmptied(entry)) return { text: EMPTIED, more: 0 }
-  const first = entry.changes[0]
+  const at = entry.changes.findIndex((c) => !oneSidedContent(c))
+  const first = entry.changes[at]
   if (!first) return { text: NO_DETAIL, more: 0 }
   if (entry.action === 'pulled') return { text: pulledText(entry, first), more: 0 }
-  const line = detailLines(entry)[0]
+  const line = detailLines(entry)[at]
   const oneSided = entry.action !== 'assigned' && (!first.old?.length || !first.new?.length)
   const value = line.list ? listText(line.list)
     : first.field === 'content' ? 'diubah'

@@ -127,6 +127,42 @@ describe('values', () => {
   })
 })
 
+describe('the content of a template or a layout', () => {
+  const row = (action: string, old: string[] | null, next: string[] | null) => entry({
+    entityType: 'receipt_template', action, changes: [change('content', old, next), change('name', old && ['Kecil'], next && ['Kecil Baru'])],
+  })
+
+  it('says it changed only when there was one before and after', () => {
+    const updated = row('updated', ['0a1b'], ['2c3d'])
+    expect(summary(updated)).toEqual({ text: 'Isi: diubah', more: 1 })
+    expect(detailLines(updated)[0]).toMatchObject({ before: '-', after: 'Isi diubah' })
+  })
+
+  it('leaves it out of the summary of a new or a deleted one, and calls it neither in the detail', () => {
+    const created = row('created', null, ['2c3d'])
+    expect(summary(created)).toEqual({ text: 'Nama: Kecil Baru', more: 1 })
+    expect(detailLines(created)[0]).toMatchObject({ before: '-', after: 'Ada isi' })
+    const deleted = row('deleted', ['0a1b'], null)
+    expect(summary(deleted)).toEqual({ text: 'Nama: Kecil', more: 1 })
+    expect(detailLines(deleted)[0]).toMatchObject({ before: 'Ada isi', after: '-' })
+  })
+})
+
+describe('rows with alike texts', () => {
+  it('shows both sides of a list whose names did not change, such as two outlets of one name', () => {
+    const same = entry({ entityType: 'promotion', changes: [change('outlets', ['BSD'], ['BSD'])] })
+    const [line] = detailLines(same)
+    expect([line.before, line.after, line.list]).toEqual(['BSD', 'BSD', undefined])
+    expect(summary(same).text).toBe('Outlet: BSD → BSD')
+  })
+
+  it('gives every line its own id', () => {
+    const twice = [change('price', ['1'], ['2'], 'Sunset 30ml'), change('price', ['3'], ['4'], 'Sunset 30ml')]
+    const ids = detailLines(entry({ changes: twice })).map((l) => l.id)
+    expect(new Set(ids).size).toBe(2)
+  })
+})
+
 describe('summary', () => {
   it('shows the first difference and counts the rest', () => {
     const changes = [change('name', ['A'], ['B']), change('price', ['1000'], ['2000'], '30ml'), change('price', null, ['3000'], '50ml')]

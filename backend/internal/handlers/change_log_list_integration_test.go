@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/changelog"
@@ -31,14 +32,22 @@ func (g *clGate) listed(tok, query string) (labels []string, total int, rows []a
 func (g *clGate) listFilters(t *testing.T) {
 	g.t = t
 	_, tok, _ := g.admin("cl-list@example.test", "CL Daftar")
+	// A recent Jakarta day, so the rows stay inside the retention, with a row on each side of both of
+	// its midnights.
+	wib := time.FixedZone("WIB", 7*3600)
+	y, m, d := time.Now().In(wib).AddDate(0, 0, -40).Date()
+	start := time.Date(y, m, d, 0, 0, 0, 0, wib)
+	next := start.AddDate(0, 0, 1)
+	day := func(t time.Time) string { return t.Format("2006-01-02") }
 	g.exec(`INSERT INTO change_log(occurred_at,source,actor_name,entity_type,action,entity_label,change_count,changes) VALUES
-		('2026-03-01 16:59:59+00','user','Zed Lama','cl_list','updated','ZZ malam',0,'[]'),
-		('2026-03-01 17:00:00+00','user','Zed Lama','cl_list','updated','ZZ 100% pagi',1,
+		($1,'user','Zed Lama','cl_list','updated','ZZ malam',0,'[]'),
+		($2,'user','Zed Lama','cl_list','updated','ZZ 100% pagi',1,
 		 '[{"field":"price","key":"30ml","old":["1000"],"new":null}]'),
-		('2026-03-02 16:59:59+00','erp','Zed 100','cl_list','pulled','ZZ 1000',0,'[]'),
-		('2026-03-02 17:00:00+00','user','Zed Lain','cl_other','updated','ZZ besok',0,'[]'),
+		($3,'erp','Zed 100','cl_list','pulled','ZZ 1000',0,'[]'),
+		($4,'user','Zed Lain','cl_other','updated','ZZ besok',0,'[]'),
 		(now() - interval '25 months','system','','cl_old','updated','ZZ 25 bulan',0,'[]'),
-		(now() - interval '23 months','system','','cl_old','updated','ZZ 23 bulan',0,'[]')`)
+		(now() - interval '23 months','system','','cl_old','updated','ZZ 23 bulan',0,'[]')`,
+		start.Add(-time.Second), start, next.Add(-time.Second), next)
 
 	check := func(query string, total int, want ...string) {
 		t.Helper()
@@ -53,9 +62,9 @@ func (g *clGate) listFilters(t *testing.T) {
 	check("type=cl_list", 3, "ZZ 1000", "ZZ 100% pagi", "ZZ malam")
 	check("type=cl_list&limit=2&page=2", 3, "ZZ malam")
 	check("type=cl_list&page=9", 3)
-	check("type=cl_list&from=2026-03-02&to=2026-03-02", 2, "ZZ 1000", "ZZ 100% pagi")
-	check("type=cl_list&to=2026-03-01", 1, "ZZ malam")
-	check("from=2026-03-03&to=2026-03-03", 1, "ZZ besok")
+	check("type=cl_list&from="+day(start)+"&to="+day(start), 2, "ZZ 1000", "ZZ 100% pagi")
+	check("type=cl_list&to="+day(start.AddDate(0, 0, -1)), 1, "ZZ malam")
+	check("from="+day(next)+"&to="+day(next), 1, "ZZ besok")
 	// A search reads the record's name and the person's; % is a character like any other.
 	check("q="+url.QueryEscape("100%"), 1, "ZZ 100% pagi")
 	check("q="+url.QueryEscape("zed 100"), 1, "ZZ 1000")
