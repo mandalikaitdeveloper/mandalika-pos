@@ -96,6 +96,7 @@ GATES = (
     ("SI", "TestSignInPostgres", 26507, "si"),
     ("SHC", "TestShiftCashPostgres", 26508, "shc"),
     ("SM", "TestSaleMarksPostgres", 26510, "sm"),
+    ("WFB", "TestWeeklyFreeBottlesPostgres", 26512, "wfb"),
     ("WD", "TestWaitingDocumentsPostgres", 26513, "wd"),
     ("WR", "TestTableRightsPostgres", 26517, "wr"),
     ("SF", "TestSaleFingerprintPostgres", 26519, "sf"),

@@ -3154,6 +3154,89 @@ func TestVoidPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("replacement_keeps_free_quantity", func(t *testing.T) {
+		// Units per line the customer got for free, in line order.
+		freeOf := func(id string) string {
+			return str(`SELECT string_agg(COALESCE(free_quantity::text,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id)
+		}
+		// bogoAndGift sells two bottles under buy-one-get-one and one Rp0 gift.
+		bogoAndGift := func(shift, name string) (string, string) {
+			t.Helper()
+			buy, free := product(5), product(5)
+			promo := bogoPromo(name)
+			gift := ln(free, 1, 0)
+			gift.IsReward = true
+			orig := promoOrder(shift, []service.OrderItem{ln(buy, 2, 100000), gift}, func(in *service.CreateOrderInput) { bogoSale(in, name, promo) })
+			if got := freeOf(orig); got != "1,1" {
+				t.Fatalf("sale: free = %s, want 1,1", got)
+			}
+			return orig, promo
+		}
+		corrected := func(orig string) string {
+			t.Helper()
+			res, err := payFix(orig, service.ReplacementOverride{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res.ReplacementOrderID
+		}
+
+		shift := openShift()
+		orig, promo := bogoAndGift(shift, "VD FREE OFF")
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+		if got := freeOf(corrected(orig)); got != "1,1" {
+			t.Errorf("promotion switched off: free = %s, want the original's 1,1", got)
+		}
+
+		// Numbers that counting would never give: only a copy keeps them, also on the correction of the correction.
+		orig, _ = bogoAndGift(shift, "VD FREE COPY")
+		exec(`UPDATE order_items SET free_quantity = CASE WHEN subtotal = 0 THEN 0 ELSE 2 END WHERE order_id=$1`, orig)
+		first := corrected(orig)
+		if got := freeOf(first); got != "2,0" {
+			t.Errorf("correction: free = %s, want the original's 2,0", got)
+		}
+		if got := freeOf(corrected(first)); got != "2,0" {
+			t.Errorf("correction of the correction: free = %s, want 2,0", got)
+		}
+
+		// Not known on the original (a sale from before the column): counted like any sale, never copied as 0.
+		orig, _ = bogoAndGift(shift, "VD FREE UNKNOWN")
+		exec(`UPDATE order_items SET free_quantity = NULL WHERE order_id=$1`, orig)
+		if got := freeOf(corrected(orig)); got != "1,1" {
+			t.Errorf("original without numbers: free = %s, want 1,1", got)
+		}
+
+		// A gift that comes back without its promotion is still free.
+		buy, get := product(5), product(5)
+		bxgy := newID("8")
+		exec(`INSERT INTO promotions(id,name,type,value,combinable,bxgy_config) VALUES($1,'VD FREE BXGY','buy_x_get_y',0,true,$2::jsonb)`, bxgy,
+			fmt.Sprintf(`{"buyQuantity":1,"getQuantity":1,"buyProductIds":["%s"],"getProductIds":["%s"],"getDiscountKind":"percentage","getDiscountValue":100}`, buy, get))
+		reward := ln(get, 1, 0)
+		reward.IsReward, reward.RewardPromotionID = true, bxgy
+		orig = promoOrder(shift, []service.OrderItem{ln(buy, 1, 100000), reward}, func(in *service.CreateOrderInput) {
+			in.PromotionIDs, in.DiscountLabel = []string{bxgy}, "VD FREE BXGY"
+		})
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, bxgy)
+		exec(`UPDATE products SET is_active=false WHERE id=$1`, get)
+		if got := freeOf(corrected(orig)); got != "0,1" {
+			t.Errorf("gift of an ended promotion: free = %s, want 0,1", got)
+		}
+
+		// A sale that stores no per-line allocation is still counted: everything free, only the surcharge to pay.
+		whole := newID("8")
+		exec(`INSERT INTO promotions(id,name,type,value,combinable) VALUES($1,'VD FREE ALL','percentage',100,true)`, whole)
+		orig = promoOrder(shift, []service.OrderItem{ln(product(5), 2, 100000)}, func(in *service.CreateOrderInput) {
+			in.PromotionIDs, in.DiscountLabel = []string{whole}, "VD FREE ALL"
+			in.Surcharge, in.SurchargeKind = 5000, service.DiscountFixed
+		})
+		if n := str(`SELECT COUNT(net_amount)::text FROM order_items WHERE order_id=$1`, orig); n != "0" {
+			t.Fatalf("fixture: %s lines carry an allocation, want none", n)
+		}
+		if got := str(`SELECT COALESCE(string_agg(free_quantity::text, ','),'-') FROM order_items WHERE order_id=$1`, orig); got != "2" {
+			t.Errorf("sale without an allocation: free = %s, want 2", got)
+		}
+	})
+
 	t.Run("replacement_zero_priced_product_still_counts_zero_correction", func(t *testing.T) {
 		shift := openShift()
 		buy, plain := product(10), product(5)
