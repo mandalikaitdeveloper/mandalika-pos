@@ -90,7 +90,7 @@ func (h *Handlers) HoldPoints(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if errors.Is(err, service.ErrPointHoldSaved) {
-		httpx.Err(w, http.StatusConflict, err.Error())
+		httpx.Err(w, http.StatusConflict, "Transaksi ini sudah tersimpan.")
 		return
 	}
 	if err != nil {
