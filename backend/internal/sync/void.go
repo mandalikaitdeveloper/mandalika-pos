@@ -165,7 +165,15 @@ func (e *Engine) replacementInput(c Caller, it BatchItem, p orderPayload, key st
 func (e *Engine) processReplacementOrder(ctx context.Context, c Caller, it BatchItem, r ItemResult, p orderPayload, env Envelope, fail func(error) ItemResult) ItemResult {
 	in := e.replacementInput(c, it, p, it.IdempotencyKey, env)
 	in.ReplacesOrderID = p.ReplacesOrderID
-	res, err := e.Orders.CreateReplacementOrder(ctx, in, c.CanVoidAny, "")
+	create := e.testReplacement
+	if create == nil {
+		create = e.Orders.CreateReplacementOrder
+	}
+	res, err := create(ctx, in, c.CanVoidAny, "")
+	var conflict *service.SaleKeyConflict
+	if errors.As(err, &conflict) {
+		return e.keepDifferentSale(ctx, c, it, r, conflict, fail)
+	}
 	if err != nil {
 		return fail(err)
 	}

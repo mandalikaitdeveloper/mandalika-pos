@@ -1,0 +1,216 @@
+package sync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/service"
+	"github.com/mandalika/pos-backend/internal/write"
+)
+
+const differentPayload = `{"orderUuid":"0b8f4e2a-1111-4c2b-9a9e-000000000001","paymentMethod":"cash","amountPaid":100000,"quotedTotal":100000,"clientCreatedAt":"2026-12-01T03:00:00Z","items":[{"productId":"p","variantSize":"s","price":100000,"quantity":1,"subtotal":100000}]}`
+
+func saleItem(payload string, mut func(*Envelope)) BatchItem {
+	return BatchItem{Type: "order", IdempotencyKey: "dev:1", Payload: json.RawMessage(payload), Envelope: env(mut)}
+}
+
+// differentEngine collects the entries written and answers both sale routes with a key conflict.
+func differentEngine(recordErr error) (*Engine, *[]write.DifferentSale, func(context.Context, service.CreateOrderInput) (string, bool, bool, error)) {
+	var records []write.DifferentSale
+	conflict := &service.SaleKeyConflict{OrderID: "stored-id", Sent: "sent-fp"}
+	e := &Engine{
+		Lookup: &fakeLookup{outlets: map[string]bool{outX: true}},
+		Now:    func() time.Time { return time.Unix(100, 0).UTC() },
+		RecordDifferentSale: func(_ context.Context, d write.DifferentSale) error {
+			records = append(records, d)
+			return recordErr
+		},
+		testReplacement: func(context.Context, service.CreateOrderInput, bool, string) (service.CreateOrderResult, error) {
+			return service.CreateOrderResult{}, conflict
+		},
+	}
+	return e, &records, func(context.Context, service.CreateOrderInput) (string, bool, bool, error) {
+		return "", false, false, conflict
+	}
+}
+
+func differentPaths() map[string]struct {
+	caller Caller
+	item   BatchItem
+	replay bool
+} {
+	other := cashier()
+	other.UserID = "u2" // the refused item is looked up before it is refused
+	return map[string]struct {
+		caller Caller
+		item   BatchItem
+		replay bool
+	}{
+		"sale":         {cashier(), saleItem(differentPayload, nil), false},
+		"replacement":  {cashier(), saleItem(strings.Replace(differentPayload, `{`, `{"replacesOrderId":"0b8f4e2a-1111-4c2b-9a9e-000000000002",`, 1), nil), false},
+		"refused item": {other, saleItem(differentPayload, nil), true},
+	}
+}
+
+// A sale under the key of another stored sale is answered duplicate with that sale's id, after one
+// head-office entry was written. It is never refused or parked.
+func TestDifferentSaleIsDuplicateWithAnEntry(t *testing.T) {
+	for name, c := range differentPaths() {
+		e, records, create := differentEngine(nil)
+		if c.replay {
+			e.Lookup = &fakeLookup{applied: map[string]string{"dev:1": "stored-id"}, appliedFP: map[string]string{"dev:1": "other"}}
+		}
+		r := e.processOneWithCommands(context.Background(), c.caller, c.item, nil, create)
+		if r.Status != "duplicate" || r.OrderID != "stored-id" || r.Code != "" || r.IdempotencyKey != "dev:1" || !r.keptSale {
+			t.Errorf("%s: %+v", name, r)
+			continue
+		}
+		if len(*records) != 1 {
+			t.Errorf("%s: %d entries", name, len(*records))
+			continue
+		}
+		d := (*records)[0]
+		if !strings.HasPrefix(d.Key, "dev:1:") || len(d.Key) != len("dev:1:")+12 || d.OrderID != "stored-id" || d.OutletID != outX ||
+			d.UserID != c.caller.UserID || d.OwnerUserID != "u1" || !d.CapturedAt.Equal(time.Unix(1, 0)) || !strings.Contains(string(d.Payload), `"orderUuid"`) {
+			t.Errorf("%s: entry %+v", name, d)
+		}
+	}
+}
+
+// Without the entry the item must stay on the tablet: retryable, whatever the database said (a
+// constraint error would otherwise park the sale).
+func TestDifferentSaleWithoutAnEntryIsRetried(t *testing.T) {
+	for name, c := range differentPaths() {
+		e, _, create := differentEngine(&pgconn.PgError{Code: "23503", Message: "violates foreign key secret"})
+		if c.replay {
+			e.Lookup = &fakeLookup{applied: map[string]string{"dev:1": "stored-id"}, appliedFP: map[string]string{"dev:1": "other"}}
+		}
+		r := e.processOneWithCommands(context.Background(), c.caller, c.item, nil, create)
+		if r.Status != "error" || r.Code != string(apperr.Internal) || r.Retryable == nil || !*r.Retryable ||
+			strings.Contains(r.Error, "secret") || r.OrderID != "" {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
+func TestDifferentSaleOwnerAndTime(t *testing.T) {
+	e, records, create := differentEngine(nil)
+	legacy := BatchItem{Type: "order", IdempotencyKey: "dev:1", Payload: json.RawMessage(differentPayload)}
+	caller := cashier()
+	caller.OutletID = outY
+	if r := e.processOneWithCommands(context.Background(), caller, legacy, nil, create); r.Status != "duplicate" {
+		t.Fatalf("%+v", r)
+	}
+	d := (*records)[0]
+	if d.OwnerUserID != "" || d.OutletID != outY || !d.CapturedAt.Equal(time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC)) {
+		t.Errorf("legacy item: %+v", d)
+	}
+}
+
+// The other keyed types keep their key conflict.
+func TestRefundAndVoidKeepTheirKeyConflict(t *testing.T) {
+	for _, typ := range []string{"refund", "void"} {
+		e, records, _ := differentEngine(nil)
+		e.Receipts = func(context.Context, service.ReceiptClaim, service.ReceiptEffect) (json.RawMessage, bool, error) {
+			return nil, false, service.ErrReceiptKeyConflict
+		}
+		caller := cashier()
+		caller.CanRefund, caller.CanVoidAny = true, true
+		r := e.processOneWithCommands(context.Background(), caller, BatchItem{Type: typ, IdempotencyKey: "dev:1", Payload: json.RawMessage(`{"mode":"none"}`)},
+			func(context.Context, pgx.Tx, service.RefundInput) (service.RefundResult, error) {
+				return service.RefundResult{}, errors.New("not reached")
+			}, nil)
+		if r.Status != "error" || r.Code != string(apperr.KeyConflict) || len(*records) != 0 {
+			t.Errorf("%s: %+v, %d entries", typ, r, len(*records))
+		}
+	}
+}
+
+func TestKeptSaleClosesNoEntry(t *testing.T) {
+	got := closableKeys([]ItemResult{
+		{IdempotencyKey: "stored", Status: "ok"}, {IdempotencyKey: "again", Status: "duplicate"},
+		{IdempotencyKey: "failed", Status: "error"},
+		{IdempotencyKey: "other", Status: "duplicate", keptSale: true}, {IdempotencyKey: "other", Status: "duplicate"},
+	})
+	if want := []string{"stored", "again"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// The probe of a refused item describes a sale as the sale path does.
+func TestOrderFingerprintIsTheSalePaths(t *testing.T) {
+	for name, payload := range map[string]string{
+		"sale":        differentPayload,
+		"replacement": string(differentPaths()["replacement"].item.Payload),
+	} {
+		var p orderPayload
+		if err := json.Unmarshal([]byte(payload), &p); err != nil {
+			t.Fatal(err)
+		}
+		in := p.createInput(cashier(), "dev:1", "shift", nil, false)
+		in.ReplacesOrderID = p.ReplacesOrderID
+		want, err := service.SaleFingerprint(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := orderFingerprint(json.RawMessage(payload)); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+	if got := orderFingerprint(json.RawMessage(`[`)); got != "unparseable-payload" {
+		t.Errorf("unreadable: %q", got)
+	}
+}
+
+func TestReportedSaleRecognisesItself(t *testing.T) {
+	fp := orderFingerprint(json.RawMessage(differentPayload))
+	other := strings.Replace(differentPayload, `"quantity":1`, `"quantity":2`, 1)
+	uuid := "0B8F4E2A-1111-4C2B-9A9E-000000000001"
+	cases := []struct {
+		name, payload string
+		stored        write.StoredSale
+		want          bool
+	}{
+		{"same contents", differentPayload, write.StoredSale{Fingerprint: fp, OrderUUID: "x", TotalCents: "1"}, true},
+		{"other contents, same uuid and total", other, write.StoredSale{Fingerprint: fp, OrderUUID: uuid, TotalCents: "10000000"}, false},
+		{"old row, same uuid and total", other, write.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}, true},
+		{"old row, other total", differentPayload, write.StoredSale{OrderUUID: uuid, TotalCents: "10000001"}, false},
+		{"old row, other uuid", differentPayload, write.StoredSale{OrderUUID: "x", TotalCents: "10000000"}, false},
+		{"old row, no total", strings.Replace(differentPayload, `"quotedTotal":100000,`, ``, 1), write.StoredSale{OrderUUID: uuid, TotalCents: "10000000"}, false},
+		{"cut payload", `{"_truncated":true}`, write.StoredSale{Fingerprint: fp}, false},
+		{"unreadable", `[`, write.StoredSale{Fingerprint: fp}, false},
+	}
+	for _, c := range cases {
+		same := SameSaleAs(json.RawMessage(c.payload))
+		if got := same != nil && same(c.stored); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A large sale keeps what head office compares, instead of the cut marker.
+func TestLargeSaleKeepsItsContents(t *testing.T) {
+	long := strings.Repeat("a", write.MaxReviewPayloadBytes)
+	for name, extra := range map[string]string{"receipt": `"receiptSnapshot":{"x":"` + long + `"},`, "other text": `"notes":"` + long + `",`} {
+		var m map[string]any
+		if err := json.Unmarshal(reviewPayload(json.RawMessage(strings.Replace(differentPayload, `{`, `{`+extra, 1))), &m); err != nil {
+			t.Fatal(name, err)
+		}
+		if m["items"] == nil || m["orderUuid"] == nil || m["quotedTotal"] == nil || m["receiptSnapshot"] != nil || m["_truncated"] != nil {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	small := string(reviewPayload(json.RawMessage(`{"receiptSnapshot":{"n":1},"pin":"1"}`)))
+	if small != `{"receiptSnapshot":{"n":1}}` {
+		t.Errorf("small payload: %s", small)
+	}
+}

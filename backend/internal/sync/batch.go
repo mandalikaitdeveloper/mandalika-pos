@@ -48,6 +48,9 @@ type ItemResult struct {
 	// attributedOutlet is the outlet StockSeq counts (the item's attributed outlet);
 	// processBatch compares it with the caller's outlet. Never serialised.
 	attributedOutlet string
+	// keptSale marks a duplicate whose contents differ from the stored sale: no entry under its key
+	// may close itself. Never serialised.
+	keptSale bool
 }
 
 type BatchResult struct {
@@ -115,12 +118,7 @@ func (e *Engine) closeAppliedReviews(ctx context.Context, userID string, results
 	if e.Write == nil {
 		return
 	}
-	keys := make([]string, 0, len(results))
-	for _, r := range results {
-		if r.Status != "error" {
-			keys = append(keys, r.IdempotencyKey)
-		}
-	}
+	keys := closableKeys(results)
 	ctx, cancel := context.WithTimeout(ctx, reviewCloseTimeout)
 	defer cancel()
 	if err := e.Write.CloseAppliedSyncReviews(ctx, keys, userID); err != nil {

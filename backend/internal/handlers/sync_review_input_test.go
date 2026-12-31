@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/mandalika/pos-backend/internal/write"
 )
 
 func validReport(key string) reviewReportIn {
@@ -80,13 +82,13 @@ func TestSanitizeReviewPayload(t *testing.T) {
 		{"NUL in string", `{"note":"a\u0000b"}`, `{"note":"ab"}`},
 	}
 	for _, c := range cases {
-		if got := string(sanitizeReviewPayload(json.RawMessage(c.in))); got != c.want {
+		if got := string(write.SanitizeReviewPayload(json.RawMessage(c.in))); got != c.want {
 			t.Errorf("%s: got %s want %s", c.name, got, c.want)
 		}
 	}
 	str := func(in, key string) string {
 		var m map[string]any
-		if err := json.Unmarshal(sanitizeReviewPayload(json.RawMessage(in)), &m); err != nil {
+		if err := json.Unmarshal(write.SanitizeReviewPayload(json.RawMessage(in)), &m); err != nil {
 			t.Fatalf("output not valid JSON for %s: %v", in, err)
 		}
 		s, _ := m[key].(string)
@@ -98,18 +100,18 @@ func TestSanitizeReviewPayload(t *testing.T) {
 	if got := str("{\"a\":\"a\\\\u0000b\"}", "a"); got != "a\\u0000b" {
 		t.Errorf("escaped backslash text corrupted: got %q", got)
 	}
-	if got := string(sanitizeReviewPayload(json.RawMessage(`null`))); got != `{"_invalid":true}` {
+	if got := string(write.SanitizeReviewPayload(json.RawMessage(`null`))); got != `{"_invalid":true}` {
 		t.Errorf("null: got %s", got)
 	}
-	if got := string(sanitizeReviewPayload(nil)); got != `{"_invalid":true}` {
+	if got := string(write.SanitizeReviewPayload(nil)); got != `{"_invalid":true}` {
 		t.Errorf("empty: got %s", got)
 	}
-	if got := string(sanitizeReviewPayload(json.RawMessage(`{"x":{"y":["a\u0000b"]}}`))); got != `{"x":{"y":["ab"]}}` {
+	if got := string(write.SanitizeReviewPayload(json.RawMessage(`{"x":{"y":["a\u0000b"]}}`))); got != `{"x":{"y":["ab"]}}` {
 		t.Errorf("nested NUL: got %s", got)
 	}
-	big := json.RawMessage(`{"x":"` + strings.Repeat("a", maxReviewPayloadBytes) + `"}`)
+	big := json.RawMessage(`{"x":"` + strings.Repeat("a", write.MaxReviewPayloadBytes) + `"}`)
 	var m map[string]any
-	if err := json.Unmarshal(sanitizeReviewPayload(big), &m); err != nil || m["_truncated"] != true {
+	if err := json.Unmarshal(write.SanitizeReviewPayload(big), &m); err != nil || m["_truncated"] != true {
 		t.Fatalf("oversized payload: %v %v", m, err)
 	}
 }

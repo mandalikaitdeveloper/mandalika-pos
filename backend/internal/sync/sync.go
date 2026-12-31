@@ -38,7 +38,12 @@ type Engine struct {
 	WorkBudget time.Duration
 	// testProcess and testVersion replace processOne and Version (tests only).
 	testProcess func(context.Context, Caller, BatchItem) ItemResult
-	testVersion func(context.Context, string) (VersionInfo, error)
+	// testReplacement replaces Orders.CreateReplacementOrder (tests only).
+	testReplacement func(context.Context, service.CreateOrderInput, bool, string) (service.CreateOrderResult, error)
+	// RecordDifferentSale stores the head-office entry for a sale sent under the key of another
+	// stored sale. Nil = recordDifferentSale.
+	RecordDifferentSale func(context.Context, write.DifferentSale) error
+	testVersion         func(context.Context, string) (VersionInfo, error)
 	// Now is injectable for tests; nil = time.Now.
 	Now func() time.Time
 	// Lookup is injectable for tests; nil = queries on Pool.
@@ -264,6 +269,10 @@ func (e *Engine) keyedOutcome(ctx context.Context, c Caller, it BatchItem, effec
 // failed probe is a retryable error, never a refusal.
 func (e *Engine) replay(ctx context.Context, c Caller, it BatchItem, r ItemResult, fail func(error) ItemResult) (ItemResult, bool) {
 	out, applied, aerr := e.alreadyApplied(ctx, c, it)
+	var conflict *service.SaleKeyConflict
+	if errors.As(aerr, &conflict) {
+		return e.keepDifferentSale(ctx, c, it, r, conflict, fail), true
+	}
 	if aerr != nil {
 		return fail(aerr), true
 	}
@@ -374,6 +383,10 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 			in.ShiftID, in.PendingShiftOpenKey = c.EnvelopeShiftID, c.PendingShiftOpenKey
 		}
 		res, err := createOrder(ctx, in)
+		var conflict *service.SaleKeyConflict
+		if errors.As(err, &conflict) {
+			return e.keepDifferentSale(ctx, c, it, r, conflict, fail)
+		}
 		if err != nil {
 			return fail(err)
 		}
