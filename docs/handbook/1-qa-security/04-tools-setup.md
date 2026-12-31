@@ -47,7 +47,7 @@ Sign in with your account. Useful screens (sidebar sections in brackets):
 | "Persetujuan Stok" | Produk & Stok | Approvals queue |
 | "Permintaan Barang", "Retur ke Gudang" | Produk & Stok | Stock requests and store returns |
 | "Pengguna", "Tim Sales", "Tinjauan Sinkron", "Pengaturan" | Operasional | Users, sales staff, sync review, settings |
-| "Integrasi ERP", "Log Kesalahan", "Log Pencarian Outlet Lain", "Riwayat Login" | Sistem | ERP outbox, error log, cross-outlet lookup log, login history |
+| "Integrasi ERP", "Log Kesalahan", "Log Pencarian Outlet Lain", "Riwayat Login", "Riwayat Perubahan" | Sistem | ERP outbox, error log, cross-outlet lookup log, login history, change log (admin) |
 
 You see only the screens your permissions allow. A deep link to a screen you cannot use shows "Akses tidak
 diizinkan".

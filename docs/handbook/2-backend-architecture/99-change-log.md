@@ -30,6 +30,7 @@
 | 24 | 2026-12-31 | The pull lists deleted customer ids; `customer_deletions` holds every deleted id (4, 6.2). | IT Dev |
 | 25 | 2026-12-31 | Migration 0136 adds customers deleted earlier to `customer_deletions` (4.6). | IT Dev |
 | 26 | 2027-01-01 | Stored free units per sale line and the weekly report that leaves them out (4.3); 71 PostgreSQL gate fixtures; migration count. | IT Dev |
+| 27 | 2027-01-01 | Change log: table `change_log`, `GET /change-log`, `user` in the request log, boot clean-ups (4, 5, 11). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

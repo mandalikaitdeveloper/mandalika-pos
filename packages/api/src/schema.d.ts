@@ -2508,6 +2508,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/change-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin) */
+        get: operations["listChangeLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pos/devices": {
         parameters: {
             query?: never;
@@ -7398,6 +7415,35 @@ export interface components {
         };
         LoginEventListResponse: {
             data: components["schemas"]["LoginEvent"][];
+            meta?: components["schemas"]["Meta"];
+        };
+        ChangeLogField: {
+            field: string;
+            /** @description size, outlet or other sub-key */
+            key?: string | null;
+            old?: string[] | null;
+            new?: string[] | null;
+        };
+        ChangeLogEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** @enum {string} */
+            source: "user" | "import" | "erp" | "system";
+            /** Format: uuid */
+            actorId?: string | null;
+            actorName: string;
+            entityType: string;
+            action: string;
+            /** Format: uuid */
+            entityId?: string | null;
+            entityLabel: string;
+            changeCount: number;
+            changes: components["schemas"]["ChangeLogField"][];
+        };
+        ChangeLogListResponse: {
+            data: components["schemas"]["ChangeLogEntry"][];
             meta?: components["schemas"]["Meta"];
         };
         PosDevice: {
@@ -15343,6 +15389,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoginEventListResponse"];
+                };
+            };
+            /** @description invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listChangeLog: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                limit?: components["parameters"]["Limit"];
+                /** @description YYYY-MM-DD, Asia/Jakarta day start */
+                from?: string;
+                /** @description YYYY-MM-DD, that Asia/Jakarta day included */
+                to?: string;
+                /** @description entityType of the rows */
+                type?: string;
+                /** @description name of the person or of the record (substring) */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description change log rows, newest first, at most 24 months old */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeLogListResponse"];
                 };
             };
             /** @description invalid filter */

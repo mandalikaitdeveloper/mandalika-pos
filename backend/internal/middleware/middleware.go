@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/mandalika/pos-backend/internal/auth"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/coverage"
 	"github.com/mandalika/pos-backend/internal/httpx"
@@ -54,6 +55,8 @@ func RequireAuth(cfg *config.Config, opts ...AuthOption) func(http.Handler) http
 				httpx.Err(w, http.StatusUnauthorized, "invalid or expired token")
 				return
 			}
+			// Before any refusal below, so the request log names the user of a refused request too.
+			noteRequestUser(r.Context(), claims.UserID)
 			// Rights version, before the outlet check: a stale token must get a
 			// refreshable 401, never the 403 below (clients do not refresh on 403).
 			// Only the middleware answers 401 here, so a client that refreshes and
@@ -123,6 +126,7 @@ func RequireAuth(cfg *config.Config, opts ...AuthOption) func(http.Handler) http
 			ctx = context.WithValue(ctx, auth.CtxCoverage, cov)
 			ctx = context.WithValue(ctx, auth.CtxOutletID, outlet)
 			ctx = context.WithValue(ctx, auth.CtxPerms, claims.Permissions)
+			ctx = changelog.WithActor(ctx, claims.UserID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

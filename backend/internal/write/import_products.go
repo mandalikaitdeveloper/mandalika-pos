@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/csvimport"
 )
 
@@ -19,9 +20,12 @@ func planProductImport(ctx context.Context, q pgx.Tx, t *csvimport.Table) (*impo
 	if err != nil {
 		return nil, err
 	}
-	return &importPlan{report: plan.Report, apply: func(ctx context.Context, tx pgx.Tx) error {
-		return applyProductPlan(ctx, tx, plan)
-	}}, nil
+	p := &importPlan{report: plan.Report}
+	p.apply = func(ctx context.Context, tx pgx.Tx) (err error) {
+		p.priceChanges, err = applyProductPlan(ctx, tx, plan)
+		return err
+	}
+	return p, nil
 }
 
 func loadCatalog(ctx context.Context, q pgx.Tx) (csvimport.Catalog, error) {
@@ -179,13 +183,15 @@ func loadCatalog(ctx context.Context, q pgx.Tx) (csvimport.Catalog, error) {
 //     variant, and no outlet_variant_stock / warehouse stock row is created);
 //   - an existing variant only has size, price and barcode updated, and a size rename
 //     moves its per-outlet stock/price rows (and warehouse stock) to the new size key.
-func applyProductPlan(ctx context.Context, tx pgx.Tx, plan *csvimport.ProductsPlan) error {
+//
+// It returns the prices of existing sizes it changed.
+func applyProductPlan(ctx context.Context, tx pgx.Tx, plan *csvimport.ProductsPlan) ([]changelog.Change, error) {
 	if len(plan.Products) == 0 && len(plan.NewCategories) == 0 {
-		return nil
+		return nil, nil
 	}
 	catIDs, err := ensureCategories(ctx, tx, plan.NewCategories)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// The content-version bumps hit one row per outlet; do them LAST (as UpdateProduct and
 	// stock count completion do) so this transaction holds those locks for the shortest time
@@ -203,21 +209,63 @@ func applyProductPlan(ctx context.Context, tx pgx.Tx, plan *csvimport.ProductsPl
 			updIdx = append(updIdx, i)
 		}
 	}
+	existing := make([]string, len(updIdx))
+	for k, i := range updIdx {
+		existing[k] = productID[i]
+	}
+	if err = lockProducts(ctx, tx, existing, nil); err != nil {
+		return nil, err
+	}
 	if err = insertImportedProducts(ctx, tx, plan.Products, newIdx, catIDs, productID); err != nil {
-		return err
+		return nil, err
 	}
 	if err = updateImportedProducts(ctx, tx, plan.Products, updIdx, catIDs); err != nil {
-		return err
+		return nil, err
 	}
-	if err = writeImportedVariants(ctx, tx, plan.Products, productID); err != nil {
-		return err
+	prices, err := writeImportedVariants(ctx, tx, plan.Products, productID)
+	if err != nil {
+		return nil, err
 	}
 	if len(plan.NewCategories) > 0 {
 		if err = bumpVersion(ctx, tx, "categories"); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return bumpVersion(ctx, tx, "products")
+	return prices, bumpVersion(ctx, tx, "products")
+}
+
+// lockProducts takes the rows of these products, and of the products of these sizes, in id order.
+// An import then holds a product before it touches its sizes, as a product save does: neither one
+// deadlocks the other, and the save reads what the import left.
+func lockProducts(ctx context.Context, tx pgx.Tx, productIDs, variantIDs []string) error {
+	_, err := tx.Exec(ctx, `
+		SELECT 1 FROM products
+		 WHERE id = ANY($1::uuid[])
+		    OR id IN (SELECT product_id FROM product_variants WHERE id = ANY($2::uuid[]))
+		 ORDER BY id FOR NO KEY UPDATE`, productIDs, variantIDs)
+	return err
+}
+
+// importedPrices lists the sizes whose price the update is about to change, with old and new price.
+// Call it under lockProducts and before the update.
+func importedPrices(ctx context.Context, tx pgx.Tx, ids []string, prices []float64) ([]changelog.Change, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT p.name || ' ' || v.size, trim_scale(v.price)::text, trim_scale(u.pr::numeric(14,2))::text
+		  FROM product_variants v JOIN unnest($1::uuid[],$2::numeric[]) AS u(id,pr) ON v.id = u.id
+		  JOIN products p ON p.id = v.product_id
+		 WHERE v.price IS DISTINCT FROM u.pr::numeric(14,2)
+		 ORDER BY 1, v.id FOR NO KEY UPDATE OF v`, ids, prices)
+	if err != nil {
+		return nil, err
+	}
+	var out []changelog.Change
+	var key, old, now string
+	_, err = pgx.ForEachRow(rows, []any{&key, &old, &now}, func() error {
+		k := key
+		out = append(out, changelog.Change{Field: "price", Key: &k, Old: []string{old}, New: []string{now}})
+		return nil
+	})
+	return out, err
 }
 
 // ensureCategories returns lower(name) -> id for every category (existing and new) and
@@ -335,7 +383,7 @@ func updateImportedProducts(ctx context.Context, tx pgx.Tx, ps []csvimport.Plann
 // writeImportedVariants inserts new variants (never with stock), updates size, price and
 // barcode of matched ones, and moves per-outlet stock/price (and warehouse stock) rows
 // for renamed sizes. Only zero-stock keys move (D13); a stocked key refuses the apply.
-func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.PlannedProduct, productID []string) error {
+func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.PlannedProduct, productID []string) ([]changelog.Change, error) {
 	var (
 		cPID, cSize, cSKU, cBar []string
 		cPrice                  []float64
@@ -365,10 +413,15 @@ func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.Planne
 			SELECT t.p::uuid, t.s, t.pr, t.k, t.b
 			  FROM unnest($1::text[],$2::text[],$3::numeric[],$4::text[],$5::text[]) AS t(p,s,pr,k,b)`,
 			cPID, cSize, cPrice, cSKU, cBar); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	var prices []changelog.Change
 	if len(uID) > 0 {
+		var err error
+		if prices, err = importedPrices(ctx, tx, uID, uPrice); err != nil {
+			return nil, err
+		}
 		// Concurrent-edit guard: a variant only updates while it still has the size the plan
 		// saw. If the product form renamed it in the meantime, the import is stale and the
 		// whole transaction rolls back.
@@ -379,10 +432,10 @@ func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.Planne
 			 WHERE v.id = u.id AND v.size = u.old`,
 			uID, uSize, uPrice, uBar, uOld)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if int(ct.RowsAffected()) != len(uID) {
-			return errImportStale
+			return nil, errImportStale
 		}
 	}
 	if len(rPID) > 0 {
@@ -390,7 +443,7 @@ func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.Planne
 		// old keys and refuse while one is non-zero (the planner already reports this per
 		// row; this catches a sale or receipt between preview and apply).
 		if err := lockStockKeys(ctx, tx, rPID, rFrom); err != nil {
-			return err
+			return nil, err
 		}
 		// Lock the stock/price rows in (product, size) order first, then move exactly the
 		// rows that were locked; any difference means something changed under us.
@@ -408,10 +461,10 @@ func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.Planne
 				      ON s.product_id = r.pid AND s.variant_size = r.from_size
 				   ORDER BY `+lockOrder(table)+`
 				     FOR UPDATE OF s) l`, rPID, rFrom).Scan(&locked, &stocked); err != nil {
-				return err
+				return nil, err
 			}
 			if stocked > 0 {
-				return &VariantHasStockError{Where: "outlet atau gudang"}
+				return nil, &VariantHasStockError{Where: "outlet atau gudang"}
 			}
 			ct, err := tx.Exec(ctx, `
 				UPDATE `+table+` s SET variant_size = r.to_size
@@ -419,10 +472,10 @@ func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.Planne
 				 WHERE s.product_id = r.pid AND s.variant_size = r.from_size`,
 				rPID, rFrom, rTo)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if int(ct.RowsAffected()) != locked {
-				return errImportStale
+				return nil, errImportStale
 			}
 		}
 		// The planner refused renames away from sizes used by open documents, but a transfer
@@ -440,13 +493,13 @@ func writeImportedVariants(ctx context.Context, tx pgx.Tx, ps []csvimport.Planne
 			  SELECT ar.product_id, ar.variant_size FROM stock_adjustment_requests ar WHERE ar.status = 'pending_approval') d
 			  JOIN unnest($1::uuid[],$2::text[]) AS r(pid,from_size)
 			    ON d.product_id = r.pid AND d.variant_size = r.from_size`, rPID, rFrom).Scan(&open); err != nil {
-			return err
+			return nil, err
 		}
 		if open > 0 {
-			return errImportStale
+			return nil, errImportStale
 		}
 	}
-	return nil
+	return prices, nil
 }
 
 // lockOrder is the total order the rename locks stock/price rows in (location first, then

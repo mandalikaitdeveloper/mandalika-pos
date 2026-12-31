@@ -32,7 +32,7 @@ the build and the issue link (or "private").
 | Offline and sync | QA-SYNC-01 to QA-SYNC-11 | 11 | QA-SYNC-01, 02, 03, 04, 06, 07 |
 | Stock | QA-STK-01 to QA-STK-14 | 14 | QA-STK-09 |
 | ERP | QA-ERP-01 to QA-ERP-09 | 9 | QA-ERP-05 needs the SA to arrange a refusal |
-| Auth and permissions | QA-AUTH-01 to QA-AUTH-13 | 13 | QA-AUTH-06 |
+| Auth and permissions | QA-AUTH-01 to QA-AUTH-15 | 15 | QA-AUTH-06 |
 | OTA | QA-OTA-01 to QA-OTA-08 | 8 | all |
 | APK | QA-APK-01 to QA-APK-09 | 9 | all except QA-APK-06 and QA-APK-08 on a built APK |
 | Reports and exports | QA-RPT-01 to QA-RPT-09 | 9 | none |

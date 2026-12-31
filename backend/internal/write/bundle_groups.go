@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 // Copy the Backoffice shows verbatim.
@@ -212,8 +214,11 @@ func (r *Repo) CreatePriceGroup(ctx context.Context, name string) (string, error
 		if taken {
 			return &BundleConflictError{Msg: msgPriceGroupNameTaken}
 		}
-		return t.QueryRow(ctx, `INSERT INTO price_groups (name, sort_order)
-			VALUES ($1, COALESCE((SELECT max(sort_order) FROM price_groups), -1) + 1) RETURNING id::text`, name).Scan(&id)
+		if err := t.QueryRow(ctx, `INSERT INTO price_groups (name, sort_order)
+			VALUES ($1, COALESCE((SELECT max(sort_order) FROM price_groups), -1) + 1) RETURNING id::text`, name).Scan(&id); err != nil {
+			return err
+		}
+		return changelog.Created(ctx, t, changelog.PriceGroup, id)
 	})
 	if isPgCode(err, "23505", "price_groups_name_lower") {
 		return "", &BundleConflictError{Msg: msgPriceGroupNameTaken}
@@ -249,8 +254,14 @@ func (r *Repo) RenamePriceGroup(ctx context.Context, id, name string) error {
 		if taken {
 			return &BundleConflictError{Msg: msgPriceGroupNameTaken}
 		}
-		_, err = t.Exec(ctx, `UPDATE price_groups SET name = $2, updated_at = now() WHERE id = $1::uuid`, id, name)
-		return err
+		logged, err := changelog.Begin(ctx, t, changelog.PriceGroup, id)
+		if err != nil {
+			return err
+		}
+		if _, err := t.Exec(ctx, `UPDATE price_groups SET name = $2, updated_at = now() WHERE id = $1::uuid`, id, name); err != nil {
+			return err
+		}
+		return logged.Done(ctx, t)
 	})
 	if isPgCode(err, "23505", "price_groups_name_lower") {
 		return &BundleConflictError{Msg: msgPriceGroupNameTaken}
@@ -283,7 +294,13 @@ func (r *Repo) DeletePriceGroup(ctx context.Context, id string) error {
 		if outlets > 0 {
 			return &BundleConflictError{Msg: fmt.Sprintf("Kelompok %s masih dipakai %d outlet. Pindahkan outletnya dulu.", name, outlets)}
 		}
-		_, err = t.Exec(ctx, `DELETE FROM price_groups WHERE id = $1::uuid`, id)
-		return err
+		logged, err := changelog.BeginDelete(ctx, t, changelog.PriceGroup, id)
+		if err != nil {
+			return err
+		}
+		if _, err := t.Exec(ctx, `DELETE FROM price_groups WHERE id = $1::uuid`, id); err != nil {
+			return err
+		}
+		return logged.Done(ctx, t)
 	})
 }
