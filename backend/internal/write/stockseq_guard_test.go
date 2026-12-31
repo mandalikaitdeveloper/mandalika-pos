@@ -35,6 +35,7 @@ var stockSeqAllowlist = map[string]bool{
 	// non-bumpers: stock unchanged (lazy zero row, rename, delete, par, availability)
 	// or read-only
 	"internal/service/lockorder.go":     false,
+	"internal/changelog/kinds.go":       false, // read-only: the outlet price snapshot reads the switched-off sizes
 	"internal/write/import_products.go": false,
 	// D13 guard: row locks and RETURNING checks around zero-stock deletes/moves only
 	"internal/write/stock_guard.go":      false,
