@@ -31,8 +31,8 @@ describe('full list refresh', () => {
     expect(detail).toContain('api.listOrders({ customerId, page: oPage, limit: ORDERS_PER_PAGE })')
   })
 
-  it('asks again when a user form opens, so the lost-access question compares with a fresh row', () => {
-    expect(source('Users.tsx')).toMatch(/void uq\.refetch\(\)\s*\n\s*dispatch\(\{ type: 'OPEN_EDIT'/)
+  it('a user form opens with the row read for it, not with a row of the list', () => {
+    expect(source('Users.tsx')).toContain("dispatch({ type: 'OPEN_EDIT', user: fresh })")
   })
 
   it.each(['inventory/OverviewMatrix.tsx', 'ingredients/IngredientOverviewMatrix.tsx'])('%s asks again when a location is closed', (file) => {

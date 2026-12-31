@@ -392,6 +392,7 @@ export const presetConfirmFlow = async (page: ScenarioPage) => {
     if (path.endsWith('/outlets')) return route.fulfill({ json: { data: [{ id: OUTLET, name: 'MV Outlet', isActive: true, timezone: 'Asia/Jakarta' }] } })
     if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: { paymentMethods: [{ id: 'cash', label: 'Tunai' }] } } })
     if (path.endsWith(`/users/${dewi.id}`) && req.method() === 'PUT') { puts.push(JSON.parse(req.postData() ?? '{}')); return route.fulfill({ json: { data: dewi } }) }
+    if (path.endsWith(`/users/${dewi.id}`)) return route.fulfill({ json: { data: dewi } })
     if (path.endsWith('/users')) return route.fulfill({ json: { data: [dewi], meta: { total: 1, page: 1, limit: 200 } } })
     return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
   })

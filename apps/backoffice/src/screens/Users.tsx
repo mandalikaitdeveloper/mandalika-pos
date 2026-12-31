@@ -1,5 +1,5 @@
-import { useReducer, useState } from 'react'
-import { fetchAllPages, type User, type CustomRole, type Outlet } from '@mandalika/api'
+import { useEffect, useReducer, useState } from 'react'
+import { ApiError, fetchAllPages, type User, type CustomRole, type Outlet } from '@mandalika/api'
 import { ChevronDown, Edit2, Users as UsersIcon, Shield, Plus, Trash2 } from 'lucide-react'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -172,6 +172,9 @@ export default function Users() {
   const [resetNotice, setResetNotice] = useState<string | null>(null)
   const [unlockNote, setUnlockNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [unlocking, setUnlocking] = useState(false)
+  // The row being read for the form. A newer click, or anything that drops it, makes the older answer late.
+  const [opening, setOpening] = useState<{ id: string } | null>(null)
+  const [openError, setOpenError] = useState<string | null>(null)
 
   const [search, setSearch] = useState('')
   const [profileFilter, setProfileFilter] = useState('')
@@ -200,6 +203,30 @@ export default function Users() {
   const [addError, setAddError] = useState<string | null>(null)
   const [roleError, setRoleError] = useState<string | null>(null)
 
+  // The form is opened with the row the server has now, never with the row of the list.
+  const refetchUsers = uq.refetch
+  useEffect(() => {
+    if (!opening) return
+    let late = false
+    api.getUser(opening.id).then(
+      (fresh) => {
+        if (late) return
+        setOpening(null)
+        setPinOpen(false)
+        setUnlockNote(null)
+        setSaveError(null)
+        dispatch({ type: 'OPEN_EDIT', user: fresh })
+      },
+      (e: unknown) => {
+        if (late) return
+        setOpening(null)
+        const gone = e instanceof ApiError && e.status === 404
+        setOpenError(gone ? 'Pengguna ini sudah tidak ada. Daftar diperbarui.' : 'Gagal membuka data pengguna. Coba lagi.')
+        if (gone) void refetchUsers()
+      },
+    )
+    return () => { late = true }
+  }, [opening, refetchUsers])
   const editDirty = !!editingUser && (
     editName !== editingUser.displayName || editRole !== editingUser.role || !!pin || clearPin ||
     JSON.stringify(editCoverage) !== JSON.stringify(coverageFromUser(editingUser)) ||
@@ -236,6 +263,7 @@ export default function Users() {
 
   const saveUser = async () => {
     if (!editingUser || busy || pinError || nameError || coverageError(editRole, editCoverage)) return
+    setOpening(null)
     if (loss?.any && !(await confirm({
       title: `Lepas akses dari ${editingUser.displayName}?`, consequence: lossConsequence(loss),
       confirmLabel: 'Simpan dan lepas akses', cancelLabel: 'Kembali', tone: 'danger',
@@ -349,14 +377,15 @@ export default function Users() {
   const columns = userColumns({
     me,
     outlets,
-    onResetPassword: setResetTarget,
+    openingId: opening?.id,
+    onResetPassword: (u) => {
+      setOpening(null)
+      setResetTarget(u)
+    },
     onEdit: (u) => {
-      setPinOpen(false)
-      setUnlockNote(null)
-      setSaveError(null)
-      // The list is asked once a minute: the lost-access question must compare with a fresh row.
-      void uq.refetch()
-      dispatch({ type: 'OPEN_EDIT', user: u })
+      if (busy) return
+      setOpenError(null)
+      setOpening({ id: u.id })
     },
   })
   const exportUsers = () =>
@@ -374,7 +403,7 @@ export default function Users() {
           <>
             <Button variant="ghost" onClick={() => setMatrixOpen(true)}>Matriks akses</Button>
             {tab === 'users' && (
-              <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setAddError(null); setAddOpen(true) }}>
+              <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setOpening(null); setAddError(null); setAddOpen(true) }}>
                 Tambah
               </Button>
             )}
@@ -391,6 +420,10 @@ export default function Users() {
 
       {resetNotice && (
         <MessageStrip tone="success" onClose={() => setResetNotice(null)}>{resetNotice}</MessageStrip>
+      )}
+
+      {openError && (
+        <MessageStrip tone="error" onClose={() => setOpenError(null)}>{openError}</MessageStrip>
       )}
 
       {tab === 'users' && (

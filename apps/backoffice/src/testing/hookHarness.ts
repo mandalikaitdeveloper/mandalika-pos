@@ -37,6 +37,16 @@ export const hooks = {
     }
     return [s.value, set]
   },
+  useReducer: (reducer: (state: unknown, action: unknown) => unknown, init: unknown) => {
+    const s = slot(() => ({ value: init }))
+    const dispatch = (action: unknown) => {
+      const value = reducer(s.value, action)
+      if (Object.is(value, s.value)) return
+      s.value = value
+      isDirty = true
+    }
+    return [s.value, dispatch]
+  },
   useRef: (init: unknown) => slot(() => ({ value: { current: init } })).value,
   useMemo: memo,
   useCallback: <T>(fn: T, deps?: readonly unknown[]) => memo(() => fn, deps),
