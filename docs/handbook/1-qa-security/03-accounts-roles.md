@@ -62,9 +62,8 @@ user, right or custom role, product price or outlet price, bundle price or price
 outlet, setting, loyalty rule, receipt template, cashier layout or pilot outlet, with the old and the new value, and
 that a customer was deleted. A password or a PIN is never recorded, only that it changed. A CSV import of products or
 SKU codes is one row with the counts and the changed prices, and a batch of codes is one row. Sales write nothing
-into it, and customers' personal data is not stored there. Not recorded in this release: categories (also that
-deleting one empties the category of its products), warehouses, minimum and maximum stock, Tim Sales and bottle
-targets. Rows are kept for 24 months.
+into it, and customers' personal data is not stored there. It does not cover categories, warehouses, minimum and
+maximum stock, Tim Sales and bottle targets. Rows are kept for 24 months.
 
 **Design facts that are not bugs.**
 

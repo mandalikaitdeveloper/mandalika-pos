@@ -1,4 +1,5 @@
 import { useState, useEffect, type FormEvent } from 'react'
+import { signInErrorText } from '@mandalika/api'
 import { useAuth } from './auth'
 import { useOtaOutlet } from './hooks/useOtaOutlet'
 import { useOtaPeriodicCheck } from './hooks/useOtaPeriodicCheck'
@@ -25,7 +26,7 @@ function LoginScreen() {
     try {
       await login(email, password)
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Masuk gagal. Periksa email dan kata sandi.')
+      setErr(signInErrorText(e))
     } finally {
       setBusy(false)
     }
@@ -110,7 +111,7 @@ function LoginScreen() {
           </div>
 
           {err && (
-            <p className="text-sm text-danger bg-danger-bg rounded-control px-3 py-2 mt-3">{err}</p>
+            <p role="alert" className="text-sm text-danger bg-danger-bg rounded-control px-3 py-2 mt-3">{err}</p>
           )}
 
           <button

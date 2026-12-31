@@ -60,6 +60,10 @@ procedure for adding a migration. It is not an ERD; read the migration files for
   returning outlet's drawer pays out and the original outlet's net sales drop.
 - **Exactly-once keyed writes.** `operation_receipts` records the outcome of keyed writes (refund, shift open and
   close, cash flow, customer create) inside the same transaction as the effect, so a retry replays the stored outcome.
+- **Free units.** `order_items.free_quantity` (migration 0128) is how many units of a line the customer got for free:
+  a gift line at Rp 0 and units whose whole price a promotion or code took off. NULL means not known (older sales); the
+  weekly bottle report then leaves out only Rp 0 lines known to be gifts (`sold_as_gift` or `reward_promotion_id`). A
+  Backoffice correction copies the number of the line it replaces.
 
 ## 4.4 The stock ledger and the ERP queue
 
@@ -102,7 +106,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 132 files from `0001_init.sql` to `0136_earlier_customer_deletions.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 133 files from `0001_init.sql` to `0136_earlier_customer_deletions.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that

@@ -147,3 +147,17 @@ describe('CustomerPicker row (internal fields hidden)', () => {
     expect(html).not.toContain('VIP-INTERNAL')
   })
 })
+
+describe('CustomerPicker when the server search failed', () => {
+  const failed = { customerSearch: '081299998888', lookupNote: 'Pencarian di server gagal. Hasil ini hanya dari tablet ini.' }
+
+  it('says so and still offers to add the customer', () => {
+    const html = render(failed)
+    expect(html).toContain('Pencarian di server gagal. Hasil ini hanya dari tablet ini.')
+    expect(html).toContain('sebagai pelanggan baru')
+  })
+
+  it('drops the note once another number is typed and not searched yet', () => {
+    expect(render({ ...failed, awaitingSearch: true })).not.toContain('Pencarian di server gagal')
+  })
+})

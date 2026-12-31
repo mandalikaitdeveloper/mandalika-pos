@@ -32,6 +32,9 @@ export function finderHits(search: string, known: Customer[], online: Customer[]
   return hits.slice(0, FINDER_MAX_HITS)
 }
 
+/** Shown when the lookup failed without a message of its own. */
+export const LOOKUP_FAILED_NOTE = 'Pencarian di server gagal. Hasil ini hanya dari tablet ini.'
+
 /** A cashier-facing message for a failed lookup, or null to stay quiet (offline / server error:
  *  the tablet memory and "add new" still work). */
 export function lookupFailureMessage(err: unknown): string | null {

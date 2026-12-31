@@ -1,4 +1,4 @@
-import { ApiError, type Api, type ReceiptLink } from '@mandalika/api'
+import { ApiError, saveErrorText, type Api, type ReceiptLink } from '@mandalika/api'
 import { waDigits } from '@mandalika/types'
 
 export const WA_OFFLINE = 'Butuh internet'
@@ -81,7 +81,7 @@ export function waErrorMessage(e: unknown): string {
     }
     if (e.status === 0) return WA_OFFLINE
   }
-  return e instanceof Error && e.message ? e.message : 'Gagal membuat pesan WhatsApp'
+  return saveErrorText(e, 'Gagal membuat pesan WhatsApp')
 }
 
 /** Opens WhatsApp. Call it synchronously inside the click handler of its own button, never after an await. */

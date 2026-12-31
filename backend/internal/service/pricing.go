@@ -7,6 +7,7 @@ package service
 import (
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -493,73 +494,70 @@ func keyMatchesLine(keys []string, productID, size string) bool {
 	return size != "" && contains(keys, variantKey(productID, size))
 }
 
-func bxgyExpand(items []LineItem, keys []string, emptyMatchesAll bool) []float64 {
-	var prices []float64
-	for _, i := range items {
-		match := emptyMatchesAll
-		if len(keys) > 0 {
-			match = keyMatchesLine(keys, i.ProductID, i.VariantSize)
-		}
-		if !match {
-			continue
-		}
-		for n := 0; n < i.Quantity; n++ {
-			prices = append(prices, i.Price)
-		}
-	}
-	return prices
+// unitDiscount is one unit a cheapest-unit promotion takes money off.
+type unitDiscount struct {
+	line       int // index of the line in the items
+	price, off float64
 }
 
-func calcBXGY(c *BXGYConfig, items []LineItem) float64 {
-	if c == nil || c.BuyQuantity < 1 || c.GetQuantity < 1 || bxgyKeysOverlap(c) {
-		slog.Warn("buy_x_get_y: invalid config, 0 discount", "config", c)
-		return 0
-	}
-	var getPool []float64
-	var nApp int
-	if len(c.GetProductIDs) == 0 {
-		pool := bxgyExpand(items, c.BuyProductIDs, true)
-		nApp = len(pool) / (c.BuyQuantity + c.GetQuantity)
-		getPool = pool
-	} else {
-		var buyPool []float64
-		if len(c.BuyProductIDs) == 0 {
-			for _, i := range items {
-				if keyMatchesLine(c.GetProductIDs, i.ProductID, i.VariantSize) {
-					continue
-				}
-				for n := 0; n < i.Quantity; n++ {
-					buyPool = append(buyPool, i.Price)
-				}
-			}
-		} else {
-			buyPool = bxgyExpand(items, c.BuyProductIDs, false)
+// cheapestUnits lists, cheapest first, the units a buy-one-get-one or a same-set buy_x_get_y promotion takes money
+// off; nil or empty for every other promotion. At equal prices the lower line comes first.
+func (p *PromoSpec) cheapestUnits(items []LineItem) []unitDiscount {
+	c := p.BXGY
+	sameSet := p.Kind == DiscountBuyXGetY
+	switch {
+	case sameSet:
+		if c == nil || c.BuyQuantity < 1 || c.GetQuantity < 1 || bxgyKeysOverlap(c) {
+			slog.Warn("buy_x_get_y: invalid config, 0 discount", "config", c)
+			return nil
 		}
-		getPool = bxgyExpand(items, c.GetProductIDs, false)
-		nApp = len(buyPool) / c.BuyQuantity
-		if g := len(getPool) / c.GetQuantity; g < nApp {
-			nApp = g
+		if len(c.GetProductIDs) > 0 {
+			return nil // the saving is in the price of the gift lines
+		}
+	case !p.IsBOGO:
+		return nil
+	}
+	idx := promoEligibleLines(p, items)
+	var pool []unitDiscount
+	for i, it := range items {
+		if idx != nil && !slices.Contains(idx, i) {
+			continue
+		}
+		for n := 0; n < it.Quantity; n++ {
+			pool = append(pool, unitDiscount{line: i, price: it.Price})
 		}
 	}
-	if c.MaxApplications > 0 && nApp > c.MaxApplications {
-		nApp = c.MaxApplications
+	sort.SliceStable(pool, func(a, b int) bool { return pool[a].price < pool[b].price })
+	n := 0
+	if sameSet {
+		apps := len(pool) / (c.BuyQuantity + c.GetQuantity)
+		if c.MaxApplications > 0 {
+			apps = min(apps, c.MaxApplications)
+		}
+		n = apps * c.GetQuantity
+	} else if len(pool) >= 2 {
+		n = 1
 	}
-	if nApp <= 0 {
-		return 0
+	pool = pool[:n]
+	for k := range pool {
+		u := &pool[k]
+		switch {
+		case !sameSet:
+			u.off = u.price
+		case c.GetDiscountKind == DiscountPercentage:
+			u.off = math.Round(u.price * (c.GetDiscountValue / 100))
+		case c.GetDiscountKind == DiscountFixed:
+			u.off = math.Min(c.GetDiscountValue, u.price)
+		}
 	}
-	nDiscount := nApp * c.GetQuantity
-	sort.Float64s(getPool)
-	if nDiscount > len(getPool) {
-		nDiscount = len(getPool)
-	}
+	return pool
+}
+
+// unitDiscounts is what the units of a cheapest-unit promotion take off together.
+func unitDiscounts(units []unitDiscount) float64 {
 	var total float64
-	for k := 0; k < nDiscount; k++ {
-		switch c.GetDiscountKind {
-		case DiscountPercentage:
-			total += math.Round(getPool[k] * (c.GetDiscountValue / 100))
-		case DiscountFixed:
-			total += math.Min(c.GetDiscountValue, getPool[k])
-		}
+	for _, u := range units {
+		total += u.off
 	}
 	return total
 }
@@ -620,7 +618,7 @@ func calcPromotionDiscount(p *PromoSpec, items []LineItem, sub float64) float64 
 		if p.BXGY != nil && len(p.BXGY.GetProductIDs) > 0 {
 			return 0
 		}
-		return calcBXGY(p.BXGY, pickLines(items, promoEligibleLines(p, items)))
+		return unitDiscounts(p.cheapestUnits(items))
 	}
 	if p.Kind == DiscountTiered {
 		t := pickTier(p.Tiered, sub)
@@ -660,23 +658,7 @@ func calcPromotionDiscount(p *PromoSpec, items []LineItem, sub float64) float64 
 		return 0
 	}
 	if p.IsBOGO {
-		// cheapest of qty-expanded matching prices when >= 2 units.
-		prices := []float64{}
-		for _, i := range matching {
-			for n := 0; n < i.Quantity; n++ {
-				prices = append(prices, i.Price)
-			}
-		}
-		if len(prices) < 2 {
-			return 0
-		}
-		min := prices[0]
-		for _, v := range prices {
-			if v < min {
-				min = v
-			}
-		}
-		return min
+		return unitDiscounts(p.cheapestUnits(items)) // the cheapest unit, when there are two or more
 	}
 	switch p.Kind {
 	case DiscountPercentage:

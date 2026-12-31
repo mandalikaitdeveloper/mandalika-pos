@@ -44,7 +44,7 @@ import { CustomerProfileSheet } from './CustomerProfileSheet'
 import { chipRewards, localHistoryFor, planOne, planRepeat, recentCustomers, rewardsAvailableCount } from './customerProfile'
 import { useLoyaltyRewards } from '../hooks/useLoyaltyRewards'
 import { useCustomerProfile } from '../hooks/useCustomerProfile'
-import { awaitingSearch, finderHits, getKnownCustomers, lookupFailureMessage, newCustomerProblem, prefillFromSearch } from './customerFinder'
+import { awaitingSearch, finderHits, getKnownCustomers, LOOKUP_FAILED_NOTE, lookupFailureMessage, newCustomerProblem, prefillFromSearch } from './customerFinder'
 import { forgetDeletedCustomers, withoutDeleted } from './forgetDeletedCustomers'
 import { AdjustmentDrawer } from './AdjustmentDrawer'
 import { MenuDrawer } from './MenuDrawer'
@@ -194,10 +194,12 @@ export default function CashierScreen() {
   const [lookupResults, setLookupResults] = useState<Customer[]>([])
   const [lookupPending, setLookupPending] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
+  const [lookupFailed, setLookupFailed] = useState(false)
   const [lookupRequest, setLookupRequest] = useState<{ text: string; n: number } | null>(null)
   const searchPhone = normalizePhone(state.customerSearch)
   useEffect(() => {
     setLookupError(null)
+    setLookupFailed(false)
     if (!lookupRequest || !offlineData.isOnline || !normalizePhone(lookupRequest.text)) {
       setLookupResults([])
       setLookupPending(false)
@@ -214,7 +216,9 @@ export default function CashierScreen() {
       } catch (e) {
         if (ignore) return
         setLookupResults([])
-        setLookupError(lookupFailureMessage(e))
+        const busy = lookupFailureMessage(e)
+        setLookupError(busy)
+        setLookupFailed(busy === null)
       } finally {
         if (!ignore) setLookupPending(false)
       }
@@ -1717,7 +1721,7 @@ export default function CashierScreen() {
         onAddNewFromSearch={handleAddNewFromSearch}
         errorText={customerError}
         loyaltyEnabled={loyalty.enabled}
-        isSearching={lookupPending} lookupError={lookupError}
+        isSearching={lookupPending} lookupError={lookupError} lookupNote={lookupFailed ? LOOKUP_FAILED_NOTE : null}
         awaitingSearch={awaitingSearch(state.customerSearch, offlineData.isOnline, lookupRequest?.text ?? null)}
         onSubmitSearch={() => setLookupRequest((prev) => ({ text: state.customerSearch.trim(), n: (prev?.n ?? 0) + 1 }))}
         isOnline={offlineData.isOnline}
@@ -1726,6 +1730,7 @@ export default function CashierScreen() {
       <CustomerProfileSheet
         paymentMethods={settings.paymentMethods}
         customer={profileCustomer} status={customerProfile.status} profile={customerProfile.profile}
+        online={offlineData.isOnline} onRetry={customerProfile.retry} refreshFailed={customerProfile.refreshFailed} refreshing={customerProfile.refreshing}
         localOrders={profileCustomer ? localHistoryFor(engine.localReceiptsForCustomer(profileCustomer.id)) : []}
         loyaltyEnabled={loyalty.enabled && hasFeature('loyalty')}
         rewardsCount={profileCustomer && profileCustomer.id === state.selectedCustomer?.id && offlineData.isOnline && !rewardsLoading ? rewardsAvailableCount(rewards, state.cart) : null}

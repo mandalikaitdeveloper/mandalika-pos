@@ -25,7 +25,8 @@
 | 18 | 2026-12-31 | Stock counts: refunds, voids and deliveries stored after a count are marked like late sales (5.4, case QA-STK-06). | IT Dev |
 | 19 | 2026-12-31 | A deleted customer leaves the tablet (case QA-SYNC-12). | IT Dev |
 | 20 | 2026-12-31 | Closing a shift counts the whole cash drawer on the tablet, the money rules of the drawer, and the automatic opening asks for the opening cash (5.1 and 5.3, cases QA-SALE-13 and 14b). | IT Dev |
-| 21 | 2027-01-01 | Change log "Riwayat Perubahan" for admins: what it records and leaves out (3.3, 4.3, case QA-AUTH-15). | IT Dev |
+| 21 | 2027-01-01 | Weekly achievement: free bottles are not counted; returns take paid bottles off first (5.12, case QA-RPT-06). | IT Dev |
+| 22 | 2027-01-01 | Change log "Riwayat Perubahan" for admins: what it records and leaves out (3.3, 4.3, case QA-AUTH-15). | IT Dev |
 
 ## Related documents
 
