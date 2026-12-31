@@ -154,7 +154,7 @@ func TestWithCopiedGiftMarks(t *testing.T) {
 // Every discount reason the server can write is carried over by a Backoffice correction, so a new one
 // has to be listed there. The note on points carries numbers and belongs to one correction.
 func TestCopiedDiscountMarks(t *testing.T) {
-	declared := []string{warnPromoNotReproduced}
+	declared := []string{warnPromoNotReproduced, PointsMarkUnconfirmed}
 	for _, file := range []string{"promo_validate.go", "setbundle.go"} {
 		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 		if err != nil {

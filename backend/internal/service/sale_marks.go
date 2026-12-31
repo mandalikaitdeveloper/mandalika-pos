@@ -26,6 +26,12 @@ const (
 	GiftMarkYearlyTaken   = "gift_yearly_taken"     // the yearly gift of this trigger was already taken this year
 )
 
+// The marks about the points a sale used (orders.discount_warning_reason).
+const (
+	PointsMarkUnconfirmed = "points_unconfirmed" // a tablet sale used points the server had not confirmed for it
+	PointsMarkDebt        = "points_debt"        // the balance did not cover the points; the rest is points debt
+)
+
 // markListPrices compares each normal line, as captured, with the price list (the outlet price,
 // else the product price) in whole rupiah. A differing line gets listPrice; the returned reason
 // is for the order. It runs on the lines as the sale sent them, before the bundle step can remove
@@ -195,7 +201,8 @@ func forAnotherCustomer(reason string) string {
 }
 
 // customerDiscountMarks are the discount reasons about the sale's customer.
-var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached)}
+var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached),
+	PointsMarkUnconfirmed}
 
 // copiedDiscountMarks are the discount reasons a Backoffice correction takes over from the replaced
 // sale: the lines are copied, so they are still true, whatever the promotions say today.

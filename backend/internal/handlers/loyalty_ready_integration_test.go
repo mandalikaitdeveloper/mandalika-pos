@@ -77,6 +77,7 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 	router.Use(mw.RequireAuth(&config.Config{AccessSecret: key}))
 	router.Post("/sync/batch", h.SyncBatch)
 	router.Post("/sync/loyalty-preview", h.LoyaltyPreview)
+	router.Post("/sync/point-holds", h.HoldPoints)
 	router.Post("/orders", h.CreateOrder)
 	router.Post("/orders/{id}/void", h.VoidOrder)
 	router.Post("/orders/{id}/refund", h.RefundOrder)
@@ -215,6 +216,12 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 		}
 		return oid
 	}
+
+	t.Run("points", func(t *testing.T) {
+		loyaltyReadyPoints(t, lyWorld{ctx: ctx, pool: pool, wr: wr, svc: svc, outlet: outlet, east: east, cashier: cashier,
+			paid: paid, size: size, exec: exec, str: str, call: call, newID: newID, sale: sale, batchItem: batchItem, send: send,
+			synced: synced, online: online, voidSale: voidSale})
+	})
 
 	for _, route := range []struct {
 		name string
