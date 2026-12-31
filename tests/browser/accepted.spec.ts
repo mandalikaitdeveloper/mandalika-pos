@@ -147,7 +147,7 @@ test('POS-GIVEAWAY the outlet giveaway is a HADIAH/GRATIS cart and receipt line,
 
 test('POS-LOYALTY points are confirmed before the sale, a gift that no longer fits leaves the cart, and loyalty off changes nothing', async ({ page }, info) => {
   const result = await posLoyalty(page as ScenarioPage)
-  expect(result).toHaveLength(7)
+  expect(result).toHaveLength(10)
   await evidence(info, result)
 })
 

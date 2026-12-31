@@ -6,7 +6,7 @@ export const posLoyalty = async (page: ScenarioPage) => {
   const out: string[] = []
   const assert = (v: unknown, m: string) => { if (!v) throw Error(m) }
   // What the synthetic server answers next.
-  const server = { hold: 'held' as 'held' | 'not_enough' | 'down', gifts: true, holds: [] as any[], previews: 0 }
+  const server = { hold: 'held' as 'held' | 'not_enough' | 'down', gifts: true, giftsDown: false, orders: [] as any[], holds: [] as any[], previews: 0 }
   await setupPos(page, {
     splitTender: true,
     extraRoute: async (route: any, path: string, _method: string, req: any) => {
@@ -20,8 +20,17 @@ export const posLoyalty = async (page: ScenarioPage) => {
       }
       if (path.endsWith('/sync/loyalty-preview')) {
         server.previews++
+        if (server.giftsDown) { await route.abort('failed'); return true }
         const gift = page.__a24.products[1]
         await route.fulfill({ status: 200, json: { data: server.gifts ? [{ conditionId: 'loyalty-one', conditionName: 'Customer gift', rewardProductIds: [gift.id], products: [gift] }] : [] } })
+        return true
+      }
+      if (path.endsWith('/void-preview')) {
+        await route.fulfill({ status: 200, json: { data: { eligible: true, lines: [] } } })
+        return true
+      }
+      if (path.endsWith('/orders')) {
+        await route.fulfill({ status: 200, json: { data: server.orders, meta: { total: server.orders.length, page: 1, limit: 50 } } })
         return true
       }
       return false
@@ -142,6 +151,76 @@ export const posLoyalty = async (page: ScenarioPage) => {
   item = await sold()
   assert(item.payload.items.length === 1, 'the gift is not sold')
   out.push('gift-removed')
+
+  // A gift that cannot be checked: the first tap takes it out, the second sells the rest.
+  server.gifts = true
+  await fresh(); await page.getByRole('button', { name: 'Bayar', exact: true }).click()
+  await page.getByRole('button').filter({ hasText: 'Customer gift' }).click()
+  await page.getByRole('button', { name: /Synthetic Tester · M/ }).click()
+  await page.getByRole('heading', { name: 'Bayar', exact: true }).locator('..').getByRole('button', { name: 'Kembali' }).click()
+  server.giftsDown = true
+  await page.getByRole('searchbox').fill('SYN-M')
+  await page.getByRole('searchbox').press('Enter')
+  await page.getByRole('button', { name: 'Bayar', exact: true }).click()
+  await page.getByText('Hadiah belum bisa diperiksa', { exact: false }).first().waitFor()
+  await page.getByRole('button', { name: 'QRIS', exact: true }).click()
+  const queued = (await box()).length
+  await confirm()
+  await page.getByText('dihapus karena tidak bisa diperiksa', { exact: false }).waitFor()
+  assert((await box()).length === queued, 'a gift that cannot be checked is not queued')
+  await confirm()
+  item = await sold()
+  assert(item.payload.items.length === 1, 'the sale goes through without the gift')
+  server.giftsDown = false
+  out.push('gift-unchecked')
+
+  // A points debt: the chip and the checkout offer the balance with the debt settled first.
+  page.__a24.customer.points = 500
+  page.__a24.customer.pointsDebt = 480
+  await fresh()
+  assert((await body()).includes('20 poin') && !(await body()).includes('500 poin'), 'the chip settles the debt')
+  await page.getByRole('button', { name: 'Bayar', exact: true }).click()
+  assert((await body()).includes('Tukar 20 poin'), 'the checkout settles the debt')
+  out.push('debt')
+
+  // A correction: the customer is picked again with no points left and uses the points of the replaced sale.
+  page.__a24.customer.points = 0
+  page.__a24.customer.pointsDebt = 0
+  const line = { id: '00000000-0000-4000-8300-0000000000c2', lineNo: 0, productId: page.__a24.products[0].id, productName: 'Synthetic Scent', variantSize: 'M', price: 100000, quantity: 1, subtotal: 100000, netAmount: 90000, refundGroup: null, refundedQty: 0 }
+  server.orders = [{
+    id: '00000000-0000-4000-8300-0000000000c1', orderNumber: 'SYN-OLD', status: 'completed', items: [line], refunds: [],
+    subtotal: 100000, discountAmount: 0, taxAmount: 0, total: 90000, paymentMethod: 'qris', amountPaid: 90000, change: 0,
+    customerId: page.__a24.customer.id, customerName: page.__a24.customer.name, pointsRedeemed: 100, pointsRedemptionAmount: 10000,
+    cashierId: '00000000-0000-4000-8300-000000000091', cashierName: 'Synthetic Cashier', outletId: '00000000-0000-4000-8300-000000000090',
+    shiftId: '00000000-0000-4000-8300-000000000080', createdAt: new Date().toISOString(),
+  }]
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('mandalika.pos.openCart.')) localStorage.removeItem(k) })
+  await page.reload()
+  await page.getByRole('button', { name: /^Shift aktif/ }).waitFor()
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Riwayat', exact: true }).click()
+  await page.getByText('SYN-OLD', { exact: false }).first().click()
+  await page.getByRole('button', { name: /^Batalkan/ }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'Batalkan transaksi #SYN-OLD' })
+  await sheet.getByRole('group', { name: /^Alasan/ }).getByRole('button').first().click()
+  await sheet.getByRole('button', { name: 'Batalkan & perbaiki', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Ganti', exact: true }).first().waitFor()
+  await page.getByRole('button', { name: 'Ganti', exact: true }).first().click()
+  const search = page.getByRole('textbox', { name: 'Cari pelanggan dengan nomor telepon' })
+  await search.fill(page.__a24.customer.phone)
+  await search.press('Enter')
+  await page.getByRole('button').filter({ hasText: 'Synthetic Customer' }).last().click()
+  await page.getByRole('button', { name: 'Lanjutkan', exact: true }).click()
+  const holdsBefore = server.holds.length
+  await page.getByRole('button', { name: 'Bayar', exact: true }).click()
+  await usePoints()
+  await page.getByRole('button', { name: /^Konfirmasi/ }).click()
+  item = await sold()
+  const text = (await body()).replace(/\s+/g, ' ')
+  assert(JSON.stringify(item.payload).includes('"pointsRedeemed":100'), 'the correction is queued with the points')
+  assert(text.includes('TOTAL Rp 90.000'), 'the success view keeps the total of the correction')
+  assert(server.holds.length === holdsBefore, 'a correction asks for no hold')
+  out.push('correction')
 
   // Loyalty off: a sale with a customer asks nothing and carries no points.
   server.gifts = true
