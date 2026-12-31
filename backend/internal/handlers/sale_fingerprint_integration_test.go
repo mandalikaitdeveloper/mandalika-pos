@@ -652,7 +652,8 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		e.unchanged(before, "used replacement key")
 
 		// Two replacements of one sale under one key, both past the first key lookup before either is stored: the
-		// voided sale's row is held until both wait for it.
+		// voided sale's row is held until both wait for it. They hold other goods for the same amount, so either one
+		// may be stored first.
 		fourth := sale()
 		if _, err := e.svc.VoidOrder(e.ctx, service.VoidInput{OutletID: x.id, OrderID: fourth, Reason: service.VoidReasonWrongPayment,
 			Mode: service.VoidModeLater, Source: service.VoidSourceBackoffice, UserID: x.user, UserName: "SF", CanVoidAny: true}); err != nil {
@@ -660,6 +661,10 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		}
 		r, rkey := e.sold(xp), e.newKey("replace")
 		r["replacesOrderId"] = fourth
+		swapped := maps.Clone(r)
+		item := maps.Clone(r["items"].([]map[string]any)[0])
+		item["productId"] = e.newProduct(x, 100000)
+		swapped["items"] = []map[string]any{item}
 		hold, err := e.pool.Begin(e.ctx)
 		if err != nil {
 			e.t.Fatal(err)
@@ -669,7 +674,7 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 			e.t.Fatal(err)
 		}
 		results := make(chan map[string]any, 2)
-		for _, p := range []map[string]any{r, other(r)} {
+		for _, p := range []map[string]any{r, swapped} {
 			go func() { results <- e.batchItem(x, "order", rkey, p, shift) }()
 		}
 		for deadline := time.Now().Add(20 * time.Second); e.num(`SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) < 2; {
