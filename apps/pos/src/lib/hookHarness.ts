@@ -39,7 +39,9 @@ function useMemo<T>(make: () => T, deps?: readonly unknown[]): T {
   return (slots[at] as Memo).value as T
 }
 
-const useCallback = <T>(fn: T, deps?: readonly unknown[]): T => useMemo(() => fn, deps)
+// A second name, so a callback is kept the same way as a memo.
+const keep = useMemo
+const useCallback = <T>(fn: T, deps?: readonly unknown[]): T => keep(() => fn, deps)
 
 function useEffect(effect: () => void | (() => void), deps?: readonly unknown[]) {
   const at = cursor++
