@@ -31,7 +31,11 @@ export const posRecapOffline = async (page: ScenarioPage) => {
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
     await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
   }
-  const closeRecap = () => page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  const closeRecap = async () => {
+    await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+    // With counts typed the recap asks before it drops them.
+    if (await page.getByText('Hitungan belum disimpan. Tutup?').count()) await page.getByRole('button', { name: 'Tutup', exact: true }).last().click()
+  }
   const network = async (up: boolean) => {
     page.__a24.netDown = !up
     await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline')
@@ -268,7 +272,11 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
     await page.getByRole('button', { name: 'Rekap Shift', exact: true }).click()
   }
-  const closeRecap = () => page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+  const closeRecap = async () => {
+    await page.getByRole('button', { name: 'Kembali ke Kasir', exact: true }).last().click()
+    // With counts typed the recap asks before it drops them.
+    if (await page.getByText('Hitungan belum disimpan. Tutup?').count()) await page.getByRole('button', { name: 'Tutup', exact: true }).last().click()
+  }
   const network = async (up: boolean) => {
     page.__a24.netDown = !up
     await page.evaluate((e) => window.dispatchEvent(new Event(e)), up ? 'online' : 'offline')
