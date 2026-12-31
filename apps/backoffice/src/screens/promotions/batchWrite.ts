@@ -1,4 +1,4 @@
-import { isAmbiguousFailure, isKeyConflict } from '../warehouses/stockWrite'
+import { NO_ANSWER_TEXT, isAmbiguousFailure, isKeyConflict, isUnanswered } from '../warehouses/stockWrite'
 
 export const BATCH_KEY_CONFLICT_MESSAGE =
   'Sudah tercatat dengan isian sebelumnya; perubahan terbaru tidak dibuat. Tutup panel ini, muat ulang daftar kode, lalu periksa hasilnya.'
@@ -9,7 +9,8 @@ export const BATCH_AMBIGUOUS_HINT = ' Hasil belum pasti: tekan Generate lagi tan
 /** Message for a failed Buat Massal. A key conflict is never retried: the first attempt may have been applied. */
 export function batchWriteError(e: unknown, fallback: string, unclear = isAmbiguousFailure(e)): string {
   if (isKeyConflict(e)) return BATCH_KEY_CONFLICT_MESSAGE
-  const text = e instanceof Error && e.message ? e.message : fallback
+  const own = e instanceof Error && e.message ? e.message : fallback
+  const text = unclear && isUnanswered(e) ? NO_ANSWER_TEXT : own
   return unclear ? `${text.replace(/\.+$/, '')}.${BATCH_AMBIGUOUS_HINT}` : text
 }
 

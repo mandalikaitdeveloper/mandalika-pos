@@ -21,6 +21,15 @@ describe('isKeyConflict', () => {
 })
 
 describe('stockWriteError', () => {
+  it('gives one order after a write without an answer: the fixed start and the own hint', () => {
+    const lost = new ApiError(0, 'Tidak ada jawaban dari server. Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.', 'network')
+    lost.serverMessage = 'Failed to fetch'
+    const late = new ApiError(503, 'Server terlalu lama memproses permintaan ini. Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.')
+    late.serverMessage = 'request timed out, retry'
+    for (const e of [lost, late, new ApiError(0, 'x', 'timeout')]) {
+      expect(stockWriteError(e, 'x')).toBe(`Tidak ada jawaban dari server.${AMBIGUOUS_HINT}`)
+    }
+  })
   it('turns a key conflict into the already-recorded message', () => {
     expect(stockWriteError(new ApiError(409, 'kunci idempotensi sudah dipakai untuk operasi lain'), 'x')).toBe(KEY_CONFLICT_MESSAGE)
   })
