@@ -172,6 +172,13 @@ the points, and the hold still confirms its own sale. A paid sale from a tablet 
 total as sent. Without a matching confirmation it is marked `points_unconfirmed`; points the balance does not cover
 become points debt and the sale is marked `points_debt`.
 
+In the Backoffice, "Pelanggan" > "Loyalitas" shows the field "Nilai 1 poin (Rp)" with its limits (Rp 1 to Rp 100.000)
+and an example that follows what is typed; while points are on, a value outside the limits cannot be saved, and a
+stored value below Rp 1 is named. A sale with a point mark has the chip "Diskon", with the words in its detail: "Poin
+dipakai tanpa konfirmasi server saat transaksi." or "Saldo poin kurang. Kekurangannya menjadi utang poin pelanggan."
+The filter "Tanda" > "Diskon perlu dicek" in "Transaksi" lists both. A repeated yearly gift has the chip "Hadiah". The
+customer page shows "Utang poin" beside the points while there is a debt.
+
 **QA-SALE-12: guest sale**
 
 1. Sell with no customer attached.

@@ -180,6 +180,9 @@ correction with locked amounts also keeps the point value of the corrected sale;
 amounts is priced at today's value. A
 cancelled (voided) sale writes off the earned points it cannot take back; it books no debt for them.
 
+The customer page shows the debt as "Utang poin" beside the points, and in the tab "Poin" each row that changes the
+debt shows the change. Points earned that pay a debt are listed as "Pelunasan utang".
+
 The yearly gift (QA-SALE-11) is free again after the sale that gave it is cancelled or fully refunded. A partial
 refund does not free it.
 
