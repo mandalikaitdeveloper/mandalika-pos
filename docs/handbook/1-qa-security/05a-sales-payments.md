@@ -162,7 +162,8 @@ Yearly gift (with a birthday or anniversary product gift switched on): sell to a
 take the gift, then sell to the same customer again. Expected: the gift is not offered a second time in the same
 year. A sale that still carries it (made before the tablet could ask) is stored as sent and marked. A date of 29
 February counts on 1 March in a year without one. "Batalkan & perbaiki" in the Backoffice keeps the gift of the
-corrected sale and the customer page lists it once.
+corrected sale and the customer page lists it once. A correction to another customer gives that customer no gift
+history; a correction back to the first customer lists the gift again.
 
 **QA-SALE-12: guest sale**
 
