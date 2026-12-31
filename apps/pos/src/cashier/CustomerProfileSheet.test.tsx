@@ -16,7 +16,7 @@ const profile = {
 const render = (over: Partial<Parameters<typeof CustomerProfileSheet>[0]> = {}) =>
   renderToStaticMarkup(
     createElement(CustomerProfileSheet, {
-      customer: rina, status: 'ready', profile: profile as never, localOrders: [], loyaltyEnabled: true, rewardsCount: null, attached: false, now: NOW,
+      customer: rina, status: 'ready', profile: profile as never, localOrders: [], loyaltyEnabled: true, rewardsCount: null, attached: false, now: NOW, online: true, onRetry: vi.fn(),
       onRepeat: vi.fn(), onAddOne: vi.fn(), onSelect: vi.fn(), onClose: vi.fn(), ...over,
     }),
   )
@@ -31,7 +31,7 @@ describe('CustomerProfileSheet', () => {
 
   it('falls back to this tablet receipts and says the full history needs internet', () => {
     const html = render({
-      status: 'unavailable', profile: null,
+      status: 'unavailable', profile: null, online: false,
       localOrders: [{ id: 'l1', number: 'ORD-L', at: '2026-10-26T12:00:00Z', paymentMethod: 'cash', total: 100000, lines: [{ productId: 'p', name: 'Oud', size: '10ml', qty: 1, free: false }] }],
     })
     expect(html).toContain('Riwayat lengkap butuh internet')
@@ -76,5 +76,29 @@ describe('CustomerProfileSheet payment name', () => {
   it('uses the configured label of a method', () => {
     const html = render({ profile: { ...profile, lastOrders: [{ ...profile.lastOrders[0], paymentMethod: 'bca' }] } as never, paymentMethods: [{ id: 'bca', label: 'BCA' }] })
     expect(html).toContain('· BCA')
+  })
+})
+
+describe('CustomerProfileSheet when the profile could not be loaded', () => {
+  const failed = { status: 'unavailable' as const, profile: null }
+
+  it('says so, offers to try again and never says nothing was bought', () => {
+    const html = render(failed)
+    expect(html).toContain('Riwayat lengkap gagal dimuat.')
+    expect(html).toContain('Coba lagi')
+    expect(html).toContain('Tidak ada pembelian di tablet ini.')
+    expect(html).not.toContain('Belum ada pembelian tercatat.')
+    expect(html).not.toContain('butuh internet')
+  })
+
+  it('offers no retry without a connection', () => {
+    const html = render({ ...failed, online: false })
+    expect(html).toContain('Riwayat lengkap butuh internet.')
+    expect(html).toContain('Tidak ada pembelian di tablet ini.')
+    expect(html).not.toContain('Coba lagi')
+  })
+
+  it('says nothing was bought only after the server answered so', () => {
+    expect(render({ profile: { ...profile, lastOrders: [] } as never })).toContain('Belum ada pembelian tercatat.')
   })
 })
