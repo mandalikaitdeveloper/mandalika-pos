@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, type DashboardAggregate, type Order } from '@mandalika/api'
-import { AGGREGATE_REPROBE_MS, DASHBOARD_POLL_MS, aggregateRefreshMs, fetchDashboard, resetAggregateProbe } from './fetchDashboard'
+import { AGGREGATE_REPROBE_MS, DASHBOARD_POLL_MS, aggregateRefreshMs, fetchDashboard, forgetLast30Days, resetAggregateProbe } from './fetchDashboard'
 
 const NOW = Date.parse('2026-11-04T07:00:00Z')
 const agg = {
@@ -107,6 +107,18 @@ describe('aggregate refresh cadence (the long periods are asked once a minute)',
     const { api, reportDashboard } = fakeApi({})
     for (let i = 0; i < 5; i++) await fetchDashboard(api, '30d', NOW + i * DASHBOARD_POLL_MS, 'u1|o1')
     expect(reportDashboard).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for 30 days again on a new visit, and keeps the answer of Semua', async () => {
+    const { api, reportDashboard } = fakeApi({})
+    await fetchDashboard(api, '30d', NOW, 'u1|o1')
+    forgetLast30Days()
+    await fetchDashboard(api, '30d', NOW + 1_000, 'u1|o1')
+    expect(reportDashboard).toHaveBeenCalledTimes(2)
+    await fetchDashboard(api, 'all', NOW + 2_000, 'u1|o1')
+    forgetLast30Days()
+    await fetchDashboard(api, 'all', NOW + 3_000, 'u1|o1')
+    expect(reportDashboard).toHaveBeenCalledTimes(3)
   })
 
   it('never hands one scope, period or day the answer of another', async () => {

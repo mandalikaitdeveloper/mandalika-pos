@@ -30,6 +30,11 @@ const lastAggregate: { key: string; at: number; data: DashboardData | null } = {
 /** Per-tab memory of "the backend has no aggregate route yet"; module scope so a remount does not re-probe on every poll. */
 const unsupported = { until: 0 }
 
+/** A new visit of the screen asks again for 30 days: it may follow the reader's own refund. Only the poll is slowed. */
+export function forgetLast30Days(): void {
+  if (lastAggregate.key.includes('|30d|')) lastAggregate.data = null
+}
+
 /** Test hook: forget a remembered 404. */
 export function resetAggregateProbe(): void {
   unsupported.until = 0
