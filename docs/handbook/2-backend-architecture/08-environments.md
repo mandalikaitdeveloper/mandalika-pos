@@ -100,7 +100,7 @@ Script: `scripts/staging/copy-prod-to-staging.sh`, one subcommand per approval:
 Safety guards (`scripts/staging/guard.sh`): every write refuses a target equal to a production database URL, needs the
 Supabase project reference typed back, and never prints a connection string. The pooler shares one host between
 projects, so the project reference identifies the target. Tests: `scripts/staging/guard.test.sh` runs in CI with fake
-addresses.
+addresses, and checks with stubbed tools that `restore` sets the rights before it loads anything.
 
 What `neutralise` changes so staging cannot hurt production or the ERP:
 
