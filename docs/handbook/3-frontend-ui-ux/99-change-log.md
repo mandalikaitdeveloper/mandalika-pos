@@ -13,6 +13,7 @@
 | 08 | 2026-12-31 | Queue report of the tablet and how often the sidebar badges refresh (3, 6). | IT Dev |
 | 09 | 2026-12-31 | Full lists refresh once a minute; the browser tab names the Backoffice page (6). | IT Dev |
 | 10 | 2026-12-31 | A version that failed to start is not tried again; the updater's statistics and channel addresses are empty (5.1 to 5.3, 13.3). | IT Dev |
+| 11 | 2026-12-31 | Failed requests read in Indonesian in the Backoffice; faster retry for menu counts and form choices; grey "?" for an unknown count (6.6, 7.2). | IT Dev |
 
 ## How to add a row
 
