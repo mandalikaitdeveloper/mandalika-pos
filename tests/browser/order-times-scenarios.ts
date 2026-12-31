@@ -60,7 +60,8 @@ export const posHistoryTimes = async (page: ScenarioPage) => {
 export const boOrderTimes = async (page: ScenarioPage) => {
   const base = (n: number, number: string, createdAt: string, extra: Record<string, unknown> = {}) =>
     ({ ...order(n, number, createdAt, extra), outletId: '00000000-0000-4000-8f69-0000000000a1' })
-  const offline = base(1, 'INV-T-0001', '2026-01-03T08:46:00+07:00', { clientCreatedAt: '2026-01-03T01:31:00+07:00', businessDate: '2026-01-02' })
+  const offline = base(1, 'INV-T-0001', '2026-01-03T08:46:00+07:00', { clientCreatedAt: '2026-01-03T01:31:00+07:00', businessDate: '2026-01-02',
+    discountWarning: true, discountWarningReason: 'points_unconfirmed,points_debt' })
   const old = base(2, 'INV-T-0002', '2026-01-03T09:05:00+07:00', { clientCreatedAt: null })
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
@@ -77,5 +78,14 @@ export const boOrderTimes = async (page: ScenarioPage) => {
   check(main[0] === '03 Jan 2026 01:31', `offline order shows the tablet time as the sale time: ${main[0]}`)
   check(main[1] === '03 Jan 2026 09:05', `a row without clientCreatedAt falls back to createdAt: ${main[1]}`)
   check(received.length === 1 && received[0]!.includes('Diterima server 08:46'), `only the offline order shows the server time: ${received.join('|')}`)
+  // A sale with point marks: the chip carries the words, the filter "Tanda" asks for it, and the detail says them.
+  const words = 'Poin dipakai tanpa konfirmasi server saat transaksi. Saldo poin kurang. Kekurangannya menjadi utang poin pelanggan.'
+  const chip = page.getByText('⚠ Diskon').first()
+  check((await chip.getAttribute('title')) === words, `the chip has the words: ${await chip.getAttribute('title')}`)
+  const asked = page.waitForRequest((r) => r.url().includes('/orders?') && new URL(r.url()).searchParams.get('mark') === 'discount')
+  await page.getByLabel('Filter tanda').selectOption('discount')
+  await asked
+  await page.getByText('INV-T-0001').first().click()
+  await page.getByText(words).waitFor()
   return [{ main, received }]
 }
