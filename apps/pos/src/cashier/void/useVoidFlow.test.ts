@@ -22,7 +22,7 @@ function correct(permissions: string[]): VoidDraft {
     const flow = useVoidFlow({
       engine: { enqueue: async () => undefined },
       dispatch: () => {}, cartHasItems: false, currentShift: { id: 's1', status: 'open' }, isOnline: false, draftOpen: false,
-      methods: [{ id: 'cash', label: 'Tunai', isEnabled: true }], giveaway: undefined, voidedBy: 'Rina',
+      methods: [{ id: 'cash', isCash: true }], giveaway: undefined, voidedBy: 'Rina',
       getEnv: () => ({}) as never,
       getGate: () => ({ user: { role: 'cashier', permissions }, deviceId: 'd1', currentShift: { id: 's1', status: 'open' },
         queuedVoidIds: new Set(), queuedRefundIds: new Set(), syncedVoidIds: new Set(), queuedReplacementOf: new Set() }) as never,
