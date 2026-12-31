@@ -91,11 +91,27 @@ value (running revisions keep the old one):
 Script: `scripts/staging/copy-prod-to-staging.sh`. Subcommands:
 
 - `inspect`: read-only look at production.
-- `dump <file>`: dump the `public` schema to a file.
-- `restore <file>`: needs `TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions` and the typed project ref.
+- `dump <file>`: dump the `public` schema to a file. Refuses (and keeps no file) when production is older than
+  migration 0121.
+- `restore <file>`: needs `TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions` and the typed project ref. Loads the copy with
+  invented customers (below). Before the first write it refuses a schema `public` that holds tables, a dump from before
+  migration 0121, and PostgreSQL programs older than 17.6.
 - `neutralise`: runs the neutralising SQL (below).
 - `reset-admin`: needs `SEED_ADMIN_EMAIL`.
 - `counts <prod|staging>`: row counts for comparison.
+
+What `restore` replaces (`scripts/staging/mask.sql`, in the same transaction as the data, so the copy can only be read
+afterwards):
+
+- Customers: names `Pelanggan Uji …`, phones `0840…` (one number per person), invented email, birthday and anniversary.
+  Sales without a customer record get `Pembeli Uji …`.
+- Discount codes of one customer, and code texts that are no longer a code for everybody: `PRIBADI-…`.
+- Typed notes: `Catatan disamarkan`. Saved receipts, stored answers of repeated sends and fingerprints: emptied or
+  replaced.
+- Emptied: `cross_outlet_lookups`, `error_logs`, `login_events`, `receipt_links`, `sync_review_items`.
+
+Names and email addresses of employees stay. Ids, amounts, dates, points and purchase history stay.
+Never fill staging with `scripts/db-restore.sh` or `ops/backup/restore.sh`: they do not replace customers.
 
 What `neutralise` changes:
 
@@ -112,9 +128,13 @@ What `neutralise` changes:
 Steps for a refresh:
 
 1. Staging tablets and browsers at 0 pending, then cleared (their device codes go away with the refresh).
-2. Pause the `-staging` scheduler jobs. Keep the staging Backoffice unused.
-3. Run the steps above (`dump`, `restore`, `neutralise`, `reset-admin`, `counts`).
-4. Resume the jobs.
+2. `dump`. It says when production is too old to be copied; staging is still filled then.
+3. Close every staging page and tablet and pause the `-staging` scheduler jobs, so that no server starts and fills the
+   emptied database.
+4. In the SQL editor of the **staging** Supabase project (check the project ref):
+   `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`
+5. At once: `restore`, then `neutralise`, `reset-admin`, `counts`.
+6. Resume the jobs.
 
 The dump holds customer data. Keep it outside the repo and delete it when done.
 

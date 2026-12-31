@@ -106,7 +106,7 @@ In short: three environments. Production and staging are real servers; local is 
 | Git branch | `main` | `staging` | any branch |
 | ERP | the shared staging ERP, same key as staging; pull and relay ON | the same staging ERP and the same key as production, relay ON | none (stub available: `backend/cmd/erpstub`) |
 | Who may write | SA's go-ahead for every change | SA's go-ahead for deploys and database writes; QA and Security run tests through the app, within the private supplement (below) | you |
-| Data | test data (pre-launch) | a copy of production's test data, phone numbers not masked | made-up seed data |
+| Data | test data (pre-launch) | a copy of production's test data, with invented customers (the copy of 21 December 2026: as entered) | made-up seed data |
 
 The server addresses are in `docs/runbooks/staging.md` (staging) and `RUNBOOK.md` (production).
 
@@ -116,7 +116,7 @@ Staging rules:
 
 - **Staging-first.** Server, database and POS changes are merged into `staging`, deployed and tested there before `main`. Backoffice-only fixes and docs may go straight to `main` with the SA's OK. After such a change, `main` is merged back into `staging`.
 - **Test on staging only.** Load and security tests on staging follow the private supplement (ask the SA); agree them with the SA first. The ERP's own host is another team's system: do not aim anything at it directly.
-- **Staging holds customer-shaped data.** Phone numbers are not masked. Never export customer lists off staging. Blur names and phone numbers in screenshots and bug reports. Use made-up customers for new test data.
+- **Staging holds customer-shaped data.** Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered. Never export customer lists off staging. Blur names and phone numbers in screenshots and bug reports. Use made-up customers for new test data.
 - Staging pages show a `STAGING · ` title prefix and a STAGING label. If you do not see them, you are not on staging.
 
 ## 5. Getting access

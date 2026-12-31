@@ -7,7 +7,7 @@ the links you will need.
 
 | Rule | Why |
 |---|---|
-| Use made-up customers: a fake name and an obviously fake phone number | Staging holds real-looking customers with unmasked phones |
+| Use made-up customers: a fake name and an obviously fake phone number | Staging holds customer-shaped data (chapter 2.3) |
 | Prefix your own records with a marker such as `QA-<yyyymmdd>` in names and notes | The backend developer and the SA can find and clean them |
 | Never export customer lists, and never keep a copy of the staging database | Personal data |
 | Blur names and phone numbers in screenshots and recordings | Personal data |

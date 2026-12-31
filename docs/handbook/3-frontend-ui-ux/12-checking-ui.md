@@ -100,7 +100,7 @@ Do these in addition for the matching change:
 | OTA behaviour | Two staging OTA versions in a row, with a cart open (chapter 5) |
 | Backoffice | The staging preview site, signed in with a least-role staging account, at the four widths |
 
-Staging holds a copy of production test data with phone numbers unmasked. Never export customer lists off staging. Blur names and phone numbers in screenshots. Use made-up customers for new data. Anything with a security angle is reported privately to the SA, never in a public issue. Part 1 explains the rules.
+Staging holds a copy of production test data. Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered. Never export customer lists off staging. Blur names and phone numbers in screenshots. Use made-up customers for new data. Anything with a security angle is reported privately to the SA, never in a public issue. Part 1 explains the rules.
 
 ## 12.6 react-doctor
 

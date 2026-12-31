@@ -17,6 +17,7 @@
 | 12 | 2026-12-31 | Failed requests read in Indonesian in the Backoffice; faster retry for menu counts and form choices; grey "?" for an unknown count (6.6, 7.2). | IT Dev |
 | 13 | 2026-12-31 | The tablet keeps the server id of sent cash entries for the shift recap (3). | IT Dev |
 | 14 | 2026-12-31 | Stock, rights and money screens say what did not load instead of an empty list or a zero (6.6). | IT Dev |
+| 15 | 2027-01-01 | Staging copies carry invented customers (12). | IT Dev |
 
 ## How to add a row
 

@@ -38,8 +38,8 @@ repo; read it with `gcloud run services describe` when needed, with the System A
 - Production's ERP key reads the secret named `ERP_STAGING_API_KEY`, so **production and staging both write to the
   same staging ERP**. Production's relay is ON, and so is staging's. ERP stock and reports therefore mix production
   and staging test data. The owner accepted this on 2026-12-20, and the ERP team is told to expect test traffic.
-- Staging holds a copy of production's test data with **customer phone numbers unmasked**. Never export customer lists
-  off staging, blur names and phone numbers in screenshots and reports, and use made-up customers for new data.
+- Staging holds a copy of production's test data. Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered.
+  Names of employees stay in a copy. Never export customer lists off staging, blur names and phone numbers in screenshots and reports, and use made-up customers for new data.
 - QA and security testing happen on staging only. Load and security tests follow the private supplement; agree them
   with the SA first. The ERP host itself is not a direct target; only our server is.
 - Production is never a test target.
@@ -91,8 +91,8 @@ Script: `scripts/staging/copy-prod-to-staging.sh`, one subcommand per approval:
 | Subcommand | Effect |
 |---|---|
 | `inspect` | Read-only look at production (version, size, extensions) |
-| `dump <file>` | Read-only dump of the `public` schema of production to a file |
-| `restore <file>` | **Writes staging.** Needs `TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions` (the schemas production keeps the extensions in; `inspect` shows them). Sets the rights of migration 0132 before it loads anything. Leaves a `_staging_copy` marker table. |
+| `dump <file>` | Read-only dump of the `public` schema of production to a file. Refuses, and keeps no file, when production is older than migration 0121. |
+| `restore <file>` | **Writes staging.** Needs `TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions` (the schemas production keeps the extensions in; `inspect` shows them). Sets the rights of migration 0132 before it loads anything. Loads the copy with invented customers (below). Before the first write it refuses a schema `public` that holds tables, a dump from before migration 0121, and PostgreSQL programs older than 17.6. Leaves a `_staging_copy` marker table. |
 | `neutralise` | **Writes staging.** Runs `scripts/staging/neutralise.sql`, then reads back. Refuses without the `_staging_copy` marker or if already neutralised. |
 | `reset-admin` | **Writes staging.** Sets the admin password to `SEED_ADMIN_PASSWORD_STAGING` (needs `SEED_ADMIN_EMAIL`; refuses without the marker). It runs `cmd/seed`, which also migrates the staging database, so run it from the commit you are about to deploy. |
 | `counts prod` or `counts staging` | Row counts to compare after a restore |
@@ -101,6 +101,18 @@ Safety guards (`scripts/staging/guard.sh`): every write refuses a target equal t
 Supabase project reference typed back, and never prints a connection string. The pooler shares one host between
 projects, so the project reference identifies the target. Tests: `scripts/staging/guard.test.sh` runs in CI with fake
 addresses, and checks with stubbed tools that `restore` sets the rights before it loads anything.
+`scripts/staging/copy-prod-to-staging.test.sh` runs the whole copy on a throwaway PostgreSQL.
+
+What `restore` replaces (`scripts/staging/mask.sql`), in the same transaction as the data:
+
+- Customer names, phones (`0840…`, one number per person), email addresses, birthdays and anniversaries, also on sales,
+  merge records and duplicate pairs.
+- Discount codes of one customer (`PRIBADI-…`), typed notes (`Catatan disamarkan`), saved receipts, stored answers of
+  repeated sends and fingerprints.
+- `cross_outlet_lookups`, `error_logs`, `login_events`, `receipt_links` and `sync_review_items` arrive empty.
+
+Names and email addresses of employees stay. Never fill staging with `scripts/db-restore.sh` or
+`ops/backup/restore.sh`: they do not replace customers.
 
 What `neutralise` changes so staging cannot hurt production or the ERP:
 
@@ -114,9 +126,12 @@ What `neutralise` changes so staging cannot hurt production or the ERP:
 ### Procedure: refresh staging data (needs the System Analyst's go-ahead)
 
 1. Staging tablets and browsers at 0 pending, then cleared (their device codes disappear with the refresh).
-2. Pause the `-staging` scheduler jobs. Keep staging Backoffice unused.
-3. `dump`, `restore`, `neutralise`, `reset-admin`, `counts staging` against `counts prod`.
-4. Resume the jobs. Delete the dump file: it holds customer data.
+2. `dump`. It says when production is too old to be copied, while staging is still filled.
+3. Close every staging page and tablet and pause the `-staging` scheduler jobs (a server start would fill the emptied
+   database).
+4. In the SQL editor of the **staging** project: `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`
+5. At once: `restore`, `neutralise`, `reset-admin`, `counts staging` against `counts prod`.
+6. Resume the jobs. Delete the dump file: it holds customer data.
 
 ## 8.5 Accounts on staging
 
