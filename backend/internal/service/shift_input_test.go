@@ -113,6 +113,8 @@ func TestShiftDecodeDrawerMethods(t *testing.T) {
 		{`,"DrawerMethods":["cash","tunai"]`, []string{"cash", "tunai"}},
 		{`,"drawerMethods":[]`, []string{}},
 		{`,"drawerMethods":["", "  ","cash"]`, []string{"cash"}},
+		{`,"drawerMethods":["cash","\u0000","a\u0000b"]`, []string{"cash"}},
+		{`,"drawerMethods":["\u0000"]`, []string{}},
 		{`,"drawerMethods":null`, nil},
 		{`,"drawerMethods":true`, nil},
 		{`,"drawerMethods":"cash"`, nil},

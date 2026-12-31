@@ -176,7 +176,7 @@ func DecodeCloseShift(r io.Reader, batch bool) (CloseShiftBody, error) {
 
 // drawerMethodsField reads drawerMethods from a body shiftObject has accepted. It is read apart from the consumed
 // fields on purpose: no shape of it, a repeated key included, ever refuses a closing. Anything but a list of texts
-// is nil; blank ids are dropped.
+// is nil; blank ids are dropped, and so are ids with a NUL character, which the database cannot hold.
 func drawerMethodsField(body []byte) []string {
 	var field struct {
 		DrawerMethods []any `json:"drawerMethods"`
@@ -190,7 +190,7 @@ func drawerMethodsField(body []byte) []string {
 		if !ok {
 			return nil
 		}
-		if strings.TrimSpace(id) != "" {
+		if strings.TrimSpace(id) != "" && !strings.ContainsRune(id, 0) {
 			ids = append(ids, id)
 		}
 	}

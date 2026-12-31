@@ -356,10 +356,7 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		drawerIDs = drawerMethodIDs(timing.drawerMethods, cashIDs, counted)
 		primaryID = drawerIDs[0]
 	}
-	var countedAt *time.Time
-	if !timing.capturedAt.IsZero() {
-		countedAt = &timing.capturedAt
-	}
+	countedAt := storedCountTime(timing)
 	_, err = tx.Exec(ctx, `
 		UPDATE shifts s SET
 		  status='closed', closed_at=now(), closing_cash=$3,
@@ -475,6 +472,23 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		WHERE s.id=$1 AND s.outlet_id=$2`,
 		shiftID, outletID, closingCash, countedJSON, cashIDs, marked, drawerIDs, primaryID, countedAt)
 	return err
+}
+
+// countAheadLimit is how far ahead of the server a tablet clock may be for its count time to be kept.
+const countAheadLimit = 24 * time.Hour
+
+// earliestCountTime lies before any count this system can receive.
+var earliestCountTime = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// storedCountTime is the capture time a drawer keeps, or nil (not known) for none and for one no working clock can
+// show: every shift read parses it, and a year outside 0001-9999 cannot be parsed. Not compared with opened_at: a
+// shift opened offline is stored after its count. It never refuses the closing.
+func storedCountTime(timing closeTiming) *time.Time {
+	at := timing.capturedAt
+	if at.Before(earliestCountTime) || at.After(timing.now.Add(countAheadLimit)) {
+		return nil
+	}
+	return &at
 }
 
 // shiftCashMethodIDs lists the payment method ids on this shift's completed, partially refunded and refunded orders

@@ -250,6 +250,34 @@ func TestShiftDrawerPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("only cash refunds move the drawer", func(t *testing.T) {
+		older := openShift(outletA, 0)
+		old := sale(older, "qris", 75000)
+		closeWith(older, 0, nil, nil)
+		shift := openShift(outletA, 100000)
+		sale(shift, "cash", 200000)
+		back := sale(shift, "qris", 50000)
+		refund(old, shift)
+		refund(back, "")
+		closeWith(shift, 300000, nil, cash)
+		marked(t, shift, drawer{StartingCash: 100000, CashSales: 200000, Expected: 300000, CashMethodIds: cash},
+			map[string]float64{"cash": 200000})
+	})
+
+	t.Run("a refund paid at another outlet is not an office refund", func(t *testing.T) {
+		shift := openShift(outletA, 100000)
+		sale(shift, "cash", 150000)
+		away := sale(shift, "cash", 50000)
+		theirs := openShift(outletB, 0)
+		if _, err := svc.RefundCrossOutlet(ctx, service.RefundInput{OutletID: outletB, OrderID: away, Reason: "x", ShiftID: theirs,
+			UserID: cashier, UserName: "DRW", DeviceID: device, ClientRefundUUID: newID()}); err != nil {
+			t.Fatal(err)
+		}
+		closeWith(shift, 300000, nil, cash)
+		marked(t, shift, drawer{StartingCash: 100000, CashSales: 200000, Expected: 300000, CashMethodIds: cash},
+			map[string]float64{"cash": 200000})
+	})
+
 	t.Run("a split payment with change", func(t *testing.T) {
 		shift := openShift(outletA, 100000)
 		saleAt(outletA, shift, "", 275000, `[{"method":"qris","amount":100000},{"method":"cash","amount":175000,"tendered":200000}]`)
@@ -268,6 +296,15 @@ func TestShiftDrawerPostgres(t *testing.T) {
 			marked(t, shift, drawer{StartingCash: 100000, CashSales: 250000, Expected: 350000, CashMethodIds: []string{"cash", "tunai"}},
 				map[string]float64{"cash": 245000, "qris": 100000})
 		}
+	})
+
+	t.Run("a count sent for a second drawer method is not kept", func(t *testing.T) {
+		shift := openShift(outletA, 100000)
+		sale(shift, "cash", 200000)
+		sale(shift, "tunai", 50000)
+		closeWith(shift, 350000, map[string]float64{"tunai": 50000}, []string{"cash", "tunai"})
+		marked(t, shift, drawer{StartingCash: 100000, CashSales: 250000, Expected: 350000, CashMethodIds: []string{"cash", "tunai"}},
+			map[string]float64{"cash": 250000})
 	})
 
 	t.Run("an empty list still keeps the cash entry under a drawer method", func(t *testing.T) {
@@ -389,14 +426,15 @@ func TestShiftDrawerPostgres(t *testing.T) {
 		}
 	})
 
-	t.Run("a queued closing carries its capture time", func(t *testing.T) {
-		shift := openShift(outletA, 100000)
-		at := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	// queuedClose sends one shift_close through /sync/batch, counted at capturedAt.
+	queuedClose := func(t *testing.T, shift, capturedAt string, drawerMethods []string) {
+		t.Helper()
+		key := newID()
 		raw, err := json.Marshal(map[string]any{"items": []any{map[string]any{
-			"type": "shift_close", "idempotencyKey": device + ":close",
+			"type": "shift_close", "idempotencyKey": device + ":close:" + key,
 			"envelope": map[string]any{"v": 1, "outletId": outletA, "userId": cashier, "deviceId": device,
-				"capturedAt": at.Format(time.RFC3339), "shiftId": shift},
-			"payload": map[string]any{"shiftId": shift, "closingCash": 90000, "drawerMethods": []string{"cash"}},
+				"capturedAt": capturedAt, "shiftId": shift},
+			"payload": map[string]any{"shiftId": shift, "closingCash": 90000, "drawerMethods": drawerMethods},
 		}}})
 		if err != nil {
 			t.Fatal(err)
@@ -408,9 +446,40 @@ func TestShiftDrawerPostgres(t *testing.T) {
 		if w.Code != 200 || !bytes.Contains(w.Body.Bytes(), []byte(`"status":"ok"`)) {
 			t.Fatalf("batch %d %s", w.Code, w.Body.String())
 		}
+	}
+
+	t.Run("a queued closing carries its capture time", func(t *testing.T) {
+		// Two days ago, so also before the shift's opened_at: a shift opened offline is stored after its count.
+		shift := openShift(outletA, 100000)
+		exec(`UPDATE shifts SET opened_at=now() WHERE id=$1`, shift)
+		at := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+		queuedClose(t, shift, at.Format(time.RFC3339), cash)
 		marked(t, shift, drawer{StartingCash: 100000, Expected: 100000, CashMethodIds: cash, CountedAt: &at}, map[string]float64{"cash": -10000})
 		if got := stored(shift).CountedAt; got == nil || !got.Equal(at) {
 			t.Fatalf("countedAt = %v, want %v", got, at)
+		}
+	})
+
+	t.Run("a capture time no clock can show is not stored", func(t *testing.T) {
+		for _, at := range []string{"0000-01-01T00:00:00Z", "1999-12-31T23:59:59Z", "9999-12-31T23:59:59-12:00",
+			time.Now().UTC().Add(72 * time.Hour).Format(time.RFC3339)} {
+			shift := openShift(outletA, 100000)
+			queuedClose(t, shift, at, cash)
+			if _, _, err := rd.Shifts(ctx, read.Scope{OutletID: outletA}, "", "", 1, 200); err != nil {
+				t.Fatalf("list after a closing captured at %s: %v", at, err)
+			}
+			if _, err := rd.Shift(ctx, read.Scope{OutletID: outletA}, shift); err != nil {
+				t.Fatalf("read of a closing captured at %s: %v", at, err)
+			}
+			marked(t, shift, drawer{StartingCash: 100000, Expected: 100000, CashMethodIds: cash}, map[string]float64{"cash": -10000})
+		}
+	})
+
+	t.Run("a drawer method id that cannot be stored does not stop the closing", func(t *testing.T) {
+		shift := openShift(outletA, 100000)
+		queuedClose(t, shift, time.Now().UTC().Format(time.RFC3339), []string{"cash", "\x00"})
+		if got := stored(shift); got == nil || !reflect.DeepEqual(got.CashMethodIds, cash) {
+			t.Fatalf("drawer = %+v", got)
 		}
 	})
 
