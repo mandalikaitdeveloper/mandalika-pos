@@ -4,6 +4,8 @@ import { ArrowLeft } from 'lucide-react'
 import { api } from '../../api'
 import { BRAND } from '../../lib/brand'
 import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 import { Card } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { tagChipClasses } from './tagColors'
@@ -101,6 +103,8 @@ export default function MergeReview({ candidateId, onBack, onDone = onBack }: Me
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionErr, setActionErr] = useState<string | null>(null)
+  // Counts the "Coba lagi" presses: each one loads the pair again.
+  const [tries, setTries] = useState(0)
 
   useEffect(() => {
     let ignore = false
@@ -108,10 +112,10 @@ export default function MergeReview({ candidateId, onBack, onDone = onBack }: Me
     setErr(null)
     api.getDupCandidate(candidateId)
       .then((d) => { if (!ignore) { dispatch({ type: 'SET_PAIR', pair: d }); dispatch({ type: 'SET_KEEPER', keeperIsExisting: true }) } })
-      .catch((e: unknown) => { if (!ignore) setErr(e instanceof Error ? e.message : 'Gagal memuat data duplikat') })
+      .catch((e: unknown) => { if (!ignore) setErr(errorText(e, 'Gagal memuat data.')) })
       .finally(() => { if (!ignore) setLoading(false) })
     return () => { ignore = true }
-  }, [candidateId])
+  }, [candidateId, tries])
 
   // Recompute choices whenever pair or keeperIsExisting changes
   useEffect(() => {
@@ -140,7 +144,12 @@ export default function MergeReview({ candidateId, onBack, onDone = onBack }: Me
         <button type="button" onClick={onBack} className="flex items-center gap-2 text-sm font-bold text-ink-500 hover:text-ink-900 mb-4">
           <ArrowLeft className="w-4 h-4" /> Kembali
         </button>
-        <p className="text-sm text-danger">{err ?? 'Data tidak ditemukan'}</p>
+        {err ? (
+          <MessageStrip tone="error">
+            Data duplikat gagal dimuat. {err}{' '}
+            <Button variant="secondary" size="sm" onClick={() => setTries((n) => n + 1)}>Coba lagi</Button>
+          </MessageStrip>
+        ) : <p className="text-sm text-danger">Data tidak ditemukan</p>}
       </div>
     )
   }

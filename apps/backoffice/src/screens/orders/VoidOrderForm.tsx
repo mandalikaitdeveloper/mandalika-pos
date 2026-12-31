@@ -10,6 +10,8 @@ import { useMoneyField } from '../../lib/moneyInput'
 import { methodLabel } from '../../lib/splitPayment'
 import { receiptWhenAndTotal } from '../orderTimes'
 import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 import { Select, Textarea, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
 import { useToast } from '../../ui/Toast'
@@ -116,7 +118,7 @@ export function VoidOrderForm({ order, methods, guard, onDone, onBack }: Props) 
         setPreviewErr(null)
       },
       (e: unknown) => {
-        if (!isStale()) setPreviewErr(e instanceof Error ? e.message : 'Pratinjau pembatalan gagal dimuat.')
+        if (!isStale()) setPreviewErr(errorText(e, 'Pratinjau pembatalan gagal dimuat.'))
       },
     )
   useEffect(() => {
@@ -181,7 +183,12 @@ export function VoidOrderForm({ order, methods, guard, onDone, onBack }: Props) 
 
   return (
     <div className="space-y-4">
-      {previewErr && <p role="alert" className="text-sm text-danger">{previewErr}</p>}
+      {previewErr && (
+        <MessageStrip tone="error">
+          {previewErr}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void loadPreview()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {refused && <p role="alert" className="text-sm text-danger">{refused}</p>}
 
       <Select label="Alasan *" value={reason ?? ''} onChange={(e) => setReason((e.target.value || null) as VoidReasonCode | null)}>

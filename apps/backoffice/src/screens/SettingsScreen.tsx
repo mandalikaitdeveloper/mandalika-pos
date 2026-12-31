@@ -30,7 +30,7 @@ import { CARD_TITLE, changeAt, type TabId } from './settings/settingsDiff'
 const SETTINGS_SCOPE = [routeById('settings')?.path ?? 'pengaturan'] as const
 
 export default function SettingsScreen() {
-  const { draft: s, setDraft: setS, changes, items, markers, conflicts, resolve, status, save, discard, fail, loaded, loadError } = useSettingsDraft()
+  const { draft: s, setDraft: setS, changes, items, markers, conflicts, resolve, status, save, discard, fail, loaded, loadError, reload } = useSettingsDraft()
   const { user } = useAuth()
   const canEditRetention = canEditLoginHistory(user)
   const [newPay, setNewPay] = useState('')
@@ -115,7 +115,10 @@ export default function SettingsScreen() {
       <div className="p-6 space-y-5">
         <PageHeader title="Pengaturan" subtitle={subtitle} />
         {loadError ? (
-          <p role="alert" className="text-sm font-bold text-danger">Gagal memuat pengaturan: {loadError.replace(/\.$/, '')}. Mencoba lagi otomatis.</p>
+          <MessageStrip tone="error">
+            Gagal memuat pengaturan: {loadError.replace(/\.$/, '')}. Mencoba lagi otomatis.{' '}
+            <Button variant="secondary" size="sm" onClick={() => void reload()}>Coba lagi</Button>
+          </MessageStrip>
         ) : (
           <p className="text-sm text-ink-700">Memuat pengaturan…</p>
         )}
