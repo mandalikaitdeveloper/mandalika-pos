@@ -34,7 +34,7 @@ the build and the issue link (or "private").
 | ERP | QA-ERP-01 to QA-ERP-09 | 9 | QA-ERP-05 needs the SA to arrange a refusal |
 | Auth and permissions | QA-AUTH-01 to QA-AUTH-13 | 13 | QA-AUTH-06 |
 | OTA | QA-OTA-01 to QA-OTA-08 | 8 | all |
-| APK | QA-APK-01 to QA-APK-08 | 8 | all except QA-APK-06 and QA-APK-08 on a built APK |
+| APK | QA-APK-01 to QA-APK-09 | 9 | all except QA-APK-06 and QA-APK-08 on a built APK |
 | Reports and exports | QA-RPT-01 to QA-RPT-09 | 9 | none |
 
 Result row format:

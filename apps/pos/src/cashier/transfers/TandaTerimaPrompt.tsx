@@ -48,7 +48,7 @@ export function TandaTerimaPrompt({ transfer, receivedByName, receiptSettings, o
   }
 
   return (
-    <Sheet open variant="center" z={70} maxWidth="max-w-sm">
+    <Sheet open variant="center" z={70} maxWidth="max-w-sm" ariaLabel="Tanda terima siap" onEscape={busy ? () => {} : onClose}>
         {/* Header */}
         <div className="px-5 pt-5 pb-4 border-b border-paper-2">
           <h3 className="font-bold text-ink-900 text-base">Tanda terima siap</h3>

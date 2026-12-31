@@ -41,7 +41,9 @@ APK on a test tablet (neither was done as of 2026-12-21).
   refund is running ("Refund sedang berjalan"), or the cart is not empty ("Keranjang belum kosong").
 - **Rollback:** the app confirms a bundle (`notifyAppReady`) after the journal booted and the app first
   rendered. A bundle that is not confirmed on its first launch (about 30 seconds) is rolled back to the
-  previous good bundle or the APK's builtin, and that version is never tried again on that tablet: withdraw the
+  previous good bundle or the APK's builtin, and that version is not tried again on that tablet: the app keeps
+  its version and checksum, so a new download of the same file is queued but not applied. The same goes for a
+  bundle that was tried and is queued again without having started, also a good one that was only too slow. Withdraw the
   release and publish a higher version. A bundle that confirmed is never auto-reverted; a later fault needs the
   same steps or an APK.
 
@@ -94,9 +96,14 @@ update; this case checks the app is safe anyway. A lost item is critical.)
 **QA-OTA-06: failed bundle rolls back**
 
 1. Ask the Frontend developer to publish a staging bundle that fails to mount the app. Let the tablet check.
+2. With another broken version: during the empty page press Home, come back within 30 seconds and wait. Then close
+   the app and start it again.
 
-Expected: the tablet rolls back to the previous good bundle or builtin within about 30 seconds of the first
-launch and does not retry that version. A higher version published afterwards is offered to the pilot outlet, and to every tablet once opened.
+Expected: an empty page for up to 30 seconds, once, then the previous good bundle or builtin is back and the
+queue is as before. That version is not tried again, also while it is still offered: the next starts have no
+empty page and no "Versi baru siap" for it. A higher version published afterwards is offered to the pilot outlet,
+and to every tablet once opened. This holds when the version the tablet goes back to has this rule (tablet
+update 2.38.0 or later, or an APK built from the same code).
 
 **QA-OTA-07: environment separation**
 
@@ -206,6 +213,13 @@ equals the original. A printer error shows a clear message and does not block th
 
 Expected: the certificate is the project's release certificate and the same across builds (a changed
 certificate would break updates; report it privately).
+
+**QA-APK-09: the app contacts only our server, the update storage and the picture host**
+
+1. On an APK built from code with the empty updater addresses in `capacitor.config.ts`, watch the tablet's connections (the SA sets up the log on the test network).
+   Start the app, sign in, sell, let an update download and leave the app in the background once.
+
+Expected: only our server, the update storage bucket and the picture host.
 
 ### Negative and edge cases
 

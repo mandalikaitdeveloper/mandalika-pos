@@ -166,7 +166,8 @@ export const SettingsScreen = memo(function SettingsScreen({
   }
 
   return (
-    <Sheet open variant="center" maxWidth="max-w-sm" panelClassName="max-h-[90vh] flex flex-col">
+    <Sheet open variant="center" maxWidth="max-w-sm" panelClassName="max-h-[90vh] flex flex-col" ariaLabel={TITLES[section]}
+      onEscape={isSavingCashFlow ? () => {} : onClose}>
         {/* Header */}
         <div className="flex items-center justify-between py-1 pl-5 pr-2 border-b border-paper-2 flex-shrink-0">
           <h2 className="text-lg font-bold text-ink-900">{TITLES[section]}</h2>

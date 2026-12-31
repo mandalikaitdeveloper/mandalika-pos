@@ -85,7 +85,9 @@ A flag or variable change creates a new revision; roll it back like code. Specif
 
 - An OTA bundle that has not yet confirmed itself (`notifyAppReady`, called after the journal booted and the app first
   rendered) is rolled back by the plugin to the previous good bundle or the APK's built-in bundle, **once**, during its
-  first launch (about 30 seconds). That version is never retried on that tablet.
+  first launch (about 30 seconds). That version is not tried
+  again on that tablet when the bundle it goes back to has that rule (OTA 2.38.0 or later, or an APK built from the
+  same code); an older one downloads and starts it again while it is offered.
 - A bundle that has confirmed is **never** auto-reverted. A later defect needs a fix bundle or an APK.
 
 To stop a bad release, in this order:

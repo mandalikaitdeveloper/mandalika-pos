@@ -147,7 +147,17 @@ export interface AppliedPromoCode {
 
 export type ApplyCodeDecision =
   | { ok: true; code: AppliedPromoCode }
-  | { ok: false; reason: string }
+  // `minimum`: the amount the sale has to reach, set when the minimum purchase is all that is in the way.
+  // `other`: set when the reason is the minimum and something that more shopping cannot solve refuses the code too.
+  | { ok: false; reason: string; minimum?: number; other?: string }
+
+function codeRefusal(violations: Violation[], minimums: (number | null | undefined)[]): ApplyCodeDecision {
+  const reason = violationMessage(violations[0])
+  if (violations[0] !== 'below_min_purchase') return { ok: false, reason }
+  const other = violations.find((v) => v !== 'below_min_purchase')
+  if (other) return { ok: false, reason, other: violationMessage(other) }
+  return { ok: false, reason, minimum: Math.max(...minimums.map((m) => m ?? 0)) }
+}
 
 // Pure decision for applying a typed promo code: find an active code by name
 // (case-insensitive), validate it, and either return the payload to dispatch or
@@ -176,7 +186,7 @@ export function decideApplyCode(
 
     // Intersection: code constraints ∩ promotion constraints must all pass
     const all = [...codeViolations, ...validatePromo(promo, ctx)]
-    if (all.length > 0) return { ok: false, reason: violationMessage(all[0]) }
+    if (all.length > 0) return codeRefusal(all, [dc.minPurchase, promo.minPurchase])
 
     return {
       ok: true,
@@ -204,7 +214,7 @@ export function decideApplyCode(
   }
 
   // Unlinked code: today's behavior unchanged
-  if (codeViolations.length > 0) return { ok: false, reason: violationMessage(codeViolations[0]) }
+  if (codeViolations.length > 0) return codeRefusal(codeViolations, [dc.minPurchase])
   // Twin of the server's unlinked-code branch: the code's own flag gates stacking (a missing flag is exclusive).
   return { ok: true, code: { code: dc.code, value: dc.value, type: dc.type, combinable: dc.combinable ?? false, ...(dc.version === undefined ? {} : { version: dc.version }) } }
 }

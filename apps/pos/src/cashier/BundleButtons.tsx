@@ -41,7 +41,7 @@ export function BundleButtons({ productId, offers, products, cart, onTap, onOpen
   return (
     <div className="space-y-1" data-testid="bundle-buttons" {...shield}>
       {mode === 'buttons' ? (
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {offers.map((o) => {
             const out = soldOut(o)
             return (

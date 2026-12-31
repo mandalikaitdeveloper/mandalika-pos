@@ -45,6 +45,12 @@ describe('MenuDrawer Kaca layout (W7)', () => {
     expect(out).toContain('1 dikirim')
   })
 
+  it('is a dialog named Menu, so focus stays inside and Escape closes it', () => {
+    const out = render()
+    expect(out).toContain('role="dialog"')
+    expect(out).toContain('aria-label="Menu"')
+  })
+
   it('shows no count tags when there is nothing held or inbound', () => {
     const out = render()
     expect(out).not.toContain('dikirim')

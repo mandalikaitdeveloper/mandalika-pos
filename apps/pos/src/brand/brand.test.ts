@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyBrand } from './apply'
@@ -158,5 +158,25 @@ describe('brand-strong (filled controls behind white 14 px labels, D-73)', () =>
     )
     expect(tokens).toContain(`--color-brand-strong: ${props.get('--color-brand-strong')};`)
     expect(tokens).toContain(`--color-brand-strong-hover: ${props.get('--color-brand-strong-hover')};`)
+  })
+})
+
+describe('POS text contrast', () => {
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    .map((f) => ({ file: f, text: readFileSync(join(src, f), 'utf8') }))
+
+  it('uses no text colour that is too pale to read', () => {
+    // `text-brand` alone and white at 40% stay under 4.5 : 1; the strong brand colour and white at 50% do not.
+    const pale = /(?<![\w-])(text-brand(?![\w-])|text-white\/40)/
+    expect(sources.filter((s) => pale.test(s.text)).map((s) => s.file)).toEqual([])
+  })
+
+  it('keeps the strong Mandalika colour at 4.5 : 1 or more on the sheet colour', () => {
+    const luminance = (hex: string) => 1.05 / contrastWithWhite(hex) - 0.05
+    const ratio = (luminance('#fffdf9') + 0.05) / (luminance(BRANDS.mandalika.primaryStrong) + 0.05)
+    expect(BRANDS.mandalika.primaryStrong).toBe('#8f6412')
+    expect(ratio).toBeGreaterThanOrEqual(4.5)
   })
 })
