@@ -1,6 +1,6 @@
 # 4. Data model and migrations
 
-In short: 112 tables in PostgreSQL, created by 129 forward-only SQL files that the server applies at every
+In short: 112 tables in PostgreSQL, created by 130 forward-only SQL files that the server applies at every
 boot. Three ideas hold the model together: an append-only stock ledger with an ERP queue written in the same
 transaction, durable idempotency records so a retried write has one effect, and a per-outlet content version that
 tells tablets when reference data changed. This chapter lists the table families, their key invariants, and the
@@ -29,7 +29,7 @@ procedure for adding a migration. It is not an ERD; read the migration files for
 | Promotions and loyalty | `promotions`, `discount_codes`, `promo_reward_grants`, `outlet_giveaways`, `loyalty_settings`, `loyalty_conditions`, `loyalty_condition_applications`, `point_transactions` | Promotions are server-evaluated at sale time and again to check the tablet's quote. Points have a transaction trail. A deleted customer's personal code keeps a switched-off row without its text (`retired_code_hash`), so that a tablet sale made with it before the delete keeps its discount. `orders.applied_discount_code_rows` records which row each code of a sale was. |
 | Customers (CRM) | `customers`, `customer_tags`, `customer_segments`, `customer_interactions`, `customer_merges`, `customer_dup_candidates`, `customer_deletions`, `order_ratings`, `receipt_links`, `import_runs` | Customers are never auto-merged; duplicates become candidates that an admin merges. Phones are normalised (`internal/phone`) and looked up by a normalised column. `receipt_links` hold the public receipt tokens; ratings point at a link. Deleting a customer blanks the personal data of the record and of everything merged into it and keeps the empty rows (`deleted_at`); `customer_deletions` records rows removed from the table itself. |
 | Sales | `orders`, `order_items`, `order_counters`, `order_tenders`, `sale_stock_exceptions`, `processed_keys`, `operation_receipts` | See 4.3. |
-| Shifts and cash | `shifts`, `shift_corrections`, `cash_flows` | A partial unique index allows only one open shift per outlet. A shift close stores a snapshot that is never recomputed. A sale saved after its shift was closed is marked in `orders.arrived_after_close`; NULL means not known, and the void rules then compare the times. |
+| Shifts and cash | `shifts`, `shift_corrections`, `cash_flows` | A partial unique index allows only one open shift per outlet. A shift close stores a snapshot that is never recomputed. A sale saved after its shift was closed is marked in `orders.arrived_after_close`; NULL means not known, and the void rules then compare the times. The snapshot also holds the net sales per method (`sales_by_method`) and, when the closing named its drawer methods, what the drawer should have held (`drawer`); NULL means no drawer comparison. Both are empty on shifts closed before migration 0135. |
 | Refunds and returns | `order_refunds`, `order_refund_items`, `store_returns`, `store_return_lines`, `cross_outlet_lookups` | See 4.3. `store_returns` is "Retur ke Gudang" (store return to warehouse). |
 | Voids | `order_voids`, `order_void_items`, `order_void_followups` | "Batalkan Transaksi". One void per order (`order_voids.order_id` is unique). The sale becomes `cancelled`; a void never writes `order_refunds`. |
 | Stock ledger and inventory | `stock_movements`, `outlet_variant_stock`, `warehouse_variant_stock`, `warehouse_stock_adjustments`, `goods_receipts` (+items), `stock_counts` (+items), `stock_count_late_sales`, `stock_io_documents`, `stock_io_lines`, `stock_requisitions` (+items), `stock_adjustment_requests`, `transfers` (+items), `transfer_receive_approvals`, `transfer_receive_requests`, `inventory_doc_events`, `doc_sequences` | See 4.4. |
@@ -100,7 +100,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 129 files from `0001_init.sql` to `0134_sale_fingerprint.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 130 files from `0001_init.sql` to `0135_shift_drawer.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that
@@ -119,7 +119,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ### Procedure: add a migration
 
-1. Find the highest number in the folder and on open branches. Use the next free number (today `0135`). If two
+1. Find the highest number in the folder and on open branches. Use the next free number (today `0136`). If two
    branches pick the same number, both run, in filename order; agree on the order before merging.
 2. Name the file `NNNN_short_snake_case.sql`. Start with a comment that says what it does, that it is additive, and
    the rollback stance (what the previous revision does with the new objects).

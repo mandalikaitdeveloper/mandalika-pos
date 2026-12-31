@@ -36,7 +36,7 @@ Top-level documents: `AGENTS.md` (working rules), `HANDOFF.md` (current state an
 backend/
   cmd/            one directory per binary (chapter 3.1)
   internal/       all packages; nothing is importable from outside the module
-    db/migrations/  129 embedded SQL files (chapter 4)
+    db/migrations/  130 embedded SQL files (chapter 4)
   api/            openapi.yaml, oapi-codegen.yaml, erp/ snapshots
   Dockerfile      two-stage build, distroless final image, runs as non-root
   docker-compose.yml  local Postgres 16 (host port 5433) and Redis 7 (host port 6379)
