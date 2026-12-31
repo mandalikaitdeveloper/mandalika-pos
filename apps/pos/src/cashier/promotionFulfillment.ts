@@ -170,7 +170,8 @@ export function planPromotionFulfillment(
   if (due < 1 || options.length === 0 || (choice && choice.kind !== 'bxgy')) return { kind: 'none' }
   if (!choice && (options.length !== 1 || due !== 1)) return { kind: 'bxgy-picker', owner, promo, options, due }
   const picks = choice?.kind === 'bxgy' ? choice.picks : [options[0]]
-  if (picks.length !== due) return { kind: 'none' }
+  // A restore may hold fewer gifts than earned (a paid bottle was added after the gift was picked), never more.
+  if (opts?.replay ? picks.length < 1 || picks.length > due : picks.length !== due) return { kind: 'none' }
   const rewards = new Map<string, CartItem>()
   for (const pick of picks) {
     const option = options.find(o => o.productId === pick.productId && o.variantSize === pick.variantSize)
