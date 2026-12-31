@@ -81,7 +81,7 @@ async function boot(): Promise<void> {
   installGlobalErrorHandler()
   // A30: drop history-cache keys older builds wrote per typed search term, and bound the rest.
   sweepOrderHistoryCache()
-  // What older builds cached had no outlet and was copied into the permanent storage.
+  // The history cache is kept per outlet and outside the permanent storage; remove what older builds cached.
   dropLegacyOfflineCache(getKV())
   // Deleted customers (the list of the last pull) and expired held orders leave the storage.
   applyStoredDeletions(getKV())

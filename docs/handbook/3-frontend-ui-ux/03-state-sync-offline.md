@@ -105,8 +105,7 @@ The connection chip combines two axes: connection (online, offline, warn, locked
 
 The offline copy of Riwayat and the recap (`lib/offlineCache.ts`) stays in `localStorage` under `poscache.<outlet>.`.
 Its prefix must not start with `mandalika.`: storage boot copies those keys into Preferences. The raw copies of an old
-or unreadable queue (`mandalika.outbox.legacy.*`, `mandalika.outbox.corrupt.*`) are recovery evidence and are kept,
-customer data included.
+or unreadable queue (`mandalika.outbox.legacy.*`, `mandalika.outbox.corrupt.*`) are recovery evidence and are kept.
 
 The store interface has a `setDurable` write that rejects when the value could not be stored. Money and stock state must use it. `enqueue` resolves only after the item is durably stored, and rejects if the write failed, in which case nothing was queued.
 

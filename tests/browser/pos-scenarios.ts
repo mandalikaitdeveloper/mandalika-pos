@@ -624,9 +624,34 @@ export const posCustomerProfile = async (page: ScenarioPage) => {
   assert(/200\.000/.test(cart) && !/220\.000/.test(cart), 'a reward line is never repeated: the total is 2 x Scent M only')
   assert((await page.getByRole('heading', { name: 'Profil Pelanggan' }).count()) === 0, 'the profile closed')
   out.push({ customerProfile: ['+ Pelanggan', 'Cari + Profil', 'Bahan obrolan', 'Ulangi paid lines only', 'Pilih untuk transaksi ini', 'chip Ganti/Lepas'] })
+  // Head office deletes the customer while the sale is open: a pull by hand changes nothing on the sale.
+  const gone = page.__a24.customer.id
+  // The cart lines and the Bayar button (with the total); the chip text changes when rewards arrive.
+  const cartOf = () => page.evaluate(() => Array.from(document.querySelectorAll('button')).filter((b) => /^Ubah /.test(b.getAttribute('aria-label') ?? '') || /^Bayar/.test(b.textContent ?? '')).map((b) => `${b.getAttribute('aria-label') ?? ''}:${b.textContent}`).join('|'))
+  const beforePull = await cartOf()
+  assert(await page.evaluate((id) => (localStorage.getItem('mandalika.pos.knownCustomers') ?? '').includes(id), gone), 'the tablet remembered the customer')
+  page.__a24.snapshot.deletedCustomerIds = [gone]
+  page.__a24.version = 2
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Perbarui data' }).click()
+  await page.waitForFunction((id) => !(localStorage.getItem('mandalika.pos.knownCustomers') ?? '').includes(id), gone)
+  await page.keyboard.press('Escape') // the menu
+  await page.getByRole('button', { name: 'Perbarui data' }).waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Lepas', exact: true }).waitFor()
+  assert((await body()).includes('Synthetic Customer') && /Ubah .*200\.000/.test(beforePull) && (await cartOf()) === beforePull, 'the selected customer, the cart and the total stay')
   // Lepas releases the customer (no promo or reward to drop: no confirm).
   await page.getByRole('button', { name: 'Lepas', exact: true }).click()
   assert((await page.getByRole('button', { name: 'Lepas', exact: true }).count()) === 0, 'Lepas releases the customer')
+  // Gone from "Terakhir dilayani", and from a phone search even though this server still answers with the person.
+  await page.getByRole('button', { name: '+ Pelanggan', exact: true }).click()
+  await page.getByRole('heading', { name: 'Pelanggan', exact: true }).waitFor()
+  assert(!(await body()).includes('Synthetic Customer'), 'not among the customers served last')
+  const answered = page.waitForResponse(/\/sync\/customers\/lookup/)
+  await page.getByRole('textbox', { name: 'Cari pelanggan dengan nomor telepon' }).fill(page.__a24.customer.phone)
+  await page.getByRole('textbox', { name: 'Cari pelanggan dengan nomor telepon' }).press('Enter')
+  await answered
+  await page.waitForTimeout(500)
+  assert((await page.getByRole('button', { name: 'Profil Synthetic Customer', exact: true }).count()) === 0, 'a search does not bring the person back')
   out.push({ release: ['Lepas'] })
   return out
 }
