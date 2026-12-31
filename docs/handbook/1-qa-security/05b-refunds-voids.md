@@ -176,6 +176,8 @@ refunded: the customer has a balance of 200 and a debt of 200, so nothing can be
 the debt. This replaces the earlier rule that returned points stay usable beside a debt. A correction
 ("Batalkan & perbaiki", "Buat pengganti") uses the sale's own points again first and pays the debt only from what is
 left, never more of it than the sale earns, so the same sale corrected leaves balance and debt as they were. A
+correction with locked amounts also keeps the point value of the corrected sale; a tablet's correction with editable
+amounts is priced at today's value. A
 cancelled (voided) sale writes off the earned points it cannot take back; it books no debt for them.
 
 The yearly gift (QA-SALE-11) is free again after the sale that gave it is cancelled or fully refunded. A partial
