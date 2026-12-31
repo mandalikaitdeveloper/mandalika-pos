@@ -96,6 +96,9 @@ export function localReceiptOrder(r: LocalReceipt, methods?: readonly CashFlagMe
     createdAt: r.capturedAt,
     ...(r.discountBreakdown ? { discountBreakdown: r.discountBreakdown } : {}),
     ...(manual ? { discountType: manual.kind, discountValue: manual.value } : {}),
+    // The receipt keeps these as figures only; a correction of this sale names what it cannot enter again.
+    ...((snap?.surchargeAmount ?? 0) > 0 ? { surchargeAmount: snap?.surchargeAmount } : {}),
+    ...((snap?.redeemedPoints ?? 0) > 0 ? { pointsRedeemed: snap?.redeemedPoints } : {}),
     items: lines.map((l, i) => ({
       productId: l.productId, productName: l.name, variantSize: l.variantSize, quantity: l.qty, price: l.unitPrice, subtotal: l.amount,
       ...(l.isReward ? { isReward: true } : {}),

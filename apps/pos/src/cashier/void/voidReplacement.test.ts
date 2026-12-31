@@ -3,7 +3,8 @@ import type { components } from '@mandalika/api'
 import { planHeldRestore } from '../heldRestore'
 import { cashierReducer } from '../state/cashierReducer'
 import {
-  heldOrderFromVoidedOrder, initialReplacementTenders, lockedReplacementTenders, lockedTendersProblem, replacementCorrection, startsInSingleMethod, type VoidDraft,
+  heldOrderFromVoidedOrder, initialReplacementTenders, isCodeDiscount, isManualDiscount, lockedReplacementTenders, lockedTendersProblem, replacementCorrection,
+  startsInSingleMethod, withReturnedCodeUses, type VoidDraft,
 } from './voidReplacement'
 
 type Order = components['schemas']['Order']
@@ -162,5 +163,77 @@ describe('heldOrderFromVoidedOrder', () => {
   it('a sale without a gift still advises picking the customer again', () => {
     const h = heldOrderFromVoidedOrder({ ...order, items: [plain({})] }, 1)
     expect(h.restoreNotes).toContain('Pilih ulang pelanggan agar segmen terbaru terpasang')
+  })
+})
+
+describe('which discount entry is a code', () => {
+  type Code = components['schemas']['DiscountCode']
+  type Promotion = components['schemas']['Promotion']
+  const entry = { label: 'HEMAT', kind: 'fixed', value: 1, amount: 1 }
+  const code = (over: Partial<Code> = {}) => ({ code: 'HEMAT', ...over }) as Code
+  const promotion = (over: Partial<Promotion> = {}) => ({ id: 'p1', ...over }) as Promotion
+  const linked = { ...entry, promotionId: 'p1' }
+
+  it('an entry with a code version is a code', () => {
+    expect(isCodeDiscount({ ...linked, codeVersion: 2 }, undefined, [], [], false)).toBe(true)
+  })
+  it('an entry without a promotion and without a version is a code, known or not', () => {
+    expect(isCodeDiscount(entry, 'LAIN', [], [], false)).toBe(true)
+    expect(isCodeDiscount(entry, undefined, [], [], true)).toBe(true)
+  })
+  it('an order read without discountCode used no code', () => {
+    expect(isCodeDiscount(entry, undefined, [code()], [], false)).toBe(false)
+    expect(isCodeDiscount(linked, undefined, [code({ promotionId: 'p1' })], [promotion()], false)).toBe(false)
+  })
+  it('an entry with a promotion is a code only for a known code of it without a version, or a code-only promotion', () => {
+    expect(isCodeDiscount(linked, 'HEMAT', [code({ promotionId: 'p1' })], [promotion()], false)).toBe(true)
+    expect(isCodeDiscount(linked, 'HEMAT', [code({ promotionId: 'p1', version: 3 })], [promotion({ codeOnly: true })], false)).toBe(true)
+    expect(isCodeDiscount(linked, 'HEMAT', [code({ promotionId: 'p1', version: 3 })], [promotion()], false)).toBe(false)
+    expect(isCodeDiscount(linked, 'HEMAT', [code({ promotionId: 'other' })], [promotion()], false)).toBe(false)
+    expect(isCodeDiscount(linked, 'HEMAT', [code()], [promotion()], false)).toBe(false)
+  })
+  it('the manual discount is neither: a promotion or a code may carry its name', () => {
+    const manual = { ...entry, label: 'Diskon Manual' }
+    expect(isManualDiscount(manual)).toBe(true)
+    expect(isCodeDiscount(manual, 'HEMAT', [], [], false)).toBe(false)
+    expect(isManualDiscount({ ...manual, promotionId: 'p1' })).toBe(false)
+    expect(isManualDiscount({ ...manual, codeVersion: 1 })).toBe(false)
+  })
+  it('a returned use matches the name in any case and never goes below zero', () => {
+    const codes = [code({ usageCount: 2 }), code({ code: 'NOL', usageCount: 0 })]
+    expect(withReturnedCodeUses(codes, ['hemat', 'nol']).map((c) => c.usageCount)).toEqual([1, 0])
+  })
+})
+
+describe('where a correction reads promotions from', () => {
+  type Item = Order['items'][number]
+  const item = (over: Partial<Item> = {}): Item => ({
+    id: 'r', productId: 'a', productName: 'A', variantSize: 'S', price: 100, quantity: 1, subtotal: 100,
+    isBundle: false, lineNo: 0, netAmount: 100, refundGroup: null, refundedQty: 0, ...over,
+  })
+  const gift = item({ id: 'g', productId: 'b', price: 40, subtotal: 40, rewardPromotionId: 'p1' } as Partial<Item>)
+  const order = (items: Item[], over: Partial<Order> = {}) => ({ id: 'o', orderNumber: 'N', items, ...over }) as Order
+  const entry = (over: Record<string, unknown> = {}) => ({ label: 'X', kind: 'bundle', value: 0, amount: 0, promotionId: 'p1', ...over })
+  const bundleGiftOf = (items: Item[], over: Partial<Order> = {}, known: components['schemas']['Promotion'][] = []) =>
+    Object.keys(heldOrderFromVoidedOrder(order(items, over), 1, known).bundleGifts ?? {})
+
+  it('a bundle gift is known from the discount entry, the promotion, or the refund group', () => {
+    expect(bundleGiftOf([gift], { discountBreakdown: [entry()] })).toEqual(['p1'])
+    expect(bundleGiftOf([gift], {}, [{ id: 'p1', name: 'X', type: 'bundle' } as components['schemas']['Promotion']])).toEqual(['p1'])
+    expect(bundleGiftOf([{ ...gift, refundGroup: 'bundle:p1:1' }])).toEqual(['p1'])
+    expect(bundleGiftOf([gift])).toEqual([])
+  })
+  it('the group of a paid line names a promotion only when no discount entry names one', () => {
+    const paid = item({ refundGroup: 'bxgy:p2:1' })
+    const ids = (over: Partial<Order>) => heldOrderFromVoidedOrder(order([paid], over), 1).promotions.map((p) => p.id)
+    expect(ids({})).toEqual(['p2'])
+    expect(ids({ discountBreakdown: [entry()] })).toEqual(['p1'])
+  })
+  it('asks to apply other codes again only when the entries carry no code version', () => {
+    const notes = (codeVersion?: number) => (heldOrderFromVoidedOrder(order([item()], {
+      discountCode: 'X', discountBreakdown: [entry({ promotionId: undefined, ...(codeVersion ? { codeVersion } : {}) })],
+    }), 1).restoreNotes ?? []).join()
+    expect(notes()).toContain('Kode Promo lain')
+    expect(notes(2)).not.toContain('Kode Promo lain')
   })
 })

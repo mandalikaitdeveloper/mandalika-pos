@@ -181,3 +181,17 @@ describe('localReceiptOrder names gifts and discounts', () => {
     expect('discountType' in old).toBe(false)
   })
 })
+
+describe('localReceiptOrder keeps the figures a correction cannot enter again', () => {
+  it('carries the surcharge and the redeemed points of the sale', () => {
+    const o = localReceiptOrder(receipt({ receiptSnapshot: { ...snapshot, surchargeAmount: 5000, redeemedPoints: 7 } }))
+    expect([o.surchargeAmount, o.pointsRedeemed]).toEqual([5000, 7])
+    const plain = localReceiptOrder(receipt())
+    expect('surchargeAmount' in plain).toBe(false)
+    expect('pointsRedeemed' in plain).toBe(false)
+  })
+  it('names a gift promotion on gift lines only', () => {
+    const o = localReceiptOrder(receipt({ lineRewards: ['promo1'] }))
+    expect('rewardPromotionId' in o.items[0]).toBe(false)
+  })
+})

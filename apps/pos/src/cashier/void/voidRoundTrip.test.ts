@@ -112,6 +112,7 @@ function serverOrder(s: CashierState, promotions: Promotion[]): Order {
   return {
     id: 'ord1', orderNumber: 'BSD-1', status: 'completed', total: derived.total, discountAmount: derived.discountAmount, paymentMethod: 'qris',
     discountType: p.discountType, discountValue: p.discountValue, discountCode: p.discountCode, discountBreakdown: p.discountBreakdown,
+    surchargeType: p.surchargeType, surchargeValue: p.surchargeValue,
     items: (p.items as components['schemas']['CartItem'][]).map((it, i) => {
       const { isReward, rewardPromotionId, ...line } = it
       return { ...line, id: `i${i}`, lineNo: i, refundedQty: 0, ...(isReward && rewardPromotionId ? { rewardPromotionId } : {}) }
@@ -170,7 +171,16 @@ const threeOfFour = trio(350000, ['a', 'c', 'd', 'e'], 3)
 const spare = trio(90000, ['b', 'a'], 2)
 
 interface Case { name: string; promotions: Promotion[]; codes?: DiscountCode[]; steps: Step[] }
+const sameName = promo({ id: 'hemat', name: 'HEMAT', type: 'fixed', value: 7000 })
+const merdeka = (over: Record<string, unknown> = {}) => bxgy({ name: 'MERDEKA', ...over })
+const merdekaCode = code({ code: 'MERDEKA', promotionId: 'gift', usageLimit: 5, usageCount: 5 })
+const unversioned = code({ code: 'DAPAT', promotionId: 'gift', version: undefined })
+
 const CASES: Case[] = [
+  { name: 'a promotion and a code of one name, not linked', promotions: [sameName], codes: [flat], steps: [add('a', 2), apply(sameName), typeCode('HEMAT', [sameName], [flat])] },
+  { name: 'a promotion named like its linked code, no code used', promotions: [merdeka()], codes: [merdekaCode], steps: [add('a'), picks(merdeka(), 'b')] },
+  { name: 'a gift through a code cached without a version', promotions: [bxgy()], codes: [unversioned], steps: [add('a'), typeCode('DAPAT', [bxgy()], [unversioned])] },
+  { name: 'two equal bundle bottles in one line', promotions: [pair], steps: [add('a', 2), add('b', 2), fulfil(pair)] },
   { name: 'a half-price gift with one option', promotions: [bxgy()], steps: [add('a'), picks(bxgy(), 'b')] },
   { name: 'a half-price gift with several options', promotions: [twoOptions], steps: [add('a'), picks(twoOptions, 'c')] },
   { name: 'fewer gifts than earned', promotions: [freeGift], steps: [add('a'), picks(freeGift, 'b'), add('a')] },
@@ -354,5 +364,104 @@ describe('older data', () => {
   it('the list price of a marked sale does not enter the cart', () => {
     const got = restore(original, 'Riwayat', env([bxgy()]), {}, (o) => ({ ...o, items: o.items.map((it) => ({ ...it, listPrice: 999 })) }))
     expect(got.state.cart.some((c) => 'listPrice' in c)).toBe(false)
+  })
+})
+
+describe('a code is never taken for a promotion of the same name', () => {
+  for (const source of SOURCES) {
+    it(`a correction of a sale without a code takes no code use (${source})`, () => {
+      const original = ring([add('a'), picks(merdeka(), 'b')])
+      const got = restore(original, source, env([merdeka()], [merdekaCode]))
+      expect(got.state.voidDraft?.returnedCodes).toBeUndefined()
+    })
+    // An automatic gift promotion is installed directly, so only the automatic mark differs from the sale.
+    it(`an automatic promotion named like its linked code comes back as a promotion (${source})`, () => {
+      const auto = merdeka({ autoApply: true })
+      const original = ring([add('a'), { type: 'RECONCILE_AUTO_PROMOS', promotions: [auto], products, ctx }])
+      const got = restore(original, source, env([auto], [merdekaCode]))
+      expect(sale(got.state)).toEqual({ ...sale(original), auto: [] })
+    })
+  }
+})
+
+describe('codes and promotions that are lost on the way are named', () => {
+  for (const source of SOURCES) {
+    it(`a code taken off by one that no longer combines (${source})`, () => {
+      const original = ring([add('a', 2), typeCode('HEMAT', [], [flat, second]), typeCode('LAGI', [], [flat, second])])
+      const got = restore(original, source, env([], [flat, code({ id: 'dc2', code: 'LAGI', value: 2000, combinable: false })]))
+      expect(got.state.appliedPromoCodes.map((c) => c.code)).toEqual(['LAGI'])
+      expect(got.notes).toContain('Kode Promo HEMAT tidak berlaku lagi')
+      expect(got.notes.filter((n) => n.includes('LAGI'))).toEqual([])
+    })
+    it(`a promotion whose name starts another promotion's name (${source})`, () => {
+      const short = tiered({ autoApply: true, name: 'Hemat' })
+      const long = tiered({ id: 'tier2', autoApply: true, name: 'Hemat Lagi' })
+      const original = ring([add('a', 2), { type: 'RECONCILE_AUTO_PROMOS', promotions: [short, long], products, ctx }])
+      expect(original.autoPromotionIds).toHaveLength(2)
+      const got = restore(original, source, env([
+        tiered({ autoApply: true, name: 'Hemat', activeFromHour: '01:00', activeToHour: '02:00' }),
+        tiered({ id: 'tier2', autoApply: true, name: 'Hemat Lagi', isActive: false }),
+      ]))
+      expect([...got.notes].sort()).toEqual(['Promo Hemat Lagi tidak tersedia lagi', 'Promo Hemat tidak berlaku lagi'])
+    })
+    it(`a bundle that now makes another bottle cheaper is applied and says the price differs (${source})`, () => {
+      const original = ring([add('a'), add('b'), fulfil(cheapBundle)])
+      const got = restore(original, source, { ...env([cheapBundle]), products: [product('a', { S: 90000 }), product('b', { S: 120000 }), ...products.slice(2)] })
+      expect(got.state.cart.find((c) => c.isReward)?.productId).toBe('a')
+      expect(got.notes).toContain('Promo Paket: harga bundling berbeda dari transaksi asal')
+      expect(got.notes.join()).not.toContain('tidak terpasang')
+    })
+    it(`a bundle bottle whose size is no longer sold is named once (${source})`, () => {
+      const original = ring([add('a'), add('b'), fulfil(pair)])
+      const got = restore(original, source, { ...env([pair]), products: products.filter((p) => p.id !== 'b') })
+      expect(got.notes.join()).toContain('Tidak bisa dipulihkan: P-b')
+      expect(got.notes.join()).not.toContain('Harga bundling')
+    })
+  }
+  it('a code that is not sent twice is not reported: its promotion is applied', () => {
+    const only = [bxgy()]
+    const original = ring([add('a'), typeCode('DAPAT', only, [linked])])
+    const got = restore(original, 'Riwayat', env(only, [linked]), {}, (o) => ({ ...o, discountBreakdown: undefined }))
+    expect(got.state.cart.some((c) => c.isReward)).toBe(true)
+    expect(got.notes.join()).not.toContain('DAPAT')
+  })
+  it('a code-only promotion is not installed from a sale that lists no discounts', () => {
+    const only = bxgy({ codeOnly: true })
+    const original = ring([add('a'), typeCode('DAPAT', [only], [linked])])
+    const got = restore(original, 'Riwayat', env([only], []), {}, (o) => ({ ...o, discountBreakdown: undefined, discountCode: undefined }))
+    expect(got.state.appliedPromotions).toEqual([])
+    expect(got.notes).toContain('Hadiah belum ada di keranjang: P-b S \u00d71')
+  })
+})
+
+describe('a surcharge and a receipt of this tablet', () => {
+  const original = ring([add('a'), { type: 'SET_DISCOUNT_TYPE', discountType: 'fixed' }, { type: 'APPLY_SURCHARGE', value: 10000 }])
+
+  it('the server order brings the surcharge back', () => {
+    const got = restore(original, 'Riwayat', env([]))
+    expect(price(got.state).total).toBe(110000)
+    expect(got.notes).toEqual([])
+  })
+  it('a receipt says the surcharge is not entered', () => {
+    const got = restore(original, 'Struk di tablet ini', env([]))
+    expect(price(got.state).total).toBe(100000)
+    expect(got.notes).toContain('Biaya tambahan transaksi asal belum terpasang')
+  })
+})
+
+describe('automatic promotions the sale did not have', () => {
+  const big = tiered({ autoApply: true, combinable: false, name: 'Besar' })
+  const small = promo({ id: 'small', name: 'Kecil', type: 'fixed', value: 1000, autoApply: true, combinable: false })
+  const plain = ring([add('a', 2)])
+  const dismissed = (edit: (o: Order) => Order, from = plain) =>
+    [...restore(from, 'Riwayat', env([big, small]), {}, edit).state.dismissedAutoPromotionIds].sort()
+
+  it('are all kept out, also the one that only shows after the first', () => {
+    expect(dismissed((o) => o)).toEqual(['small', 'tier'])
+  })
+  it('are left to the tablet when an older sale does not say what it had', () => {
+    expect(dismissed((o) => ({ ...o, discountBreakdown: null as never, discountAmount: 5000 }))).toEqual([])
+    expect(dismissed((o) => ({ ...o, discountBreakdown: undefined }))).toEqual([])
+    expect(dismissed((o) => ({ ...o, discountBreakdown: [{ label: 'Lama', kind: 'fixed', value: 1, amount: 1 }], discountCode: undefined }))).toEqual([])
   })
 })

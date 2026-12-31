@@ -59,11 +59,20 @@ const promoOfGroup = (group: string | null | undefined): string | null => {
 /** The manual discount's entry in a sale's `discountBreakdown`. */
 export const isManualDiscount = (d: DiscountComponent): boolean => d.label === 'Diskon Manual' && !d.promotionId && d.codeVersion == null
 
-/** Whether an entry of `discountBreakdown` is a discount code. A code cached without a version is recognised by its
- *  name: the order's `discountCode`, or a known code of the same promotion. */
-export const isCodeDiscount = (d: DiscountComponent, orderCode: string | null | undefined, codes: readonly DiscountCode[]): boolean =>
-  d.codeVersion != null || d.label === orderCode ||
-  codes.some((c) => c.code === d.label && (c.promotionId ?? undefined) === d.promotionId)
+/** Whether an entry of `discountBreakdown` is a discount code: it has a `codeVersion`. A code cached without a version
+ *  has none; it is an entry with no promotion, or one whose name is a known code of the same promotion, itself without a
+ *  version or for a code-only promotion. An order read without `discountCode` used no code; a receipt of this tablet
+ *  (`fromReceipt`) never names it. A promotion applied directly may carry the same name as a code. */
+export function isCodeDiscount(
+  d: DiscountComponent, orderCode: string | null | undefined, codes: readonly DiscountCode[],
+  promotions: readonly Promotion[], fromReceipt: boolean,
+): boolean {
+  if (d.codeVersion != null) return true
+  if (isManualDiscount(d) || (!fromReceipt && !orderCode)) return false
+  if (!d.promotionId) return true
+  return codes.some((c) => c.code === d.label && c.promotionId === d.promotionId &&
+    (c.version == null || !!promotions.find((p) => p.id === d.promotionId)?.codeOnly))
+}
 
 /** A sale line as a cart line, from a fixed field list: nothing the server or the receipt adds to a line is copied. */
 function cartLine(it: Order['items'][number]): CartItem {
@@ -105,12 +114,14 @@ export function withReturnedCodeUses(codes: DiscountCode[], returned: readonly s
  *  - promotions and codes come from `discountBreakdown`; a sale without it falls back to the refund groups and
  *    `discountCode`. Automatic promotions are sorted out by startVoidDraftActions;
  *  - the customer comes back as id + name only (no phone, points or segment), with a restore note to pick again,
- *    except for a sale with gifts, which picking again would remove. */
+ *    except for a sale with gifts, which picking again would remove;
+ *  - a receipt of this tablet holds the surcharge as an amount only: it is named, not entered again. */
 export function heldOrderFromVoidedOrder(
   order: Order, now: number, knownPromotions: readonly Promotion[] = [], knownCodes: readonly DiscountCode[] = [],
+  fromReceipt = false,
 ): HeldOrder {
   const entries = order.discountBreakdown ?? []
-  const isCode = (d: DiscountComponent) => isCodeDiscount(d, order.discountCode, knownCodes)
+  const isCode = (d: DiscountComponent) => isCodeDiscount(d, order.discountCode, knownCodes, knownPromotions, fromReceipt)
   const direct = entries.filter((d) => d.promotionId && !isCode(d))
   const named = new Set(entries.flatMap((d) => (d.promotionId ? [d.promotionId] : [])))
   const lines: CartItem[] = []
@@ -169,6 +180,7 @@ export function heldOrderFromVoidedOrder(
     else if (!hasGifts) restoreNotes.push('Pilih ulang pelanggan agar segmen terbaru terpasang')
   }
   if (order.discountCode && !entries.some((d) => d.codeVersion != null)) restoreNotes.push('Kode Promo lain (jika ada) harus dipasang ulang di Promo & Diskon')
+  if ((order.surchargeAmount ?? 0) > 0 && !order.surchargeValue) restoreNotes.push('Biaya tambahan transaksi asal belum terpasang')
   restoreNotes.push(...giftNames(loyalty).map((n) => `Hadiah loyalti belum ada di keranjang: ${n}`))
   restoreNotes.push(...giftNames(unknownGifts).map((n) => `Hadiah belum ada di keranjang: ${n}`))
   return {

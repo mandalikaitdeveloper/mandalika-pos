@@ -196,8 +196,9 @@ Expected: two records: the voided original and the new sale. Totals in reports c
 The replacement keeps the original total. Stock shows the original units back and the replacement units out.
 
 On the tablet, "Batalkan & perbaiki" opens a cart with the same bottles, gifts, bundles, promotions, codes and
-total as the sale. A gift or bundle price that can no longer be given is named in the message, never dropped
-silently.
+total as the sale. A gift, bundle price, promotion or code that can no longer be given is named in the message,
+never dropped silently. From "Struk di tablet ini" a surcharge and redeemed points are not entered again: the
+message says so, and the cart total differs from the sale by those amounts until they are entered.
 
 **QA-VOID-02b: void and replace a sale with a promotion gift**
 

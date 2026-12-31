@@ -37,10 +37,10 @@ const isAutoDiscount = (p: Promotion): boolean =>
   p.isActive && p.autoApply === true && !p.codeOnly && p.type !== 'bundle' && p.type !== 'spin_wheel' && !isSeparateSetBxgy(p)
 
 /** The promotions the sale had (those of its codes and gift lines included), or null when the sale does not say. */
-function salePromotionIds(order: Order, held: HeldOrder, env: HeldRestoreEnv): Set<string> | null {
+function salePromotionIds(order: Order, held: HeldOrder, env: HeldRestoreEnv, fromReceipt: boolean): Set<string> | null {
   const entries = order.discountBreakdown
   const known = entries
-    ? entries.every((d) => d.promotionId || isManualDiscount(d) || isCodeDiscount(d, order.discountCode, env.discountCodes))
+    ? entries.every((d) => d.promotionId || isManualDiscount(d) || isCodeDiscount(d, order.discountCode, env.discountCodes, env.promotions, fromReceipt))
     : entries === null && !order.discountCode && order.discountAmount === 0
   if (!known) return null
   return new Set([
@@ -63,8 +63,17 @@ function planSameSale(held: HeldOrder, saleIds: Set<string> | null, env: HeldRes
   return plan
 }
 
-/** What the restored sale lacks: gifts by bottle, and promotions no other note names. A bundle's gift bottle is in the
- *  cart as a paid line, so its note says the bundle price is missing, not the bottle. */
+/** Whether a note of the restore already speaks about this promotion or code (`who` is "Promo X" or "Kode Promo X"). The
+ *  whole wording is compared: one name may be the start of another. */
+const isNamed = (notes: readonly string[], who: string): boolean => {
+  const w = who.toUpperCase()
+  return notes.map((n) => n.toUpperCase()).some((n) =>
+    n === `${w} TIDAK TERSEDIA LAGI` || n.startsWith(`${w} TIDAK BERLAKU LAGI (`) || n.startsWith(`${w}: `))
+}
+
+/** What the restored sale lacks: gifts by bottle, and promotions and codes no other note names. A bundle's gift bottle
+ *  is in the cart as a paid line: its note says the bundle price is missing, or, with the bundle applied to as many
+ *  bottles as then, that the price differs. */
 function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env: HeldRestoreEnv): string[] {
   const key = (promoId: string, productId: string, size: string) => JSON.stringify([promoId, productId, size])
   const given = new Map<string, number>()
@@ -81,23 +90,40 @@ function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env:
       return w.quantity > have ? [{ ...w, quantity: w.quantity - have }] : []
     })
   const missing = short(Object.entries(held.rewardPicks).flatMap(([id, picks]) => picks.map((p) => ({ ...p, id, quantity: 1 }))))
-  // A size no longer sold did not come back at all: the restore's own note names it.
-  const unpriced = short(Object.entries(held.bundleGifts ?? {}).flatMap(([id, gifts]) => gifts.map((g) => ({ ...g, id }))))
-    .filter((g) => env.products.find((p) => p.id === g.productId)?.variants.some((v) => v.size === g.variantSize))
-
   const applied = new Set([
     ...plan.result.appliedPromotions.map((p) => p.id),
     ...plan.result.appliedPromoCodes.flatMap((c) => (c.promotion ? [c.promotion.id] : [])),
   ])
+  // The bundle now makes another bottle cheaper: telling the cashier to apply it would switch it off.
+  const repriced = Object.entries(held.bundleGifts ?? {}).filter(([id, gifts]) => applied.has(id) &&
+    plan.result.cart.reduce((n, c) => n + (c.isReward && c.rewardPromotionId === id ? c.quantity : 0), 0) >=
+      gifts.reduce((n, g) => n + g.quantity, 0))
+  const wanted = short(Object.entries(held.bundleGifts ?? {}).flatMap(([id, gifts]) => gifts.map((g) => ({ ...g, id }))))
+  const otherBottle = repriced.filter(([id]) => wanted.some((g) => g.id === id)).map(([id]) => {
+    const code = plan.result.appliedPromoCodes.find((c) => c.promotion?.id === id)
+    return code ? `Kode Promo ${code.code}` : `Promo ${env.promotions.find((p) => p.id === id)?.name}`
+  }).filter((who) => !isNamed(plan.notes, who))
+  // A size no longer sold did not come back at all: the restore's own note names it.
+  const unpriced = wanted.filter((g) => !repriced.some(([id]) => id === g.id) &&
+    env.products.find((p) => p.id === g.productId)?.variants.some((v) => v.size === g.variantSize))
+
+  // A code can be taken off again, by one that does not combine with it. A code whose promotion is applied is not lost.
+  const rung = new Set(plan.result.appliedPromoCodes.map((c) => c.code.toUpperCase()))
+  const lostCodes = held.codes.filter((code) => {
+    const linked = env.discountCodes.find((c) => c.code.toUpperCase() === code.toUpperCase())?.promotionId
+    return !rung.has(code.toUpperCase()) && !(linked && applied.has(linked)) && !isNamed(plan.notes, `Kode Promo ${code}`)
+  })
   const breakdown = new Set((order.discountBreakdown ?? []).map((d) => d.promotionId))
   const lapsed = held.promotions.filter((s) => {
     if (!breakdown.has(s.id) || applied.has(s.id)) return false
     const names = [s.name, env.promotions.find((p) => p.id === s.id)?.name]
-    return !plan.notes.some((n) => names.some((name) => n.startsWith(`Promo ${name} `) || n.startsWith(`Promo ${name}:`)))
+    return !names.some((name) => isNamed(plan.notes, `Promo ${name}`))
   })
   return [
     ...giftNames(missing).map((n) => `Hadiah belum ada di keranjang: ${n}`),
     ...giftNames(unpriced).map((n) => `Harga bundling tidak terpasang, harga biasa: ${n}`),
+    ...otherBottle.map((who) => `${who}: harga bundling berbeda dari transaksi asal`),
+    ...lostCodes.map((code) => `Kode Promo ${code} tidak berlaku lagi`),
     ...lapsed.map((s) => `Promo ${s.name} tidak berlaku lagi`),
   ]
 }
@@ -109,12 +135,13 @@ const LOCAL_GIFT_NOTE = 'Jika transaksi asal memakai pelanggan, pilih pelanggan 
  *  which drops any draft. The original's payment lines are seeded by OPEN_CHECKOUT (it wipes split lines otherwise). */
 export function startVoidDraftActions(order: Order, draft: VoidDraft, env: HeldRestoreEnv, ctx: VoidStartContext): { actions: CashierAction[]; notes: string[]; lossless: boolean } {
   const sale = draft.sale ?? order
-  const sold = heldOrderFromVoidedOrder(order, ctx.now ?? Date.now(), env.promotions, env.discountCodes)
+  const fromReceipt = 'orderUuid' in sale
+  const sold = heldOrderFromVoidedOrder(order, ctx.now ?? Date.now(), env.promotions, env.discountCodes, fromReceipt)
   const returnedCodes = draft.kind === 'void_and_replace' && sold.codes.length > 0 ? sold.codes : undefined
   const restoreEnv = { ...env, discountCodes: withReturnedCodeUses(env.discountCodes, returnedCodes) }
   // A code-only promotion is never installed by itself: it comes back through its code, or not at all.
   // A receipt of this tablet names no customer, and picking one afterwards removes the gifts.
-  const localGifts = 'orderUuid' in sale && (Object.keys(sold.rewardPicks).length > 0 || !!sold.bundleGifts)
+  const localGifts = fromReceipt && (Object.keys(sold.rewardPicks).length > 0 || !!sold.bundleGifts)
   const held: HeldOrder = {
     ...sold,
     promotions: sold.promotions.filter((s) => {
@@ -123,7 +150,7 @@ export function startVoidDraftActions(order: Order, draft: VoidDraft, env: HeldR
     }),
     ...(localGifts ? { restoreNotes: [...(sold.restoreNotes ?? []), LOCAL_GIFT_NOTE] } : {}),
   }
-  const plan = planSameSale(held, salePromotionIds(order, sold, env), restoreEnv)
+  const plan = planSameSale(held, salePromotionIds(order, sold, env, fromReceipt), restoreEnv)
   const started: VoidDraft = {
     ...draft, replacementUuid: ctx.replacementUuid, startedShiftId: ctx.shiftId, sale,
     ...(returnedCodes ? { returnedCodes } : {}),

@@ -31,6 +31,17 @@ describe('assignmentForGifts', () => {
     expect(assignmentForGifts(three, [line('a', 100)], [gift('a', 0)])).toBeUndefined()
     expect(assignmentForGifts(null, paid, [gift('a', 0)])).toBeUndefined()
   })
+  it('finds a choice that comes late among many, trying the given bottles first', () => {
+    const many = Array.from({ length: 14 }, (_, i) => line(`k${i}`, 100 + i))
+    const free = { slots: [{ productKeys: many.map((c) => c.productId), quantity: 5 }], bundlePrice: 0, maxApplications: 1 }
+    const given = many.slice(9).map((c) => gift(c.productId, 0))
+    expect(chosen(free, many, given).refs).toEqual(given.map((g) => g.productId).sort())
+    const six = [line('a', 100), line('b', 120), line('c', 150), line('d', 180), line('e', 210), line('f', 260)]
+    const cfg = { slots: [{ productKeys: six.map((c) => c.productId), quantity: 3 }], bundlePrice: 500, maxApplications: 1 }
+    const then = computeBundleFreed(cfg, six, { 0: ['a', 'e', 'f'].map((productId) => ({ productId, variantSize: 'S' })) })!
+    const found = chosen(cfg, six, then.map((f) => gift(f.productId, f.net, f.quantity)))
+    expect(found).toMatchObject({ samePrice: true, refs: ['a', 'e', 'f'] })
+  })
   it('chooses per slot', () => {
     const two = { slots: [{ productKeys: ['a', 'b'], quantity: 1 }, { productKeys: ['c', 'd'], quantity: 1 }], bundlePrice: 150, maxApplications: 1 }
     const found = assignmentForGifts(two, paid, [gift('b', 0), gift('d', 150)])!
