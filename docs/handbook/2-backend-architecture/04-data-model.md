@@ -139,6 +139,8 @@ that changes data a tablet caches must bump the version or tablets will not noti
    right (migration 0132); `service_role` keeps the rights that Supabase gives it by name. Never grant anything to
    `anon`, `authenticated` or `PUBLIC`; the gate `TestTableRightsPostgres` fails if a migration does. Functions of the
    extensions stay runnable for everybody on purpose.
+   A migration with a new table, or a new column of words, dates or JSON, also gets a decision in
+   `scripts/staging/mask.sql`; `scripts/staging/copy-prod-to-staging.test.sh` names what is missing.
 6. Add or update Go tests. If the change touches locking or transactions, run the PostgreSQL gate locally
    (`python3 -B scripts/ci/postgres_gate.py ...`).
 7. Run it against a scratch local database: `go run ./cmd/seed` applies everything from empty. Check first that

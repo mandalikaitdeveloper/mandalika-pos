@@ -62,8 +62,8 @@ These are owner decisions (2026-12-21):
    security detail. Anything with a security angle goes only to the SA, privately (chapter 7).
 5. The SA creates one staging Backoffice account per person, with the least role the tests need, and hands
    the password over privately (chapter 3).
-6. Staging holds a copy of production test data with customer phone numbers unmasked. Never export customer
-   lists off staging. Blur names and phone numbers in screenshots and bug reports. Make up new customers.
+6. Staging holds a copy of production test data. Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered.
+   Never export customer lists off staging. Blur names and phone numbers in screenshots and bug reports. Make up new customers.
 7. There are no PINs, no dark theme, and no permission gate on manual discount. These are owner decisions;
    a missing gate is not a bug.
 

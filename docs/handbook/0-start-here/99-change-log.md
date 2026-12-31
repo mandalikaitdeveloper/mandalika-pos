@@ -4,6 +4,7 @@
 |---|---|---|---|
 | 00 | 2026-12-21 | First issue. Checked against `main` `517044e9`. | System Analyst |
 | 01 | 2026-12-30 | House rules: no CI skip markers in commit messages. | IT Dev |
+| 02 | 2027-01-01 | Staging copies carry invented customers (3 and the house rules). | IT Dev |
 
 ## How to add a row
 
