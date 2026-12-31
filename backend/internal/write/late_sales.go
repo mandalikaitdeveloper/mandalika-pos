@@ -2,7 +2,9 @@ package write
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,6 +21,9 @@ import (
 // (MarkLateSales) and by the completion (settleLateSales), and each side holds the item's stock row
 // while it looks: the completion sees the committed sale, or the sale sees the completed count.
 // The count row is never locked for a mark (a sale locks stock first, a count locks its row first).
+//
+// Stock a refund or a void put back is marked the same way (MarkLateReturns): made before the line
+// was counted and stored after it, the goods were on the shelf that was weighed and are added twice.
 //
 // A transfer receipt that waited for approval is the same case the other way round: the goods were
 // there when they were first counted in (the earliest requested_at, also of a rejected count) and are
@@ -45,20 +50,46 @@ ON CONFLICT (movement_id) DO NOTHING`
 var (
 	markLateSalesSQL = markLateSQL(`SELECT *, sold_at AS happened_at FROM stock_movements
     WHERE kind = 'sale' AND ref_type = 'order' AND ref_id = $1 AND qty < 0`)
+	markLateReturnsSQL = markLateSQL(`SELECT *, sold_at AS happened_at FROM stock_movements
+    WHERE document_id = ANY($1::uuid[]) AND kind IN ('refund','void') AND qty > 0`)
 	markLateReceiptSQL = markLateSQL(`SELECT sm.*, q.at AS happened_at FROM stock_movements sm
     CROSS JOIN LATERAL (SELECT min(requested_at) AS at FROM transfer_receive_requests WHERE transfer_id = sm.ref_id) q
     WHERE sm.kind = 'transfer_in' AND sm.ref_type = 'transfer' AND sm.ref_id = $1 AND sm.qty > 0`)
 )
 
+// MarkLateReturns marks the stock the refund or void ledger documents put back that a completed
+// count already weighed the shelf with. By document, never by order: the order's older movements
+// were stored before counts that did weigh them. The caller holds the stock rows.
+func MarkLateReturns(ctx context.Context, tx pgx.Tx, documentIDs []string) error {
+	_, err := tx.Exec(ctx, markLateReturnsSQL, documentIDs)
+	return err
+}
+
+// TryMark runs a mark in a savepoint and only logs its error: a mark never refuses or delays the
+// sale, refund, void or receipt it belongs to.
+func TryMark(ctx context.Context, tx pgx.Tx, ref string, mark func(pgx.Tx) error) {
+	sp, err := tx.Begin(ctx)
+	if err == nil {
+		if err = mark(sp); err == nil {
+			err = sp.Commit(ctx)
+		} else if rerr := sp.Rollback(ctx); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+	}
+	if err != nil {
+		slog.Error("late stock movement not marked for a stock recount", "ref", ref, "err", err)
+	}
+}
+
 // MarkLateSales marks the sale movements of one order that a completed count already weighed the
 // shelf after: the newest completed count of each item. The caller holds the order's stock rows and
-// must not let an error here fail the sale (run it in a savepoint).
+// must not let an error here fail the sale (run it in TryMark).
 func MarkLateSales(ctx context.Context, tx pgx.Tx, orderID string) error {
 	_, err := tx.Exec(ctx, markLateSalesSQL, orderID)
 	return err
 }
 
-// A sale or held receipt this count did not weigh: it happened before the line was counted and was
+// A sale, return or held receipt this count did not weigh: it happened before the line was counted and was
 // stored after it (by counted_seq, or by time when that is not known), or, for a line compared with
 // the stock at the start, happened before the start and was stored after it. An older open mark
 // moves to this count.
@@ -71,7 +102,8 @@ SELECT m.id, c.outlet_id, c.id, m.product_id, m.variant_size, m.ref_id, m.ref_nu
        AND m.product_id = i.product_id AND m.variant_size = i.variant_size
   LEFT JOIN LATERAL (SELECT min(requested_at) AS at FROM transfer_receive_requests
        WHERE m.kind = 'transfer_in' AND m.ref_type = 'transfer' AND m.qty > 0 AND transfer_id = m.ref_id) q ON true
- CROSS JOIN LATERAL (SELECT CASE WHEN m.kind = 'sale' AND m.qty < 0 THEN m.sold_at ELSE q.at END AS at) h
+ CROSS JOIN LATERAL (SELECT CASE WHEN (m.kind = 'sale' AND m.qty < 0) OR (m.kind IN ('refund','void') AND m.qty > 0)
+       THEN m.sold_at ELSE q.at END AS at) h
  WHERE c.id = $1 AND h.at IS NOT NULL
    AND m.recorded_at > c.started_at - interval '10 minutes'
    AND ( ( h.at < COALESCE(i.counted_at, now())
