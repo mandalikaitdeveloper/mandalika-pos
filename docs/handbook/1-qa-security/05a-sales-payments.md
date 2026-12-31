@@ -206,6 +206,12 @@ Expected: exactly one order exists. The replay returns the first order and write
 fell once, and one ERP outbox row exists). A `POST /orders` without the header gets 400 "Idempotency-Key
 header required".
 
+2. Send the same `Idempotency-Key` again with another quantity (subtotal and payment adjusted), then another key with
+   the same `orderUuid` and the changed contents.
+
+Expected: both get 409 "kunci idempotensi sudah dipakai untuk operasi lain"; the first sale and its stock are
+unchanged. A sale stored before migration 0134 is returned as before, with nothing compared.
+
 **QA-SALE-16: receipt link and rating page**
 
 1. After a sale, create the WhatsApp receipt link. Open the public link `/r/<token>` in a private window.

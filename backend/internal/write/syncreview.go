@@ -1,12 +1,16 @@
 package write
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/mandalika/pos-backend/internal/redact"
 	"github.com/mandalika/pos-backend/internal/syncreview"
 )
 
@@ -22,6 +26,36 @@ type SyncReviewReport struct {
 	CapturedOutletID string // "" = unknown
 	Payload          []byte // JSON object
 	ClientCreatedAt  time.Time
+}
+
+// SameSale says whether the sale stored under a key is the one an entry's payload holds.
+type SameSale func(payload []byte, stored syncreview.StoredSale) bool
+
+// MaxReviewPayloadBytes caps the stored payload of a review entry.
+const MaxReviewPayloadBytes = 64 << 10
+
+// DifferentSale is a sale a tablet sent under the key of another stored sale.
+type DifferentSale struct {
+	// Key is the review entry's own key, never the item's: the automatic closing must not match it.
+	Key, OutletID, OrderID, UserID, OwnerUserID, Reason string
+	Payload                                             []byte
+	CapturedAt                                          time.Time
+}
+
+// RecordDifferentSale stores the head-office entry of a sale that was not recorded because its key
+// already names a sale with other contents. A resend adds nothing, and a closed entry stays closed.
+func (r *Repo) RecordDifferentSale(ctx context.Context, d DifferentSale) error {
+	var owner any // an item without an envelope has no owner
+	if id, err := uuid.Parse(d.OwnerUserID); err == nil {
+		owner = id.String() // the column does not take every form the parser does
+	}
+	_, err := r.Pool.Exec(ctx, `
+		INSERT INTO sync_review_items (idempotency_key, outlet_id, captured_outlet_id, op_type, review_code,
+		  review_reason, owner_user_id, payload, client_created_at, reported_by)
+		VALUES ($1,$2,$2,'order','key_conflict',$3,$4,$5::jsonb,$6,$7)
+		ON CONFLICT (idempotency_key) DO NOTHING`,
+		d.Key, d.OutletID, d.Reason, owner, string(d.Payload), d.CapturedAt, d.UserID)
+	return err
 }
 
 // SyncReviewResolution is head office's decision on one item.
@@ -51,19 +85,60 @@ const closeAppliedSQL = `
 	   AND s.review_code IS DISTINCT FROM 'key_conflict'
 	   AND ` + syncreview.AppliedSQL
 
+// closeAppliedSyncReviews closes the entries among keys whose own stored item is on the server, after a report and
+// after a batch alike.
 func closeAppliedSyncReviews(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, keys []string, userID, outletID string) error {
-	_, err := db.Exec(ctx, closeAppliedSQL, keys, userID, syncReviewAppliedNote, outletID)
+}, keys []string, userID, outletID string, same SameSale) error {
+	closable, err := closableEntries(ctx, db, outletID, keys, same)
+	if err != nil || len(closable) == 0 {
+		return err
+	}
+	_, err = db.Exec(ctx, closeAppliedSQL, closable, userID, syncReviewAppliedNote, outletID)
 	return err
 }
 
 // CloseAppliedSyncReviews closes the review entries of items a batch of userID just stored.
-func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userID string) error {
+func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userID string, same SameSale) error {
 	if len(keys) == 0 || userID == "" {
 		return nil
 	}
-	return closeAppliedSyncReviews(ctx, r.Pool, keys, userID, "")
+	return closeAppliedSyncReviews(ctx, r.Pool, keys, userID, "", same)
+}
+
+// closableEntries is the keys among keys whose open entry may close by itself. It reads the entry as stored, never
+// what was sent: a later report changes neither its kind nor its payload. A sale's entry closes only when the sale
+// stored under its key is the one the entry holds. An empty outletID reads the entries of every outlet.
+func closableEntries(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, outletID string, keys []string, same SameSale) ([]string, error) {
+	rows, err := db.Query(ctx, `
+		SELECT s.idempotency_key, s.op_type, s.payload::text, o.id IS NOT NULL, COALESCE(p.sale_fingerprint,''),
+		  COALESCE(o.order_uuid::text,''), COALESCE(round(o.total*100)::bigint::text,'')
+		  FROM sync_review_items s
+		  LEFT JOIN processed_keys p ON s.op_type = 'order' AND p.idempotency_key = s.idempotency_key
+		  LEFT JOIN orders o ON o.id = p.order_id
+		 WHERE s.idempotency_key = ANY($1) AND ($2::text = '' OR s.outlet_id::text = $2::text) AND s.resolved_at IS NULL`,
+		keys, outletID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var closable []string
+	for rows.Next() {
+		var key, opType, payload string
+		var stored bool
+		var sale syncreview.StoredSale
+		if err := rows.Scan(&key, &opType, &payload, &stored, &sale.Fingerprint, &sale.OrderUUID, &sale.TotalCents); err != nil {
+			return nil, err
+		}
+		// A sale stored only after this read is not closed: the next send or check-in looks again.
+		if opType != "order" || (stored && same != nil && same([]byte(payload), sale)) {
+			closable = append(closable, key)
+		}
+	}
+	return closable, rows.Err()
 }
 
 // UpsertSyncReviewReports stores a check-in for outletID and returns the keys of
@@ -72,7 +147,7 @@ func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userI
 // and never returned. Re-reporting never reopens, and never takes back a
 // key_conflict: a resend clears the code on the tablet, while the two versions of
 // the item still differ.
-func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID string, items []SyncReviewReport) ([]SyncReviewResolution, error) {
+func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID string, items []SyncReviewReport, same SameSale) ([]SyncReviewResolution, error) {
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -101,7 +176,7 @@ func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID
 		keys = append(keys, it.Key)
 	}
 	// A report can arrive after the item itself was stored.
-	if err := closeAppliedSyncReviews(ctx, tx, keys, reporterID, outletID); err != nil {
+	if err := closeAppliedSyncReviews(ctx, tx, keys, reporterID, outletID, same); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, resolutionSelect+`
@@ -142,4 +217,35 @@ func (r *Repo) ResolveSyncReviewItem(ctx context.Context, key, userID, note stri
 		return SyncReviewResolution{}, ErrNotFound
 	}
 	return x, err
+}
+
+var invalidPayload = []byte(`{"_invalid":true}`)
+
+// SanitizeReviewPayload returns a JSON object safe for jsonb: size-capped,
+// top-level pin removed and credentials redacted at any depth (backstop; the
+// tablet already strips them; customer data is kept so head office can resolve
+// the item). The payload is decoded and re-encoded so lone UTF-16 surrogate
+// escapes become U+FFFD (jsonb rejects them) and NUL is removed from every key
+// and string value.
+func SanitizeReviewPayload(raw json.RawMessage) []byte {
+	if len(raw) > MaxReviewPayloadBytes {
+		b, _ := json.Marshal(map[string]any{"_truncated": true, "bytes": len(raw)})
+		return b
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return invalidPayload
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return invalidPayload
+	}
+	delete(m, "pin")
+	b, err := json.Marshal(redact.Value(m, redact.Secrets))
+	if err != nil {
+		return invalidPayload
+	}
+	return b
 }

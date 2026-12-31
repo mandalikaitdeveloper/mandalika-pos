@@ -146,8 +146,12 @@ func loginRateKey(ipBucket, email string) string {
 // readable through the cache API, so the upper bound is the honest value.
 const loginRateWindow = 5 * time.Minute
 
-// refreshRetryAfterSeconds is the Retry-After on the refresh 503 (a brief store blip).
+// refreshRetryAfterSeconds is the Retry-After on the refresh and logout 503 (a brief store blip).
 const refreshRetryAfterSeconds = 2
+
+// logoutTimeout bounds each store of a sign-out, Postgres and then Redis, on its own: the work does
+// not follow the request's context.
+const logoutTimeout = 5 * time.Second
 
 // loginRateLimit is the attempts allowed per loginRateWindow per IP+email.
 const loginRateLimit = 10
@@ -344,8 +348,10 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 }
 
 // Logout ends the whole session of the presented token (owner decision
-// 2026-10-16: any token of the family counts, however stale). Always 200 for a
-// well-formed body; an oversized body is 400.
+// 2026-10-16: any token of the family counts, however stale). 503 with
+// Retry-After when the session could not be ended in the database, so the client
+// tries again; an oversized body is 400; everything else is 200. The work goes on
+// when the client is gone: a page may close right after it has sent the request.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	var req refreshReq
 	r.Body = http.MaxBytesReader(w, r.Body, maxRefreshBody)
@@ -357,17 +363,26 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && req.Refresh != "" {
 		if rc, err := ParseRefresh(h.Cfg.RefreshSecret, req.Refresh); err == nil {
-			ctx := r.Context()
-			revoked, err := h.be().RevokeFamily(ctx, RevokeInput{Claims: rc, Legacy: h.adoptLegacy})
-			if err != nil {
-				slog.Error("logout_revoke_failed", "err", err, "user", rc.UserID)
+			base := context.WithoutCancel(r.Context())
+			ctx, cancel := context.WithTimeout(base, logoutTimeout)
+			defer cancel()
+			revoked, revokeErr := h.be().RevokeFamily(ctx, RevokeInput{Claims: rc, Legacy: h.adoptLegacy})
+			if revokeErr != nil {
+				slog.Error("logout_revoke_failed", "err", revokeErr, "user", rc.UserID)
 			}
 			keys := []string{"refresh:" + rc.ID}
 			for _, j := range revoked {
 				keys = append(keys, "refresh:"+j)
 			}
-			if err := h.Cache.DelE(ctx, keys...); err != nil {
+			delCtx, cancelDel := context.WithTimeout(base, logoutTimeout)
+			defer cancelDel()
+			if err := h.Cache.DelE(delCtx, keys...); err != nil {
 				slog.Warn("refresh_mirror_failed", "op", "del", "user", rc.UserID, "err", err)
+			}
+			if revokeErr != nil {
+				w.Header().Set("Retry-After", strconv.Itoa(refreshRetryAfterSeconds))
+				httpx.Err(w, http.StatusServiceUnavailable, "auth temporarily unavailable")
+				return
 			}
 		}
 	}

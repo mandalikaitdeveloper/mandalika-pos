@@ -22,7 +22,7 @@ import { useScreenTabs } from '../../lib/router/useScreenTabs'
 import { useListState, type ListSchema } from '../../lib/router/useListState'
 import { Pagination } from '../../ui/Pagination'
 import { StatusBadge } from '../../ui/StatusBadge'
-import { REASON_FILTERS, fmtWib, isStale, outletOf, reasonFilterOf, reasonLabel, serverState, shouldStepBack, typeLabel } from './reviewLabels'
+import { REASON_FILTERS, fmtWib, isStale, outletOf, reasonFilterOf, reasonLabel, shouldStepBack, typeLabel, keptByServer, serverCopy } from './reviewLabels'
 import { SyncReviewDetail } from './SyncReviewDetail'
 
 type Status = 'open' | 'resolved'
@@ -158,15 +158,13 @@ const COMMON: Column<SyncReviewItem>[] = [
         <span className="block text-xs text-ink-700">Dibuat di {it.capturedOutletName}</span>}
     </>
   ) },
-  { id: 'reason', header: 'Alasan', cell: it => {
-    const stored = serverState(it)
-    return (
-      <div className="space-y-1">
-        <p>{reasonLabel(it.reviewCode)}</p>
-        {stored && <StatusBadge tone={stored.tone} label={stored.label} />}
-      </div>
-    )
-  } },
+  { id: 'reason', header: 'Alasan', cell: it => (
+    <div className="space-y-1">
+      <p>{reasonLabel(it.reviewCode)}</p>
+      {serverCopy(it) === 'other' && <StatusBadge tone="warn" label="Versi lain sudah ada di server" />}
+      {serverCopy(it) === 'same' && <StatusBadge tone="ok" label="Sudah masuk ke server" />}
+    </div>
+  ) },
 ]
 
 const OPEN_COLUMNS: Column<SyncReviewItem>[] = [
@@ -176,7 +174,7 @@ const OPEN_COLUMNS: Column<SyncReviewItem>[] = [
   { id: 'last', header: 'Laporan terakhir', align: 'right', cell: it => (
     <div className="space-y-1">
       <p>{fmtWib(it.lastReportedAt)}</p>
-      {isStale(it.lastReportedAt) && <StatusBadge tone="warn" label="Lebih dari 3 hari" />}
+      {!keptByServer(it) && isStale(it.lastReportedAt) && <StatusBadge tone="warn" label="Lebih dari 3 hari" />}
     </div>
   ) },
 ]

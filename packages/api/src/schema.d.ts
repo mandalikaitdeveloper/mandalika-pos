@@ -8031,6 +8031,8 @@ export interface components {
             resolvedByName?: string | null;
             resolutionNote?: string | null;
             appliedOnServer: boolean;
+            /** @description The server holds a sale under this key that is not the one in the entry's payload (other contents, or they cannot be compared). Absent means no. */
+            otherVersionOnServer?: boolean;
         };
         SyncReviewItemListResponse: {
             data: components["schemas"]["SyncReviewItem"][];
@@ -9682,6 +9684,16 @@ export interface operations {
             /** @description request body over the 16 KiB cap (a malformed body is ignored and still returns 200) */
             400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description the session could not be ended; retry after Retry-After */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -14155,6 +14167,15 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["Forbidden"];
+            /** @description Idempotency-Key or orderUuid already used for a sale with other contents (nothing stored), or a lock conflict (retry with the same key) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description discount or tender rejected (online only; cash shortfall or invalid discount) */
             422: {
                 headers: {

@@ -67,13 +67,6 @@ func (h *Handlers) createOrder(w http.ResponseWriter, r *http.Request,
 		httpx.Err(w, http.StatusBadRequest, "Idempotency-Key header required")
 		return
 	}
-	// Redis fast-path: a known key returns the canonical order immediately.
-	if h.Cache != nil {
-		if oid, hit := h.Cache.Get(r.Context(), "idem:"+idem); hit {
-			h.returnOrder(w, r, oid)
-			return
-		}
-	}
 	in := service.CreateOrderInput{
 		IdempotencyKey: idem, OrderUUID: body.OrderUuid, DeviceID: body.DeviceID,
 		OutletID: c.outletID, CashierID: c.userID, CashierName: c.name,
@@ -105,6 +98,10 @@ func (h *Handlers) createOrder(w http.ResponseWriter, r *http.Request,
 			httpx.Err(w, http.StatusConflict, write.ErrBusy.Error()) // nothing applied, safe to retry
 			return
 		}
+		if isKeyConflict(err) { // the key or orderUuid names a sale with other contents: nothing stored
+			httpx.Err(w, http.StatusConflict, safeDomainText(r, http.StatusConflict, err))
+			return
+		}
 		var rej *service.ErrDiscountRejected
 		if errors.As(err, &rej) {
 			httpx.Err(w, http.StatusUnprocessableEntity, discountRejectMessage(rej.Violations))
@@ -128,9 +125,6 @@ func (h *Handlers) createOrder(w http.ResponseWriter, r *http.Request,
 		}
 		writeErr(w, r, http.StatusBadRequest, err)
 		return
-	}
-	if h.Cache != nil {
-		h.Cache.Set(r.Context(), "idem:"+idem, id, 24*60*60*1e9)
 	}
 	h.invalidate(r)
 	h.returnOrder(w, r, id)

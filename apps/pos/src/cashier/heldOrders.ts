@@ -1,6 +1,7 @@
 import type { components } from '@mandalika/api'
 import { getKV, readJSON, writeJSON, type KV } from '@mandalika/sync'
 import type { BxgyRewardPick } from './BxgyRewardModal'
+import type { BundleGift } from './bundleAssignment'
 import { restoreAllBundles } from './promotionEffects'
 import type { CashierState } from './state/cashierReducer'
 
@@ -40,6 +41,9 @@ export interface HeldOrder {
   codes: string[]
   /** The giveaway picks (one per unit) of each separate-set BXGY promotion, keyed by promotion id. */
   rewardPicks: Record<string, BxgyRewardPick[]>
+  /** OPTIONAL: the bottles each bundle promotion of a void's replaced sale gave free or cheaper (they are in `lines` as
+   *  paid bottles), so the restore makes the same slot choice. Unversioned like the fields below. */
+  bundleGifts?: Record<string, BundleGift[]>
   /** Points and loyalty reward lines are customer- and online-dependent: not kept, the cashier picks them again. */
   loyaltyDropped: boolean
   /**

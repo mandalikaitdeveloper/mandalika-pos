@@ -11,7 +11,7 @@ Design history: `docs/plans/2026-12-20-staging-plan.md`.
 | Server | Cloud Run service `mandalika-pos-staging`, project `mandalika-pos`, region `asia-southeast2`, min 0 / max 2 instances |
 | Server address | https://mandalika-pos-staging-538849926142.asia-southeast2.run.app |
 | Runtime account | `mandalika-pos-staging-run`, access only to the `*_STAGING` secrets plus `SENTRY_DSN`, `CLOUDINARY_API_SECRET`, `ERP_STAGING_API_KEY` |
-| Database | own Supabase project, secret `DATABASE_URL_STAGING`; Data API off; default anon/authenticated access removed |
+| Database | own Supabase project, secret `DATABASE_URL_STAGING`; Data API off; default anon/authenticated access removed (migration 0132) |
 | Redis | own instance, secret `REDIS_URL_STAGING` |
 | OTA bucket | `gs://mandalika-pos-ota-staging` |
 | Scheduler | `erp-catalog-pull-incremental-staging` (`7-59/15 * * * *`), `erp-relay-staging` (`1-59/2 * * * *`) |

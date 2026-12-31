@@ -76,6 +76,26 @@ describe('acked sales are archived before the acked row is pruned', () => {
     expect(synced?.tenders).toEqual(tenders)
   })
 
+  it('localReceipts() names the gift promotions and discounts of a queued sale and of an archived one', async () => {
+    const facts = { lineRewards: [null, 'p1'], discountBreakdown: [{ label: 'Beli 1', amount: 0, promotionId: 'p1' }] }
+    const { kv } = controllableKV()
+    const engine = newEngine(kv)
+    await engine.enqueue('order', { ...sale(1), items: [{}, { isReward: true, rewardPromotionId: 'p1' }], discountBreakdown: facts.discountBreakdown })
+    expect(engine.localReceipts()[0]).toMatchObject({ state: 'queued', ...facts })
+    online()
+    await engine.flushNow()
+    offline()
+    expect(engine.localReceipts()[0]).toMatchObject({ state: 'synced', ...facts })
+    await engine.enqueue('order', { ...sale(2), discountBreakdown: null })
+    expect(engine.localReceipts()[0]?.discountBreakdown).toEqual([])
+    expect(engine.localReceipts()[0]).not.toHaveProperty('lineRewards')
+    // [] (no discount) stays apart from "not known" after the sale is archived too.
+    online()
+    await engine.flushNow()
+    offline()
+    expect(engine.localReceipts()[0]).toMatchObject({ state: 'synced', discountBreakdown: [] })
+  })
+
   it('does not archive a refused (parked) sale and keeps it in the outbox', async () => {
     const { kv, store } = controllableKV()
     const engine = newEngine(kv, deny)

@@ -5,10 +5,10 @@ export const SYNC_REVIEW_REASON = {
   forbidden: { label: 'Ditolak: tidak berwenang / PIN salah', tone: 'danger' },
   actor_mismatch: { label: 'Dibuat oleh akun lain', tone: 'danger' },
   offline_expired: { label: 'Offline lebih dari 12 jam', tone: 'danger' },
-  key_conflict: { label: 'Nomor unik sudah dipakai transaksi lain', tone: 'danger' },
   competing_receipt: { label: 'Transfer sudah diterima tablet lain', tone: 'danger' },
   rejected: { label: 'Ditolak server', tone: 'danger' },
   conflict: { label: 'Ditolak server', tone: 'danger' },
   batch_rejected: { label: 'Kiriman ditolak', tone: 'danger' },
+  key_conflict: { label: 'Nomor unik sudah dipakai transaksi lain', tone: 'danger' },
   sale_in_review: { label: 'Penjualan asal refund sedang ditinjau', tone: 'warn' },
 } as const satisfies LabelMap<string>

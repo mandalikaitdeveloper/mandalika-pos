@@ -165,8 +165,12 @@ func (p poolLookup) Applied(ctx context.Context, typ, key, scope, fp string) (ap
 	switch typ {
 	case "order":
 		status = "duplicate"
-		err = p.q.QueryRow(ctx, `SELECT p.order_id::text FROM processed_keys p JOIN orders o ON o.id=p.order_id
-			WHERE p.idempotency_key=$1 AND o.outlet_id::text=$2`, key, scope).Scan(&id)
+		var stored string
+		err = p.q.QueryRow(ctx, `SELECT p.order_id::text, COALESCE(p.sale_fingerprint,'') FROM processed_keys p JOIN orders o ON o.id=p.order_id
+			WHERE p.idempotency_key=$1 AND o.outlet_id::text=$2`, key, scope).Scan(&id, &stored)
+		if err == nil && !service.SaleRepeats(stored, fp) {
+			return appliedOutcome{}, false, &service.SaleKeyConflict{OrderID: id, Sent: fp}
+		}
 	case "transfer_receive":
 		// A count that waits or was rejected is under its request's key only, once a later
 		// receipt has replaced the transfer's.
@@ -205,23 +209,29 @@ func (p poolLookup) Applied(ctx context.Context, typ, key, scope, fp string) (ap
 // only holds for the same payload: the key was committed for one operation, and a
 // different payload under it is a key conflict (review), like RunWithReceipt.
 func (e *Engine) alreadyApplied(ctx context.Context, c Caller, it BatchItem) (out appliedOutcome, ok bool, err error) {
-	scope := c.OutletID
+	var fp string
+	if it.Type == "order" {
+		fp = orderFingerprint(it.Payload) // compared by what the sale contains, not by the payload's bytes
+	} else if fp, err = service.RequestFingerprint(it.Type, it.Payload); err != nil {
+		// An unparseable payload cannot equal what a receipt stored: never matches.
+		fp = "unparseable-payload"
+	}
+	return e.lookup().Applied(ctx, it.Type, it.IdempotencyKey, captureOutlet(c, it), fp)
+}
+
+// captureOutlet is the outlet an item was stored under: the envelope's, else the caller's.
+func captureOutlet(c Caller, it BatchItem) string {
 	var env Envelope
 	if len(it.Envelope) > 0 && json.Unmarshal(it.Envelope, &env) == nil && env.OutletID != "" {
 		// The probe runs on the refused (request) caller, so it canonicalises the envelope
 		// outlet itself: the first attempt was stored under the canonical id. An unparseable
 		// outlet is probed as sent and never matches.
-		scope = env.OutletID
 		if canon, ok := canonicalOutletID(env.OutletID); ok {
-			scope = canon
+			return canon
 		}
+		return env.OutletID
 	}
-	fp, ferr := service.RequestFingerprint(it.Type, it.Payload)
-	if ferr != nil {
-		// An unparseable payload cannot equal what a receipt stored: never matches.
-		fp = "unparseable-payload"
-	}
-	return e.lookup().Applied(ctx, it.Type, it.IdempotencyKey, scope, fp)
+	return c.OutletID
 }
 
 func (e *Engine) lookup() attributionLookup {

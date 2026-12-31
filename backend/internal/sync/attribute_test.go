@@ -49,9 +49,12 @@ func (f *fakeLookup) OutletExists(_ context.Context, id string) (bool, error) {
 	return f.outlets[id], f.err
 }
 
-func (f *fakeLookup) Applied(_ context.Context, _, key, _, fp string) (appliedOutcome, bool, error) {
+func (f *fakeLookup) Applied(_ context.Context, typ, key, _, fp string) (appliedOutcome, bool, error) {
 	id, ok := f.applied[key]
 	if want, has := f.appliedFP[key]; ok && has && want != fp {
+		if typ == "order" { // a sale's conflict names the stored sale
+			return appliedOutcome{}, false, &service.SaleKeyConflict{OrderID: id, Sent: fp}
+		}
 		return appliedOutcome{}, false, service.ErrReceiptKeyConflict
 	}
 	return appliedOutcome{ID: id, Status: "duplicate", RefundState: f.refundState[key], ReplacementOrderID: f.replacement[key]}, ok, f.err

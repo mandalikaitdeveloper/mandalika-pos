@@ -7,6 +7,7 @@ import { receiptFromQuote, type ReceiptSnapshot } from './receiptQuote'
 import { buildRefundBasis, type RefundCache } from './refundSelection'
 import type { CashFlagMethod } from '@mandalika/types'
 import { allocateTenders, cashPredicate } from './tenderSplit'
+import { isManualDiscount } from './void/voidReplacement'
 
 type Order = components['schemas']['Order']
 
@@ -83,6 +84,7 @@ export function localReceiptOrder(r: LocalReceipt, methods?: readonly CashFlagMe
   const last = lines[lines.length - 1]
   const giveawayIdx = giveaway && last && last.isReward && last.qty === 1 && last.amount === 0 && last.productId === giveaway.productId && last.variantSize === giveaway.variantSize ? lines.length - 1 : -1
   const nets = r.lineNets && r.lineNets.length > 0 && lines.length >= r.lineNets.length && lines.length - r.lineNets.length <= 1 ? r.lineNets : null
+  const manual = r.discountBreakdown?.find(isManualDiscount)
   return {
     id: r.orderUuid,
     orderNumber: r.orderNumber,
@@ -92,9 +94,16 @@ export function localReceiptOrder(r: LocalReceipt, methods?: readonly CashFlagMe
     ...(tenders ? { tenders } : {}),
     shiftId: r.shiftId,
     createdAt: r.capturedAt,
+    ...(r.discountBreakdown ? { discountBreakdown: r.discountBreakdown } : {}),
+    ...(manual ? { discountType: manual.kind, discountValue: manual.value } : {}),
+    // The receipt keeps these as figures only; a correction of this sale names what it cannot enter again.
+    ...((snap?.surchargeAmount ?? 0) > 0 ? { surchargeAmount: snap?.surchargeAmount } : {}),
+    ...((snap?.redeemedPoints ?? 0) > 0 ? { pointsRedeemed: snap?.redeemedPoints } : {}),
+    ...((snap?.redeemAmount ?? 0) > 0 ? { pointsRedemptionAmount: snap?.redeemAmount } : {}),
     items: lines.map((l, i) => ({
       productId: l.productId, productName: l.name, variantSize: l.variantSize, quantity: l.qty, price: l.unitPrice, subtotal: l.amount,
       ...(l.isReward ? { isReward: true } : {}),
+      ...(l.isReward && r.lineRewards?.[i] ? { rewardPromotionId: r.lineRewards[i] } : {}),
       ...(l.isBundle ? { isBundle: true } : {}),
       ...(l.bundleGroup != null ? { bundleGroup: l.bundleGroup, bundleRole: l.bundleRole, bundleLine: l.bundleLine, bundleSize: l.bundleSize, bundleDiscount: l.bundleDiscount, bundlePromotionId: l.bundlePromotionId } : {}),
       ...(nets && i < nets.length ? { lineNo: i, netAmount: nets[i], refundGroup: r.lineGroups?.[i] ?? null } : {}),

@@ -62,3 +62,20 @@ func TestOrderSaleMarksDecodeAndAreAbsentWithoutThem(t *testing.T) {
 		t.Errorf("plain sale carries marks: %+v", plain)
 	}
 }
+
+// A gift line names the promotion that gave it, and no line carries the tablet's gift flag.
+func TestOrderItemDecodesThePromotionOfAGiftAndIsAbsentWithoutOne(t *testing.T) {
+	if !strings.Contains(orderObj, "'rewardPromotionId',it.reward_promotion_id") {
+		t.Error("orderObj must project it.reward_promotion_id as rewardPromotionId")
+	}
+	if strings.Contains(orderObj, "isReward") {
+		t.Error("orderObj must not project isReward")
+	}
+	var o api.Order
+	if err := json.Unmarshal([]byte(`{"items":[{"rewardPromotionId":"00000000-0000-4000-8000-000000000003"},{}]}`), &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Items[0].RewardPromotionId == nil || o.Items[1].RewardPromotionId != nil {
+		t.Errorf("items = %+v", o.Items)
+	}
+}

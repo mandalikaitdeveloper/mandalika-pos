@@ -416,6 +416,9 @@ TARGET_DATABASE_URL=<new empty database> ./scripts/db-restore.sh <file>
 - A new Supabase project: switch its Data API off, as in production. The script stops once and prints a few
   `ALTER DEFAULT PRIVILEGES` lines; run them on the target and start it again. Without them Supabase's web roles could
   read every restored table.
+- The restore also sets the rights again (migration 0132), because a backup carries none: on the app's tables, counters
+  and functions neither Supabase's web roles nor `PUBLIC` have a right, and `service_role` keeps the rights that
+  Supabase gives it by name. So run the script from a complete copy of the repository.
 - Use the session pooler address (port 5432). The target needs the same PostgreSQL version as the source, or a newer one.
 - Use this script, not plain `pg_restore`: a backup made on Supabase contains a private Supabase column setting that
   every other PostgreSQL refuses.
@@ -489,7 +492,7 @@ new review.
      `SET refresh_revoked_before:<user_id> <unix seconds of refresh_revoked_before + 2> EX 31536000`.
   Use the Redis console you already have; no new tool is needed. Do not roll back past the
   cleanup release that removes the mirror.
-- PostgreSQL gates: 67 fixtures on ports 26439-26513 (the list and the newest port are in `scripts/ci/postgres_gate.py`).
+- PostgreSQL gates: 69 fixtures on ports 26439-26519 (the list and the newest port are in `scripts/ci/postgres_gate.py`).
 - Logs: `gcloud run services logs read mandalika-pos --region asia-southeast2`.
 
 ---

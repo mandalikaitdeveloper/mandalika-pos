@@ -171,6 +171,10 @@ func (e *spEnv) saleReplay() {
 	if e.orderCount(o) != 1 {
 		e.t.Fatal("an altered replay wrote an order")
 	}
+	// The altered split is another sale under a used key: head office gets it once.
+	if n := e.num(`SELECT count(*) FROM sync_review_items WHERE idempotency_key LIKE $1||':%' AND resolved_at IS NULL`, key); n != 1 {
+		e.t.Fatalf("open entries for the altered split = %d, want 1", n)
+	}
 	e.want("original lines kept", e.tenderDump(first["orderId"].(string)), "1|qris|60000|60000|0|;2|cash|40000|40000|0|")
 	dp := e.salePayload(pid, "split", 100000, 100000, 1, []map[string]any{line("qris", 60000), line("cash", 40000)})
 	dk := e.newKey("direct-replay")
