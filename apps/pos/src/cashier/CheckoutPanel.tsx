@@ -11,6 +11,8 @@ import { quickCashAmounts } from '../lib/quickCash'
 import { applyKey } from '../lib/cashKeypad'
 import { hasFeature } from '../brand'
 import { Sheet } from '../components/ui/Sheet'
+import { Banner } from '../components/ui/Banner'
+import type { PointStatus } from '../hooks/usePointHold'
 import { ReceiptTotals } from './ReceiptTotals'
 import type { TotalRow } from './receiptRows'
 import { Chip } from '../components/ui/Chip'
@@ -46,6 +48,9 @@ interface CheckoutPanelProps {
   customerPoints: number
   rewards: LoyaltyPreviewReward[]
   rewardsLoading: boolean
+  /** The reward list could not be loaded: not the same as no rewards. */
+  rewardsFailed?: boolean
+  onRetryRewards?: () => void
   stockProducts: Product[]
   pickedRewards: Record<string, { productId: string; variantSize: string }>
   onPickReward: (
@@ -55,6 +60,9 @@ interface CheckoutPanelProps {
   ) => void
   onClearReward: (conditionId: string) => void
   pointsToRedeem: number
+  /** Whether the server holds these points for the sale; null when nothing has to be confirmed. */
+  pointStatus?: PointStatus
+  onRetryPoints?: () => void
   onPointsRedeemedChange: (points: number) => void
   onPaymentMethodChange: (method: PaymentMethod) => void
   onAmountPaidChange: (amount: string) => void
@@ -103,11 +111,15 @@ export const CheckoutPanel = memo(function CheckoutPanel({
   customerPoints,
   rewards,
   rewardsLoading,
+  rewardsFailed = false,
+  onRetryRewards = noop,
   stockProducts,
   pickedRewards,
   onPickReward,
   onClearReward,
   pointsToRedeem,
+  pointStatus = null,
+  onRetryPoints = noop,
   onPointsRedeemedChange,
   onPaymentMethodChange,
   onAmountPaidChange,
@@ -179,7 +191,7 @@ export const CheckoutPanel = memo(function CheckoutPanel({
   }
 
   const showLoyaltyCard =
-    hasFeature('loyalty') && loyaltyEnabled && !!selectedCustomer && (!isOnline || rewardsLoading || rewards.length > 0 || customerPoints > 0)
+    hasFeature('loyalty') && loyaltyEnabled && !!selectedCustomer && (!isOnline || rewardsLoading || rewardsFailed || rewards.length > 0 || customerPoints > 0)
 
   return (
     <Sheet
@@ -248,6 +260,9 @@ export const CheckoutPanel = memo(function CheckoutPanel({
             </div>
             {!isOnline && <p className="text-xs font-semibold text-reward">Butuh internet</p>}
             {isOnline && rewardsLoading && <p className="text-xs text-reward">Memeriksa hadiah…</p>}
+            {isOnline && rewardsFailed && (
+              <Banner tone="warn" message="Hadiah belum bisa diperiksa" action={{ label: 'Coba lagi', onClick: onRetryRewards }} className="rounded-control" />
+            )}
             {isOnline &&
               rewards.map((rw) => {
                 const picked = pickedRewards[rw.conditionId]
@@ -355,7 +370,7 @@ export const CheckoutPanel = memo(function CheckoutPanel({
                 )
               })}
 
-            {customerPoints > 0 && (
+            {(customerPoints > 0 || pointsToRedeem > 0) && (
               <>
                 {showPoints && (
                   <div className="rounded-control bg-white p-3">
@@ -385,6 +400,16 @@ export const CheckoutPanel = memo(function CheckoutPanel({
                       </button>
                     </div>
                     {!isOnline && <p className="text-xs font-semibold text-reward mt-1">Tukar poin butuh internet</p>}
+                    {!isOnline && pointsToRedeem > 0 && (
+                      <button type="button" onClick={() => onPointsRedeemedChange(0)} className="min-h-12 text-xs font-semibold text-reward underline">
+                        Hapus poin
+                      </button>
+                    )}
+                    {pointStatus === 'checking' && <p className="text-xs font-semibold text-ink-500 mt-1">Memeriksa poin…</p>}
+                    {pointStatus === 'held' && <p className="text-xs font-semibold text-ok mt-1">Poin dikonfirmasi</p>}
+                    {pointStatus === 'failed' && (
+                      <Banner tone="warn" message="Poin belum bisa diperiksa." action={{ label: 'Coba lagi', onClick: onRetryPoints }} className="mt-1 rounded-control" />
+                    )}
                     <p className="text-xs text-ink-500 mt-1">
                       Tersedia {customerPoints} poin
                       {pointsToRedeem > 0 && derived.redeemAmount > 0
@@ -435,6 +460,7 @@ export const CheckoutPanel = memo(function CheckoutPanel({
             onAmountChange={onAmountPaidChange}
             onReferenceChange={onTenderReferenceChange}
             onAdd={onTenderAdd}
+            blockedNote={pointStatus === 'checking' ? 'Memeriksa poin…' : pointStatus === 'failed' ? 'Poin belum bisa diperiksa. Coba lagi.' : null}
             onCancel={onSplitCancel}
             onRemove={onTenderRemove}
           />

@@ -28,6 +28,8 @@ export interface SplitTenderSectionProps {
   amountInput: string
   reference: string
   disabled: boolean
+  /** Why no line can be added yet (points still being confirmed), shown under the button. */
+  blockedNote?: string | null
   onMethodChange: (method: string) => void
   onAmountChange: (amount: string) => void
   onReferenceChange: (reference: string) => void
@@ -56,7 +58,7 @@ export function SplitTenderSection(p: SplitTenderSectionProps) {
   const typed = parseTyped(p.amountInput)
   // A blank entry means "Sisa", never zero: the split POS never sends a zero line.
   const entered = typed ?? sisa
-  const canAdd = !covered && !full && !p.disabled && entered >= 1
+  const canAdd = !covered && !full && !p.disabled && !p.blockedNote && entered >= 1
   const block = p.lines.length > 0 ? splitBlockReason(p.due, p.lines, isCash, labelOf) : null
   const overCharged = block !== null && block.startsWith('Total berubah')
 
@@ -153,6 +155,7 @@ export function SplitTenderSection(p: SplitTenderSectionProps) {
           <Button variant="secondary" fullWidth className="mt-3" onClick={add} disabled={!canAdd}>
             + Tambah pembayaran
           </Button>
+          {p.blockedNote && <p className="text-xs font-semibold text-reward mt-1">{p.blockedNote}</p>}
           {full && <p className="text-xs text-ink-500 mt-1">Paling banyak {MAX_TENDER_LINES} pembayaran per transaksi.</p>}
         </div>
       )}

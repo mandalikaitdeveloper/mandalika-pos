@@ -145,3 +145,49 @@ describe('A21: points redemption needs the server', () => {
     expect(out).not.toContain('Tukar poin butuh internet')
   })
 })
+
+describe('a gift list that could not be loaded', () => {
+  it('keeps the card, says so and offers to try again', () => {
+    const out = renderToStaticMarkup(createElement(CheckoutPanel, props({ selectedCustomer: CUSTOMER, rewardsFailed: true })))
+    expect(out).toContain('Hadiah &amp; Poin')
+    expect(out).toContain('Hadiah belum bisa diperiksa')
+    expect(out).toContain('Coba lagi')
+  })
+})
+
+describe('points in the checkout', () => {
+  const out = (over: Partial<Props>) =>
+    renderToStaticMarkup(createElement(CheckoutPanel, props({ selectedCustomer: CUSTOMER, customerPoints: 300, pointsToRedeem: 100, ...over })))
+  const field = (html: string) => html.match(/<input[^>]*aria-label="Jumlah poin yang ditukar"[^>]*>/)?.[0] ?? ''
+
+  it('says whether the server has confirmed them', () => {
+    expect(out({ pointStatus: 'checking' })).toContain('Memeriksa poin…')
+    expect(out({ pointStatus: 'held' })).toContain('Poin dikonfirmasi')
+    const failed = out({ pointStatus: 'failed' })
+    expect(failed).toContain('Poin belum bisa diperiksa.')
+    expect(failed).toContain('Coba lagi')
+  })
+
+  it('offers the number that can be used', () => {
+    const html = out({ pointStatus: 'held' })
+    expect(html).toContain('max="300"')
+    expect(html).toContain('Tersedia 300 poin')
+    expect(html).toContain('Tukar 300 poin')
+  })
+
+  it('offline: the points can only be taken off', () => {
+    const html = out({ isOnline: false, pointStatus: 'held' })
+    expect(field(html)).toContain('disabled')
+    expect(html).toContain('Hapus poin')
+    expect(out({ isOnline: false, pointsToRedeem: 0 })).not.toContain('Hapus poin')
+  })
+
+  it('split payment: no line is added while the points are not confirmed', () => {
+    const add = (status: Props['pointStatus']) =>
+      out({ splitMode: true, pointStatus: status, amountPaid: '1000' }).match(/<button[^>]*>\+ Tambah pembayaran<\/button>/)?.[0] ?? ''
+    expect(add('checking')).toContain('disabled=""')
+    expect(add('failed')).toContain('disabled=""')
+    expect(add('held')).not.toContain('disabled=""')
+    expect(add(null)).not.toContain('disabled=""')
+  })
+})

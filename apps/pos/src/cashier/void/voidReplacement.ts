@@ -43,6 +43,9 @@ export interface VoidDraft {
   previewLines?: { key: string; productId: string; variantSize: string; quantity: number }[]
   /** Set by startVoidDraftActions for "Batalkan & perbaiki": the codes of the voided sale, whose uses the void gives back. */
   returnedCodes?: string[]
+  /** Set by startVoidDraftActions: the customer of the replaced sale and the points it used, which the replacement
+   *  may use again. */
+  reuse?: { customerId: string; points: number }
 }
 
 const adjustment = (type: string | null | undefined, value: number | null | undefined): HeldAdjustment =>

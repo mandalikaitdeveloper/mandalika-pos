@@ -180,10 +180,11 @@ const ProductCard = memo(function ProductCard({ product, gridCols, categoryName,
           {!showStock && !inStock && <StockLine tone={tone} text={stockLabel(totalStock)} />}
         </div>
       ) : (
-        <div className="mt-auto space-y-1">
+        <div className="@container mt-auto space-y-1">
           {(showPrice || product.variants.length > 1) && (
-            <div className="flex items-baseline justify-between gap-2">
-              {showPrice && <p className="tnum truncate text-base font-bold text-ink-900">{priceLabel}</p>}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              {/* On a narrow card the price breaks after "Rp" and shrinks with the card, so it is never cut. */}
+              {showPrice && <p className="tnum text-[length:min(1rem,19cqi)] font-bold leading-tight text-ink-900">{priceLabel.replace('\u00a0', ' ')}</p>}
               {product.variants.length > 1 && (
                 <p className="ml-auto flex-shrink-0 text-xs text-ink-500">{product.variants.length} ukuran</p>
               )}

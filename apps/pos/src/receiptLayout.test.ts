@@ -51,9 +51,18 @@ describe('receipt extras', () => {
   it('receiptPoints needs loyalty on and a customer, and nets out redeemed points', () => {
     const derived = { earnedPoints: 80, redeemedPoints: 20 }
     expect(receiptPoints(true, 1000, derived)).toEqual({ earned: 80, balance: 1060 })
+    // What is earned pays the points debt first.
+    expect(receiptPoints(true, 1000, derived, 50)).toEqual({ earned: 80, balance: 1010 })
+    expect(receiptPoints(true, 1000, derived, 500)).toEqual({ earned: 80, balance: 980 })
     expect(receiptPoints(false, 1000, derived)).toBeUndefined()
     expect(receiptPoints(true, null, derived)).toBeUndefined()
     expect(receiptPoints(true, undefined, derived)).toBeUndefined()
+  })
+
+  it('receiptPoints leaves the balance off the slip of a correction, which only the void settles', () => {
+    expect(receiptPoints(true, 0, { earnedPoints: 80, redeemedPoints: 200 }, 0, true)).toEqual({ earned: 80, balance: null })
+    expect(receiptPoints(true, 1000, { earnedPoints: 80, redeemedPoints: 0 }, 100, true)).toEqual({ earned: 80, balance: null })
+    expect(receiptPoints(false, 1000, { earnedPoints: 80, redeemedPoints: 0 }, 0, true)).toBeUndefined()
   })
 })
 

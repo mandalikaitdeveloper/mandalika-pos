@@ -25,6 +25,7 @@ async (page) => {
     else if(path.endsWith('/promotions')) {if(method!=='GET')page.__a24.writes.push({path,method,body:req.postDataJSON()});data=promotions;}
     else if(path.includes('/promotions/')) {if(method!=='GET')page.__a24.writes.push({path,method,body:req.postDataJSON()});data={id:'saved-synthetic'};}
     else if(path.endsWith('/discount-codes')) data=codes;
+    else if(path.endsWith('/sync/point-holds')) data={held:true,reason:'',available:0};
     else if(path.endsWith('/sync/loyalty-preview')) data=[{conditionId:'loyalty-one',conditionName:'Customer gift',rewardProductIds:[R],products:[products[1]]}];
     else if(path.endsWith('/customers')) data=[customer];
     else if(path.endsWith('/outlets')) data=[{id:user.outletId,name:'Synthetic Outlet',isActive:true}];

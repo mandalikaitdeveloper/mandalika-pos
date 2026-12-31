@@ -18,7 +18,7 @@ export const HELD_ORDERS_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export const HELD_ORDERS_FULL_MESSAGE = `Sudah ada ${HELD_ORDERS_MAX} pesanan tersimpan. Hapus atau lanjutkan salah satu dulu.`
 
 /** Just enough of a customer to attach them again (A30: no email, notes or spend history is kept). */
-export type HeldCustomer = Pick<Customer, 'id' | 'name' | 'phone' | 'points'> & { segment?: Customer['segment'] }
+export type HeldCustomer = Pick<Customer, 'id' | 'name' | 'phone' | 'points' | 'pointsDebt'> & { segment?: Customer['segment'] }
 
 export interface HeldAdjustment {
   value: number
@@ -105,7 +105,10 @@ export function heldOrderFromState(state: HeldSource, opts: { id: string; name: 
     name: opts.name,
     heldAt: opts.now,
     lines,
-    customer: c ? { id: c.id, name: c.name, phone: c.phone, points: c.points, ...(c.segment ? { segment: c.segment } : {}) } : null,
+    customer: c ? {
+      id: c.id, name: c.name, phone: c.phone, points: c.points,
+      ...(c.pointsDebt ? { pointsDebt: c.pointsDebt } : {}), ...(c.segment ? { segment: c.segment } : {}),
+    } : null,
     salesman: state.selectedSalesman,
     notes: state.orderNotes,
     discount: { value: state.discountRunning, type: state.appliedDiscountType },

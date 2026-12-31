@@ -17,10 +17,10 @@ const state: CashierState = {
   pointsToRedeem: 200,
 }
 
-function derivedFor(isOnline?: boolean): CartDerived {
+function derivedFor(isOnline?: boolean, from: CashierState = state): CartDerived {
   let out: CartDerived | undefined
   const Probe = () => {
-    out = useCart({ state, dispatch: () => {}, settings, loyalty, ...(isOnline === undefined ? {} : { isOnline }) }).derived
+    out = useCart({ state: from, dispatch: () => {}, settings, loyalty, ...(isOnline === undefined ? {} : { pointsAllowed: isOnline }) }).derived
     return null
   }
   renderToStaticMarkup(createElement(Probe))
@@ -44,5 +44,19 @@ describe('A21: an offline sale never carries redeemed points', () => {
 
   it('isOnline omitted keeps today\'s behaviour (online)', () => {
     expect(derivedFor().redeemedPoints).toBe(200)
+  })
+})
+
+describe('the points debt is settled first', () => {
+  const inDebt: CashierState = { ...state, selectedCustomer: { ...state.selectedCustomer!, pointsDebt: 450 } }
+
+  it('redeems no more than the balance minus the debt', () => {
+    expect(derivedFor(true, inDebt).redeemedPoints).toBe(50)
+  })
+
+  it('a correction may still use what the replaced sale used, for that customer only', () => {
+    const correcting = (customerId: string): CashierState => ({ ...inDebt, voidDraft: { reuse: { customerId, points: 200 } } as CashierState['voidDraft'] })
+    expect(derivedFor(true, correcting('c')).redeemedPoints).toBe(200)
+    expect(derivedFor(true, correcting('other')).redeemedPoints).toBe(50)
   })
 })

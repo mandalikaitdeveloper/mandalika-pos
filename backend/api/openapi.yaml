@@ -1414,13 +1414,14 @@ components:
         neverTriedCategories: { type: array, items: { type: string } }
     CustomerProfileHeader:
       type: object
-      required: [id, name, phone, tier, points, since, orderCount, totalSpend]
+      required: [id, name, phone, tier, points, pointsDebt, since, orderCount, totalSpend]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         phone: { type: string }
         tier: { type: string, enum: [Member, Silver, Gold, Platinum] }
         points: { type: integer }
+        pointsDebt: { type: integer, description: 'Points the balance could not cover; recovered from future sale earnings. Spendable points are points minus this.' }
         since: { type: string, format: date-time }
         orderCount: { type: integer }
         totalSpend: { type: number, format: double }

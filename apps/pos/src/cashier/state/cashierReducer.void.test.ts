@@ -32,6 +32,12 @@ describe('void draft in the cashier reducer', () => {
     expect(s.voidCorrectionChoice).toBe('adjust')
   })
 
+  it('keeps what the replaced sale used, so its customer can use those points again', () => {
+    const used = { ...order, customerId: 'c1', customerName: 'Rina', pointsRedeemed: 200 } as unknown as Order
+    const s = fold(startVoidDraftActions(used, draft, env, { replacementUuid: 'new-uuid', shiftId: 's1', now: NOW.getTime() }).actions)
+    expect(s.voidDraft?.reuse).toEqual({ customerId: 'c1', points: 200 })
+  })
+
   it('VOID_DRAFT_START then CART_CLEAR drops the draft', () => {
     const s = cashierReducer(started(), { type: 'CART_CLEAR' })
     expect(s.voidDraft).toBeNull()

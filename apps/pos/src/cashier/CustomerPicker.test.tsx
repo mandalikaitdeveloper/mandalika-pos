@@ -161,3 +161,12 @@ describe('CustomerPicker when the server search failed', () => {
     expect(render({ ...failed, awaitingSearch: true })).not.toContain('Pencarian di server gagal')
   })
 })
+
+describe('CustomerPicker points', () => {
+  it('shows the points a sale can use: the balance with the points debt settled first', () => {
+    const html = render({ recent: [{ ...alice, points: 500, pointsDebt: 500 }, { ...alice, id: 'b', name: 'Budi', points: 70, pointsDebt: 20 }] })
+    expect(html).toContain('0 poin')
+    expect(html).toContain('50 poin')
+    expect(html).not.toContain('500 poin')
+  })
+})

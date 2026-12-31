@@ -5469,6 +5469,8 @@ export interface components {
             /** @enum {string} */
             tier: "Member" | "Silver" | "Gold" | "Platinum";
             points: number;
+            /** @description Points the balance could not cover; recovered from future sale earnings. Spendable points are points minus this. */
+            pointsDebt: number;
             /** Format: date-time */
             since: string;
             orderCount: number;

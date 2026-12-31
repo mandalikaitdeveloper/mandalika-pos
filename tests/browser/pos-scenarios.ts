@@ -86,6 +86,7 @@ export const setupPos = async (page: ScenarioPage, opts: PosSetupOpts = {}) => {
     else if(path.endsWith('/promotions')) {if(method!=='GET')page.__a24.writes.push({path,method,body:req.postDataJSON()});data=promotions;}
     else if(path.includes('/promotions/')) {if(method!=='GET')page.__a24.writes.push({path,method,body:req.postDataJSON()});data={id:'saved-synthetic'};}
     else if(path.endsWith('/discount-codes')) data=codes;
+    else if(path.endsWith('/sync/point-holds')) data={held:true,reason:'',available:0};
     else if(path.endsWith('/sync/loyalty-preview')) data=[{conditionId:'loyalty-one',conditionName:'Customer gift',rewardProductIds:[R],products:[products[1]]}];
     else if(path.endsWith('/sync/customers/lookup')) data=[customer]; // A30: phone-only cashier lookup
     else if(path.endsWith('/customers')) data=[customer];
@@ -576,7 +577,7 @@ export const posCustomerProfile = async (page: ScenarioPage) => {
   const body = () => page.locator('body').innerText()
   const [scent, tester] = page.__a24.products
   const profile = {
-    customer: { id: page.__a24.customer.id, name: 'Synthetic Customer', phone: page.__a24.customer.phone, tier: 'Gold', points: 100, since: '2026-01-01T00:00:00Z', orderCount: 4, totalSpend: 2500000 },
+    customer: { id: page.__a24.customer.id, name: 'Synthetic Customer', phone: page.__a24.customer.phone, tier: 'Gold', points: 100, pointsDebt: 0, since: '2026-01-01T00:00:00Z', orderCount: 4, totalSpend: 2500000 },
     rewardsAvailable: 1,
     lastOrders: [{ id: 'ord-1', number: 'SYN-0001', at: new Date(Date.now() - 21 * 86400000).toISOString(), outletCode: 'SYN', paymentMethod: 'cash', total: 200000,
       lines: [{ productId: scent.id, name: 'Synthetic Scent', size: 'M', qty: 2, free: false }, { productId: tester.id, name: 'Synthetic Tester', size: 'M', qty: 1, free: true }] }],

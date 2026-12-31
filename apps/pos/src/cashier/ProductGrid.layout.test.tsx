@@ -76,3 +76,16 @@ describe('ProductGrid layout', () => {
     expect(out).not.toContain('Beta Parfum')
   })
 })
+
+describe('price row of a product card', () => {
+  const sizes = { ...p1, variants: [variant('S'), { ...variant('M'), price: 125000 }] } as unknown as Product
+
+  it('wraps the number of sizes to a next line and never cuts the price', () => {
+    const out = html({ products: [sizes], gridCols: 6 })
+    const price = out.match(/<p class="([^"]*)">Rp[^<]*\+<\/p>/)
+    expect(price?.[1]).not.toContain('truncate')
+    // Sized from the card, so a narrow card shows it smaller instead of cutting it.
+    expect(price?.[1]).toContain('cqi')
+    expect(out).toMatch(/<div class="flex flex-wrap [^"]*"><p[^>]*>Rp[^<]*\+<\/p><p[^>]*>2 ukuran<\/p>/)
+  })
+})

@@ -22,6 +22,7 @@
 | 17 | 2027-01-01 | Staging copies carry invented customers (12). | IT Dev |
 | 18 | 2027-01-01 | The remaining Backoffice buttons and pickers say what did not load and offer to try again; the tablet recap on a stored copy has a retry (3.1, 6.6). | IT Dev |
 | 19 | 2027-01-01 | Checked against the code before the release: chapters 1 to 13, names and counts by script, rules by sample. Printing follows the setting, message texts, the browser suite limit, the app version, the style report (1, 12). | IT Dev |
+| 20 | 2027-01-01 | Loyalty points and gifts are checked with the server before the sale (2.8). | IT Dev |
 
 ## How to add a row
 

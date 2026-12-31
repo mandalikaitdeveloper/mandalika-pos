@@ -67,12 +67,17 @@ export function receiptOutlet(snapshot: Pick<Bundle, 'outletName' | 'outletAddre
 }
 
 /** Estimated member points for the LIVE sale only: loyalty on and a customer attached. The server grants the
- *  real points, so the block words these as estimates. A reprint never carries them. */
+ *  real points, so the block words these as estimates. A reprint never carries them. A correction has no balance:
+ *  what the void gives back and takes back is settled on the server. */
 export function receiptPoints(
   loyaltyEnabled: boolean,
   customerPoints: number | null | undefined,
   derived: { earnedPoints: number; redeemedPoints: number },
+  pointsDebt = 0,
+  isCorrection = false,
 ): ReceiptData['points'] | undefined {
   if (!loyaltyEnabled || customerPoints === undefined || customerPoints === null) return undefined
-  return { earned: derived.earnedPoints, balance: customerPoints - derived.redeemedPoints + derived.earnedPoints }
+  // What this sale earns pays the points debt first, as on the server.
+  const settled = Math.min(pointsDebt, derived.earnedPoints)
+  return { earned: derived.earnedPoints, balance: isCorrection ? null : customerPoints - derived.redeemedPoints + derived.earnedPoints - settled }
 }

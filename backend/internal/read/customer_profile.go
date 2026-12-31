@@ -113,9 +113,9 @@ func (r *Repo) CustomerProfile(ctx context.Context, id string, sc Scope, withNot
 	p := &out.Profile
 	h := &p.Customer
 	var spend float64
-	err = r.Pool.QueryRow(ctx, `SELECT id::text, name, phone, points, total_spent::float8, visit_count, created_at
+	err = r.Pool.QueryRow(ctx, `SELECT id::text, name, phone, points, points_debt, total_spent::float8, visit_count, created_at
 	    FROM customers WHERE id=$1 AND `+liveCustomer, keeper).
-		Scan(&h.Id, &h.Name, &h.Phone, &h.Points, &spend, &h.OrderCount, &h.Since)
+		Scan(&h.Id, &h.Name, &h.Phone, &h.Points, &h.PointsDebt, &spend, &h.OrderCount, &h.Since)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
 	}

@@ -194,7 +194,10 @@ and loyalty are evaluated at a bounded time and the skew is logged.
   today's value applies; points the balance does not cover become points debt (`points_debt`). A direct sale spends at
   most the balance minus the debt and minus what other sales hold. A correction may also spend its own restored points,
   and with locked amounts it values them as the replaced sale did. When the stored total differs from the total the tablet
-  showed, the sale carries `quote_warning`. For refunds, a difference between the
+  showed, the sale carries `quote_warning`. The tablet asks for the hold while the checkout is
+  open (400 ms after a change of customer, number, point value or split payment, and again every 20 minutes), releases
+  it when the points or the customer are taken off, and sends nothing for a correction or after the confirm tap
+  (`apps/pos/src/hooks/usePointHold.ts`). For refunds, a difference between the
   tablet's claimed amount and the computed amount is flagged (`amount_warning`) and the amount of record is capped. The
   quote-versus-server rules for sales are audit finding A10 (status: private supplement, ask the SA).
 - **Transfers:** a transfer receive is bound to its approval grant, outlet, requesting user and count fingerprint; a
