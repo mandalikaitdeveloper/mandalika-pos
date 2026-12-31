@@ -112,6 +112,8 @@ export function ProductEditorHost({ productId, categories, closeEditor, refetchL
         setRecipeFor={setRecipeFor}
         ocfgLoading={editor.ocfgLoading}
         ocfgOutlets={editor.ocfgOutlets}
+        ocfgFailed={editor.ocfgFailed}
+        onRetryOutletConfig={() => void editor.retryOutletConfig()}
         ocGet={editor.ocGet}
         ocSet={editor.ocSet}
         setOutletAllAvailable={editor.setOutletAllAvailable}

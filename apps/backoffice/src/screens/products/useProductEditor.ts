@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ApiError, type Product, type ProductInput, type ProductVariant } from '@mandalika/api'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, type Product, type ProductInput, type OutletVariantConfig, type ProductVariant } from '@mandalika/api'
 import { SINGLE_UNIT_SIZE } from '@mandalika/types'
 import { api } from '../../api'
 import { IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage } from '../../lib/uploadImage'
 import { EMPTY, EMPTY_OC, EMPTY_VARIANT, MAX_IMAGES, ocKey } from './types'
 import type { Form, OcRow, OcfgOutlet } from './types'
 import { productFormErrors } from './validateForm'
-import { outletConfigItems, persistProduct } from './productSave'
+import { outletConfigItems, persistProduct, renameMatrix } from './productSave'
 
 export type EditorLoad = 'loading' | 'ready' | 'missing' | 'failed'
 
@@ -22,6 +22,16 @@ interface EditorArgs {
 
 const newForm = (): Form => ({ ...EMPTY, variants: [{ ...EMPTY_VARIANT }] })
 const signatureOf = (form: Form, ocfgMap: Record<string, OcRow>): string => JSON.stringify({ form, ocfgMap })
+
+function outletMatrix(cfg: readonly OutletVariantConfig[]): { outlets: OcfgOutlet[]; matrix: Record<string, OcRow> } {
+  const outlets = new Map<string, string>()
+  const matrix: Record<string, OcRow> = {}
+  for (const r of cfg) {
+    outlets.set(r.outletId, r.outletName)
+    matrix[ocKey(r.outletId, r.variantSize)] = { price: r.price ?? null, available: r.available }
+  }
+  return { outlets: [...outlets].map(([id, name]) => ({ id, name })), matrix }
+}
 
 function formFromProduct(p: Product): Form {
   return {
@@ -53,8 +63,15 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   // Per-outlet price/availability for the product being edited, keyed `${outletId}|${variantSize}`.
   const [ocfgOutlets, setOcfgOutlets] = useState<OcfgOutlet[]>([])
   const [ocfgMap, setOcfgMap] = useState<Record<string, OcRow>>({})
+  // The matrix did not load: the section says so and a save leaves the stored outlet prices alone.
+  const [ocfgFailed, setOcfgFailed] = useState(false)
   const [ocCollapsed, setOcCollapsed] = useState<Record<string, boolean>>({})
   const [recipeVariantIds, setRecipeVariantIds] = useState<Set<string>>(new Set())
+
+  // Read after a later answer, when the form may have moved on.
+  const formRef = useRef(form)
+  formRef.current = form
+  const retrying = useRef(false)
 
   useEffect(() => {
     if (!productId) return
@@ -62,18 +79,19 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
     const hydrate = async () => {
       try {
         // The per-outlet matrix is optional: without it that section stays empty and a save leaves it alone.
-        const [base, cfg] = await Promise.all([api.getProduct(productId), api.getProductOutletConfig(productId).catch(() => [])])
+        let failed = false
+        const [base, cfg] = await Promise.all([api.getProduct(productId), api.getProductOutletConfig(productId).catch((e: unknown) => {
+          // A user who may not read them would fail again on every try.
+          failed = !(e instanceof ApiError && e.status === 403)
+          return []
+        })])
         if (!alive) return
-        const outlets = new Map<string, string>()
-        const matrix: Record<string, OcRow> = {}
-        for (const r of cfg) {
-          outlets.set(r.outletId, r.outletName)
-          matrix[ocKey(r.outletId, r.variantSize)] = { price: r.price ?? null, available: r.available }
-        }
+        const { outlets, matrix } = outletMatrix(cfg)
         const loaded = formFromProduct(base)
         setForm(loaded)
-        setOcfgOutlets([...outlets].map(([id, name]) => ({ id, name })))
+        setOcfgOutlets(outlets)
         setOcfgMap(matrix)
+        setOcfgFailed(failed)
         setBaseline(signatureOf(loaded, matrix))
         setLoad('ready')
       } catch (e: unknown) {
@@ -103,6 +121,25 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   const refreshRecipeIds = () => {
     if (!productId || !recipesEnabled) return
     api.getRecipeVariantIds(productId).then((ids) => setRecipeVariantIds(new Set(ids))).catch(() => {})
+  }
+
+  /** Loads only the outlet matrix again; the form keeps what was typed. */
+  const retryOutletConfig = async () => {
+    if (!productId || !baseline || retrying.current) return
+    retrying.current = true
+    try {
+      const { outlets, matrix } = outletMatrix(await api.getProductOutletConfig(productId))
+      const { form: loaded } = JSON.parse(baseline) as { form: Form }
+      setOcfgOutlets(outlets)
+      setOcfgMap(renameMatrix(matrix, loaded.variants, formRef.current.variants))
+      // The matrix as loaded is the new base, so typed changes stay unsaved and nothing else does.
+      setBaseline(signatureOf(loaded, matrix))
+      setOcfgFailed(false)
+    } catch {
+      // Still failed: the section keeps saying so.
+    } finally {
+      retrying.current = false
+    }
   }
 
   const dirty = load === 'ready' && baseline !== null && signatureOf(form, ocfgMap) !== baseline
@@ -233,6 +270,6 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
     onImage, removeImage, makeMainImage, save,
     addVariant, removeVariant, updVariant,
     recipeVariantIds, refreshRecipeIds,
-    ocfgOutlets, ocfgLoading: load === 'loading', ocGet, ocSet, setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
+    ocfgOutlets, ocfgLoading: load === 'loading', ocfgFailed, retryOutletConfig, ocGet, ocSet, setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
   }
 }

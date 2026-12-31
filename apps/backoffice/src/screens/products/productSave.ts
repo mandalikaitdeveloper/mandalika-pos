@@ -19,6 +19,29 @@ export function outletConfigItems(
   )
 }
 
+/**
+ * Outlet rows are keyed by size, so rows read for the sizes as loaded move to the names those variants have now
+ * (matched by variant id). A removed size gives its name up to a variant renamed into it.
+ */
+export function renameMatrix(
+  matrix: Readonly<Record<string, OcRow>>,
+  loaded: readonly ProductVariant[],
+  current: readonly ProductVariant[],
+): Record<string, OcRow> {
+  const nowById = new Map(current.flatMap((v) => (v.id ? [[v.id, v.size] as const] : [])))
+  const taken = new Set(current.map((v) => v.size))
+  const out: Record<string, OcRow> = {}
+  for (const [key, row] of Object.entries(matrix)) {
+    const sep = key.indexOf('|')
+    const size = key.slice(sep + 1)
+    const id = loaded.find((v) => v.size === size)?.id
+    const now = id ? nowById.get(id) : undefined
+    if (now) out[`${key.slice(0, sep)}|${now}`] = row
+    else if (!id || !taken.has(size)) out[key] = row
+  }
+  return out
+}
+
 interface PersistArgs {
   productId: string | null
   /** View-only catalogue: the shared product is never written (the server refuses it); only the covered outlets' config is. */
