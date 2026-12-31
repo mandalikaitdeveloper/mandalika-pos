@@ -29,6 +29,12 @@ describe('loyalty wiring', () => {
     expect(forget).toBeGreaterThan(gate.indexOf("engine.enqueue('order'"))
     expect(forget).toBeLessThan(gate.indexOf('splitDraft.clearForSale('))
   })
+  it('the success view draws the totals of the queued receipt, not a new pricing', () => {
+    expect(screen).toContain('state.isSuccessOpen && lastReceipt.current ? receiptTotalRows(lastReceipt.current, settings.receipt) : []')
+  })
+  it('the slip of a correction is told it is one', () => {
+    expect(confirm).toContain('derived, state.selectedCustomer?.pointsDebt, !!voidDraft)')
+  })
   it('the confirm tap asks the hold, and the success view keeps the points it was priced with', () => {
     expect(confirm).toContain('pointsConfirmed: pointHold.confirmed()')
     expect(screen).toContain('const pointsFrozen = state.isProcessing || state.isSuccessOpen')

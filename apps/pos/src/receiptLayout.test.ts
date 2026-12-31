@@ -58,6 +58,12 @@ describe('receipt extras', () => {
     expect(receiptPoints(true, null, derived)).toBeUndefined()
     expect(receiptPoints(true, undefined, derived)).toBeUndefined()
   })
+
+  it('receiptPoints leaves the balance off the slip of a correction, which only the void settles', () => {
+    expect(receiptPoints(true, 0, { earnedPoints: 80, redeemedPoints: 200 }, 0, true)).toEqual({ earned: 80, balance: null })
+    expect(receiptPoints(true, 1000, { earnedPoints: 80, redeemedPoints: 0 }, 100, true)).toEqual({ earned: 80, balance: null })
+    expect(receiptPoints(false, 1000, { earnedPoints: 80, redeemedPoints: 0 }, 0, true)).toBeUndefined()
+  })
 })
 
 const memKV = () => {

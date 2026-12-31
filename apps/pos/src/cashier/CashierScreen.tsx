@@ -86,7 +86,7 @@ import { SettingsScreen, type SettingsSection } from '../screens/SettingsScreen'
 import { createSaleNumber, reserveOrderNo } from './orderRef'
 import { isRedundantPromoCode } from './promotionSelection'
 import { buildPromotionMetadata } from './promotionMetadata'
-import { quoteTotalRows } from './receiptRows'
+import { quoteTotalRows, receiptTotalRows } from './receiptRows'
 import { buildReceiptQuote, receiptFromQuote, type ReceiptQuote } from './receiptQuote'
 import { applyPendingStock, stockFor, oversoldSizes, OVERSELL_WARNING } from './stock'
 import { giveawayLine, giveawayStock } from './giveaway'
@@ -285,8 +285,6 @@ export default function CashierScreen() {
   const lastReceipt = useRef<ReceiptData | null>(null)
   /** What the success view shows of the payment (ORDER_SUCCESS clears the split lines, and the single-mode inputs are re-derived on a new sale). */
   const lastPayment = useRef<{ paymentMethod: string; amountPaid: number; change: number } | null>(null)
-  /** The Penyesuaian koreksi of the sale just made (ORDER_SUCCESS drops the void draft the live value comes from). */
-  const lastCorrection = useRef(0)
   const [printError, setPrintError] = useState<string | null>(null)
   /** Auto-print OFF with a printer paired: this sale's first manual print is still owed (its void slip is kept for this sale only). */
   const [pendingFirstPrint, setPendingFirstPrint] = useState<null | { orderUuid: string; voidSlip: VoidSlipData | null }>(null)
@@ -431,9 +429,10 @@ export default function CashierScreen() {
   // C3: the outlet giveaway the server adds to every sale, shown as a derived Rp0 line (never in state.cart).
   const giveawayConfig = hasFeature('giveaway') ? snapshot.outletGiveaway : undefined
   const giveaway = giveawayLine(state.cart, giveawayConfig, giveawayConfig ? giveawayStock(giveawayConfig, displayProducts, pendingStockDeltas) : 0)
-  // The totals block of the checkout sheet and of the receipt preview, from the same quote the printer uses.
+  // The totals block of the checkout sheet and of the receipt preview, from the same quote the printer uses. The
+  // success view draws the queued receipt: ORDER_SUCCESS drops the void draft a correction's pricing comes from.
   const checkoutRows = state.isCheckoutOpen ? quoteTotalRows(state.cart, derived, { showSubtotal: true, showDiscount: true, showTax: settings.taxEnabled }, voidPay.correction) : []
-  const receiptRows = state.isSuccessOpen ? quoteTotalRows(state.cart, derived, settings.receipt, lastCorrection.current) : []
+  const receiptRows = state.isSuccessOpen && lastReceipt.current ? receiptTotalRows(lastReceipt.current, settings.receipt) : []
   const parked = useParkedBanner(engine, offlineData.review, derived.totalCartItems === 0)
 
   // Cart panel hides when empty; if the mobile cart tab was active when the
@@ -1203,11 +1202,10 @@ export default function CashierScreen() {
         customerPhone: state.selectedCustomer?.phone ?? null,
         cashierName: user?.displayName ?? 'Kasir',
         outlet: receiptOutlet(snapshot),
-        points: receiptPoints(loyalty.enabled && hasFeature('loyalty'), state.selectedCustomer?.points, derived, state.selectedCustomer?.pointsDebt),
+        points: receiptPoints(loyalty.enabled && hasFeature('loyalty'), state.selectedCustomer?.points, derived, state.selectedCustomer?.pointsDebt, !!voidDraft),
       }, (id) => promotions.find((p) => p.id === id)?.name)
       if (voidDraft) receipt.replacesOrderRef = voidDraft.orderNumber
       lastReceipt.current = receipt
-      lastCorrection.current = voidPay.correction
       lastPayment.current = { paymentMethod: plan.paymentMethod, amountPaid: plan.amountPaid, change: plan.change }
       setPrintError(null)
       dispatch({ type: 'ORDER_SUCCESS', orderId: orderUuid, orderNumber: orderNo })
