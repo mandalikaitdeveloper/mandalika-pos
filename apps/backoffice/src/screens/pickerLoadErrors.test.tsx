@@ -61,7 +61,7 @@ describe('the promotion editor', () => {
     answer({})
     pressed.length = 0
     return renderToStaticMarkup(
-      <PromoFormSlideOver editing load="ready" loadError={null} form={{ ...EMPTY_PROMO, type: 'bundle_discount', outletIds: ['o1'] }} setForm={() => {}}
+      <PromoFormSlideOver editing storedType="bundle_discount" load="ready" loadError={null} form={{ ...EMPTY_PROMO, type: 'bundle_discount', outletIds: ['o1'] }} setForm={() => {}}
         products={[]} productsState="ready" outlets={[]} outletsState="ready" bundleState="ready" dirty={false} busy={false} err={null}
         problems={[]} saveBlocked={false} onSave={() => {}} onClose={() => {}} onRetryLoad={press('record')}
         onRetryProducts={press('products')} onRetryOutlets={press('outlets')} onRetryBundle={press('bundle')} {...over} />,
@@ -95,7 +95,7 @@ describe('the promotion editor', () => {
     [{ bundleState: 'loading', form: { ...percentage, type: 'bundle_discount' } }],
     [{ bundleState: 'failed', form: { ...percentage, type: 'bundle_discount' } }],
   ] as const)('holds Simpan of a new promotion while a list it chooses from is missing: %o', (over) => {
-    expect(render({ editing: false, form: percentage, ...over })).toMatch(saveOff)
+    expect(render({ editing: false, storedType: null, form: percentage, ...over })).toMatch(saveOff)
   })
 
   it.each([
@@ -106,10 +106,23 @@ describe('the promotion editor', () => {
     [{ productsState: 'failed', form: { ...percentage, type: 'bundle_discount' } }],
     // A stored promotion keeps what it has.
     [{ editing: true, outletsState: 'failed', productsState: 'failed', bundleState: 'failed', form: { ...percentage, type: 'bundle_discount' } }],
+    // Changed to a jenis that does not choose from the missing list.
+    [{ editing: true, storedType: 'percentage', productsState: 'failed', form: { ...percentage, type: 'tiered' } }],
   ] as const)('leaves Simpan on otherwise: %o', (over) => {
     const html = render({ editing: false, form: percentage, ...over })
     expect(html).toContain('>Simpan</button>')
     expect(html).not.toMatch(saveOff)
+  })
+
+  // The new jenis starts with an empty choice, and empty means all.
+  it.each([
+    [{ productsState: 'failed', form: { ...percentage, type: 'buy_x_get_y' } }, 'Daftar produk gagal dimuat. Perubahan jenis belum bisa disimpan.'],
+    [{ bundleState: 'failed', form: { ...percentage, type: 'bundle_discount' } }, 'Daftar lini dan ukuran bundle gagal dimuat. Perubahan jenis belum bisa disimpan.'],
+  ] as const)('holds Simpan of a stored promotion whose jenis was changed while its list is missing: %o', (over, message) => {
+    const html = render({ editing: true, storedType: 'percentage', ...over })
+    expect(html).toMatch(saveOff)
+    expect(html).toContain(message)
+    expect(html).not.toContain('tidak diubah')
   })
 
   it.each([

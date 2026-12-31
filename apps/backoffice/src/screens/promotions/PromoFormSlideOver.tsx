@@ -16,6 +16,8 @@ const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
 
 export interface PromoFormSlideOverProps {
   editing: boolean
+  /** The jenis of the stored promotion, null for a new one. */
+  storedType: PromotionInput['type'] | null
   load: EditorLoad
   loadError: string | null
   onRetryLoad: () => void
@@ -78,14 +80,15 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
   const showVariants = form.type !== 'buy_x_get_y' && form.type !== 'tiered' && form.type !== 'bundle' && form.type !== 'bundle_discount' && form.type !== 'spin_wheel'
   // Spin Wheel is always combinable and never code-only (the server forces / refuses both), so it shows neither switch.
   const isSpin = form.type === 'spin_wheel'
-  // An empty choice means "all": a new promotion waits for the lists this jenis chooses from. A stored one keeps its choice.
+  // An empty choice means "all": a new promotion waits for the lists this jenis chooses from, and so does a stored one
+  // whose jenis was changed (it starts with an empty choice). Otherwise a stored promotion keeps what it has.
+  const choosesAnew = !p.editing || form.type !== p.storedType
   const needsProducts = showVariants || form.type === 'buy_x_get_y'
-  const waitingFor = p.editing ? null
-    : p.outletsState !== 'ready' ? 'outlet'
-    : needsProducts && p.productsState !== 'ready' ? 'produk'
-    : form.type === 'bundle_discount' && p.bundleState !== 'ready' ? 'lini dan ukuran bundle'
+  const waitingFor = !p.editing && p.outletsState !== 'ready' ? 'outlet'
+    : choosesAnew && needsProducts && p.productsState !== 'ready' ? 'produk'
+    : choosesAnew && form.type === 'bundle_discount' && p.bundleState !== 'ready' ? 'lini dan ukuran bundle'
     : null
-  const newWaits = 'Promosi baru belum bisa disimpan.'
+  const mustWait = p.editing ? 'Perubahan jenis belum bisa disimpan.' : 'Promosi baru belum bisa disimpan.'
   const toggleDay = (d: number) => setForm((f) => ({ ...f, activeDays: (f.activeDays ?? []).includes(d) ? (f.activeDays ?? []).filter((x) => x !== d) : [...(f.activeDays ?? []), d] }))
 
   return (
@@ -128,13 +131,13 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
             {p.productsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar produk…</p>}
             {p.productsState === 'failed' && (
               <MessageStrip tone="error">
-                Daftar produk gagal dimuat. {!p.editing && needsProducts ? newWaits : 'Produk yang sudah dipilih tidak diubah.'}{' '}
+                Daftar produk gagal dimuat. {choosesAnew && needsProducts ? mustWait : 'Produk yang sudah dipilih tidak diubah.'}{' '}
                 <Button variant="secondary" size="sm" onClick={p.onRetryProducts}>Coba lagi</Button>
               </MessageStrip>
             )}
             {form.type === 'bundle_discount' && p.bundleState === 'failed' && (
               <MessageStrip tone="error">
-                Daftar lini dan ukuran bundle gagal dimuat. {p.editing ? 'Pilihan yang sudah ada tidak diubah.' : newWaits}{' '}
+                Daftar lini dan ukuran bundle gagal dimuat. {choosesAnew ? mustWait : 'Pilihan yang sudah ada tidak diubah.'}{' '}
                 <Button variant="secondary" size="sm" onClick={p.onRetryBundle}>Coba lagi</Button>
               </MessageStrip>
             )}
@@ -178,7 +181,7 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
               {p.outletsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar outlet…</p>}
               {p.outletsState === 'failed' && (
                 <MessageStrip tone="error">
-                  Daftar outlet gagal dimuat. {p.editing ? 'Outlet promosi ini tidak diubah.' : newWaits}{' '}
+                  Daftar outlet gagal dimuat. {p.editing ? 'Outlet promosi ini tidak diubah.' : mustWait}{' '}
                   <Button variant="secondary" size="sm" onClick={p.onRetryOutlets}>Coba lagi</Button>
                 </MessageStrip>
               )}

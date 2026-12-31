@@ -98,6 +98,7 @@ export function PromotionEditorHost({ promoId, closeEditor, refetchList }: Promo
   return (
     <PromoFormSlideOver
       editing={promoId !== null}
+      storedType={editor.row?.type ?? null}
       load={editor.load}
       loadError={editor.loadError}
       onRetryLoad={editor.reload}

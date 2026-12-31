@@ -109,7 +109,7 @@ lists behind a picker (promotion, code, recipe and outlet forms), or a loader th
 dialogs). A stored choice that is not in a list which did not load keeps its own option, and a record that did not
 load into its editor can be loaded again in place. An editor whose record was never loaded offers no save. A new
 promotion can be saved once the lists are there whose empty choice means "all" (outlets; products or bundle lines for
-the kinds that use them).
+the kinds that use them). A stored promotion whose kind is changed waits for the list of its new kind.
 
 `usePolledQuery` takes `{ retryFast: true }` for a cheap read with a long interval (the menu counts, the choices of the
 Stok Masuk/Keluar form): after no answer, a timeout, 429 or 5xx it tries again after 15, 30, 60 seconds and so on up to

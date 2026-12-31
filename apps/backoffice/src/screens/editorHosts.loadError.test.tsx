@@ -6,6 +6,7 @@ import { answer, refetched, retry } from '../testing/loadStates'
 const h = vi.hoisted(() => ({
   fetchers: [] as Array<() => Promise<unknown>>,
   props: {} as Record<string, Record<string, unknown>>,
+  row: null as { type: string } | null,
   reload: () => {},
   seen: (name: string) => (props: Record<string, unknown>) => {
     h.props[name] = props
@@ -24,7 +25,7 @@ vi.mock('../auth', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('../ui/ConfirmDialog', () => ({ useConfirm: () => async () => ({ confirmed: false }) }))
 vi.mock('../ui/Toast', () => ({ useToast: () => () => {} }))
 vi.mock('../lib/useUnsavedChanges', () => ({ useUnsavedChanges: () => {} }))
-const editor = () => ({ load: 'failed', loadError: 'gagal', reload: h.reload, form: {}, setForm: () => {}, dirty: false, busy: false, err: null, problems: [], shownProblems: [], row: null, save: () => {} })
+const editor = () => ({ load: 'failed', loadError: 'gagal', reload: h.reload, form: {}, setForm: () => {}, dirty: false, busy: false, err: null, problems: [], shownProblems: [], row: h.row, save: () => {} })
 vi.mock('./promotions/useRecordEditor', () => ({ useRecordEditor: () => editor() }))
 vi.mock('./promotions/useEditorLeave', () => ({ useLeave: () => ({ answeredRef: { current: false }, leave: () => {} }), useEditorGuard: () => () => {} }))
 vi.mock('./products/useProductEditor', () => ({ useProductEditor: (args: Record<string, unknown>) => { h.props.productEditor = args; return editor() } }))
@@ -57,6 +58,7 @@ beforeEach(() => {
   answer({})
   h.fetchers = []
   h.props = {}
+  h.row = null
 })
 
 describe('the lists of the promotion editor', () => {
@@ -69,6 +71,14 @@ describe('the lists of the promotion editor', () => {
     refetched.length = 0
     call('promo', 'onRetryOutlets')
     expect(refetched).toEqual(['listOutlets'])
+  })
+
+  it('come with the jenis as stored, so that a changed one can wait for them', () => {
+    host()
+    expect(h.props.promo.storedType).toBeNull()
+    h.row = { type: 'percentage' }
+    host()
+    expect(h.props.promo.storedType).toBe('percentage')
   })
 
   it('stay usable when a later load fails', () => {
