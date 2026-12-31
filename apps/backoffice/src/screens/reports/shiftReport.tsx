@@ -147,6 +147,14 @@ function differenceLine(label: string, diff: number) {
   return <span className={`block text-xs mt-1 ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>{label} {diff > 0 && '+'}{money(diff)}</span>
 }
 
+/** The net non-cash difference; differences that cancel out are named by the number of methods instead. */
+function nonCashLine(rows: { difference: number }[]) {
+  const net = sumDifference(rows)
+  if (net) return differenceLine('Selisih non-tunai', net)
+  const differing = rows.filter(r => r.difference !== 0).length
+  return differing ? <span className="block text-xs mt-1 text-warn-strong">Selisih non-tunai di {differing} metode</span> : null
+}
+
 const pending = <span title={SNAPSHOT_PENDING_HINT}><span aria-hidden="true">—</span><span className="sr-only">{SNAPSHOT_PENDING_LABEL}</span></span>
 
 export function shiftColumns(outletName: (id: string) => string): Column<Shift>[] {
@@ -191,7 +199,7 @@ export function shiftColumns(outletName: (id: string) => string): Column<Shift>[
                 {isCorrected(s) && s.correctedTotalSales != null && s.totalSales !== s.correctedTotalSales &&
                   <span className="block text-xs text-ink-500 mt-1">→ {money(s.correctedTotalSales)}</span>}
                 {s.drawer && rows
-                  ? <>{differenceLine('Selisih kas', s.drawer.difference)}{differenceLine('Selisih non-tunai', sumDifference(rows))}</>
+                  ? <>{differenceLine('Selisih kas', s.drawer.difference)}{nonCashLine(rows)}</>
                   : differenceLine('Selisih', shiftReconciliation(s)?.difference ?? 0)}
               </div>}
             <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-brand" />
@@ -262,6 +270,7 @@ export function shiftCsvRow(s: Shift, outletName: (id: string) => string): Recor
     'Refund Tunai Laci': laci(s.drawer?.cashRefunds),
     'Seharusnya di Laci': laci(s.drawer?.expected),
     'Selisih Kas': laci(s.drawer?.difference),
+    // Net over all methods: differences that cancel out add up to 0 here; the list and the detail panel still show them.
     'Selisih Non-Tunai': laci(rows ? sumDifference(rows) : undefined),
   }
 }

@@ -208,6 +208,26 @@ describe('a closing that counted the whole drawer', () => {
     expect(cell(s)).toMatch(/Selisih non-tunai -Rp.50\.000/)
     expect(shiftCsvRow(s, outletName)).toMatchObject({ 'Selisih Kas': 50000, 'Selisih Non-Tunai': -50000 })
   })
+  it('still marks a row whose non-cash differences cancel out, and keeps the net amount in the CSV', () => {
+    const s = { ...markedShift({ qris: 100000, qrisCounted: 150000 }), salesByMethod: { cash: 200000, qris: 100000, bca: 50000 } } as Shift
+    expect(cell(s)).toContain('Selisih non-tunai di 2 metode')
+    expect(cell(s)).not.toContain('Selisih kas')
+    expect(shiftCsvRow(s, outletName)['Selisih Non-Tunai']).toBe(0)
+    expect(cell(markedShift({ qris: 100000 }))).not.toContain('Selisih')
+  })
+  it('shows cash in and cash out each on its own line', () => {
+    const panel = detail(markedShift({ cashIn: 50000, cashOut: 20000 }))
+    expect(panel).toMatch(line('Kas masuk', 'Rp.50\\.000'))
+    expect(panel).toMatch(line('Kas keluar', 'Rp.20\\.000'))
+  })
+  it('lists a non-cash method that only paid a refund for another shift', () => {
+    const s = { ...markedShift({}), refundsPaidByMethod: { qris: 40000 } } as Shift
+    expect(nonCashRows(s)).toEqual([{ id: 'qris', recorded: -40000, counted: null, difference: 40000 }])
+  })
+  it('leaves no fraction of a rupiah in a difference', () => {
+    const s = markedShift({ qris: 0.1, qrisCounted: 0.3 })
+    expect(nonCashRows(s)![0].difference).toBe(0.2)
+  })
   it('counts a non-cash method with money and no count as 0', () => {
     const s = markedShift({ qris: 100000, qrisCounted: null })
     expect(nonCashRows(s)).toEqual([{ id: 'qris', recorded: 100000, counted: null, difference: -100000 }])
@@ -258,6 +278,22 @@ describe('sales per method', () => {
     expect(salesLines(c, methods)).toEqual([
       { id: 'cash', label: 'Tunai', amount: 0, corrected: 0 }, { id: 'bca', label: 'BCA', amount: 100000, corrected: 0 },
     ])
+  })
+  it('lists a method that only a correction brought in', () => {
+    const c = { ...closed, totalSales: 100000, salesByMethod: { cash: 100000 }, correctedTotalSales: 100000,
+      corrections: { count: 1, byMethod: { cash: -100000, bca: 100000 }, items: [] } } as unknown as Shift
+    expect(salesLines(c, methods)).toEqual([
+      { id: 'cash', label: 'Tunai', amount: 100000, corrected: 0 }, { id: 'bca', label: 'BCA', amount: 0, corrected: 100000 },
+    ])
+  })
+  it('corrects Metode lain of an older shift', () => {
+    const c = { ...s, corrections: { count: 1, byMethod: { bca: -40000 }, items: [] }, correctedTotalSales: 1010000,
+      correctedCashSales: 500000, correctedQrisSales: 250000, correctedTransferSales: 100000, correctedCardSales: 100000 } as unknown as Shift
+    expect(salesLines(c).at(-1)).toEqual({ id: 'other', label: 'Metode lain', amount: 100000, corrected: 60000 })
+  })
+  it('makes no Metode lain line out of a rounding rest', () => {
+    const c = { ...closed, totalSales: 0.3, cashSales: 0.1, qrisSales: 0.2, cardSales: 0, transferSales: 0 } as Shift
+    expect(salesLines(c).map((l) => l.id)).toEqual(['cash', 'qris', 'transfer', 'card'])
   })
   it('names the shortfall of an older shift Metode lain', () => {
     expect(salesLines(s).map((l) => [l.label, l.amount]).at(-1)).toEqual(['Metode lain', 100000])
