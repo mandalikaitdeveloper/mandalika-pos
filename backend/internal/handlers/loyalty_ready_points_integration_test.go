@@ -143,6 +143,21 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 		eq(t, "earned and settled", w.str(`SELECT points_earned::text||'/'||points_debt_settled FROM orders WHERE id=$1`, id), "0/0")
 	})
 
+	// Switched off after the hold: the sale is stored without points, and the hold is left as it is.
+	t.Run("loyalty_off_after_the_hold", func(t *testing.T) {
+		settings(0)
+		cust := customer(300, 40)
+		p := spend(cust, 1, 200)
+		mustHold(t, p)
+		w.exec(`UPDATE loyalty_settings SET enabled=false WHERE id=1`)
+		defer settings(0)
+		id := w.synced(t, p)
+		eq(t, "sale", stored(id), "-|50000|0|0")
+		eq(t, "customer", balance(cust), "300/40")
+		eq(t, "ledger", ledger(id), "-")
+		eq(t, "hold", used(p), "open")
+	})
+
 	t.Run("confirmed_sale", func(t *testing.T) {
 		settings(0)
 		cust := customer(300, 0)
@@ -456,6 +471,17 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 				return w.synced(t, p)
 			}
 
+			// history checks the point rows: the replacement's last one (earn, then settle, then redeem)
+			// ends at the balance, none is negative, and their debt changes add up to the debt.
+			history := func(cust, repl string, debtBefore int) {
+				t.Helper()
+				eq(t, "history", w.str(`SELECT concat_ws('|',
+					(SELECT balance_after FROM point_transactions WHERE order_id=$2 ORDER BY array_position(ARRAY['redeem','refund','earn'], type) LIMIT 1) = c.points,
+					(SELECT bool_and(balance_after >= 0) FROM point_transactions WHERE customer_id=$1),
+					(SELECT COALESCE(sum(debt_delta),0) FROM point_transactions WHERE customer_id=$1) = c.points_debt - $3::int)
+					FROM customers c WHERE c.id=$1`, cust, repl, debtBefore), "t|t|t")
+			}
+
 			// 500 points spent from a balance of 300 and an earn of 100: 100 became debt.
 			settings(1)
 			cust := customer(300, 0)
@@ -469,6 +495,7 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 				marks = "points_debt,points_unconfirmed" // the copied mark follows the found one
 			}
 			eq(t, "corrected sale with debt: stored", stored(repl), marks+"|50000|500|0")
+			history(cust, repl, 0)
 
 			// The points of B were paid from those of A, and A is returned afterwards.
 			cust = customer(0, 0)
@@ -483,6 +510,7 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 			repl = correct(t, id, p)
 			eq(t, "after the correction", balance(cust), "0/150")
 			eq(t, "after the correction: stored", stored(repl), "-|30000|200|0")
+			history(cust, repl, 0)
 
 			// A balance beside a debt: the correction pays no more of it than the sale did.
 			cust = customer(300, 100)
@@ -490,8 +518,9 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 			mustHold(t, p)
 			id = sell(p)
 			eq(t, "balance beside debt", balance(cust), "100/50")
-			correct(t, id, p)
+			repl = correct(t, id, p)
 			eq(t, "balance beside debt, corrected", balance(cust), "100/50")
+			history(cust, repl, 100)
 		})
 	}
 
