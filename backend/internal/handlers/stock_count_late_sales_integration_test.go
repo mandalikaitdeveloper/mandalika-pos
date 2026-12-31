@@ -1746,6 +1746,36 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		want("marks", marks(p), 0)
 	})
 
+	sub("a void that lands between saving the line and completing is marked", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		choice := str(`SELECT dedupe_key FROM stock_movements WHERE ref_id=$1 AND kind='sale'`, orderID)
+		item := op("void", orderID, envAt(ago), map[string]any{"reasonCode": "salah_barang", "mode": "none",
+			"stockChoices": map[string]string{choice: "restock"}})
+		id := start(p)
+		saveLine(id, p, n(10)) // the bottle is back on the shelf
+		wantOK(item)
+		want("no mark while the count runs", marks(p), 0)
+		complete(id)
+		want("stock", stockOf(p), 11)
+		want("open mark", openOn(p, id), 1)
+		want("of the void", returnMarks(p, "void"), 1)
+	})
+
+	sub("an online void has the time it was made", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		if _, err := svc.VoidOrder(ctx, service.VoidInput{OutletID: outlet, OrderID: orderID, Reason: "salah_barang",
+			Mode: service.VoidModeNone, Source: service.VoidSourceBackoffice, UserID: admin, UserName: "LS admin",
+			DeviceID: "bo", ClientVoidUUID: "00000000-0000-4000-8d30-0000000000f1", CanVoidAny: true}); err != nil {
+			t.Fatal(err)
+		}
+		want("sold_at", count(`SELECT count(*) FROM stock_movements WHERE product_id=$1 AND kind='void'
+			AND sold_at BETWEEN now()-interval '1 minute' AND now()`, p), 1)
+	})
+
 	sub("refunds in parallel with a completion: no deadlock, one mark each", func(t *testing.T) {
 		clean()
 		const refunds = 8
@@ -1915,6 +1945,29 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		want("done in the Backoffice", openOn(q, idQ), 1)
+	})
+
+	sub("typed: a delivery booked during the count is asked about by when it was counted in", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		tr := sent(p)
+		id := start(p)
+		exec(`UPDATE stock_counts SET started_at=started_at-interval '10 minutes' WHERE id=$1`, id)
+		rk, g := grant(tr, p, 5)
+		exec(`UPDATE transfer_receive_approvals SET issued_at=issued_at-interval '5 minutes' WHERE id=$1`, g)
+		wantOK(receipt(tr, p, 5, rk, g)) // the shelf was weighed between the two: 15
+		var countedIn time.Time
+		if err := pool.QueryRow(ctx, `SELECT issued_at FROM transfer_receive_approvals WHERE id=$1`, g).Scan(&countedIn); err != nil {
+			t.Fatal(err)
+		}
+		q := wantMoved(typed(id, p, 15, 0, ""), p, 5)
+		if !q.FirstMovedAt.Equal(countedIn) || !q.LastMovedAt.Equal(countedIn) {
+			t.Errorf("first %v last %v, want the time the goods were counted in %v", q.FirstMovedAt, q.LastMovedAt, countedIn)
+		}
+		answer(id, p, 15, "after_movement")
+		complete(id)
+		want("stock", stockOf(p), 15)
+		want("marks", marks(p), 0)
 	})
 
 	sub("a mark that cannot be written never stops a delivery", func(t *testing.T) {
