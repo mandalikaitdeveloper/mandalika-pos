@@ -202,3 +202,21 @@ describe('after a save', () => {
     expect(s.open()).toBe(false)
   })
 })
+
+describe('the question before access is taken away', () => {
+  it.each([
+    ['the list shows a right the form was not opened with', ['view_reports', 'view_dashboard'], ['view_reports'], 0],
+    ['the list misses a right the form was opened with', ['view_reports'], ['view_reports', 'view_dashboard'], 1],
+  ])('compares with the row of the form: %s', async (_name, listed, fresh, asked) => {
+    h.list = [user('u1', listed)]
+    h.getUser = vi.fn(async () => user('u1', fresh))
+    const s = screen()
+    await s.edit((h.list as User[])[0])
+    s.toggle('view_reports')
+    s.toggle('view_reports')
+    if (fresh.includes('view_dashboard')) s.toggle('view_dashboard')
+    else s.toggle('manage_customers')
+    await s.save()
+    expect(h.confirm).toHaveBeenCalledTimes(asked)
+  })
+})

@@ -253,10 +253,10 @@ export default function Users() {
     setAddOpen(false)
   }
 
-  // Compared with the latest saved row (the list is polled), not the row from when the form opened. Everything an
+  // Compared with the row the form is based on: read when it was opened, then what was last sent. Everything an
   // edit takes away is listed in one confirmation, whichever way it was made: a profile, a template, unticked boxes,
   // another role, fewer outlets. An admin stores no permission list, so demoting one is always asked.
-  const latest = editingUser ? (users.find(u => u.id === editingUser.id) ?? editingUser) : null
+  const latest = editingUser
   const loss = latest ? accessLoss(latest, { role: editRole, permissions: editPerms, coverage: editCoverage }, outletNameOf) : null
   // A profile hides the permission list, so the form says what it removes and adds.
   const presetChanges = latest && editUser.profile
