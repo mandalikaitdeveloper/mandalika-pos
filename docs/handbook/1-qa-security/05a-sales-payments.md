@@ -213,7 +213,8 @@ without a shift (older app versions) are in no shift recap; the Backoffice lists
 Expected: step 1 shows the window "Buka Shift Baru" once and opens nothing by itself. "Buka" is off while "Kas
 Awal" is empty; 0 is an answer. While another window or panel is open, the question waits until it is closed. Step 2:
 no shift is open, the window does not return by itself, and the next sale asks again. Step 3 opens one shift with
-that "Kas Awal"; while the button says "Membuka…", the window cannot be left. Step 4: the first tablet says "Shift sudah dibuka di perangkat lain. Kas awal Rp …", shows that
+that "Kas Awal"; while the button says "Membuka…", the window cannot be left. A server
+that does not answer is given up after 10 seconds: the offline message shows, the amount stays, nothing is queued. Step 4: the first tablet says "Shift sudah dibuka di perangkat lain. Kas awal Rp …", shows that
 shift and queues nothing. Step 5: the window never comes after a closing. It has one chance per app start or
 sign-in, used up also when a shift is already showing, the setting is off, a closing is saved, a shift is opened by
 hand, or a sale, refund, void or cash entry is saved under a shown shift. A shift that was opened with 0 shows "Kas

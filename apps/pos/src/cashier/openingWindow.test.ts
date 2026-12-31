@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import type { PendingShiftOp } from '@mandalika/sync'
-import { askThenQueueOpening, openedByAnother, openedElsewhereMessage, shiftOpenOnServer } from '../hooks/shiftView'
+import { ASK_SHIFT_TIMEOUT_MS, askOpenShift, askThenQueueOpening, openedByAnother, openedElsewhereMessage, shiftOpenOnServer } from '../hooks/shiftView'
 import { formatRupiah } from './pricing'
 import { openingWindowStep, type OpeningWindowInput } from './openingWindow'
 
@@ -66,6 +66,22 @@ describe('an opening by hand', () => {
   })
 })
 
+describe('the question before an opening or a closing', () => {
+  it('gives up after ten seconds: the cashier cannot leave the window meanwhile', async () => {
+    const calls: unknown[][] = []
+    const request = (async (...args: unknown[]) => { calls.push(args); return { data: server } }) as unknown as Parameters<typeof askOpenShift>[0]
+    expect(await askOpenShift(request)).toBe(server)
+    expect(calls).toEqual([['GET', '/api/v1/shifts/current', undefined, { timeoutMs: ASK_SHIFT_TIMEOUT_MS }]])
+    expect(ASK_SHIFT_TIMEOUT_MS).toBe(10_000)
+  })
+  it('is the same one for both', () => {
+    const hook = read('../hooks/useShift.ts')
+    expect(hook.split('askOpenShift(api.request)')).toHaveLength(3)
+    // The background refresh keeps the usual limit; nobody waits for it.
+    expect(hook.split("'/api/v1/shifts/current'")).toHaveLength(2)
+  })
+})
+
 describe('an opening is never made with an amount nobody typed', () => {
   const hook = read('../hooks/useShift.ts')
   const bar = read('./ShiftBar.tsx')
@@ -77,7 +93,7 @@ describe('an opening is never made with an amount nobody typed', () => {
 
   it('asks the server before it queues', () => {
     const open = hook.slice(hook.indexOf('const openShift'), hook.indexOf('const autoOpenSetting'))
-    const asked = open.indexOf("'/api/v1/shifts/current'")
+    const asked = open.indexOf('askOpenShift(api.request)')
     expect(asked).toBeGreaterThan(-1)
     expect(asked).toBeLessThan(open.indexOf("engine.enqueue('shift_open'"))
     expect(open.indexOf('setIsOpeningShift(true)')).toBeLessThan(asked)

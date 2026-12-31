@@ -1,4 +1,4 @@
-import type { components } from '@mandalika/api'
+import type { Api, components } from '@mandalika/api'
 import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
 import { formatRupiah } from '../cashier/pricing'
 
@@ -82,6 +82,14 @@ export function overlayShift(server: Shift | null, ops: readonly PendingShiftOp[
 /** The open shift of the server that an opening made now would collide with: not one whose closing still waits here. */
 export const shiftOpenOnServer = (server: Shift | null, ops: readonly PendingShiftOp[], ctx: OverlayContext): Shift | null =>
   server && overlayShift(server, ops, ctx)?.id === server.id ? server : null
+
+/** The cashier waits for this answer with the window locked, so a dead connection counts as no answer sooner than the
+ *  client's usual 35 seconds. */
+export const ASK_SHIFT_TIMEOUT_MS = 10_000
+
+/** The outlet's open shift as the server knows it now, asked right before an opening or a closing. */
+export const askOpenShift = async (request: Api['request']): Promise<Shift | null> =>
+  (await request<{ data: Shift | null }>('GET', '/api/v1/shifts/current', undefined, { timeoutMs: ASK_SHIFT_TIMEOUT_MS })).data
 
 /** An opening by hand: another tablet may have opened the shift since the last answer, so the server is asked right
  *  before queueing. Without an answer nothing is queued. */
