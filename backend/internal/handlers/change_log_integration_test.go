@@ -107,10 +107,12 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("loyalty_and_outlets", g.loyaltyAndOutlets)
 	t.Run("templates_and_layouts", g.templatesAndLayouts)
 	t.Run("pilot_outlet", g.pilotOutlet)
+	t.Run("each_setting_under_its_own_name", g.eachSettingUnderItsOwnName)
 	t.Run("two_settings_saves_at_once", g.twoSettingsSavesAtOnce)
 	t.Run("settings_fail_when_the_log_fails", g.settingsFailWhenTheLogFails)
 	t.Run("import_is_one_row", g.importIsOneRow)
 	t.Run("import_and_product_save", g.importAndProductSave)
+	t.Run("import_locks_in_id_order", g.importLocksInIDOrder)
 	t.Run("sku_mapping_and_product_save", g.skuMappingAndProductSave)
 	t.Run("columns_are_decided", g.columnsAreDecided)
 }
@@ -437,6 +439,8 @@ func (g *clGate) everyKindReads(t *testing.T) {
 	g.exec(`INSERT INTO loyalty_conditions(id,name,type,trigger,reward_type) VALUES($1,'CL Aturan','always_on','x','set_points')`, rule)
 	g.exec(`INSERT INTO receipt_templates(id,name,paper_width,blocks) VALUES($1,'CL Struk',58,'[]')`, tpl)
 	g.exec(`INSERT INTO pos_layouts(id,name,config) VALUES($1,'CL Tata','{}')`, layout)
+	g.exec(`UPDATE outlets SET receipt_template_id=$1, pos_layout_id=$2 WHERE id=$3`, tpl, layout, clOutletA)
+	defer g.exec(`UPDATE outlets SET receipt_template_id=NULL, pos_layout_id=NULL WHERE id=$1`, clOutletA)
 
 	ids := map[string]string{"users": user, "custom_roles": role}
 	for i, c := range []struct {
@@ -458,8 +462,8 @@ func (g *clGate) everyKindReads(t *testing.T) {
 		{changelog.Outlet, clOutletA, "code[] CL1"},
 		{changelog.ReceiptTemplate, tpl, "paperWidth[] 58"},
 		{changelog.PosLayout, layout, "name[] CL Tata"},
-		{changelog.ReceiptTemplateOutlets, "", "outlet[CL Satu (CL1)] Standar"},
-		{changelog.PosLayoutOutlets, "", "outlet[CL Satu (CL1)] Standar"},
+		{changelog.ReceiptTemplateOutlets, "", "outlet[CL Satu (CL1)] CL Struk"},
+		{changelog.PosLayoutOutlets, "", "outlet[CL Satu (CL1)] CL Tata"},
 		{changelog.OtaPilot, "", ""},
 	} {
 		err := pgx.BeginFunc(g.ctx, g.pool, func(tx pgx.Tx) error {

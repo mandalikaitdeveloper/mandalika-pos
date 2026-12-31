@@ -260,18 +260,20 @@ var PosLayout = byID("pos_layouts", Kind{
 		"pos_layouts.updated_by"},
 })
 
-// ReceiptTemplateOutlets: which template each outlet uses. The writer holds an advisory lock.
+// ReceiptTemplateOutlets: which template each outlet uses. The writer holds an advisory lock. Only
+// assigned outlets are read, by id, so an empty side of a change means the default, and no name of a
+// template can read as the default. An outlet created meanwhile has no assignment and stays out.
 var ReceiptTemplateOutlets = Kind{
 	Type: "receipt_template", action: "assigned", single: true,
-	snapshot: `SELECT '', jsonb_build_object('outlet', (SELECT jsonb_object_agg(o.id::text, COALESCE(t.name, 'Standar'))
-		FROM outlets o LEFT JOIN receipt_templates t ON t.id = o.receipt_template_id))`,
+	snapshot: `SELECT '', jsonb_build_object('outlet', (SELECT jsonb_object_agg(o.id::text, o.receipt_template_id::text)
+		FROM outlets o WHERE o.receipt_template_id IS NOT NULL))`,
 }
 
-// PosLayoutOutlets: which layout each outlet uses. The writer holds an advisory lock.
+// PosLayoutOutlets: which layout each outlet uses, read like ReceiptTemplateOutlets.
 var PosLayoutOutlets = Kind{
 	Type: "pos_layout", action: "assigned", single: true,
-	snapshot: `SELECT '', jsonb_build_object('outlet', (SELECT jsonb_object_agg(o.id::text, COALESCE(l.name, 'Standar'))
-		FROM outlets o LEFT JOIN pos_layouts l ON l.id = o.pos_layout_id))`,
+	snapshot: `SELECT '', jsonb_build_object('outlet', (SELECT jsonb_object_agg(o.id::text, o.pos_layout_id::text)
+		FROM outlets o WHERE o.pos_layout_id IS NOT NULL))`,
 }
 
 // OtaPilot: the outlet whose tablets get a new release first. Releases name their person themselves.

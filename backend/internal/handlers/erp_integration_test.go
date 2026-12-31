@@ -786,12 +786,26 @@ func TestErpIntegrationPostgres(t *testing.T) {
 		e.fg("x30", "X30", "Santal 30ml", "EDP", 30, "ACTIVE", "")
 		e.fg("x50", "X50", "Santal 50ml", "EDP", 50, "ACTIVE", "")
 		e.mustComplete(erp.ModeFull)
-		want("first run", byAdmin+"outlet pulled 1 "+items("items", "BSD Mandalika BSD"),
+		want("first run", byAdmin+"outlet pulled 1 "+items("items", "BSD Mandalika BSD (nonaktif)"),
 			byAdmin+"product pulled 2 "+items("items", "X30 Santal 30ml", "X50 Santal 50ml"))
 
 		e.clock.Advance(time.Hour)
 		e.mustComplete(erp.ModeFull)
 		want("a run without changes")
+
+		// A new outlet starts switched off. One the POS already has is named as it is, until the ERP
+		// deletes it.
+		if _, err := pool.Exec(ctx, `INSERT INTO outlets (name, code) VALUES ('ER Kemang','erlog')`); err != nil {
+			t.Fatal(err)
+		}
+		e.clock.Advance(time.Hour)
+		e.outlet("erlog", "ERLOG", "Mandalika Kemang", "")
+		e.mustComplete(erp.ModeFull)
+		want("a linked outlet", byAdmin+"outlet pulled 1 "+items("items", "ERLOG Mandalika Kemang"))
+		e.clock.Advance(time.Hour)
+		e.outlet("erlog", "ERLOG", "Mandalika Kemang", `,"deleted_at":"2026-06-01T03:00:00Z"`)
+		e.mustComplete(erp.ModeIncremental)
+		want("an outlet the ERP deleted", byAdmin+"outlet pulled 1 "+items("items", "ERLOG Mandalika Kemang (nonaktif)"))
 
 		// The scheduler has no person. An item that fails is not named.
 		e.ctx = ctx

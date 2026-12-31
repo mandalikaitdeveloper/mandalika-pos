@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/poslayout"
 )
@@ -114,6 +116,87 @@ func (g *clGate) settingsFromThreePlaces(t *testing.T) {
 	})
 }
 
+// Every setting is logged under its own name: each column is changed alone, and nothing else may show.
+func (g *clGate) eachSettingUnderItsOwnName(t *testing.T) {
+	g.t = t
+	cases := map[string]struct{ value, field, key string }{
+		"tax_enabled":                 {"NOT tax_enabled", "taxEnabled", ""},
+		"tax_rate":                    {"tax_rate + 1", "taxRate", ""},
+		"rounding_enabled":            {"NOT rounding_enabled", "roundingEnabled", ""},
+		"rounding_type":               {"rounding_type || 'x'", "roundingType", ""},
+		"rounding_amount":             {"COALESCE(rounding_amount, 0) + 1", "roundingAmount", ""},
+		"rounding_direction":          {"COALESCE(rounding_direction, '') || 'x'", "roundingDirection", ""},
+		"rounding_apply_to_tax":       {"NOT COALESCE(rounding_apply_to_tax, false)", "roundingApplyToTax", ""},
+		"auto_open_shift":             {"NOT auto_open_shift", "autoOpenShift", ""},
+		"allow_negative_stock":        {"NOT allow_negative_stock", "allowNegativeStock", ""},
+		"payment_methods":             {`payment_methods || '[{"id":"uji","name":"Uji"}]'::jsonb`, "paymentMethods", "uji · name"},
+		"receipt":                     {`receipt || '{"uji":1}'::jsonb`, "receipt", "uji"},
+		"receive_approver_roles":      {"array_append(receive_approver_roles, 'uji')", "receiveApproverRoles", ""},
+		"documents_logo_url":          {"COALESCE(documents_logo_url, '') || 'x'", "documents", "logoUrl"},
+		"documents_brand_name":        {"COALESCE(documents_brand_name, '') || 'x'", "documents", "brandName"},
+		"documents_address_lines":     {"COALESCE(documents_address_lines, '') || 'x'", "documents", "addressLines"},
+		"documents_phone":             {"COALESCE(documents_phone, '') || 'x'", "documents", "phone"},
+		"documents_npwp":              {"COALESCE(documents_npwp, '') || 'x'", "documents", "npwp"},
+		"recipes_enabled":             {"NOT recipes_enabled", "recipesEnabled", ""},
+		"split_tender_enabled":        {"NOT split_tender_enabled", "splitTenderEnabled", ""},
+		"void_window_days":            {"CASE void_window_days WHEN 1 THEN 2 ELSE 1 END", "voidWindowDays", ""},
+		"login_history_days":          {"CASE login_history_days WHEN 30 THEN 31 ELSE 30 END", "loginHistoryDays", ""},
+		"dead_stock_days":             {"CASE dead_stock_days WHEN 7 THEN 8 ELSE 7 END", "deadStockDays", ""},
+		"lead_time_days":              {"CASE lead_time_days WHEN 1 THEN 2 ELSE 1 END", "leadTimeDays", ""},
+		"cover_days":                  {"CASE cover_days WHEN 1 THEN 2 ELSE 1 END", "coverDays", ""},
+		"safety_days":                 {"CASE safety_days WHEN 0 THEN 1 ELSE 0 END", "safetyDays", ""},
+		"inventory_approval_required": {"NOT inventory_approval_required", "inventoryApprovalRequired", ""},
+		"wa_receipt_template":         {"'Uji {tautan}'", "waReceiptTemplate", ""},
+		"receipt_page":                {`'{"submitLabel":"Uji"}'::jsonb`, "receiptPage", "submitLabel"},
+	}
+	for _, column := range changelog.Columns["app_settings"] {
+		if _, ok := cases[column]; !ok {
+			t.Errorf("app_settings.%s: add it to this test", column)
+		}
+	}
+	rollback := errors.New("rollback")
+	for column, c := range cases {
+		err := pgx.BeginFunc(g.ctx, g.pool, func(tx pgx.Tx) error {
+			tracked, err := changelog.Begin(g.ctx, tx, changelog.Settings, "")
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(g.ctx, `UPDATE app_settings SET `+column+` = `+c.value+` WHERE id = 1`); err != nil {
+				return err
+			}
+			if err := tracked.Done(g.ctx, tx); err != nil {
+				return err
+			}
+			var raw []byte
+			if err := tx.QueryRow(g.ctx, `SELECT changes FROM change_log WHERE occurred_at > now()`).Scan(&raw); err != nil {
+				return err
+			}
+			var changes []changelog.Change
+			if err := json.Unmarshal(raw, &changes); err != nil {
+				return err
+			}
+			named := false
+			for _, ch := range changes {
+				key := ""
+				if ch.Key != nil {
+					key = *ch.Key
+				}
+				if ch.Field != c.field {
+					t.Errorf("%s: also logged as %s", column, ch.Field)
+				}
+				named = named || ch.Field == c.field && key == c.key
+			}
+			if !named {
+				t.Errorf("%s: no line %s[%s] in %s", column, c.field, c.key, raw)
+			}
+			return rollback
+		})
+		if !errors.Is(err, rollback) {
+			t.Errorf("%s: %v", column, err)
+		}
+	}
+}
+
 func clRule(name string) string {
 	return `{"name":"` + name + `","type":"always_on","trigger":"x","rewardType":"set_points","rewardValue":5,"isActive":true}`
 }
@@ -199,14 +282,64 @@ func (g *clGate) templatesAndLayouts(t *testing.T) {
 		to := `{"` + c.idKey + `":"` + id + `","outletIds":["` + clOutletA + `"]}`
 		assign(to)
 		g.expect(g.newest(c.typ), "user", boss, "CL Tampilan", c.typ, "assigned", "",
-			"outlet["+clLabelA+"] Standar>"+newName)
+			"outlet["+clLabelA+"] >"+newName)
 		g.unchanged("the same assignment", func() { assign(to) })
 		g.unchanged("deleting a "+c.typ+" in use", func() { g.do("DELETE", c.path+"/"+id, "", tok, 409) })
 		assign(`{"outletIds":["` + clOutletA + `"]}`)
 		g.expect(g.newest(c.typ), "user", boss, "CL Tampilan", c.typ, "assigned", "",
-			"outlet["+clLabelA+"] "+newName+">Standar")
+			"outlet["+clLabelA+"] "+newName+">")
 		g.do("DELETE", c.path+"/"+id, "", tok, 200)
 		g.has(g.last(id, 4), "deleted", "name[] "+newName+">")
+
+		// The default is no assignment, whatever it is called; another record called "Standar" is one.
+		create := func(name string) string {
+			body := clTemplate(name, 58, 1)
+			if c.typ == "pos_layout" {
+				body = clLayout(name, false, 1)
+			}
+			return g.do("POST", c.path, body, tok, 201)
+		}
+		table := c.typ + "s"
+		fallback, plain := create("CL Bawaan"), create("Standar")
+		g.exec(`UPDATE `+table+` SET is_default = (id = $1)`, fallback)
+		to = `{"` + c.idKey + `":"` + plain + `","outletIds":["` + clOutletA + `"]}`
+		assign(to)
+		g.expect(g.newest(c.typ), "user", boss, "CL Tampilan", c.typ, "assigned", "",
+			"outlet["+clLabelA+"] >Standar")
+		assign(`{"` + c.idKey + `":"` + fallback + `","outletIds":["` + clOutletA + `"]}`)
+		g.expect(g.newest(c.typ), "user", boss, "CL Tampilan", c.typ, "assigned", "",
+			"outlet["+clLabelA+"] Standar>")
+
+		// An outlet created while an assignment waits is not part of that assignment.
+		holder, err := g.pool.Begin(g.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = holder.Rollback(g.ctx) }()
+		for _, sql := range []string{
+			`SELECT 1 FROM outlets WHERE id='` + clOutletA + `' FOR UPDATE`,
+			`INSERT INTO outlets(name,code,is_active) VALUES('CL Sisip','CL6',false)`,
+		} {
+			if _, err := holder.Exec(g.ctx, sql); err != nil {
+				t.Fatal(err)
+			}
+		}
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- g.call("PUT", c.path+"/assign", to, tok) }()
+		g.waitForLock()
+		if err := holder.Commit(g.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if w := <-done; w.Code != http.StatusOK {
+			t.Fatalf("assign behind a new outlet: %d %s", w.Code, w.Body)
+		}
+		g.expect(g.newest(c.typ), "user", boss, "CL Tampilan", c.typ, "assigned", "",
+			"outlet["+clLabelA+"] >Standar")
+		assign(`{"outletIds":["` + clOutletA + `"]}`)
+		g.exec(`UPDATE ` + table + ` SET is_default = false`)
+		g.exec(`DELETE FROM `+table+` WHERE id = ANY($1::uuid[])`, []string{fallback, plain})
+		g.exec(`DELETE FROM content_versions WHERE outlet_id IN (SELECT id FROM outlets WHERE code='CL6')`)
+		g.exec(`DELETE FROM outlets WHERE code='CL6'`)
 	}
 }
 
@@ -493,6 +626,52 @@ func (g *clGate) importAndProductSave(t *testing.T) {
 	r := g.last(g.one(`SELECT id::text FROM import_runs WHERE idempotency_key='cl-imp-wait'`), 1)
 	g.has(r, "imported", "price[CL Impor Antre Parfum 50ml] 125000>130000",
 		"price[CL Impor Antre Parfum 100ml] 180000>190000")
+}
+
+// An import takes the products it changes in id order, whatever order their rows lie in, so two
+// writers of the same products never hold one each.
+func (g *clGate) importLocksInIDOrder(t *testing.T) {
+	g.t = t
+	_, tok := g.boss("CL Urut")
+	const (
+		low  = "00000000-0000-4000-8c00-0000000000b1"
+		high = "00000000-0000-4000-8c00-0000000000b2"
+	)
+	// The higher id first, so the rows lie in the other order.
+	for _, p := range [][2]string{{high, "CL Urut Dua"}, {low, "CL Urut Satu"}} {
+		g.exec(`INSERT INTO products(id,name,brand) VALUES($1,$2,'CL')`, p[0], p[1])
+		g.exec(`INSERT INTO product_variants(product_id,size,price) VALUES($1,'50ml',100000)`, p[0])
+	}
+	file := clImportHeader + "CL Urut Satu,CL,,,50ml,130000,CLU-1,,,,\n" + "CL Urut Dua,CL,,,50ml,130000,CLU-2,,,,\n"
+	w := g.call("POST", "/products/import", clJSON(map[string]any{"csv": file, "dryRun": true}), tok)
+	var preview struct {
+		FileSHA256 string `json:"fileSha256"`
+		Summary    map[string]any
+	}
+	g.data(w, &preview)
+	if w.Code != 200 || preview.FileSHA256 == "" {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	holder, err := g.pool.Begin(g.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(g.ctx) }()
+	if _, err := holder.Exec(g.ctx, `SELECT 1 FROM products WHERE id=$1 FOR NO KEY UPDATE`, low); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		done <- g.commitCSV(tok, "/products/import", file, "urut.csv", "cl-imp-urut", preview.FileSHA256, preview.Summary)
+	}()
+	g.waitForLocks(1)
+	g.exec(`SELECT 1 FROM products WHERE id=$1 FOR UPDATE NOWAIT`, high)
+	if err := holder.Commit(g.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-done; code != 200 {
+		t.Fatalf("import behind the lock: %d", code)
+	}
 }
 
 // waitForLocks returns once n other connections wait for a lock.

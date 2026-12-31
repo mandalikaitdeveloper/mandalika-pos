@@ -855,7 +855,7 @@ func applyOutletItem(ctx context.Context, q pgx.Tx, o erpapi.IntegrationOutlet) 
 		return out, err
 	case 0:
 		created, err := createOutlet(ctx, q, o)
-		created.name = out.name
+		created.name = itemName(o.Code, o.Name, false) // a new outlet starts switched off
 		return created, err
 	}
 	return out, itemError(fmt.Sprintf("more than one unlinked outlet has code %q", o.Code))
