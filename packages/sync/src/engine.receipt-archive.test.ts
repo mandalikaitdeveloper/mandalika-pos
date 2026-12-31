@@ -332,3 +332,16 @@ describe('usedOrderNumbers (for the receipt counter)', () => {
     expect(parse).not.toHaveBeenCalled()
   })
 })
+
+describe('the account of a local receipt', () => {
+  it('is the one the sale was captured under, before and after the server took it', async () => {
+    const { kv } = controllableKV()
+    vi.stubGlobal('navigator', { onLine: false })
+    const engine = new SyncEngine(api(ok), {}, kv, { actor: () => ({ outletId: 'outlet-a', userId: 'user-a', shiftId: null }) })
+    await engine.enqueue('order', sale(1))
+    expect(engine.localReceipts()[0]).toMatchObject({ state: 'queued', cashierId: 'user-a' })
+    vi.stubGlobal('navigator', { onLine: true })
+    await engine.flushNow()
+    expect(engine.localReceipts()[0]).toMatchObject({ state: 'synced', cashierId: 'user-a' })
+  })
+})

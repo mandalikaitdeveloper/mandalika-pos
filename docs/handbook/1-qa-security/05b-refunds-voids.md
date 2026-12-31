@@ -37,9 +37,10 @@ money mistakes cost most, so test every rule here, offline as well as online.
 - Reasons: wrong payment method, wrong items, wrong promotion, wrong customer, duplicate, test transaction,
   other.
 - Modes: no replacement, a replacement sale made in the same step, or a replacement to be made later.
-- Who may void: `void_any` (Backoffice, within the void window; replacement on the POS) or a cashier with
-  `void_own_shift` for a sale in their own open shift (POS). The window is 7 days by default and can be set
-  from 1 to 30 days in settings.
+- Who may void: `void_any` (Backoffice, within the void window; on the POS any sale in the open shift, the own
+  one included, and replacements) or a cashier with `void_own_shift` for their own sale in the open shift (POS).
+  Without `void_own_shift` the amounts of "Batalkan & perbaiki" stay locked. The window is 7 days by default and
+  can be set from 1 to 30 days in settings.
 - A void puts stock back, except for lines a later approved stock count already covered; the user chooses
   per line (restock or "skip counted").
 - Policy decisions (2026-11-24): a shift close that has a void parked waits for it; own-shift voids are limited to

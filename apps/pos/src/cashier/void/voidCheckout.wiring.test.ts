@@ -197,10 +197,13 @@ describe('draft re-check against the sale', () => {
     expect(voidDraftNames(draft({ saleOrderUuid: 'u9' }), [undefined, 'u9'])).toBe(true)
     expect(voidDraftNames(draft(), ['other'])).toBe(false)
     expect(voidDraftNames(null, ['ord1'])).toBe(false)
-    expect(defaultAmountsLocked(null, { shiftId: null })).toBe(true)
-    expect(defaultAmountsLocked(null, { shiftId: 's1' })).toBe(false)
-    expect(defaultAmountsLocked({ amountsLocked: false }, { shiftId: null })).toBe(false)
-    expect(defaultAmountsLocked({ amountsLocked: true }, { shiftId: 's1' })).toBe(true)
+    expect(defaultAmountsLocked(null, { shiftId: null }, true)).toBe(true)
+    expect(defaultAmountsLocked(null, { shiftId: 's1' }, true)).toBe(false)
+    expect(defaultAmountsLocked({ amountsLocked: false }, { shiftId: null }, true)).toBe(false)
+    expect(defaultAmountsLocked({ amountsLocked: true }, { shiftId: 's1' }, true)).toBe(true)
+    // Without the own-shift right the server locks the amounts, so without a preview the draft starts locked.
+    expect(defaultAmountsLocked(null, { shiftId: 's1' }, false)).toBe(true)
+    expect(defaultAmountsLocked({ amountsLocked: false }, { shiftId: 's1' }, false)).toBe(false)
   })
 })
 

@@ -9,6 +9,7 @@ import type { ConfirmRequest } from '../useHeldOrders'
 import type { CashierAction } from '../state/cashierReducer'
 import type { BatalkanInput } from './batalkanState'
 import { startVoidDraftActions, voidSlipData } from './voidCheckout'
+import { canVoidOwnShift } from '@mandalika/types'
 import { defaultAmountsLocked, type VoidDraft } from './voidReplacement'
 import { buildVoidPayload, originalTendersOf, voidAvailability, type LocalVoidSale, type VoidAvailabilityInput } from './voidRules'
 
@@ -146,8 +147,7 @@ export function useVoidFlow(o: Options) {
         note: input.note,
         stockChoices: input.stockChoices,
         shiftId: sale.shiftId ? sale.shiftId : null,
-        // An unattributed (O5) sale is server-forced to locked amounts, so without a preview it starts locked.
-        amountsLocked: defaultAmountsLocked(t.preview, sale),
+        amountsLocked: defaultAmountsLocked(t.preview, sale, canVoidOwnShift(o.getGate().user)),
         kind: 'void_and_replace',
         replacementUuid: t.uuid,
         sale,

@@ -350,6 +350,8 @@ export interface LocalReceipt {
   capturedAt: string
   outletId: string
   shiftId: string | null
+  /** The account the sale was captured under (ReceiptEntry.cashierId); absent = not known. */
+  cashierId?: string
   paymentMethod: string
   quotedTotal: number | null
   /** The A10 receipt snapshot, verbatim. */
@@ -1661,6 +1663,7 @@ export class SyncEngine {
           orderUuid: e.orderUuid, idempotencyKey: e.idempotencyKey, ...(e.serverOrderId ? { serverOrderId: e.serverOrderId } : {}),
           orderNumber: e.orderNumber, capturedAt: e.capturedAt, outletId: e.outletId, shiftId: e.shiftId,
           paymentMethod: e.paymentMethod, quotedTotal: e.quotedTotal, receiptSnapshot: e.receiptSnapshot, state: 'synced',
+          ...(e.cashierId ? { cashierId: e.cashierId } : {}),
           ...(e.lineNets ? { lineNets: e.lineNets } : {}), ...(e.lineGroups ? { lineGroups: e.lineGroups } : {}),
           ...(e.tenders ? { tenders: e.tenders } : {}),
           ...(e.lineRewards ? { lineRewards: e.lineRewards } : {}),
@@ -1684,6 +1687,7 @@ export class SyncEngine {
           orderNumber: e.orderNumber, capturedAt: e.capturedAt, outletId: e.outletId, shiftId: e.shiftId,
           paymentMethod: e.paymentMethod, quotedTotal: e.quotedTotal, receiptSnapshot: e.receiptSnapshot,
           state: acked ? 'synced' : i.status === 'failed' && (i.attempts ?? 0) >= MAX_ATTEMPTS ? 'parked' : 'queued',
+          ...(e.cashierId ? { cashierId: e.cashierId } : {}),
           ...(e.lineNets ? { lineNets: e.lineNets } : {}), ...(e.lineGroups ? { lineGroups: e.lineGroups } : {}),
           ...(e.tenders ? { tenders: e.tenders } : {}),
           ...(e.lineRewards ? { lineRewards: e.lineRewards } : {}),

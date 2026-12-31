@@ -248,7 +248,9 @@ export function replacementCorrection(
 export const voidDraftNames = (d: Pick<VoidDraft, 'orderId' | 'saleOrderUuid'> | null, keys: readonly (string | undefined)[]): boolean =>
   !!d && keys.some((k) => !!k && (k === d.orderId || k === d.saleOrderUuid))
 
-/** Whether a new "Batalkan & perbaiki" draft starts with locked amounts: the preview decides when there is one; without
- *  it (offline) a sale with no shift id (O5) is server-forced to locked, so it starts locked. */
-export const defaultAmountsLocked = (preview: { amountsLocked: boolean } | null, sale: { shiftId?: string | null }): boolean =>
-  preview ? preview.amountsLocked : !sale.shiftId
+/** Whether a new "Batalkan & perbaiki" draft starts with locked amounts: the preview decides when there is one. Without
+ *  it (offline, or an own sale not sent yet) it starts locked where the server would force it: for a sale with no shift id
+ *  (O5), and for a caller without void_own_shift. An amount the server locks cannot be corrected once it is queued. */
+export const defaultAmountsLocked = (
+  preview: { amountsLocked: boolean } | null, sale: { shiftId?: string | null }, ownShiftRight: boolean,
+): boolean => (preview ? preview.amountsLocked : !sale.shiftId || !ownShiftRight)
