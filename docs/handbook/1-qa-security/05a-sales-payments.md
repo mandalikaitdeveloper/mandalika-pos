@@ -158,12 +158,13 @@ Expected: points are earned on the first sale and spent on the second; the secon
 points value. Redemption never gives money credit for zero points. While the tablet is offline the checkout shows
 "Butuh internet" (needs internet) beside points redemption; check that new points cannot be entered then.
 
-Points on the tablet: the chip and the checkout offer the balance minus the points debt (in a correction, at least
-what the corrected sale used). With the checkout open the tablet has the server hold the entered points and says
-"Memeriksa poin…", then "Poin dikonfirmasi". Until then "Konfirmasi" refuses the sale with points, and in a split
-payment no line can be added; taking the points off always lets the sale go on. With fewer points free than asked the
-number is lowered and the cashier is told. Confirmed points stay when the connection drops (they can be taken off with
-"Hapus poin"); unconfirmed ones are removed.
+Points on the tablet: the customer picker, the chip and the checkout offer the balance minus the points debt (the
+chip and the checkout of a correction offer at least what the corrected sale used). The slip of a correction shows
+the estimated points earned and no point balance. With the checkout open the tablet has the server hold the entered
+points and says "Memeriksa poin…", then "Poin dikonfirmasi". Until then "Konfirmasi" refuses the sale with points,
+and in a split payment no line can be added; taking the points off always lets the sale go on. With fewer points
+free than asked the number is lowered and the cashier is told. Confirmed points stay when the connection drops
+(they can be taken off with "Hapus poin"); unconfirmed ones are removed.
 
 Gifts on the tablet: a picked loyalty gift that no longer fits the cart is removed and named. When the gift list cannot
 be loaded the tablet says "Hadiah belum bisa diperiksa" with "Coba lagi"; a gift that cannot be checked is removed at

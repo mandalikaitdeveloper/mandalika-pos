@@ -30,7 +30,7 @@
 | 23 | 2027-01-01 | A birthday or anniversary gift is given once a year; 29 February counts on 1 March (cases QA-SALE-11 and QA-REF-10). | IT Dev |
 | 24 | 2027-01-01 | Loyalty points are confirmed by the server; a paid sale keeps its points and total; only the balance minus the points debt can be spent; a point is worth at least Rp1 (cases QA-SALE-11 and QA-REF-10). | IT Dev |
 | 25 | 2027-01-01 | Loyalty in the Backoffice: the point value in rupiah with its limits, the words of the point and yearly gift marks, the points debt on the customer page and in its history (cases QA-SALE-11 and QA-REF-10). | IT Dev |
-| 26 | 2027-01-01 | Loyalty on the tablet: points confirmed before the sale, a gift that no longer fits leaves the cart, a gift list that could not be loaded says so (case QA-SALE-11). | IT Dev |
+| 27 | 2027-01-01 | Loyalty on the tablet: points confirmed before the sale, a gift that no longer fits leaves the cart, a gift list that could not be loaded says so (case QA-SALE-11). | IT Dev |
 
 ## Related documents
 
