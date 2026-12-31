@@ -147,6 +147,12 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   await page.getByTestId('recap-close-saved').waitFor()
   assert((await counts.count()) === 0 && (await page.getByText('Buka Shift Baru').count()) === 0, 'nothing to count or open offline')
   await shots('recap-closed-offline')
+  // What is queued: the drawer as counted, and the cash entry that leaves an older reader with the same difference
+  // (0 counted - 1.100.000 opening - 15.000 queued cash in).
+  const closing = await page.evaluate(() => (JSON.parse(localStorage.getItem('mandalika.pos.outbox') ?? '[]') as { type: string; payload: Record<string, unknown> }[])
+    .find((i) => i.type === 'shift_close')?.payload)
+  assert(closing?.closingCash === 0 && JSON.stringify(closing.drawerMethods) === '["cash"]', 'drawer count and drawer methods are queued: ' + JSON.stringify(closing))
+  assert(JSON.stringify(closing?.countedByMethod) === '{"qris":100000,"cash":-1115000}', 'counts by method: ' + JSON.stringify(closing?.countedByMethod))
   await page.waitForTimeout(2500) // the delayed reload after a closing must not bring the shift back
   await page.getByTestId('recap-close-saved').waitFor()
   assert((await close.count()) === 0, 'no second closing')
@@ -319,6 +325,10 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
   const item = { productId: 'p', productName: 'Synthetic Scent', variantSize: 'M', quantity: 1, price: 100000, subtotal: 100000 }
   const orders: Record<string, unknown>[] = [{ id: 'srv-1', orderNumber: 'SYN-ZZ0001', status: 'completed', paymentMethod: 'cash', total: 250000, subtotal: 250000, discountAmount: 0, taxAmount: 0, shiftId: SHIFT, createdAt: now, items: [item] }]
   const server = { accept: false }
+  // A closed shift with the whole drawer counted; its sales have grown by 50.000 since.
+  const closed = { ...shift, id: '00000000-0000-4000-8300-000000000078', cashierName: 'Synthetic Earlier', status: 'closed', closedAt: now, closingCash: 294000, totalSales: 300000,
+    salesByMethod: { cash: 200000, qris: 100000 }, countedByMethod: { cash: 190000, qris: 100000 },
+    drawer: { startingCash: 100000, cashSales: 200000, cashIn: 5000, cashOut: 1000, cashRefunds: 0, officeRefunds: 0, expected: 304000, counted: 294000, difference: -10000, cashMethodIds: ['cash'] } }
   await setupPos(page, {
     extraRoute: async (route, path, method, req) => {
       if (method === 'POST' && server.accept && path.endsWith('/sync/batch')) {
@@ -333,6 +343,7 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
       if (method !== 'GET') return false
       const rows = path.endsWith('/orders') ? orders : path.endsWith('/cash-flows') ? [] : null
       if (rows) { await route.fulfill({ json: { data: rows, meta: { total: rows.length, page: 1, limit: 200 } } }); return true }
+      if (path.endsWith('/shifts')) { await route.fulfill({ json: { data: [closed], meta: { total: 1, page: 1, limit: 200 } } }); return true }
       if (!path.endsWith('/shifts/current')) return false
       await route.fulfill({ json: { data: shift } })
       return true
@@ -399,7 +410,15 @@ export const posRecapSentLater = async (page: ScenarioPage) => {
   assert((await text()).includes('Rp 350.000'), 'the sent sale is in the server figures')
   assert((await queue()).join() === 'SYN-OLD', 'the older sale still waits: ' + (await queue()).join())
   assert((await page.getByLabel('Terhitung').nth(0).inputValue()).replace(/\D/g, '') === '250000', 'the typed count stays')
-  return ['unsent sale counted with a fresh answer', 'server figures after sending']
+
+  // Riwayat of a shift counted as a whole drawer: what was stored at its closing, although its sales have grown.
+  await page.getByRole('button', { name: 'Riwayat', exact: true }).click()
+  await page.getByText('Synthetic Earlier', { exact: true }).click()
+  await page.getByText('Produk Terjual', { exact: true }).waitFor()
+  const past = await text()
+  for (const shown of ['Uang di laci', 'Rp 304.000', 'Rp 294.000', '10.000', 'Total seharusnya', 'Rp 404.000']) assert(past.includes(shown), `the closed shift shows ${shown}: ${past}`)
+  assert(!past.includes('Kas Masuk') && !past.includes('Kas Keluar'), 'no separate cash in and out lines')
+  return ['unsent sale counted with a fresh answer', 'server figures after sending', 'stored drawer figures in Riwayat']
 }
 
 /** The outlet asks for the opening cash by itself: the window comes once, takes no empty answer, waits behind other
