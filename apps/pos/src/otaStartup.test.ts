@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   getNextBundle: vi.fn(),
   currentFn: vi.fn(),
   getFailedUpdate: vi.fn(),
+  addListener: vi.fn(async () => ({ remove: async () => {} })),
   store: new Map<string, string>(),
   storageBroken: false,
 }))
@@ -25,6 +26,7 @@ vi.mock('@capgo/capacitor-updater', () => ({
     cancelDelay: h.cancelDelay,
     set: h.set,
     getFailedUpdate: h.getFailedUpdate,
+    addListener: h.addListener,
   },
 }))
 
@@ -265,6 +267,23 @@ describe('a version that failed to start is not applied again', () => {
     expect(h.getFailedUpdate).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
   })
+  it('stores a bundle reported without a checksum, and holds back its copy without one', async () => {
+    h.getFailedUpdate.mockResolvedValueOnce({ bundle: { id: 'gone', version: '2.4.0', status: 'error' } })
+    h.next = queued({ id: 'B2' })
+    await run()
+    await run()
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: '' }])
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+  it('reads past malformed entries in the stored list', async () => {
+    h.store.set(FAILED_KEY, JSON.stringify([null, { version: 2 }, { version: '2.4.0', checksum: 'sum-1' }]))
+    h.next = copy()
+    await run()
+    expect(h.reload).not.toHaveBeenCalled()
+    h.next = copy({ version: '2.5.0' })
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
   it('keeps the newest five, newest first', async () => {
     for (const n of [1, 2, 3, 4, 5, 6, 3]) {
       h.getFailedUpdate.mockResolvedValueOnce(failed(`2.4.${n}`))
@@ -272,5 +291,79 @@ describe('a version that failed to start is not applied again', () => {
       await run()
     }
     expect(stored().map((f: { version: string }) => f.version)).toEqual(['2.4.3', '2.4.6', '2.4.5', '2.4.4', '2.4.2'])
+  })
+})
+
+describe('a failed start the updater did not record', () => {
+  const FAILED_KEY = 'mandalika.pos.otaFailedBundles'
+  const TRIED_KEY = 'mandalika.pos.otaColdApplyTried'
+  const bad = { ...queued(), checksum: 'sum-1' }
+  const stored = () => JSON.parse(h.store.get(FAILED_KEY) ?? '[]')
+
+  // The old bundle is back, the tried one is queued again and the updater has nothing to report.
+  const restored = async () => {
+    h.next = bad
+    await run() // applies it
+    await run() // the next page load finds the old bundle running
+  }
+
+  it('keeps the tried version, and neither announces it nor starts it by the button', async () => {
+    await restored()
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+    const { watchOtaUpdates, reloadToApplyOta } = await import('./otaUpdate')
+    const onReady = vi.fn()
+    await watchOtaUpdates(onReady)
+    expect(onReady).not.toHaveBeenCalled()
+    await expect(reloadToApplyOta()).rejects.toThrow()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it('does not apply a new download of that version', async () => {
+    await restored()
+    h.next = { ...bad, id: 'B2' }
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it('counts an attempt made by the button too', async () => {
+    h.next = bad
+    const { reloadToApplyOta } = await import('./otaUpdate')
+    let markerAtReload: string | undefined
+    h.reload.mockImplementation(async () => { markerAtReload = h.store.get(TRIED_KEY) })
+    await reloadToApplyOta()
+    expect(markerAtReload).toBe('B')
+    await run()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+    expect(stored()).toEqual([{ version: '2.4.0', checksum: 'sum-1' }])
+  })
+  it('keeps nothing while the tried bundle is the running one and not yet confirmed', async () => {
+    h.next = bad
+    await run()
+    h.current = { bundle: { id: 'B', version: '2.4.0', status: 'pending' } }
+    await run()
+    expect(stored()).toEqual([])
+  })
+  it('keeps nothing for a queued bundle that has lost its version', async () => {
+    h.store.set(TRIED_KEY, 'B')
+    h.next = { id: 'B', status: 'pending' } as never
+    await run()
+    expect(stored()).toEqual([])
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+  it('leaves the button working when storage is unavailable', async () => {
+    h.storageBroken = true
+    const { reloadToApplyOta } = await import('./otaUpdate')
+    await reloadToApplyOta()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['rejects', () => h.getNextBundle.mockRejectedValue(new Error('older app'))],
+    ['throws', () => h.getNextBundle.mockImplementation(() => { throw new Error('no such method') })],
+    ['never answers', () => h.getNextBundle.mockImplementation(() => new Promise(() => {}))],
+  ])('still restarts by the button when the look at the queue %s', async (_n, setup) => {
+    setup()
+    const { reloadToApplyOta } = await import('./otaUpdate')
+    vi.useFakeTimers()
+    void reloadToApplyOta()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 })

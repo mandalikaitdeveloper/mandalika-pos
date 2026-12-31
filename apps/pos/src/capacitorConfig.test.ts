@@ -23,5 +23,8 @@ describe('the updater in the app file', () => {
     // Empty, not absent: an absent address falls back to the plugin's built-in one.
     expect(updater?.statsUrl).toBe('')
     expect(updater?.channelUrl).toBe('')
+    // Updates keep arriving, and the plugin keeps deleting a failed bundle (see the config).
+    expect(updater?.autoUpdate).toBe(true)
+    expect(updater?.autoDeleteFailed).not.toBe(false)
   })
 })

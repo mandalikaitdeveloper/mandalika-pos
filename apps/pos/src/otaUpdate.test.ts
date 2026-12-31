@@ -116,7 +116,8 @@ describe('OTA glue (C5)', () => {
     it('is not started by the button when it was queued after the prompt appeared', async () => {
       const { reloadToApplyOta } = await import('./otaUpdate')
       h.next = { id: 'b9', ...bad }
-      await reloadToApplyOta()
+      // An error, so the screen says that the restart did not happen.
+      await expect(reloadToApplyOta()).rejects.toThrow()
       expect(h.reload).not.toHaveBeenCalled()
       h.next = { id: 'b12', version: '2.5.0' }
       await reloadToApplyOta()

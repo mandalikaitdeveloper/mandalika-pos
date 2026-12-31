@@ -24,7 +24,13 @@
 // A version that failed to start is not tried again. The updater takes such a bundle back and reports it
 // once (getFailedUpdate); startupOta keeps its version and checksum, because a new download of the same file
 // has a new bundle id. That version is then not applied, announced or started by the button. A higher
-// version, or the same number with another checksum, is applied as always. The new copy stays queued: the
+// version is applied as always. So is the same number with another checksum, but while the failed copy is
+// queued the plugin finds it by its number and does not download the new file: a fix needs a higher number.
+// The updater does not record every failed start: the 30 s wait inside its reload() can put the old bundle
+// back, and queue the tried one again, before its own check has run. So a bundle an apply was tried for, at
+// the start or by the button, that is queued and not running counts as failed too. The price: a good bundle
+// that was once too slow, or interrupted right after the marker was written, needs a higher version here.
+// A failed copy stays queued: the
 // plugin refuses to delete the queued bundle, queueing another one instead would change that bundle's status,
 // and while the copy is there it is not downloaded again. So only the plugin could still apply it, if the app
 // went to the background before the kill delay was armed.
@@ -110,13 +116,17 @@ function readFailed(): FailedBundle[] {
   }
 }
 
-/** Ask for the bundle that was just taken back and keep it at once: the plugin reports it only once. */
-async function rememberFailedUpdate(plugin: { getFailedUpdate(): Promise<{ bundle?: { version: string; checksum?: string } } | null> }): Promise<void> {
-  const bundle = (await plugin.getFailedUpdate())?.bundle
+/** Keep a version that failed to start. */
+function keepFailed(bundle: { version?: string; checksum?: string } | null | undefined): void {
   if (!bundle?.version) return
   const entry = { version: bundle.version, checksum: bundle.checksum ?? '' }
   const rest = readFailed().filter((f) => !isFailedBundle(f, [entry]))
   globalThis.localStorage.setItem(FAILED_KEY, JSON.stringify([entry, ...rest].slice(0, FAILED_KEEP)))
+}
+
+/** Ask for the bundle that was just taken back and keep it at once: the plugin reports it only once. */
+async function rememberFailedUpdate(plugin: { getFailedUpdate(): Promise<{ bundle?: { version: string; checksum?: string } } | null> }): Promise<void> {
+  keepFailed((await plugin.getFailedUpdate())?.bundle)
 }
 
 const BUILTIN_BUNDLE_ID = 'builtin'
@@ -155,7 +165,10 @@ export async function startupOta(): Promise<void> {
     const [seen] = await Promise.all([bounded(probe, STEP_TIMEOUT_MS, null), remembered])
     const triedId = readTried()
     if (!seen || triedId === undefined) return
-    if (decideColdApply({ next: seen.next, current: seen.current, triedId, failed: readFailed() }) !== 'apply') return
+    const decision = decideColdApply({ next: seen.next, current: seen.current, triedId, failed: readFailed() })
+    // Tried before, queued and not running: it was taken back, recorded by the updater or not.
+    if (decision === 'already-tried') keepFailed(seen.next)
+    if (decision !== 'apply') return
     // Marker BEFORE the reload: if the native reload fails and re-enters boot(), this id is never retried.
     if (!writeTried(seen.next!.id)) return
     // Settle after a rejection too: a failed native reload re-loads the WebView, so this page is still dying.
@@ -259,12 +272,17 @@ export function startOtaPeriodicCheck(isReachable: () => Promise<boolean>): () =
   return () => clearInterval(timer)
 }
 
-/** Apply the queued bundle now. Resolves only if the reload did not happen (the WebView is destroyed on success). */
+/**
+ * Apply the queued bundle now. Resolves only if the reload did not happen (the WebView is destroyed on success).
+ * Rejects, so that the screen says so, when the queued version failed to start on this tablet.
+ */
 export async function reloadToApplyOta(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
   const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
   // reload() applies whatever is queued now, which may no longer be the version the prompt named.
   const next = await bounded((async () => CapacitorUpdater.getNextBundle())(), STEP_TIMEOUT_MS, null)
-  if (next && isFailedBundle(next, readFailed())) return
+  if (next && isFailedBundle(next, readFailed())) throw new Error('the queued version failed to start before')
+  // The same marker as at a cold start. Storage that cannot keep it does not take the button away.
+  if (next?.id && next.id !== BUILTIN_BUNDLE_ID) writeTried(next.id)
   await CapacitorUpdater.reload()
 }
