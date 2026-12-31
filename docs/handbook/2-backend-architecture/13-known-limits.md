@@ -83,7 +83,6 @@ What is still stale (listed for a repo fix; this handbook follows the code):
 | `scripts/deploy-backend.sh`, `backend/internal/db/db.go` | Comments describe Neon (and Fly) behaviour |
 | `scripts/gen-secrets.sh` | Usage comment pipes to `fly secrets set` |
 | `backend/internal/config/config.go` | The `DBMaxConns` comment budgets against the Neon pooled endpoint ("4 x 10 = 40") |
-| `backend/internal/server/server.go` | A comment says the default deadline is 15 seconds; the code uses 25 |
 | `packages/sync/src/storage.ts`, `packages/ui-tokens/tokens.css` | Stale file-header comments |
 | `backend/api/openapi.yaml` | `/readyz`, `/ota/*` and `/r/{token}` are routed but not in the spec |
 | `backend/internal/sync/sync.go` | The package comment says "delta pull"; the pull sends a full snapshot |
