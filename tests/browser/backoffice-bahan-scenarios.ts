@@ -211,7 +211,7 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
   results.push({ step: 'goods-in-retry-same-key' })
 
   // (f) a location whose ingredient stock cannot be read says so, never "empty", and loads on "Coba lagi"
-  await deepLink(page, `#/inventori/bahan/ikhtisar/warehouse/${WAREHOUSE}`)
+  await deepLink(page, `#/inventori/bahan/ikhtisar/lokasi/gudang/${WAREHOUSE}`)
   const failed = page.getByRole('alert').filter({ hasText: 'Stok bahan gagal dimuat. Terjadi gangguan di server (ref b1).' })
   await failed.waitFor()
   check((await page.getByText('Stok kosong').count()) === 0, 'a failed read is not an empty location')
