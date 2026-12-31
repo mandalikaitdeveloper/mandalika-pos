@@ -27,12 +27,14 @@ function CountBadge({ badge }: { badge: NavBadge }) {
   return (
     <span
       aria-label={badge.label}
+      title={badge.label}
       className={cn(
         'ml-auto flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold',
-        badge.tone === 'danger' ? 'bg-danger-solid text-on-brand' : 'bg-warn-bg text-warn-strong',
+        badge.tone === 'danger' ? 'bg-danger-solid text-on-brand'
+          : badge.tone === 'warn' ? 'bg-warn-bg text-warn-strong' : 'bg-paper-1 text-ink-900',
       )}
     >
-      {badge.count}
+      {badge.count ?? '?'}
     </span>
   )
 }

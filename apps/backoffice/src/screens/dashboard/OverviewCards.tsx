@@ -52,7 +52,7 @@ export function DashboardActions({ model }: { model: ReturnType<typeof overview>
                 <span className="flex-1 text-sm font-medium">{title}
                   <span className="mt-0.5 block text-xs font-normal text-ink-500">{detail}</span>
                 </span>
-                {badge && <Badge tone={badge.tone === 'warn' ? 'warning' : 'danger'}>{badge.count}</Badge>}
+                {badge && <Badge tone={badge.tone === 'warn' ? 'warning' : badge.tone}>{badge.count ?? 'Belum diketahui'}</Badge>}
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-brand" />
               </Link>
             </li>
