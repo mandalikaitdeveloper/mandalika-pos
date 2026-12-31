@@ -140,7 +140,7 @@ export const sessionRetryFlow = async (page: ScenarioPage) => {
   results.push({ step: 'opens-by-itself' })
 
   // A session from yesterday is ended on the server at a reload. The page that is left must not start that itself:
-  // the reload would cancel its request, and nothing would be left for the new page to end.
+  // the stored key would be gone, and a request that failed would not be tried again by the new page.
   await storesNewest(page, api.keys)
   const yesterdaysKey = api.keys.at(-1)!
   await page.evaluate((k) => {

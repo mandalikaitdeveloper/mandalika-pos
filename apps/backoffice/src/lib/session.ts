@@ -272,7 +272,7 @@ export function createSession(deps: SessionDeps) {
   /** Follows what happens outside this tab. Returns the function that stops listening. */
   function listen(win: Pick<Window, 'addEventListener' | 'removeEventListener'>, doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>) {
     // A tab that stays open across midnight, or slept through a sign-out, checks when it is looked at again. Hiding or
-    // leaving the page is no such look: the request to end a session would be lost with the page.
+    // leaving the page is no such look: a failed request to end a session would not be tried again.
     const onVisibility = () => { if (doc.visibilityState !== 'hidden') check() }
     win.addEventListener('focus', check)
     doc.addEventListener('visibilitychange', onVisibility)
