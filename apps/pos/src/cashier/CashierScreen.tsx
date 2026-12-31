@@ -44,6 +44,8 @@ import { CustomerChip } from './CustomerChip'
 import { CustomerProfileSheet } from './CustomerProfileSheet'
 import { chipRewards, localHistoryFor, planOne, planRepeat, recentCustomers, rewardsAvailableCount } from './customerProfile'
 import { useLoyaltyRewards } from '../hooks/useLoyaltyRewards'
+import { checkLoyaltyGifts } from './loyaltyGiftCheck'
+import { confirmLoyalty, giftGoneMessage } from './loyaltyConfirm'
 import { useCustomerProfile } from '../hooks/useCustomerProfile'
 import { awaitingSearch, finderHits, getKnownCustomers, LOOKUP_FAILED_NOTE, lookupFailureMessage, newCustomerProblem, prefillFromSearch } from './customerFinder'
 import { forgetDeletedCustomers, withoutDeleted } from './forgetDeletedCustomers'
@@ -433,9 +435,26 @@ export default function CashierScreen() {
   }, [derived.totalCartItems, state.activeTab])
 
   // B3: the reward preview lives in the cart (online only); the chip and the checkout read the same state.
-  const { rewards, loading: rewardsLoading } = useLoyaltyRewards({
-    customerId: state.selectedCustomer?.id ?? null, enabled: loyalty.enabled, online: offlineData.isOnline, cart: state.cart, total: derived.total,
+  const loyaltyRewards = useLoyaltyRewards({
+    customerId: state.selectedCustomer?.id ?? null, enabled: loyalty.enabled, online: offlineData.isOnline,
+    paused: state.isProcessing || state.isSuccessOpen, checkoutOpen: state.isCheckoutOpen,
+    // The server judges the gifts on the total before points.
+    cart: state.cart, total: derived.total + derived.redeemAmount,
+    replacesOrderId: state.voidDraft?.orderId || state.voidDraft?.saleOrderUuid,
   })
+  const { rewards, loading: rewardsLoading, failed: rewardsFailed } = loyaltyRewards
+  const removeGifts = (lines: readonly components['schemas']['CartItem'][]) => {
+    for (const line of lines) if (line.rewardConditionId) dispatch({ type: 'CART_REMOVE_REWARD', rewardConditionId: line.rewardConditionId })
+  }
+  // A gift that no longer fits the cart is taken out as soon as the answer for this cart says so. Never while the sale
+  // is being saved or shown: the success view still draws the cart.
+  const giftCheck = checkLoyaltyGifts(state.cart, state.selectedCustomer?.id ?? null, loyaltyRewards.key, loyaltyRewards.answer)
+  useEffect(() => {
+    if (giftCheck.state !== 'gone' || state.isProcessing || state.isSuccessOpen) return
+    removeGifts(giftCheck.lines)
+    showToast(giftGoneMessage(giftCheck.lines))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the answer and the cart, not every render
+  }, [loyaltyRewards.answer, loyaltyRewards.key, state.cart, state.isProcessing, state.isSuccessOpen])
 
   const customerProfile = useCustomerProfile(profileCustomer, offlineData.isOnline)
 
@@ -1043,6 +1062,15 @@ export default function CashierScreen() {
       dispatch({ type: 'CLEAR_PROMOTIONS' })
       return
     }
+    const loyaltyCheck = confirmLoyalty({
+      cart: state.cart, customerId: state.selectedCustomer?.id ?? null, rewardsKey: loyaltyRewards.key, answer: loyaltyRewards.answer,
+      online: offlineData.isOnline, rewardsLoading, redeemedPoints: derived.redeemedPoints, isCorrection: !!voidDraft, pointsConfirmed: true,
+    })
+    if (!loyaltyCheck.ok) {
+      removeGifts(loyaltyCheck.removeGifts)
+      showToast(loyaltyCheck.message)
+      return
+    }
     // C6: the payment is judged at tap time against the total NOW (never trimmed to fit): a stale plan is refused.
     const basePlan = planSaleTender({
       splitMode: state.splitMode, tenders: state.tenders, method: state.paymentMethod, amountInput: state.amountPaid,
@@ -1115,6 +1143,7 @@ export default function CashierScreen() {
         // uuid is already queued, which the next start drops without a prompt.
         await splitDraft.clearForSale(saleUuid)
         await openCart.clearForSale()
+        loyaltyRewards.forget()
         return queued
       })
       if (outcome.status === 'busy') return
@@ -1522,7 +1551,7 @@ export default function CashierScreen() {
       loyaltyEnabled={loyalty.enabled && hasFeature('loyalty')}
       points={customerSpendable}
       earnedPoints={derived.earnedPoints}
-      rewards={chipRewards({ loyaltyEnabled: loyalty.enabled && hasFeature('loyalty'), online: offlineData.isOnline, loading: rewardsLoading, count: rewardsAvailableCount(rewards, state.cart) })}
+      rewards={chipRewards({ loyaltyEnabled: loyalty.enabled && hasFeature('loyalty'), online: offlineData.isOnline, loading: rewardsLoading, failed: rewardsFailed, count: rewardsAvailableCount(rewards, state.cart) })}
       onOpenProfile={hasFeature('customerProfile') && attached ? () => openProfile(attached) : null}
       onOpenPicker={() => setShowCustomerSheet(true)}
       onRelease={() => requestSetCustomer(null)}
@@ -1736,7 +1765,7 @@ export default function CashierScreen() {
         online={offlineData.isOnline} onRetry={customerProfile.retry} refreshFailed={customerProfile.refreshFailed} refreshing={customerProfile.refreshing}
         localOrders={profileCustomer ? localHistoryFor(engine.localReceiptsForCustomer(profileCustomer.id)) : []}
         loyaltyEnabled={loyalty.enabled && hasFeature('loyalty')}
-        rewardsCount={profileCustomer && profileCustomer.id === state.selectedCustomer?.id && offlineData.isOnline && !rewardsLoading ? rewardsAvailableCount(rewards, state.cart) : null}
+        rewardsCount={profileCustomer && profileCustomer.id === state.selectedCustomer?.id && offlineData.isOnline && !rewardsLoading && !rewardsFailed ? rewardsAvailableCount(rewards, state.cart) : null}
         attached={profileCustomer !== null && profileCustomer.id === state.selectedCustomer?.id}
         now={profileNow}
         onRepeat={(lines) => addPlanned(planRepeat(lines, displayProducts))}
@@ -1775,6 +1804,8 @@ export default function CashierScreen() {
         customerPoints={customerSpendable}
         rewards={rewardsLoading ? [] : rewards}
         rewardsLoading={rewardsLoading}
+        rewardsFailed={rewardsFailed}
+        onRetryRewards={loyaltyRewards.retry}
         stockProducts={displayProducts}
         pickedRewards={pickedRewards}
         onPickReward={handlePickReward}

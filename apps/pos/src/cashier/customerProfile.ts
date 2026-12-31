@@ -139,14 +139,15 @@ export function recentCustomers(memory: readonly Customer[], exclude: readonly C
 
 export interface ChipState {
   /** What the second line says about rewards. */
-  rewards: { kind: 'hidden' } | { kind: 'offline' } | { kind: 'loading' } | { kind: 'count'; n: number }
+  rewards: { kind: 'hidden' } | { kind: 'offline' } | { kind: 'loading' } | { kind: 'failed' } | { kind: 'count'; n: number }
 }
 
 /** The reward part of the customer chip: hidden when loyalty is off, "Butuh internet" offline, a count online. */
-export function chipRewards(input: { loyaltyEnabled: boolean; online: boolean; loading: boolean; count: number }): ChipState['rewards'] {
+export function chipRewards(input: { loyaltyEnabled: boolean; online: boolean; loading: boolean; failed?: boolean; count: number }): ChipState['rewards'] {
   if (!input.loyaltyEnabled) return { kind: 'hidden' }
   if (!input.online) return { kind: 'offline' }
   if (input.loading) return { kind: 'loading' }
+  if (input.failed) return { kind: 'failed' }
   return { kind: 'count', n: input.count }
 }
 
@@ -165,6 +166,7 @@ export function rewardChipText(r: ChipState['rewards']): string | null {
     case 'hidden': return null
     case 'offline': return 'Hadiah: Butuh internet'
     case 'loading': return 'Memeriksa hadiah…'
+    case 'failed': return 'Hadiah belum bisa diperiksa'
     case 'count': return r.n > 0 ? `${r.n} hadiah tersedia · pilih di Bayar` : 'Belum ada hadiah'
   }
 }

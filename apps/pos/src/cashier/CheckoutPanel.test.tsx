@@ -145,3 +145,12 @@ describe('A21: points redemption needs the server', () => {
     expect(out).not.toContain('Tukar poin butuh internet')
   })
 })
+
+describe('a gift list that could not be loaded', () => {
+  it('keeps the card, says so and offers to try again', () => {
+    const out = renderToStaticMarkup(createElement(CheckoutPanel, props({ selectedCustomer: CUSTOMER, rewardsFailed: true })))
+    expect(out).toContain('Hadiah &amp; Poin')
+    expect(out).toContain('Hadiah belum bisa diperiksa')
+    expect(out).toContain('Coba lagi')
+  })
+})

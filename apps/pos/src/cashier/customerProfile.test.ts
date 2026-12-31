@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LocalReceipt } from '@mandalika/sync'
 import {
-  chipRewards, knownTier, localHistoryFor, pitchLines, planOne, planRepeat, recentCustomers, relativeDays, rewardsAvailableCount, tierForSpend,
+  chipRewards, knownTier, rewardChipText, localHistoryFor, pitchLines, planOne, planRepeat, recentCustomers, relativeDays, rewardsAvailableCount, tierForSpend,
 } from './customerProfile'
 
 const NOW = Date.parse('2026-10-27T12:00:00Z')
@@ -111,6 +111,9 @@ describe('chip states', () => {
     expect(chipRewards({ loyaltyEnabled: true, online: false, loading: false, count: 2 })).toEqual({ kind: 'offline' })
     expect(chipRewards({ loyaltyEnabled: true, online: true, loading: true, count: 0 })).toEqual({ kind: 'loading' })
     expect(chipRewards({ loyaltyEnabled: true, online: true, loading: false, count: 2 })).toEqual({ kind: 'count', n: 2 })
+    // A list that could not be loaded is not "no gifts".
+    expect(chipRewards({ loyaltyEnabled: true, online: true, loading: false, count: 0, failed: true })).toEqual({ kind: 'failed' })
+    expect(rewardChipText({ kind: 'failed' })).toBe('Hadiah belum bisa diperiksa')
   })
   it('does not count a reward the cart already holds', () => {
     const rewards = [{ conditionId: 'c1' }, { conditionId: 'c2' }] as never
