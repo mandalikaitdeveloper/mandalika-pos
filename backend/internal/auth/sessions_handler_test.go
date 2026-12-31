@@ -35,6 +35,8 @@ type fakeBackend struct {
 	revoked   []string
 	revokeErr error
 	gotRevoke RevokeInput
+	// revokeHangs makes RevokeFamily wait for the end of its context, like a database that does not answer.
+	revokeHangs bool
 }
 
 func (f *fakeBackend) Authenticate(context.Context, string, string) (*User, string, error) {
@@ -52,8 +54,16 @@ func (f *fakeBackend) RotateSession(_ context.Context, in RotateInput) (*RotateR
 	f.gotRotate = in
 	return f.rotateRes, f.rotateErr
 }
-func (f *fakeBackend) RevokeFamily(_ context.Context, in RevokeInput) ([]string, error) {
+
+// RevokeFamily fails on an ended context, as the store does.
+func (f *fakeBackend) RevokeFamily(ctx context.Context, in RevokeInput) ([]string, error) {
 	f.gotRevoke = in
+	if f.revokeHangs {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return f.revoked, f.revokeErr
 }
 
@@ -407,7 +417,10 @@ func TestRemintIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestLogoutRevokesFamilyAndAlwaysSucceeds(t *testing.T) {
+// logoutSetup signs out a session of the presented key and two more of its family, next to an
+// unrelated one.
+func logoutSetup(t *testing.T) (*Handler, *fakeBackend, *miniredis.Miniredis, string) {
+	t.Helper()
 	c, mr := miniCache(t)
 	fb := newFake()
 	fb.revoked = []string{"a", "b"}
@@ -415,10 +428,12 @@ func TestLogoutRevokesFamilyAndAlwaysSucceeds(t *testing.T) {
 	for _, k := range []string{"old-jti", "a", "b", "other"} {
 		mr.Set("refresh:"+k, targetID)
 	}
-	if rec := post(h.Logout, `{"refresh":"`+validRefresh(t, h)+`"}`); rec.Code != 200 {
-		t.Fatalf("status %d", rec.Code)
-	}
-	for _, k := range []string{"old-jti", "a", "b"} {
+	return h, fb, mr, `{"refresh":"` + validRefresh(t, h) + `"}`
+}
+
+func assertKeysGone(t *testing.T, mr *miniredis.Miniredis, keys ...string) {
+	t.Helper()
+	for _, k := range keys {
 		if mr.Exists("refresh:" + k) {
 			t.Fatalf("refresh:%s must be deleted", k)
 		}
@@ -426,10 +441,68 @@ func TestLogoutRevokesFamilyAndAlwaysSucceeds(t *testing.T) {
 	if !mr.Exists("refresh:other") {
 		t.Fatal("unrelated key must survive")
 	}
-	fb.revokeErr = errors.New("db down")
-	if rec := post(h.Logout, `{"refresh":"`+validRefresh(t, h)+`"}`); rec.Code != 200 {
-		t.Fatalf("logout must answer 200 even on a DB error, got %d", rec.Code)
+}
+
+func TestLogoutRevokesFamily(t *testing.T) {
+	h, _, mr, body := logoutSetup(t)
+	if rec := post(h.Logout, body); rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
 	}
+	assertKeysGone(t, mr, "old-jti", "a", "b")
+}
+
+// A session that could not be ended is not reported as ended: the client tries again.
+func TestLogoutAnswers503WhenTheSessionWasNotEnded(t *testing.T) {
+	for name, fail := range map[string]error{"database": errors.New("db down"), "legacy unjudged": ErrAdoptionUnavailable} {
+		t.Run(name, func(t *testing.T) {
+			h, fb, mr, body := logoutSetup(t)
+			fb.revoked, fb.revokeErr = nil, fail
+			rec := post(h.Logout, body)
+			if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "2" {
+				t.Fatalf("status %d Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+			}
+			assertKeysGone(t, mr, "old-jti")
+		})
+	}
+}
+
+// The Redis key is a mirror: a sign-out that ended the session in the database is done.
+func TestLogoutAnswers200WhenOnlyRedisFails(t *testing.T) {
+	h, _, mr, body := logoutSetup(t)
+	mr.Close()
+	if rec := post(h.Logout, body); rec.Code != 200 {
+		t.Fatalf("status %d want 200", rec.Code)
+	}
+}
+
+// The page that signs out may be gone before the server is done: the session ends all the same.
+func TestLogoutEndsTheSessionAfterTheRequestHasEnded(t *testing.T) {
+	h, _, mr, body := logoutSetup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec := httptest.NewRecorder()
+	h.Logout(rec, httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(body)).WithContext(ctx))
+	if rec.Code != 200 {
+		t.Fatalf("status %d want 200", rec.Code)
+	}
+	assertKeysGone(t, mr, "old-jti", "a", "b")
+}
+
+// A database that does not answer is given up on, and Redis still gets its own time.
+func TestLogoutGivesUpOnAHungDatabase(t *testing.T) {
+	h, fb, mr, body := logoutSetup(t)
+	fb.revokeHangs = true
+	done := make(chan int, 1)
+	go func() { done <- post(h.Logout, body).Code }()
+	select {
+	case code := <-done:
+		if code != http.StatusServiceUnavailable {
+			t.Fatalf("status %d want 503", code)
+		}
+	case <-time.After(3 * logoutTimeout):
+		t.Fatal("sign-out waits for ever")
+	}
+	assertKeysGone(t, mr, "old-jti")
 }
 
 // Adoption (D4): a rowless legacy token is judged from Redis only.
