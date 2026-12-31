@@ -15,14 +15,14 @@ import (
 )
 
 // logged runs one request through RequestLogger and RequireAuth and returns its access line.
-func logged(t *testing.T, token, outletHeader string) (int, map[string]any) {
+func logged(t *testing.T, token, outletHeader string, opts ...AuthOption) (int, map[string]any) {
 	t.Helper()
 	var buf bytes.Buffer
 	before := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	defer slog.SetDefault(before)
 
-	h := RequestLogger(RequireAuth(revCfg())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := RequestLogger(RequireAuth(revCfg(), opts...)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})))
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
@@ -35,7 +35,9 @@ func logged(t *testing.T, token, outletHeader string) (int, map[string]any) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var line map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+	// The access line is the last one: a refusal may log its own before it.
+	all := bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n"))
+	if err := json.Unmarshal(all[len(all)-1], &line); err != nil {
 		t.Fatalf("access line %q: %v", buf.String(), err)
 	}
 	return rec.Code, line
@@ -65,6 +67,18 @@ func TestRequestLogNamesTheUser(t *testing.T) {
 				t.Errorf("%s: the line has %q", name, key)
 			}
 		}
+	}
+}
+
+// A token from before a change of rights is refused, and the line still says whose it was.
+func TestRequestLogNamesTheUserOfAStaleToken(t *testing.T) {
+	tok, err := auth.IssueAccessV(revCfg().AccessSecret, time.Minute, "u-1", "cashier", "", nil, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, line := logged(t, tok, "", WithRevocation(&fakeRevocation{v: 4, exists: true}))
+	if status != 401 || line["user"] != "u-1" {
+		t.Errorf("status %d user %v, want 401 u-1", status, line["user"])
 	}
 }
 

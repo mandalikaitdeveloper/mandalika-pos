@@ -3,13 +3,16 @@ package handlers_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/jackc/pgx/v5"
@@ -87,6 +90,8 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("every_kind_reads", g.everyKindReads)
 	t.Run("forget_customers", g.forgetCustomers)
 	t.Run("purge", g.purge)
+	t.Run("two_saves_at_once", g.twoSavesAtOnce)
+	t.Run("old_rows_and_limits", g.oldRowsAndLimits)
 }
 
 func (g *clGate) exec(sql string, args ...any) {
@@ -181,6 +186,19 @@ func (g *clGate) rows(entityID string) []clRow {
 	return out
 }
 
+// fields is the record as it is now, each field as "field[key] >new".
+func (g *clGate) fields(k changelog.Kind, id string) (lines []string) {
+	g.t.Helper()
+	if err := pgx.BeginFunc(g.ctx, g.pool, func(tx pgx.Tx) error {
+		_, changes, err := changelog.Fields(g.ctx, tx, k, id)
+		lines = clRow{Changes: changes}.lines()
+		return err
+	}); err != nil {
+		g.t.Fatal(err)
+	}
+	return lines
+}
+
 func (g *clGate) total() string { return g.one(`SELECT count(*)::text FROM change_log`) }
 
 // last checks that the record has exactly n rows and returns the newest.
@@ -270,9 +288,19 @@ func (g *clGate) userAndRights(t *testing.T) {
 		"permissions[] view_reports>manage_products,view_reports")
 	g.do("PUT", "/custom-roles/"+role, `{"name":"CL Peran","permissions":["manage_products","view_reports"]}`, tok, 200)
 	g.last(role, 2)
+	g.do("PUT", "/custom-roles/"+role, `{"name":"CL Peran Baru","permissions":["manage_products","view_reports"]}`, tok, 200)
+	g.expect(g.last(role, 3), "user", boss, "CL Boss", "role", "updated", "CL Peran Baru",
+		"name[] CL Peran>CL Peran Baru")
 	g.do("DELETE", "/custom-roles/"+role, "", tok, 200)
-	g.expect(g.last(role, 3), "user", boss, "CL Boss", "role", "deleted", "CL Peran",
-		"name[] CL Peran>", "permissions[] manage_products,view_reports>")
+	g.expect(g.last(role, 4), "user", boss, "CL Boss", "role", "deleted", "CL Peran Baru",
+		"name[] CL Peran Baru>", "permissions[] manage_products,view_reports>")
+
+	// A role that is already gone is answered as not found.
+	before = g.total()
+	g.do("DELETE", "/custom-roles/"+role, "", tok, 404)
+	if after := g.total(); after != before {
+		t.Errorf("deleting a role that is gone wrote rows: %s -> %s", before, after)
+	}
 }
 
 // noSecretIsStored runs every way a password or a PIN changes and then reads the whole log as text.
@@ -325,6 +353,8 @@ func (g *clGate) changeFailsWhenTheLogFails(t *testing.T) {
 		`"outletId":"`+clOutletA+`","outletIds":["`+clOutletA+`"],"permissions":["view_reports"]}`, tok, 201)
 	g.do("POST", "/custom-roles", `{"name":"CL Utuh","permissions":["view_reports"]}`, tok, 201)
 	role := g.one(`SELECT id::text FROM custom_roles WHERE name='CL Utuh'`)
+	own, refresh := g.login("cl-still@example.test", clPW)
+	ownBody, _ := json.Marshal(map[string]string{"currentPassword": clPW, "newPassword": clOwnPW, "refresh": refresh})
 	state := func() string {
 		return g.one(`SELECT md5(concat_ws('|',
 			(SELECT string_agg(concat_ws(',', email, display_name, role, outlet_id, password_hash, receive_pin_hash, perm_version), ';' ORDER BY email) FROM users),
@@ -337,18 +367,20 @@ func (g *clGate) changeFailsWhenTheLogFails(t *testing.T) {
 	restore := func() { g.exec(`ALTER TABLE IF EXISTS change_log_off RENAME TO change_log`) }
 	defer restore()
 
-	for _, c := range []struct{ method, path, body string }{
-		{"POST", "/users", `{"email":"cl-new@example.test","password":"` + clPW + `","displayName":"CL Baru","role":"admin"}`},
-		{"PUT", "/users/" + id, `{"role":"manager","displayName":"CL Lain","permissions":["manage_products"]}`},
-		{"PUT", "/users/" + id + "/receive-pin", `{"pin":"` + clPIN + `"}`},
-		{"DELETE", "/users/" + id + "/receive-pin-lockout", ""},
-		{"POST", "/users/" + id + "/reset-password", `{"password":"` + clNewPW + `"}`},
-		{"DELETE", "/users/" + id, ""},
-		{"POST", "/custom-roles", `{"name":"CL Baru","permissions":["view_reports"]}`},
-		{"PUT", "/custom-roles/" + role, `{"name":"CL Ganti","permissions":["manage_products"]}`},
-		{"DELETE", "/custom-roles/" + role, ""},
+	for _, c := range []struct{ method, path, body, bearer string }{
+		// First: the cases below may end the sign-in this one needs.
+		{"POST", "/account/password", string(ownBody), own},
+		{"POST", "/users", `{"email":"cl-new@example.test","password":"` + clPW + `","displayName":"CL Baru","role":"admin"}`, tok},
+		{"PUT", "/users/" + id, `{"role":"manager","displayName":"CL Lain","permissions":["manage_products"]}`, tok},
+		{"PUT", "/users/" + id + "/receive-pin", `{"pin":"` + clPIN + `"}`, tok},
+		{"DELETE", "/users/" + id + "/receive-pin-lockout", "", tok},
+		{"POST", "/users/" + id + "/reset-password", `{"password":"` + clNewPW + `"}`, tok},
+		{"DELETE", "/users/" + id, "", tok},
+		{"POST", "/custom-roles", `{"name":"CL Baru","permissions":["view_reports"]}`, tok},
+		{"PUT", "/custom-roles/" + role, `{"name":"CL Ganti","permissions":["manage_products"]}`, tok},
+		{"DELETE", "/custom-roles/" + role, "", tok},
 	} {
-		if w := g.call(c.method, c.path, c.body, tok); w.Code < 400 {
+		if w := g.call(c.method, c.path, c.body, c.bearer); w.Code < 400 {
 			t.Errorf("%s %s: %d although the row cannot be written", c.method, c.path, w.Code)
 		}
 		if after := state(); after != before {
@@ -498,6 +530,180 @@ func (g *clGate) purge(t *testing.T) {
 		n, err := changelog.Purge(g.ctx, g.pool, c.limit)
 		if err != nil || n != c.removed || left() != c.left {
 			t.Fatalf("purge(%d) = %d %v, left %q; want %d, %q", c.limit, n, err, left(), c.removed, c.left)
+		}
+	}
+}
+
+// twoSavesAtOnce: the rows of a record follow the order of its changes, each with the value it replaced.
+func (g *clGate) twoSavesAtOnce(t *testing.T) {
+	g.t = t
+	_, tok, _ := g.admin("cl-twice@example.test", "CL Bersamaan")
+	newRole := func(name string) string {
+		g.do("POST", "/custom-roles", `{"name":"`+name+`","permissions":["view_reports"]}`, tok, 201)
+		return g.one(`SELECT id::text FROM custom_roles WHERE name=$1`, name)
+	}
+
+	// A transaction that began first but changes the record last must be the newest row.
+	role := newRole("CL v0")
+	long, err := g.pool.Begin(g.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = long.Rollback(g.ctx) }()
+	g.do("PUT", "/custom-roles/"+role, `{"name":"CL v1","permissions":["view_reports"]}`, tok, 200)
+	tracked, err := changelog.Begin(g.ctx, long, changelog.Role, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := long.Exec(g.ctx, `UPDATE custom_roles SET name='CL v2' WHERE id=$1`, role); err != nil {
+		t.Fatal(err)
+	}
+	if err := tracked.Done(g.ctx, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := long.Commit(g.ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows := g.rows(role)
+	got := []string{}
+	for _, r := range rows[1:] {
+		got = append(got, r.lines()...)
+	}
+	if want := []string{"name[] CL v0>CL v1", "name[] CL v1>CL v2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("order of the rows = %q, want %q", got, want)
+	}
+
+	// A save that waits for another one logs what that one left, not what was there before the wait.
+	role = newRole("CL Antre")
+	holder, err := g.pool.Begin(g.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(g.ctx) }()
+	for _, sql := range []string{
+		`SELECT 1 FROM custom_roles WHERE id=$1 FOR NO KEY UPDATE`,
+		`INSERT INTO custom_role_permissions(role_id,permission) VALUES($1,'manage_products')`,
+	} {
+		if _, err := holder.Exec(g.ctx, sql, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- g.call("PUT", "/custom-roles/"+role, `{"name":"CL Antre","permissions":["view_reports"]}`, tok)
+	}()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if g.one(`SELECT count(*)::text FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`) != "0" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the second save never waited for the first")
+		}
+	}
+	if err := holder.Commit(g.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := <-done; w.Code != 200 {
+		t.Fatalf("second save: %d %s", w.Code, w.Body)
+	}
+	g.expect(g.last(role, 2), "user", g.one(`SELECT id::text FROM users WHERE email='cl-twice@example.test'`),
+		"CL Bersamaan", "role", "updated", "CL Antre", "permissions[] manage_products,view_reports>view_reports")
+}
+
+// oldRowsAndLimits covers what no writer of this package's gate reaches by itself.
+func (g *clGate) oldRowsAndLimits(t *testing.T) {
+	g.t = t
+	has := func(lines []string, want string) bool { return slices.Contains(lines, want) }
+	mentions := func(lines []string, field string) bool {
+		return slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, field+"[") })
+	}
+
+	// Rows left over from before: the home outlet among the extra ones, "all outlets" on another role.
+	const manager = "00000000-0000-4000-8c00-0000000000e1"
+	g.exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id)
+		VALUES($1,'cl-old@example.test','x','CL Lama Sekali','manager',$2)`, manager, clOutletA)
+	g.exec(`INSERT INTO user_outlets(user_id,outlet_id) VALUES($1,$2)`, manager, clOutletA)
+	if lines := g.fields(changelog.User, manager); mentions(lines, "extraOutlets") {
+		t.Errorf("the home outlet is listed as an extra one: %q", lines)
+	}
+	g.exec(`UPDATE users SET role='admin', outlet_id=NULL, all_outlets=true WHERE id=$1`, manager)
+	if lines := g.fields(changelog.User, manager); !has(lines, "allOutlets[] >false") {
+		t.Errorf("all outlets is shown for a role that has no such choice: %q", lines)
+	}
+
+	// An outlet without its own price group uses the default one.
+	name := g.one(`SELECT name FROM price_groups WHERE is_default`)
+	if lines := g.fields(changelog.BundlePrice, ""); !has(lines, "priceGroup[CL Satu (CL1)] >"+name) {
+		t.Errorf("no default group %q for the outlet: %q", name, lines)
+	}
+
+	// A long label is cut; the count is of all differences, not only of the stored ones.
+	changes := make([]changelog.Change, 305)
+	for i := range changes {
+		changes[i] = changelog.Change{Field: "f" + strconv.Itoa(i), New: []string{"x"}}
+	}
+	const event = "00000000-0000-4000-8c00-0000000000e2"
+	if err := pgx.BeginFunc(g.ctx, g.pool, func(tx pgx.Tx) error {
+		return changelog.Event(g.ctx, tx, changelog.Entry{Type: "user", Action: "updated", EntityID: event,
+			Label: strings.Repeat("é", 1005), Changes: changes})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := g.last(event, 1); utf8.RuneCountInString(r.Label) != 1000 || r.Count != 305 || len(r.Changes) != 300 {
+		t.Errorf("label %d, count %d, stored %d", utf8.RuneCountInString(r.Label), r.Count, len(r.Changes))
+	}
+	const product = "00000000-0000-4000-8c00-0000000000e3"
+	g.exec(`INSERT INTO products(id,name) VALUES($1,'CL Banyak')`, product)
+	g.exec(`INSERT INTO product_variants(product_id,size,price,sku,barcode)
+		SELECT $1, n || 'ml', 1000, 'CLB-' || n, 'CLB' || n FROM generate_series(1,90) n`, product)
+	if err := pgx.BeginFunc(g.ctx, g.pool, func(tx pgx.Tx) error {
+		return changelog.Created(g.ctx, tx, changelog.Product, product)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := g.last(product, 1); r.Count <= 360 || len(r.Changes) != 300 {
+		t.Errorf("product: count %d, stored %d", r.Count, len(r.Changes))
+	}
+
+	// Assigning and choosing the pilot outlet keep their action, also where no row existed before.
+	rollback := errors.New("rollback")
+	for _, c := range []struct {
+		kind           changelog.Kind
+		before, change string
+		action         string
+	}{
+		{changelog.OtaPilot, `DELETE FROM ota_settings`,
+			`INSERT INTO ota_settings(id,pilot_outlet_id) VALUES(1,'` + clOutletA + `')`, "updated"},
+		{changelog.ReceiptTemplateOutlets, `INSERT INTO receipt_templates(name,paper_width,blocks) VALUES('CL Pasang',58,'[]')`,
+			`UPDATE outlets SET receipt_template_id=(SELECT id FROM receipt_templates WHERE name='CL Pasang')`, "assigned"},
+	} {
+		err := pgx.BeginFunc(g.ctx, g.pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(g.ctx, c.before); err != nil {
+				return err
+			}
+			tracked, err := changelog.Begin(g.ctx, tx, c.kind, "")
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(g.ctx, c.change); err != nil {
+				return err
+			}
+			if err := tracked.Done(g.ctx, tx); err != nil {
+				return err
+			}
+			var action string
+			if err := tx.QueryRow(g.ctx, `SELECT action FROM change_log WHERE entity_type=$1 AND entity_id IS NULL`,
+				c.kind.Type).Scan(&action); err != nil {
+				return err
+			}
+			if action != c.action {
+				t.Errorf("%s action = %q, want %q", c.kind.Type, action, c.action)
+			}
+			return rollback
+		})
+		if !errors.Is(err, rollback) {
+			t.Errorf("%s: %v", c.kind.Type, err)
 		}
 	}
 }
