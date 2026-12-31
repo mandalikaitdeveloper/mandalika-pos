@@ -25,15 +25,16 @@ func nullableShiftNull() nullable.Nullable[api.Shift] {
 	return nullable.NewNullNullable[api.Shift]()
 }
 
+// ListUsers is not cached: an admin edits rights from this list, and a copy from before the last change would show
+// rights the person no longer has.
 func (h *Handlers) ListUsers(w http.ResponseWriter, r *http.Request) {
-	h.cached(w, r, ckey(r), func() (any, int, error) {
-		p, l := pageLimit(r)
-		rows, total, err := h.Repo.Users(r.Context(), p, l)
-		if err != nil {
-			return nil, 500, err
-		}
-		return api.UserListResponse{Data: rows, Meta: meta(total, p, l)}, 200, nil
-	})
+	p, l := pageLimit(r)
+	rows, total, err := h.Repo.Users(r.Context(), p, l)
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.UserListResponse{Data: rows, Meta: meta(total, p, l)})
 }
 
 func (h *Handlers) GetUser(w http.ResponseWriter, r *http.Request) {

@@ -288,6 +288,34 @@ func TestOutletCoveragePostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("the user list is read from the database", func(t *testing.T) {
+		// The changes are made behind the handlers' back, so no write drops the read cache for them.
+		cached := New(rd, cache.NewFromClient(rc), store, wr, svc, syncpkg.New(pool, rd, svc, wr), nil)
+		list := func() string {
+			t.Helper()
+			w := httptest.NewRecorder()
+			cached.ListUsers(w, httptest.NewRequest("GET", "/users?limit=200", nil))
+			if w.Code != 200 {
+				t.Fatalf("GET /users = %d %s", w.Code, w.Body.String())
+			}
+			return w.Body.String()
+		}
+		list()
+		const id = "00000000-0000-4000-8f20-0000000000d1"
+		exec(`INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,'ocv-fresh@example.invalid','x','Fresh','admin')`, id)
+		if !strings.Contains(list(), "ocv-fresh@example.invalid") {
+			t.Error("a new user is not in the next list")
+		}
+		exec(`INSERT INTO user_permissions(user_id,permission) VALUES($1,'view_reports')`, id)
+		if !strings.Contains(list(), "view_reports") {
+			t.Error("a changed right is not in the next list")
+		}
+		exec(`DELETE FROM users WHERE id=$1`, id)
+		if strings.Contains(list(), "ocv-fresh@example.invalid") {
+			t.Error("a deleted user is still in the next list")
+		}
+	})
+
 	t.Run("create carries coverage and validates", func(t *testing.T) {
 		m := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA, outB}})
 		if m.AllOutlets || !reflect.DeepEqual(m.OutletIDs, []string{outA, outB}) {
