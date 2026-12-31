@@ -1,8 +1,9 @@
 import { ChevronRight } from 'lucide-react'
-import type { Shift } from '@mandalika/api'
+import type { AppSettings, Shift } from '@mandalika/api'
 import { format, isSameDay, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import { BRAND } from '../../lib/brand'
+import { methodLabel } from '../../lib/splitPayment'
 import type { Column } from '../../ui/DataTable'
 import { csvDateTime } from '../orderTimes'
 import { CASH_REFUNDS_PAID_HEADER, cashRefundsPaidCell } from '../refundDisplay'
@@ -37,12 +38,75 @@ export function shiftReconciliation(s: Shift) {
   return { counted, paid, recorded, difference: counted - recorded }
 }
 
+/** Sums of amounts with cents must not leave a difference of a millionth of a rupiah. */
+const cents = (n: number) => Math.round(n * 100) / 100
+
+/** For a shift closed with the whole drawer counted: what each method outside the drawer recorded at the close (sales
+ * less refunds paid for other shifts), what was counted and the difference. A method with money and no count counts as
+ * 0. Null for any other shift. */
+export function nonCashRows(s: Shift) {
+  if (isSnapshotPending(s) || !s.drawer || !s.salesByMethod) return null
+  const sales = s.salesByMethod
+  const paid = s.refundsPaidByMethod ?? {}
+  const counts = s.countedByMethod ?? {}
+  const inDrawer = new Set(s.drawer.cashMethodIds)
+  return [...new Set([...Object.keys(sales), ...Object.keys(paid), ...Object.keys(counts)])]
+    .filter(id => !inDrawer.has(id))
+    .map(id => {
+      const recorded = cents((sales[id] ?? 0) - (paid[id] ?? 0))
+      const counted = counts[id] ?? null
+      return { id, recorded, counted, difference: cents((counted ?? 0) - recorded) }
+    })
+}
+
+const sumDifference = (rows: { difference: number }[]) => cents(rows.reduce((n, r) => n + r.difference, 0))
+
+/** A drawer shift differs when the drawer or any single method does (they must not cancel out); other shifts by their total. */
+export function hasDifference(s: Shift): boolean {
+  const rows = nonCashRows(s)
+  if (!s.drawer || !rows) return !!shiftReconciliation(s)?.difference
+  return s.drawer.difference !== 0 || rows.some(r => r.difference !== 0)
+}
+
+const METHOD_ORDER = ['cash', 'tunai', 'qris', 'transfer', 'card']
+const methodRank = (id: string) => (METHOD_ORDER.indexOf(id) + 1) || METHOD_ORDER.length + 1
+/** The part of totalSales that the four fixed method columns do not hold. */
+const otherSales = (total: number, s: Pick<Shift, 'cashSales' | 'cardSales' | 'transferSales' | 'qrisSales'>) =>
+  cents(total - s.cashSales - s.cardSales - s.transferSales - s.qrisSales)
+
+/** The sales per method of a closed shift. corrected is set only where a void changed the shift after the close. */
+export function salesLines(s: Shift, methods?: AppSettings['paymentMethods']) {
+  const isFixed = isCorrected(s)
+  const by = s.salesByMethod
+  if (by) {
+    const delta = s.corrections?.byMethod ?? {}
+    const ids = [...new Set([...Object.keys(by), ...Object.keys(delta)])].filter(id => by[id] || delta[id])
+    if (!ids.includes('cash') && !ids.includes('tunai')) ids.push('cash')
+    return ids.sort((a, b) => methodRank(a) - methodRank(b)).map(id => ({
+      id, label: methodLabel(id, methods), amount: by[id] ?? 0,
+      corrected: isFixed ? (by[id] ?? 0) + (delta[id] ?? 0) : undefined,
+    }))
+  }
+  const lines = [
+    { id: 'cash', label: 'Tunai', amount: s.cashSales, corrected: isFixed ? s.correctedCashSales : undefined },
+    { id: 'qris', label: 'QRIS', amount: s.qrisSales, corrected: isFixed ? s.correctedQrisSales : undefined },
+    { id: 'transfer', label: 'Transfer', amount: s.transferSales, corrected: isFixed ? s.correctedTransferSales : undefined },
+    { id: 'card', label: 'Kartu', amount: s.cardSales, corrected: isFixed ? s.correctedCardSales : undefined },
+  ]
+  const other = otherSales(s.totalSales, s)
+  const correctedOther = isFixed
+    ? cents((s.correctedTotalSales ?? s.totalSales) - lines.reduce((n, l) => n + (l.corrected ?? l.amount), 0))
+    : undefined
+  if (other || correctedOther) lines.push({ id: 'other', label: 'Metode lain', amount: other, corrected: correctedOther })
+  return lines
+}
+
 export const SHIFT_VIEWS = [
   { value: '', label: 'Semua shift' },
   { value: 'open', label: 'Masih buka' },
   { value: 'closed', label: 'Ditutup' },
   { value: 'corrected', label: 'Ada koreksi' },
-  { value: 'difference', label: 'Ada selisih total' },
+  { value: 'difference', label: 'Ada selisih' },
   { value: 'negative', label: 'Kas awal negatif' },
 ]
 
@@ -51,7 +115,7 @@ export function matchesShift(s: Shift, view: string, cashier: string): boolean {
   switch (view) {
     case 'open': case 'closed': return s.status === view
     case 'corrected': return isCorrected(s)
-    case 'difference': return !!shiftReconciliation(s)?.difference
+    case 'difference': return hasDifference(s)
     case 'negative': return !!startingCashBadge(s)
     default: return true
   }
@@ -76,6 +140,11 @@ function shiftPeriod(s: Shift) {
       </span>
     </span>
   )
+}
+
+function differenceLine(label: string, diff: number) {
+  if (!diff) return null
+  return <span className={`block text-xs mt-1 ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>{label} {diff > 0 && '+'}{money(diff)}</span>
 }
 
 const pending = <span title={SNAPSHOT_PENDING_HINT}><span aria-hidden="true">—</span><span className="sr-only">{SNAPSHOT_PENDING_LABEL}</span></span>
@@ -112,7 +181,7 @@ export function shiftColumns(outletName: (id: string) => string): Column<Shift>[
     {
       id: 'penjualan', header: 'Penjualan', align: 'right',
       cell: s => {
-        const diff = shiftReconciliation(s)?.difference
+        const rows = nonCashRows(s)
         return (
           <div className="flex items-center justify-end gap-2 py-2">
             {isSnapshotPending(s)
@@ -121,7 +190,9 @@ export function shiftColumns(outletName: (id: string) => string): Column<Shift>[
                 <span className="font-semibold">{money(s.totalSales)}</span>
                 {isCorrected(s) && s.correctedTotalSales != null && s.totalSales !== s.correctedTotalSales &&
                   <span className="block text-xs text-ink-500 mt-1">→ {money(s.correctedTotalSales)}</span>}
-                {!!diff && <span className={`block text-xs mt-1 ${diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>Selisih {diff > 0 && '+'}{money(diff)}</span>}
+                {s.drawer && rows
+                  ? <>{differenceLine('Selisih kas', s.drawer.difference)}{differenceLine('Selisih non-tunai', sumDifference(rows))}</>
+                  : differenceLine('Selisih', shiftReconciliation(s)?.difference ?? 0)}
               </div>}
             <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-brand" />
           </div>
@@ -159,6 +230,9 @@ export function shiftCsvRow(s: Shift, outletName: (id: string) => string): Recor
   const snap = (n: number) => (pending ? SNAPSHOT_PENDING_LABEL : n)
   // Blank when no void corrected this shift, so the original columns above stay the close-time snapshot.
   const koreksi = (n: number | undefined) => (isCorrected(s) && n !== undefined ? n : '')
+  // Blank for a shift closed without the whole drawer counted.
+  const rows = nonCashRows(s)
+  const laci = (n: number | undefined) => (pending ? SNAPSHOT_PENDING_LABEL : n ?? '')
   return {
     Kasir: s.cashierName,
     Outlet: outletName(s.outletId),
@@ -181,5 +255,13 @@ export function shiftCsvRow(s: Shift, outletName: (id: string) => string): Recor
     'Koreksi Kartu': koreksi(s.correctedCardSales),
     'Koreksi Transfer': koreksi(s.correctedTransferSales),
     'Koreksi QRIS': koreksi(s.correctedQrisSales),
+    'Metode Lain': snap(otherSales(s.totalSales, s)),
+    'Penjualan Tunai Laci (sebelum refund)': laci(s.drawer?.cashSales),
+    'Kas Masuk': laci(s.drawer?.cashIn),
+    'Kas Keluar': laci(s.drawer?.cashOut),
+    'Refund Tunai Laci': laci(s.drawer?.cashRefunds),
+    'Seharusnya di Laci': laci(s.drawer?.expected),
+    'Selisih Kas': laci(s.drawer?.difference),
+    'Selisih Non-Tunai': laci(rows ? sumDifference(rows) : undefined),
   }
 }
