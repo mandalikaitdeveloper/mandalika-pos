@@ -29,9 +29,9 @@ Common preconditions for all POS cases:
 
 ### What the system does
 
-- An online sale is `POST /orders` (`backend/internal/service/order.go`). The server re-prices the cart, applies
-  promotions, judges the payment, writes the order, its lines, its payment lines (`order_tenders`), the stock
-  movements and the ERP outbox row in one transaction.
+- An online sale is `POST /orders` (`backend/internal/service/order.go`). The server keeps the item prices the
+  tablet captured, applies promotions, calculates the total, judges the payment, and writes the order, its lines,
+  its payment lines (`order_tenders`), the stock movements and the ERP outbox row in one transaction.
 - An offline sale is queued in the tablet outbox and arrives through `POST /sync/batch`
   (`backend/internal/sync/`). The server judges it the same way, but never refuses a short payment: it
   accepts and flags it.
@@ -147,7 +147,8 @@ gift that cannot be proven.
 2. Combine a code with an automatic promotion that is allowed to stack, and with one that is not.
 
 Expected: valid codes apply once; invalid ones show a clear message and change nothing; combinations follow
-the promotion's stacking rule. "Laporan" > "Kode Diskon" counts the redemption.
+the promotion's stacking rule. "Laporan" > "Kode Diskon" counts the redemption. A personal code belongs to one
+customer record. After two records were merged, the kept customer gets a new code by hand.
 
 **QA-SALE-11: customer, points and loyalty**
 

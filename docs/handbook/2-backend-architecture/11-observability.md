@@ -42,7 +42,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 | `access_token_revoked` | A token older than the user's rights version was refused (expected after a role change) |
 | `auth_version_unavailable` | The rights version could not be read; clients get 503 |
 | `perm_version_publish_failed`, `refresh_mirror_failed`, `admin_password_reset_marker_failed`, `admin_password_reset_key_delete_failed` | Best-effort Redis writes failed; matters before a rollback (chapter 12) |
-| `refresh_reuse_detected`, `refresh_remint` | A refresh token was replayed far after rotation, or just after (a lost response) |
+| `refresh_reuse_detected`, `refresh_remint` | `refresh_remint`: the token replaced last came again (a lost answer, a second tab) and got the same new session. `refresh_reuse_detected`: an older or ended token came and was refused; the session itself goes on |
 | `client_ip_fallback` | The forwarded header was missing or malformed and the TCP peer was used; a warning, except for a missing header |
 | `refresh_sweep`, `login_events_purge`, `error_log_sweep`, `change_log_purge`, `change_log_forget` | Boot-time clean-ups and how many rows they removed or emptied |
 | `sync batch item failed` | A sanitised item failure with its raw error |

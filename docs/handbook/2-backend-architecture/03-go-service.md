@@ -164,7 +164,7 @@ secrets (each at least 32 bytes), a missing seed password, empty, wildcard, `htt
 | `JWT_ACCESS_SECRET` | weak dev value | secret | Access-token signing key |
 | `JWT_REFRESH_SECRET` | weak dev value | secret | Refresh-token signing key |
 | `JWT_ACCESS_TTL_MIN` | 15 | plain | Access token lifetime in minutes |
-| `JWT_REFRESH_TTL_HOURS` | 168 | plain | Refresh token lifetime in hours |
+| `JWT_REFRESH_TTL_HOURS` | 168 | plain | Refresh token lifetime in hours; staging and production set 720 |
 | `CORS_ORIGINS` | `http://localhost:5173` | plain | Comma-separated allowed browser origins |
 | `BROWSER_POS_ORIGINS` | empty | plain | Allowed origins that serve the browser POS; the login history names a sign-in from them "POS". A label only. Set on staging. |
 | `PUBLIC_LINK_BASE_URL` | production's address | plain | Base address of public receipt and rating links; https only |

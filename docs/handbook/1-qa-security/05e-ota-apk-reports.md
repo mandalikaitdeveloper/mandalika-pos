@@ -236,9 +236,9 @@ Reports are read endpoints scoped to the caller's outlets. The rules that matter
 - **Business day:** a sale belongs to the day of its shift's opening date in the outlet's time zone (WIB,
   WITA or WIT). Report date filters use it.
 - **Net sales in "Ringkasan":** refunds come off on the **refund** day.
-- **"Jam Ramai" and "Bandingkan Periode":** a refund comes off the sale's own hour, so their totals equal the
-  summary of the sale period (owner decision 2026-12-03). "Item terjual" and "Per produk" take refunded
-  units off the sale's own period.
+- **"Bandingkan Periode":** net sales follow the refund day, like "Ringkasan" (owner decision 2026-12-03).
+  "Item terjual" and "Per produk" take refunded units off the sale's own period.
+- **"Jam Ramai":** a refund comes off the sale's own hour, so its total can differ from "Ringkasan".
 - **"Pencapaian Mingguan"** (weekly achievement; bottle targets vs bottles sold per outlet): refunds on the
   refund day at the selling outlet; voids are not counted, and neither are free bottles:
   gifts at Rp 0 (promotion, spin wheel, loyalty) and units whose whole price a promotion or code took off. When part
@@ -273,7 +273,8 @@ Expected: all agree, allowing the documented basis differences. Any other differ
 1. Refund yesterday's sale today. Compare "Ringkasan" for both days, "Refund", "Jam Ramai" and "Bandingkan
    Periode" for yesterday.
 
-Expected: "Ringkasan" shows the drop today; "Jam Ramai" and "Bandingkan Periode" show it in yesterday's hour.
+Expected: "Ringkasan" and "Bandingkan Periode" show the drop in net sales today; "Jam Ramai" shows it in
+yesterday's hour.
 
 **QA-RPT-03: completeness**
 

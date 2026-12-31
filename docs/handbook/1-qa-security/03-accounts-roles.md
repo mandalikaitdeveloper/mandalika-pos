@@ -80,6 +80,7 @@ Owner rules (`docs/plans/2026-11-23-multi-outlet-coverage-design.md`, HANDOFF de
 - "Semua outlet" means every outlet for every admin, whether the admin has a home outlet or not. A save with
   no outlet chosen must ask the user to pick.
 - A manager or cashier with no outlet is blocked.
+- Customers are not bound to an outlet: all outlets of one brand share them.
 - Catalogue-wide actions (shared product catalogue, bottle targets and bottle sizes) need an admin or a
   "Semua Outlet" manager (`RequireCatalogueWide` in `backend/internal/middleware/`).
 
