@@ -1489,16 +1489,16 @@ func TestVoidPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		named := ""
+		// Keyed by product: the read does not promise a line order.
+		named := map[string]string{}
 		for _, it := range order.Items {
-			if it.RewardPromotionId == nil {
-				named += "- "
-			} else {
-				named += *it.RewardPromotionId + " "
+			named[it.ProductId] = ""
+			if it.RewardPromotionId != nil {
+				named[it.ProductId] = *it.RewardPromotionId
 			}
 		}
-		if named != "- "+promo+" " {
-			t.Errorf("order read names %q, want the gift line only to carry %s", named, promo)
+		if len(order.Items) != 2 || len(named) != 2 || named[paid] != "" || named[gift] != promo {
+			t.Errorf("order read names %v, want the gift line %s only to carry %s", named, gift, promo)
 		}
 		if got := stocks(); got != afterSale {
 			t.Errorf("stock %v, want %v as after the sale", got, afterSale)
