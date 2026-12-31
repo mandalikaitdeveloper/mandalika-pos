@@ -21,8 +21,8 @@ import { QueueGuardLine } from '../components/QueueGuardLine'
 import { useQueueCounts } from '../hooks/useQueueCounts'
 import { Button } from '../components/ui/Button'
 import { DenominationSheet } from './DenominationSheet'
-import { isCountRevealed } from './countRules'
-import { closedRecap, liveSalesTotal, closingOf, drawerFigures, drawerRows, isCashOut, DRAWER_ROW_ID, type ShiftClosing } from './recapDrawer'
+import { isCountRevealed, needsCount } from './countRules'
+import { closedRecap, liveSalesTotal, closingFromTyped, countsOfRows, drawerFigures, drawerRows, isCashOut, DRAWER_ROW_ID, type ShiftClosing } from './recapDrawer'
 import { applyRefundRecap, recapFigures, refundRecap, type RefundRecap } from './refundRecap'
 import { aggregate, splitRefundMoves, type Breakdown, type PaymentMethodCfg } from './recapAggregate'
 import { recapRows, differenceLines } from './recapRows'
@@ -264,7 +264,7 @@ function ShiftRecapPanelBody({
   const rows = figures ? drawerRows(methodRows, figures) : methodRows
   const entered: Record<string, number> = closingCash === '' ? counted : { ...counted, [DRAWER_ROW_ID]: Number(closingCash) }
   // Only the rows shown are added up: a count kept from a row that is gone would not be seen by the cashier.
-  const shownCounts = Object.fromEntries(rows.flatMap((r) => (entered[r.id] === undefined ? [] : [[r.id, entered[r.id]!]])))
+  const shownCounts = countsOfRows(rows, entered)
   const hasCounted = Object.keys(shownCounts).length > 0
   const countedTotal = Object.values(shownCounts).reduce((a, b) => a + b, 0)
   const recordedTotal = figures ? rows.reduce((n, r) => n + r.recorded, 0) : (cur?.total ?? 0)
@@ -503,8 +503,8 @@ function ShiftRecapPanelBody({
       return
     }
     // An empty drawer count is not 0: handleClose asks for it first.
-    if (!figures || closingCash === '') return
-    const closing = closingOf({ drawerCount: Number(closingCash), figures, counted: shownCounts })
+    const closing = closingFromTyped({ typed: closingCash, figures, rows, counted: entered })
+    if (!closing) return
     setSavingClose(true)
     const saved = await onCloseShift(closing).finally(() => setSavingClose(false))
     if (!saved) return // not stored: keep the counted amounts for a retry
@@ -516,14 +516,11 @@ function ShiftRecapPanelBody({
     setLoaded((l) => l && { ...l, stale: true })
     setTimeout(() => void loadRekap(), 1700)
   }
-  // Counted income is mandatory for every listed method that took money, and for every listed method with blind count
-  // or without a fresh answer (a missing figure must not read as "no money in this method").
-  const needsCount = (r: { id: string; recorded: number }) =>
-    r.id === DRAWER_ROW_ID || blindCount || view.source !== 'server' || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0
+  const countRule = { blind: blindCount, fresh: view.source === 'server', liveByMethod: live?.byMethod }
 
   const handleClose = async () => {
     setShiftNotice(null)
-    const needCount = rows.filter((r) => needsCount(r) && entered[r.id] === undefined)
+    const needCount = rows.filter((r) => needsCount(r, countRule) && entered[r.id] === undefined)
     if (needCount.length > 0) {
       setCloseError(`Isi Terhitung dulu untuk: ${needCount.map((m) => m.label).join(', ')}`)
       return
@@ -556,7 +553,7 @@ function ShiftRecapPanelBody({
   const outFlows = currentFlows.filter((f) => isCashOut(f.type))
   // W6-08: the close bar names the selisih once every method has a count (never while counts are missing).
   // Same methods handleClose requires a count for, so the bar and the close check agree.
-  const countRequired = rows.filter(needsCount)
+  const countRequired = rows.filter((r) => needsCount(r, countRule))
   const allCounted = countRequired.every((r) => entered[r.id] !== undefined)
   const closeDiff = countedTotal - recordedTotal
   const hasSelisih = revealed && allCounted && differenceLines(rows, entered).length > 0

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import type { QueuedVoid } from '@mandalika/sync'
 import { aggregate, type PaymentMethodCfg } from './recapAggregate'
-import { closedRecap, liveSalesTotal, closedRows, closingOf, drawerFigures, drawerMethodIds, drawerRows, DRAWER_ROW_ID } from './recapDrawer'
+import { closedRecap, liveSalesTotal, closedRows, closingFromTyped, closingOf, drawerFigures, drawerMethodIds, drawerRows, DRAWER_ROW_ID } from './recapDrawer'
 import { recapRows } from './recapRows'
 import { recapFigures } from './refundRecap'
 import { inRecapShift, voidRecapOverlay } from './void/voidRecap'
@@ -193,5 +193,28 @@ describe('how far the sales have moved since the closing', () => {
   it('is measured only against sales that were loaded just now', () => {
     expect(liveSalesTotal(fresh, 300000)).toBe(300000)
     for (const load of [{ loading: true }, { failed: true }, { stale: true }]) expect(liveSalesTotal({ ...fresh, ...load }, 100000)).toBeUndefined()
+  })
+})
+
+describe('the closing from what was typed', () => {
+  const d = drawer([order('o', 200000)])
+  const from = (typed: string, counted: Record<string, number> = {}) =>
+    closingFromTyped({ typed, figures: d.figures, rows: d.rows, counted })
+
+  it('is none while the drawer field is empty, and 0 is a count', () => {
+    expect(from('')).toBeNull()
+    expect(from('0')?.closingCash).toBe(0)
+  })
+
+  it('leaves out a count kept for a method that is no longer listed', () => {
+    expect(from('300000', { qris: 0, voucher: 5000 })?.countedByMethod).toEqual({ cash: 200000, ...(d.rows.some((r) => r.id === 'qris') ? { qris: 0 } : {}) })
+  })
+})
+
+describe('refunds still waiting to be sent', () => {
+  it('show as cash refunds, not as fewer cash sales', () => {
+    const rec = { crossByMethod: {}, ownPendingByMethod: { cash: 30000 } } as unknown as Parameters<typeof drawerFigures>[0]['rec']
+    const figures = drawerFigures({ shift: shift(), flows: [], orders: [order('o', 200000)], byMethod: { cash: 170000 }, rec, methods })
+    expect(figures).toMatchObject({ cashSales: 200000, cashRefunds: 30000, expected: 270000 })
   })
 })

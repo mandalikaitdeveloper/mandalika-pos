@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BLIND_COUNT_DEFAULT, denominationTotal, isCountRevealed } from './countRules'
+import { BLIND_COUNT_DEFAULT, denominationTotal, isCountRevealed, needsCount } from './countRules'
 import { readCardPref } from '../lib/cardPrefs'
 import { DRAWER_ROW_ID } from './recapDrawer'
 
@@ -52,5 +52,21 @@ describe('the drawer row', () => {
   it('is needed before anything is revealed', () => {
     expect(isCountRevealed(true, [DRAWER_ROW_ID, 'qris'], { qris: 0 })).toBe(false)
     expect(isCountRevealed(true, [DRAWER_ROW_ID, 'qris'], { qris: 0, [DRAWER_ROW_ID]: 0 })).toBe(true)
+  })
+})
+
+describe('which rows must be counted before closing', () => {
+  const seen = { blind: false, fresh: true, liveByMethod: {} }
+
+  it('the drawer always, also with nothing expected in it', () => {
+    expect(needsCount({ id: DRAWER_ROW_ID, recorded: 0 }, seen)).toBe(true)
+  })
+  it('another method when it took money, the count is blind or the figures are not fresh', () => {
+    const qris = { id: 'qris', recorded: 0 }
+    expect(needsCount(qris, seen)).toBe(false)
+    expect(needsCount({ ...qris, recorded: -5000 }, seen)).toBe(true)
+    expect(needsCount(qris, { ...seen, liveByMethod: { qris: 1 } })).toBe(true)
+    expect(needsCount(qris, { ...seen, blind: true })).toBe(true)
+    expect(needsCount(qris, { ...seen, fresh: false })).toBe(true)
   })
 })

@@ -114,6 +114,21 @@ export function closingOf({ drawerCount, figures, counted }: {
   }
 }
 
+/** The counts of the rows shown: one kept for a row that has since left the list is not sent. */
+export const countsOfRows = (rows: readonly { id: string }[], counted: Readonly<Record<string, number>>): Record<string, number> =>
+  Object.fromEntries(rows.flatMap((r) => (counted[r.id] === undefined ? [] : [[r.id, counted[r.id]!]])))
+
+/** The closing from the drawer count as typed; none while the field is empty, which is not the same as 0. */
+export function closingFromTyped({ typed, figures, rows, counted }: {
+  typed: string
+  figures: DrawerFigures | null
+  rows: readonly { id: string }[]
+  counted: Readonly<Record<string, number>>
+}): ShiftClosing | null {
+  if (!figures || typed === '') return null
+  return closingOf({ drawerCount: Number(typed), figures, counted: countsOfRows(rows, counted) })
+}
+
 export interface ClosedRow { id: string; label: string; recorded: number; counted: number | null }
 
 /** The rows of a shift closed with the whole drawer counted, from what was stored at the closing. */
