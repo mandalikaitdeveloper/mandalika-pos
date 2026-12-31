@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import type { QueuedVoid } from '@mandalika/sync'
 import { aggregate, type PaymentMethodCfg } from './recapAggregate'
-import { closedRows, closingOf, drawerFigures, drawerMethodIds, drawerRows, DRAWER_ROW_ID } from './recapDrawer'
+import { closedRecap, closedRows, closingOf, drawerFigures, drawerMethodIds, drawerRows, DRAWER_ROW_ID } from './recapDrawer'
 import { recapRows } from './recapRows'
 import { recapFigures } from './refundRecap'
 import { inRecapShift, voidRecapOverlay } from './void/voidRecap'
@@ -163,5 +163,26 @@ describe('the rows of a closed shift with the whole drawer counted', () => {
     expect(closedRows(closed, methods).map((r) => [r.id, r.recorded, r.counted])).toEqual([
       [DRAWER_ROW_ID, 300000, 280000], ['qris', 90000, 90000], ['bca', 50000, null],
     ])
+  })
+})
+
+describe('the figures of a closed shift', () => {
+  const closed = shift({
+    status: 'closed', totalSales: 300000, salesByMethod: { cash: 200000, qris: 100000 }, countedByMethod: { cash: 190000 },
+    drawer: { startingCash: 100000, cashSales: 200000, cashIn: 5000, cashOut: 1000, cashRefunds: 0, officeRefunds: 0, expected: 304000, counted: 294000, difference: -10000, cashMethodIds: ['cash'] },
+  })
+
+  it('keep the stored difference when a sale arrives after the closing, and name the change', () => {
+    const r = closedRecap(closed, methods, 350000)
+    expect(r.totalRecorded).toBe(404000)
+    expect(r.totalCounted).toBe(294000)
+    expect(r.drawer).toEqual({ startingCash: 100000, cashSales: 200000, cashIn: 5000, cashOut: 1000, cashRefunds: 0, expected: 304000, counted: 294000 })
+    expect(r.methods).toEqual([{ label: 'QRIS', recorded: 100000, counted: null }])
+    expect(r.changedAfterClose).toBe(50000)
+  })
+
+  it('name no change when the sales are the same or not loaded', () => {
+    expect(closedRecap(closed, methods, 300000).changedAfterClose).toBeUndefined()
+    expect(closedRecap(closed, methods, undefined).changedAfterClose).toBeUndefined()
   })
 })

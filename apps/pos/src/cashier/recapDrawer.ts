@@ -133,3 +133,21 @@ export function closedRows(shift: Shift, methods: readonly PaymentMethodCfg[]): 
     })),
   ]
 }
+
+const sumOf = (values: number[]): number => cents(values.reduce((a, b) => a + b, 0))
+
+/** What the history and the slip show of such a shift: the stored figures, and how far its sales have moved since
+ *  (`liveTotalSales` is undefined while the sales are not loaded). A method with money and no count counts as 0. */
+export function closedRecap(shift: Shift, methods: readonly PaymentMethodCfg[], liveTotalSales: number | undefined) {
+  const rows = closedRows(shift, methods)
+  const { startingCash, cashSales, cashIn, cashOut, cashRefunds, expected, counted } = shift.drawer!
+  const changed = liveTotalSales === undefined ? 0 : cents(liveTotalSales - shift.totalSales)
+  return {
+    rows,
+    totalRecorded: sumOf(rows.map((r) => r.recorded)),
+    totalCounted: sumOf(rows.map((r) => r.counted ?? 0)),
+    drawer: { startingCash, cashSales, cashIn, cashOut, cashRefunds, expected, counted },
+    methods: rows.slice(1).map(({ label, recorded, counted }) => ({ label, recorded, counted })),
+    changedAfterClose: changed === 0 ? undefined : changed,
+  }
+}

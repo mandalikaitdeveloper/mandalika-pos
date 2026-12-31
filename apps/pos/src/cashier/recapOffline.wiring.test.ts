@@ -7,7 +7,14 @@ import { describe, expect, it } from 'vitest'
 const panel = readFileSync(new URL('./ShiftRecapPanel.tsx', import.meta.url), 'utf8')
 const screen = readFileSync(new URL('./CashierScreen.tsx', import.meta.url), 'utf8')
 const shiftHook = readFileSync(new URL('../hooks/useShift.ts', import.meta.url), 'utf8')
-const between = (src: string, from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to))
+// Fails when a marker is gone: an empty slice would satisfy every "not contained" check.
+const between = (src: string, from: string, to: string) => {
+  const start = src.indexOf(from)
+  const end = src.indexOf(to, start + 1)
+  expect(start, from).toBeGreaterThan(-1)
+  expect(end, to).toBeGreaterThan(start)
+  return src.slice(start, end)
+}
 
 describe('Rekapan closes the shift it shows', () => {
   it('gets the shift of the header', () => {
@@ -15,12 +22,12 @@ describe('Rekapan closes the shift it shows', () => {
   })
 
   it('compares the shown shift, the typed one and the confirmed one with the header before closing', () => {
-    const runClose = between(panel, 'const runClose', 'onCloseShift(\n')
+    const runClose = between(panel, 'const runClose', 'onCloseShift(closing)')
     for (const check of ['id !== headerShift?.id', 'typedFor.current !== id', 'confirmedFor !== id', 'RECAP_SHIFT_CHANGED', 'return']) expect(runClose).toContain(check)
     expect(panel).toContain('void runClose(shiftId)')
   })
 
-  it('drops typed counts and Kas Akhir when another shift is shown', () => {
+  it('drops typed counts and the drawer count when another shift is shown', () => {
     const effect = between(panel, '// Counts typed for one shift', '// Grey boxes give way')
     for (const reset of ['typedFor.current === shownId', 'setCounted({})', "setClosingCash('')", 'setCloseConfirm(null)']) expect(effect).toContain(reset)
   })
@@ -74,9 +81,18 @@ describe('Rekapan closes the shift it shows', () => {
     expect(panel).toContain("title: view.source === 'server' ? 'Rekap Shift' : 'Rekap Shift (sementara)'")
   })
 
-  it('takes a count from the sheet, and Kas Akhir, as typed for the shown shift', () => {
-    expect(panel.slice(panel.indexOf('<DenominationSheet'))).toContain('markTyped()')
-    expect(panel).toContain('onRawChange={(raw) => { markTyped(); setClosingCash(raw) }}')
+  it('takes a count from the sheet, and the drawer count, as typed for the shown shift', () => {
+    expect(panel.slice(panel.indexOf('<DenominationSheet'))).toContain('typeCount(denomFor,')
+    expect(panel).toContain('markTyped()\n    if (id === DRAWER_ROW_ID) setClosingCash(raw)')
+  })
+
+  it('queues the closing as the panel built it, with the drawer methods', () => {
+    expect(between(shiftHook, "engine.enqueue('shift_close'", "outcome.status !== 'saved'")).toContain('shiftId: currentShift.id,\n        ...closing,')
+    expect(between(panel, 'const runClose', 'onCloseShift(closing)')).toContain('closingOf({')
+  })
+
+  it('names cash entries that are in no figure, also beside a fresh answer', () => {
+    expect(panel).toContain('{(provisional || view.parkedFlows > 0 || view.notCountedFlows > 0) && (')
   })
 
   it('gives the button back after a refused closing', () => {

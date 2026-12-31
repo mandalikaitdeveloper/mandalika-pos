@@ -14,6 +14,7 @@ import { getKV } from '@mandalika/sync'
 import { api, authStore } from '../api'
 import { useAuth } from '../auth'
 import { SyncContext } from '../cashier/SyncProvider'
+import type { ShiftClosing } from '../cashier/recapDrawer'
 import { pendingVoidReviewBlock, shiftCloseVoidBlock } from '../cashier/void/voidRecap'
 import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import {
@@ -43,7 +44,7 @@ export interface ShiftState {
   canOpenShift: boolean
   /** Resolve true once the shift op is durably queued; false if not saved, offline or already in flight. */
   openShift: (startingCash: number, outletName?: string) => Promise<boolean>
-  closeShift: (closingCash: number, countedByMethod?: Record<string, number>) => Promise<boolean>
+  closeShift: (closing: ShiftClosing) => Promise<boolean>
   /** Persistent error when a shift op could not be stored on the device. */
   shiftError: string | null
   /** Drops the "changed elsewhere" notices only (withoutShiftNotice). */
@@ -194,7 +195,7 @@ export function useShift(): ShiftState {
   }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online, openShift])
 
   const closeShift = useCallback(
-    async (closingCash: number, countedByMethod?: Record<string, number>): Promise<boolean> => {
+    async (closing: ShiftClosing): Promise<boolean> => {
       if (!currentShift || gate.current.isBusy()) return false
       if (isPendingOpen(currentShift)) {
         // Opened offline-pending: the server has no id to close yet.
@@ -233,11 +234,7 @@ export function useShift(): ShiftState {
       }
       const outcome = await gate.current.run(() => engine.enqueue('shift_close', {
         shiftId: currentShift.id,
-        closingCash,
-        // Per-method counted cash (reconciliation). Optional — the quick close
-        // from the header omits it; the Rekapan close sends it. Offline-safe:
-        // it rides the same shift_close outbox op.
-        ...(countedByMethod ? { countedByMethod } : {}),
+        ...closing,
       }))
       if (outcome.status !== 'saved') {
         setIsClosingShift(false)

@@ -22,7 +22,7 @@ import { useQueueCounts } from '../hooks/useQueueCounts'
 import { Button } from '../components/ui/Button'
 import { DenominationSheet } from './DenominationSheet'
 import { isCountRevealed } from './countRules'
-import { isCashOut } from './recapDrawer'
+import { closedRecap, closingOf, drawerFigures, drawerRows, isCashOut, DRAWER_ROW_ID, type ShiftClosing } from './recapDrawer'
 import { applyRefundRecap, recapFigures, refundRecap, type RefundRecap } from './refundRecap'
 import { aggregate, splitRefundMoves, type Breakdown, type PaymentMethodCfg } from './recapAggregate'
 import { recapRows, differenceLines } from './recapRows'
@@ -69,7 +69,7 @@ interface ShiftRecapPanelProps {
   local: LocalShiftData | null
   /** Resolve true once the op is durably queued; false = not saved (inputs are kept). */
   onOpenShift: (startingCash: number) => Promise<boolean>
-  onCloseShift: (closingCash: number, countedByMethod?: Record<string, number>) => Promise<boolean>
+  onCloseShift: (closing: ShiftClosing) => Promise<boolean>
   /** Persistent error when a shift op could not be stored on the device. */
   shiftError?: string | null
   isOpeningShift: boolean
@@ -223,7 +223,7 @@ function ShiftRecapPanelBody({
   const liveTotalSales = (live?.totalSales ?? 0) + voidOv.total // gross/discount/net rows are not adjusted (no per-line detail)
   const curRecap = cur?.rec ?? refundRecap(currentShift, queuedRefunds, liveOrders)
   // P-16: every enabled method plus any method (disabled or unconfigured) holding money, so rows add up to the total.
-  const rows = useMemo(() => recapRows(paymentMethods, cur?.byMethod ?? {}), [paymentMethods, cur?.byMethod])
+  const methodRows = useMemo(() => recapRows(paymentMethods, cur?.byMethod ?? {}), [paymentMethods, cur?.byMethod])
   // D-116: disabled methods that still hold money are listed with a neutral hint (display only).
   // D-56 hint (display only): refunds of split sales that moved money to another method. Numbers come from aggregate.
   const moves = useMemo(() => (liveOrders ? splitRefundMoves(liveOrders, paymentMethods) : {}), [liveOrders, paymentMethods])
@@ -248,13 +248,31 @@ function ShiftRecapPanelBody({
   const [showMobileDetail, setShowMobileDetail] = useState(false)
 
   const [depositAmount, setDepositAmount] = useState('')
+  // The cash counted in the whole drawer, as typed.
   const [closingCash, setClosingCash] = useState('')
-  // Per-method cash the cashier physically counted (reconciliation "Terhitung").
+  // What the cashier counted of each method outside the drawer (reconciliation "Terhitung").
   // Keyed by payment-method id; only filled keys are sent on close.
   const [counted, setCounted] = useState<Record<string, number>>({})
-  // The shift the counts and Kas Akhir were typed for; null = nothing typed.
+  // The shift the counts were typed for; null = nothing typed.
   const typedFor = useRef<string | null>(null)
   const markTyped = () => { typedFor.current = currentShift?.id ?? '' }
+  // All cash methods are one row, the drawer: opening cash, cash sales, cash in and out and cash refunds together.
+  const figures = currentShift ? drawerFigures({
+    shift: currentShift, flows: currentFlows, byMethod: cur?.byMethod ?? {}, rec: curRecap, methods: paymentMethods,
+    orders: (liveOrders ?? []).filter((o) => inRecapShift(o, currentShift.id)),
+  }) : null
+  const rows = figures ? drawerRows(methodRows, figures) : methodRows
+  const entered: Record<string, number> = closingCash === '' ? counted : { ...counted, [DRAWER_ROW_ID]: Number(closingCash) }
+  // Only the rows shown are added up: a count kept from a row that is gone would not be seen by the cashier.
+  const shownCounts = Object.fromEntries(rows.flatMap((r) => (entered[r.id] === undefined ? [] : [[r.id, entered[r.id]!]])))
+  const hasCounted = Object.keys(shownCounts).length > 0
+  const countedTotal = Object.values(shownCounts).reduce((a, b) => a + b, 0)
+  const recordedTotal = figures ? rows.reduce((n, r) => n + r.recorded, 0) : (cur?.total ?? 0)
+  const typeCount = (id: string, raw: string) => {
+    markTyped()
+    if (id === DRAWER_ROW_ID) setClosingCash(raw)
+    else setCounted((prev) => withCountedRaw(prev, id, raw))
+  }
   // D-5: the payment method whose Terhitung the denomination counter is filling.
   const [denomFor, setDenomFor] = useState<string | null>(null)
 
@@ -482,11 +500,11 @@ function ShiftRecapPanelBody({
       void onRefreshShift()
       return
     }
+    // An empty drawer count is not 0: handleClose asks for it first.
+    if (!figures || closingCash === '') return
+    const closing = closingOf({ drawerCount: Number(closingCash), figures, counted: shownCounts })
     setSavingClose(true)
-    const saved = await onCloseShift(
-      parseInt(closingCash, 10) || 0,
-      Object.keys(counted).length ? counted : undefined,
-    ).finally(() => setSavingClose(false))
+    const saved = await onCloseShift(closing).finally(() => setSavingClose(false))
     if (!saved) return // not stored: keep the counted amounts for a retry
     typedFor.current = null
     setCounted({})
@@ -499,29 +517,27 @@ function ShiftRecapPanelBody({
   // Counted income is mandatory for every listed method that took money, and for every listed method with blind count
   // or without a fresh answer (a missing figure must not read as "no money in this method").
   const needsCount = (r: { id: string; recorded: number }) =>
-    blindCount || view.source !== 'server' || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0
+    r.id === DRAWER_ROW_ID || blindCount || view.source !== 'server' || r.recorded !== 0 || (live?.byMethod[r.id] ?? 0) > 0
 
   const handleClose = async () => {
     setShiftNotice(null)
-    const needCount = rows.filter((r) => needsCount(r) && counted[r.id] === undefined)
+    const needCount = rows.filter((r) => needsCount(r) && entered[r.id] === undefined)
     if (needCount.length > 0) {
       setCloseError(`Isi Terhitung dulu untuk: ${needCount.map((m) => m.label).join(', ')}`)
       return
     }
     setCloseError(null)
     // P-15: a difference is never closed silently; the cashier confirms the selisih per method first.
-    const diffs = differenceLines(rows, counted)
+    const diffs = differenceLines(rows, entered)
     if (diffs.length > 0) {
       const list = diffs.map((d) => `${d.label} ${d.diff > 0 ? '+' : '−'}${formatRupiah(Math.abs(d.diff))}`).join('; ')
       // D-115: a negative recorded amount always lands here (counts cannot be negative); say why.
-      const negatives = rows.filter((r) => r.recorded < 0 && counted[r.id] !== undefined).map((r) => r.label)
+      const negatives = rows.filter((r) => r.recorded < 0 && entered[r.id] !== undefined).map((r) => r.label)
       const reason = negatives.length > 0 ? ` Tercatat negatif untuk ${negatives.join(', ')}, jadi perlu konfirmasi.` : ''
-      const countedTotal = Object.values(counted).reduce((a, b) => a + b, 0)
-      const recorded = cur?.total ?? 0
       setCloseConfirm({
         shiftId: currentShift?.id,
         message: `${view.source === 'server' ? '' : `${RECAP_DIFF_UNSURE} `}Ada selisih antara uang fisik yang dihitung dan catatan sistem: ${list}.${reason}`,
-        recorded, counted: countedTotal, diff: countedTotal - recorded, lines: diffs.map((d) => ({ id: d.id, label: d.label, diff: d.diff })),
+        recorded: recordedTotal, counted: countedTotal, diff: countedTotal - recordedTotal, lines: diffs.map((d) => ({ id: d.id, label: d.label, diff: d.diff })),
       })
       return
     }
@@ -530,7 +546,7 @@ function ShiftRecapPanelBody({
 
   // D-4: with blind count on, the system's amounts wait until every Terhitung field has a value.
   const countFieldIds = currentShift ? rows.map((r) => r.id) : []
-  const revealed = isCountRevealed(blindCount, countFieldIds, counted)
+  const revealed = isCountRevealed(blindCount, countFieldIds, entered)
 
   const cashIn = currentFlows.filter((f) => !isCashOut(f.type)).reduce((s, f) => s + f.amount, 0)
   const cashOut = currentFlows.filter((f) => isCashOut(f.type)).reduce((s, f) => s + f.amount, 0)
@@ -539,10 +555,9 @@ function ShiftRecapPanelBody({
   // W6-08: the close bar names the selisih once every method has a count (never while counts are missing).
   // Same methods handleClose requires a count for, so the bar and the close check agree.
   const countRequired = rows.filter(needsCount)
-  const allCounted = countRequired.every((r) => counted[r.id] !== undefined)
-  const countedSum = Object.values(counted).reduce((a, b) => a + b, 0)
-  const closeDiff = countedSum - (cur?.total ?? 0)
-  const hasSelisih = revealed && allCounted && differenceLines(rows, counted).length > 0
+  const allCounted = countRequired.every((r) => entered[r.id] !== undefined)
+  const closeDiff = countedTotal - recordedTotal
+  const hasSelisih = revealed && allCounted && differenceLines(rows, entered).length > 0
   // An opening still in the queue has no id to close yet.
   const closeBlock = currentShift?.id === '' ? PENDING_CLOSE_MESSAGE : closeVoidBlock
   const partRefund = (live?.refundTotal ?? 0) - (live?.refundFullTotal ?? 0)
@@ -566,9 +581,10 @@ function ShiftRecapPanelBody({
     closedAt: currentShift?.closedAt ? new Date(currentShift.closedAt) : null,
     startingCash: currentShift?.startingCash ?? null,
     closingCash: currentShift?.closingCash ?? null,
-    methods: rows.map((r) => ({ label: r.label, recorded: r.recorded, counted: counted[r.id] ?? null })),
-    totalRecorded: cur?.total ?? 0,
-    totalCounted: Object.keys(counted).length ? Object.values(counted).reduce((a, b) => a + b, 0) : null,
+    methods: rows.filter((r) => r.id !== DRAWER_ROW_ID).map((r) => ({ label: r.label, recorded: r.recorded, counted: entered[r.id] ?? null })),
+    totalRecorded: recordedTotal,
+    totalCounted: hasCounted ? countedTotal : null,
+    drawer: figures ? { ...figures, counted: entered[DRAWER_ROW_ID] ?? null } : undefined,
     cashIn,
     cashOut,
     crossShiftRefunds: curRecap.crossTotal,
@@ -719,7 +735,7 @@ function ShiftRecapPanelBody({
               <div className="flex gap-2.5 rounded-control bg-warn-bg p-3">
                 <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-warn" />
                 <p className="text-xs font-medium text-warn-strong">
-                  Masukkan jumlah fisik yang dihitung pada tiap metode. Sistem menyembunyikan angka tercatat sampai semua kolom diisi. Metode nonaktif yang memiliki transaksi tetap ditampilkan.
+                  Hitung semua uang di laci dan isi jumlah tiap metode non-tunai. Angka sistem tampil setelah semua kolom diisi.
                 </p>
               </div>
             ) : (
@@ -728,7 +744,7 @@ function ShiftRecapPanelBody({
                   <span className="text-on-brand text-xs font-black">i</span>
                 </div>
                 <p className="text-xs text-ink-900">
-                  Rekap memastikan pembayaran yang dicatat untuk setiap transaksi seimbang dengan setiap jenis pembayaran yang diterima.
+                  Rekap membandingkan uang di laci dan setiap pembayaran non-tunai dengan catatan aplikasi.
                 </p>
               </div>
             )}
@@ -737,7 +753,7 @@ function ShiftRecapPanelBody({
               <div className="flex gap-2.5 bg-warn-bg border border-warn/30 rounded-control p-3">
                 <span className="text-warn-strong text-sm font-black flex-shrink-0">!</span>
                 <p className="text-xs text-warn-strong">
-                  Isi <b>Terhitung</b> (pendapatan dihitung) untuk setiap metode pembayaran, lalu tekan <b>Tutup Shift</b>.
+                  Isi <b>Terhitung</b> untuk uang di laci dan setiap metode non-tunai, lalu tekan <b>Tutup Shift</b>.
                 </p>
               </div>
             )}
@@ -745,10 +761,12 @@ function ShiftRecapPanelBody({
             <div className="space-y-2">
               {rows.map((pm) => {
                 const recorded = pm.recorded
-                const hasC = counted[pm.id] !== undefined
-                const diff = (counted[pm.id] ?? 0) - recorded
-                const isCash = isCashMethod(paymentMethods, pm.id)
+                const hasC = entered[pm.id] !== undefined
+                const diff = (entered[pm.id] ?? 0) - recorded
+                const isDrawer = pm.id === DRAWER_ROW_ID
+                const isCash = isDrawer || isCashMethod(paymentMethods, pm.id)
                 const inactive = inactiveIds.has(pm.id)
+                const hints = (isDrawer ? figures?.methodIds ?? [] : [pm.id]).filter((id) => moves[id])
                 return (
                   <div key={pm.id} className="surface-card rounded-control px-4 py-3">
                     <div className="flex items-start justify-between gap-2">
@@ -758,12 +776,16 @@ function ShiftRecapPanelBody({
                           {!isCash && <span className={`${TAG_BASE} bg-paper-1 text-ink-700`}>Non-tunai</span>}
                           {inactive && <span className={`${TAG_BASE} bg-warn-bg text-warn-strong`}>Dinonaktifkan di BO · ada transaksi</span>}
                         </div>
-                        {revealed && moves[pm.id] && (
+                        {isDrawer && currentShift && <p className="mt-0.5 text-xs text-ink-500">Hitung semua uang tunai di laci, termasuk kas awal.</p>}
+                        {revealed && hints.length > 0 && (
                           <p className="mt-0.5 text-xs text-ink-500" data-testid="recap-split-hint">
-                            {[
-                              moves[pm.id].paidOut > 0 ? `Refund split lewat ${pm.label} melebihi bagian ${pm.label}: −${formatRupiah(moves[pm.id].paidOut)}` : null,
-                              moves[pm.id].redirected > 0 ? `Penjualan ${pm.label} direfund lewat metode lain: +${formatRupiah(moves[pm.id].redirected)}` : null,
-                            ].filter(Boolean).join(' · ')}
+                            {hints.flatMap((id) => {
+                              const label = paymentMethods.find((m) => m.id === id)?.label ?? pm.label
+                              return [
+                                moves[id].paidOut > 0 ? `Refund split lewat ${label} melebihi bagian ${label}: −${formatRupiah(moves[id].paidOut)}` : null,
+                                moves[id].redirected > 0 ? `Penjualan ${label} direfund lewat metode lain: +${formatRupiah(moves[id].redirected)}` : null,
+                              ]
+                            }).filter(Boolean).join(' · ')}
                           </p>
                         )}
                         {inactive && revealed && <p className="mt-0.5 text-xs text-ink-500">Tetap muncul karena memiliki saldo tercatat {formatRupiah(recorded)} pada shift ini.</p>}
@@ -774,20 +796,36 @@ function ShiftRecapPanelBody({
                     </div>
                     {currentShift && (
                       <>
+                        {isDrawer && currentShift.startingCash === 0 && (
+                          <p className="mt-1 text-xs font-semibold text-warn-strong">Kas awal Rp 0. Uang yang sudah ada di laci sebelum shift dicatat lewat Kas Masuk.</p>
+                        )}
                         <div className="mt-2 flex items-center justify-between gap-3">
                           <label htmlFor={`counted-${pm.id}`} className="flex-shrink-0 text-xs font-semibold text-ink-500">Terhitung (Rp)</label>
                           <CashAmountInput
                             id={`counted-${pm.id}`}
                             aria-label="Terhitung"
-                            raw={countedRaw(counted, pm.id)}
-                            onRawChange={(raw) => { markTyped(); setCounted((prev) => withCountedRaw(prev, pm.id, raw)) }}
+                            raw={isDrawer ? closingCash : countedRaw(counted, pm.id)}
+                            onRawChange={(raw) => typeCount(pm.id, raw)}
                             placeholder={revealed ? formatRupiah(recorded) : 'Rp 0'}
                             className="tnum min-h-12 w-1/2 min-w-0 px-3 bg-paper-0 border border-paper-2 focus:border-ink-700 rounded-control text-base font-bold text-right focus:outline-none"
                           />
                         </div>
+                        {isDrawer && figures && (
+                          <dl className="tnum mt-2 space-y-0.5 text-xs" data-testid="recap-drawer">
+                            {([
+                              ['Kas awal', figures.startingCash],
+                              ...(revealed ? [
+                                ['Penjualan tunai', figures.cashSales], ['Kas masuk', figures.cashIn], ['Kas keluar', figures.cashOut],
+                                ['Refund tunai', figures.cashRefunds], ['Seharusnya di laci', figures.expected],
+                              ] as const : []),
+                            ] as const).map(([label, value]) => (
+                              <div key={label} className="flex justify-between"><dt className="text-ink-500">{label}</dt><dd className="font-semibold text-ink-700">{formatRupiah(value)}</dd></div>
+                            ))}
+                          </dl>
+                        )}
                         {revealed && (
                           <div className="tnum mt-2 flex items-center justify-between border-t border-paper-2 pt-2 text-xs">
-                            <span className="text-ink-500">Tercatat: {formatRupiah(recorded)}</span>
+                            <span className="text-ink-500">{isDrawer ? '' : `Tercatat: ${formatRupiah(recorded)}`}</span>
                             {hasC && diff === 0 && <span className="font-bold text-ok">Sesuai (Rp 0)</span>}
                             {hasC && diff !== 0 && (
                               <span className={`font-bold ${diff > 0 ? 'text-warn-strong' : 'text-danger'}`}>Selisih: {signed(diff)}</span>
@@ -802,9 +840,6 @@ function ShiftRecapPanelBody({
             </div>
 
             {(() => {
-              const recordedTotal = cur?.total ?? 0
-              const hasCounted = Object.keys(counted).length > 0
-              const countedTotal = Object.values(counted).reduce((a, b) => a + b, 0)
               const diffTotal = countedTotal - recordedTotal
               const diffCls = !hasCounted || diffTotal === 0
                 ? 'text-ink-900' : diffTotal > 0 ? 'text-warn-strong' : 'text-danger'
@@ -813,7 +848,7 @@ function ShiftRecapPanelBody({
                   {revealed && (
                     <>
                       <div className="flex items-center justify-between">
-                        <span className="text-sm font-semibold text-ink-700">Total Tercatat</span>
+                        <span className="text-sm font-semibold text-ink-700">Total seharusnya</span>
                         <span className="text-sm font-black text-ink-900">{formatRupiah(recordedTotal)}</span>
                       </div>
                       <RefundRecapNotes rec={curRecap} />
@@ -831,7 +866,7 @@ function ShiftRecapPanelBody({
                     <div className="flex items-center justify-between border-t border-paper-2 pt-2">
                       <span className="text-sm font-semibold text-ink-700">Selisih</span>
                       <span className={`tnum text-sm font-black ${diffCls}`}>
-                        {hasCounted ? `${diffTotal === 0 && differenceLines(rows, counted).length === 0 ? 'Sesuai · ' : diffTotal === 0 ? '' : diffTotal > 0 ? 'Lebih ' : 'Kurang '}${diffTotal > 0 ? '+' : ''}${formatRupiah(diffTotal)}` : '—'}
+                        {hasCounted ? `${diffTotal === 0 && differenceLines(rows, entered).length === 0 ? 'Sesuai · ' : diffTotal === 0 ? '' : diffTotal > 0 ? 'Lebih ' : 'Kurang '}${diffTotal > 0 ? '+' : ''}${formatRupiah(diffTotal)}` : '—'}
                       </span>
                     </div>
                   ) : (
@@ -842,7 +877,7 @@ function ShiftRecapPanelBody({
             })()}
             </>}
 
-            {!currentShift ? (closeSaved && !online ? null : (
+            {!currentShift && !(closeSaved && !online) && (
               <div className="surface-card rounded-control p-4 space-y-3">
                 <p className="text-sm font-bold text-ink-700">Buka Shift Baru</p>
                 <div>
@@ -860,13 +895,6 @@ function ShiftRecapPanelBody({
                 <Button onClick={() => void handleOpen()} disabled={isOpeningShift} fullWidth>
                   {isOpeningShift ? 'Membuka…' : 'Buka Shift'}
                 </Button>
-              </div>
-            )) : (
-              <div className="surface-card rounded-control p-4 space-y-2">
-                <label htmlFor="shift-kas-akhir" className="block text-xs font-bold text-ink-500 mb-1">Kas Akhir (Rp)</label>
-                <CashAmountInput id="shift-kas-akhir" raw={closingCash}
-                  onRawChange={(raw) => { markTyped(); setClosingCash(raw) }} placeholder="Rp 0"
-                  className="w-full px-3 py-2.5 bg-paper-0 border-2 border-paper-2 focus:border-ink-700 rounded-control font-bold text-lg focus:outline-none" />
               </div>
             )}
 
@@ -920,7 +948,7 @@ function ShiftRecapPanelBody({
                   </dl>
                 ) : (
                 <dl className="tnum mt-3 space-y-1 rounded-control bg-paper-1 p-3 text-sm">
-                  <div className="flex justify-between"><dt className="text-ink-500">Total Tercatat (Semua Metode)</dt><dd className="font-bold">{formatRupiah(closeConfirm.recorded)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-ink-500">Total seharusnya</dt><dd className="font-bold">{formatRupiah(closeConfirm.recorded)}</dd></div>
                   <div className="flex justify-between"><dt className="text-ink-500">Total Terhitung</dt><dd className="font-bold">{formatRupiah(closeConfirm.counted)}</dd></div>
                   <div className="flex justify-between border-t border-paper-2 pt-1"><dt className="font-semibold">Selisih</dt><dd className={`font-black ${closeConfirm.diff < 0 ? 'text-danger' : 'text-warn-strong'}`}>{signed(closeConfirm.diff)}</dd></div>
                 </dl>
@@ -1031,11 +1059,12 @@ function ShiftRecapPanelBody({
               {sumRow(`${inFlows.length} Uang Masuk`, formatRupiah(cashIn))}
               {sumRow(`${outFlows.length} Uang Keluar`, formatRupiah(cashOut))}
               <div className="border-t border-paper-2">{sumRow('Total', formatRupiah(cashIn - cashOut), true)}</div>
-              {provisional && (
+              {(provisional || view.parkedFlows > 0 || view.notCountedFlows > 0) && (
                 <div className="mt-1 space-y-0.5 text-xs text-warn-strong" data-testid="recap-flow-notes">
                   {view.unsentFlows > 0 && <p>Termasuk {view.unsentFlows} kas masuk/keluar belum terkirim.</p>}
-                  {view.parkedFlows > 0 && <p>{view.parkedFlows} kas masuk/keluar perlu ditinjau (tidak dihitung).</p>}
-                  <p>{RECAP_FLOWS_MAY_MISS}</p>
+                  {view.parkedFlows > 0 && <p>{view.parkedFlows} kas masuk/keluar perlu ditinjau (tidak dihitung)</p>}
+                  {view.notCountedFlows > 0 && <p>{view.notCountedFlows} kas masuk/keluar di tablet ini belum bisa dihitung</p>}
+                  {provisional && <p>{RECAP_FLOWS_MAY_MISS}</p>}
                 </div>
               )}
             </div>
@@ -1103,7 +1132,20 @@ function ShiftRecapPanelBody({
             const countedMap = (selected.countedByMethod ?? {}) as Record<string, number>
             const countedTotal = Object.values(countedMap).reduce((a, n) => a + n, 0)
             const hasCounted = Object.keys(countedMap).length > 0
-            const totalDiff = countedTotal - hist.total
+            // A shift closed with the whole drawer counted shows what was stored at its closing.
+            const marked = selected.drawer && selected.salesByMethod
+              ? closedRecap(selected, paymentMethods, loadingSelected || selectedError ? undefined : b.totalSales)
+              : null
+            const shownRows = marked
+              ? marked.rows.map((r) => ({ id: r.id, label: r.label, recorded: r.recorded, counted: r.counted }))
+              : paymentMethods.flatMap((pm) => {
+                const recorded = hist.byMethod[pm.id] ?? 0
+                if (recorded === 0 && !(pm.id in countedMap)) return []
+                return [{ id: pm.id, label: pm.label, recorded, counted: pm.id in countedMap ? countedMap[pm.id] ?? 0 : null }]
+              })
+            const shownRecorded = marked ? marked.totalRecorded : hist.total
+            const shownCounted = marked ? marked.totalCounted : hasCounted ? countedTotal : null
+            const totalDiff = (shownCounted ?? 0) - shownRecorded
             // Products + variants sold this shift (exclude refunded/cancelled).
             const soldMap = new Map<string, { name: string; variant: string; qty: number; amount: number }>()
             for (const o of selectedOrders) {
@@ -1149,6 +1191,10 @@ function ShiftRecapPanelBody({
               totalSales: b.totalSales,
               totalOrders: b.totalOrders,
               generatedAt: new Date(),
+              ...(marked ? {
+                methods: marked.methods, totalRecorded: marked.totalRecorded, totalCounted: marked.totalCounted,
+                drawer: marked.drawer, changedAfterClose: marked.changedAfterClose,
+              } : {}),
             }
             return (
               <div className="p-4 space-y-4">
@@ -1181,17 +1227,16 @@ function ShiftRecapPanelBody({
                     <div>
                       <p className="text-xs font-black text-ink-900 mb-2">Ringkasan Pembayaran</p>
                       <div className="space-y-2">
-                        {paymentMethods.map((pm) => {
-                          const recorded = hist.byMethod[pm.id] ?? 0
-                          const hasC = pm.id in countedMap
-                          const c = countedMap[pm.id] ?? 0
+                        {shownRows.map((pm) => {
+                          const { recorded } = pm
+                          const hasC = pm.counted !== null
+                          const c = pm.counted ?? 0
                           const diff = c - recorded
-                          if (recorded === 0 && !hasC) return null
                           return (
                             <div key={pm.id} className="border border-paper-2 rounded-control px-3 py-2">
                               <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-ink-700">{pm.label}</span>
-                                {hasC && (
+                                {(hasC || (marked && diff !== 0)) && (
                                   <span className={`text-xs font-bold ${diff === 0 ? 'text-ink-500' : diff > 0 ? 'text-warn-strong' : 'text-danger'}`}>
                                     {diff > 0 ? '+' : ''}{formatRupiah(diff)}
                                   </span>
@@ -1211,7 +1256,7 @@ function ShiftRecapPanelBody({
                       </div>
                       <div className="mt-2 pt-2 border-t border-paper-2 space-y-1">
                         <div className="flex justify-between text-xs font-black text-ink-900">
-                          <span>Total Tercatat</span><span>{formatRupiah(hist.total)}</span>
+                          <span>{marked ? 'Total seharusnya' : 'Total Tercatat'}</span><span>{formatRupiah(shownRecorded)}</span>
                         </div>
                         <RefundRecapNotes rec={histRecap} />
                         <VoidRecapList rows={voidRecapRows(selectedOrders, [], selected.id)} />
@@ -1229,10 +1274,10 @@ function ShiftRecapPanelBody({
                             </div>
                           )
                         })()}
-                        {hasCounted && (
+                        {shownCounted !== null && (
                           <>
                             <div className="flex justify-between text-xs font-bold text-ink-700">
-                              <span>Total Terhitung</span><span>{formatRupiah(countedTotal)}</span>
+                              <span>Total Terhitung</span><span>{formatRupiah(shownCounted)}</span>
                             </div>
                             <div className="flex justify-between text-xs font-bold">
                               <span className="text-ink-700">Selisih</span>
@@ -1245,10 +1290,12 @@ function ShiftRecapPanelBody({
                       </div>
                     </div>
 
-                    <div>
-                      {sumRow('Kas Masuk', formatRupiah(recapData.cashIn ?? 0))}
-                      {sumRow('Kas Keluar', formatRupiah(recapData.cashOut ?? 0))}
-                    </div>
+                    {!marked && (
+                      <div>
+                        {sumRow('Kas Masuk', formatRupiah(recapData.cashIn ?? 0))}
+                        {sumRow('Kas Keluar', formatRupiah(recapData.cashOut ?? 0))}
+                      </div>
+                    )}
                     {/* Products + variants sold this shift. */}
                     <div>
                       <p className="text-xs font-black text-ink-900 mb-2">Produk Terjual</p>
@@ -1290,7 +1337,7 @@ function ShiftRecapPanelBody({
         <DenominationSheet
           backRef={backRef}
           onClose={() => setDenomFor(null)}
-          onApply={(total) => { markTyped(); setCounted((prev) => ({ ...prev, [denomFor]: total })); setDenomFor(null) }}
+          onApply={(total) => { typeCount(denomFor, String(total)); setDenomFor(null) }}
         />
       )}
       <ConfirmDialog
