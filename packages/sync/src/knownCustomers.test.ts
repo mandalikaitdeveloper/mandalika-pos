@@ -133,8 +133,8 @@ describe('KnownCustomers', () => {
   it('forget removes only the named customers and keeps the order and age of the rest', () => {
     const { kv } = controllableKV()
     let now = 1_000
-    const k = new KnownCustomers(kv, () => now++)
-    for (let n = 1; n <= 4; n++) k.remember(cust(n))
+    const k = new KnownCustomers(kv, () => now)
+    for (let n = 1; n <= 4; n++, now++) k.remember(cust(n))
     k.forget(['c2', 'c4', 'nobody'])
     expect(stored(kv).map((e) => [e.id, e.lastUsedAt])).toEqual([['c3', 1_002], ['c1', 1_000]])
     expect(k.findByPhone(cust(2).phone)).toEqual([])
