@@ -7,9 +7,57 @@ import { SlideOver } from '../../ui/SlideOver'
 import { CASH_REFUNDS_PAID_HEADER, cashRefundsPaidCell } from '../refundDisplay'
 import { ShiftCorrectionsList } from './ShiftCorrectionsList'
 import { isSnapshotPending, NEGATIVE_STARTING_CASH_HINT, SNAPSHOT_PENDING_HINT, SNAPSHOT_PENDING_LABEL, startingCashBadge } from './shiftFlags'
-import { correctedCell, isCorrected, REFUND_SHIFT_LABEL, shiftReconciliation, whenShort } from './shiftReport'
+import { correctedCell, isCorrected, nonCashRows, REFUND_SHIFT_LABEL, salesLines, shiftReconciliation, whenShort } from './shiftReport'
 
 const money = (n: number) => BRAND.currency.format(n)
+// A count this much older than its arrival was taken offline: sales booked in between are in the expected amount.
+const LATE_COUNT_MS = 5 * 60 * 1000
+
+function Difference({ label, value }: { label: string; value: number }) {
+  return (
+    <div><dt>{label}</dt><dd className={value < 0 ? 'text-danger' : value > 0 ? 'text-warn-strong' : ''}>
+      {value > 0 && '+'}{money(value)}
+    </dd></div>
+  )
+}
+
+function DrawerSections({ shift: s, methods }: { shift: Shift; methods?: AppSettings['paymentMethods'] }) {
+  const d = s.drawer
+  const rows = nonCashRows(s)
+  if (!d || !rows) return null
+  const late = !!d.countedAt && !!s.closedAt && Date.parse(s.closedAt) - Date.parse(d.countedAt) > LATE_COUNT_MS
+  const lines = [
+    ['Kas awal', d.startingCash], ['Penjualan tunai (sebelum refund)', d.cashSales], ['Kas masuk', d.cashIn],
+    ['Kas keluar', d.cashOut], ['Refund tunai dari laci', d.cashRefunds], ['Seharusnya di laci', d.expected],
+    ['Dihitung kasir', d.counted],
+  ] as const
+  return <>
+    <section className="space-y-3 border-t border-paper-2 pt-4">
+      <h3 className="text-base font-semibold">Laci kas saat tutup</h3>
+      <dl className="shift-figures space-y-2">
+        {lines.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}
+        <Difference label="Selisih kas" value={d.difference} />
+      </dl>
+      {!!d.officeRefunds && <dl className="shift-figures">
+        <div><dt>Refund dari kantor (tidak dari laci)</dt><dd>{money(d.officeRefunds)}</dd></div>
+      </dl>}
+      {late && <p className="text-xs text-ink-700">Dihitung {whenShort(d.countedAt)}, diterima server {whenShort(s.closedAt)}. Transaksi di antaranya ikut dihitung.</p>}
+    </section>
+    {rows.length > 0 && <section className="space-y-3 border-t border-paper-2 pt-4">
+      <h3 className="text-base font-semibold">Pembayaran non-tunai</h3>
+      {rows.map(row => (
+        <div key={row.id}>
+          <h4 className="font-semibold">{methodLabel(row.id, methods)}</h4>
+          <dl className="shift-figures space-y-1 mt-1">
+            <div><dt>Tercatat</dt><dd>{money(row.recorded)}</dd></div>
+            <div><dt>Terhitung</dt><dd>{row.counted === null ? '—' : money(row.counted)}</dd></div>
+            <Difference label="Selisih" value={row.difference} />
+          </dl>
+        </div>
+      ))}
+    </section>}
+  </>
+}
 interface Props {
   shift: Shift
   outlet: string
@@ -24,12 +72,7 @@ export function ShiftDetailPanel({ shift: s, outlet, methods, canViewOrders, onC
   const totals = shiftReconciliation(s)
   const orders = corrected && s.correctedTotalOrders != null && s.correctedTotalOrders !== s.totalOrders
     ? `${s.totalOrders} → ${s.correctedTotalOrders}` : s.totalOrders
-  const payments = [
-    ['Tunai', s.cashSales, s.correctedCashSales],
-    ['QRIS', s.qrisSales, s.correctedQrisSales],
-    ['Transfer', s.transferSales, s.correctedTransferSales],
-    ['Kartu', s.cardSales, s.correctedCardSales],
-  ] as const
+  const drawer = !!nonCashRows(s)
   return (
     <SlideOver open docked title="Detail shift" onClose={onClose}
       footer={<div className="flex justify-end"><Button onClick={onClose}>Tutup rincian</Button></div>}>
@@ -54,16 +97,17 @@ export function ShiftDetailPanel({ shift: s, outlet, methods, canViewOrders, onC
             {corrected && <p className="text-xs text-ink-700">Saat ditutup → setelah koreksi</p>}
             <dl className="shift-figures space-y-2">
               <div><dt>Transaksi</dt><dd>{orders}</dd></div>
-              {payments.map(([label, initial, final]) => (
-                <div key={label}><dt>{label}</dt><dd>{correctedCell(initial, corrected ? final : undefined)}</dd></div>
+              {salesLines(s, methods).map(line => (
+                <div key={line.id}><dt>{line.label}</dt><dd>{correctedCell(line.amount, line.corrected)}</dd></div>
               ))}
               <div><dt>{REFUND_SHIFT_LABEL}</dt><dd>{money(s.totalRefunds || 0)}</dd></div>
               <div className="border-t border-paper-2 pt-3"><dt>Total penjualan</dt><dd>{correctedCell(s.totalSales, corrected ? s.correctedTotalSales : undefined)}</dd></div>
             </dl>
           </>}
         </section>
-        <section className="space-y-3 border-t border-paper-2 pt-4">
+        {drawer ? <DrawerSections shift={s} methods={methods} /> : <section className="space-y-3 border-t border-paper-2 pt-4">
           <h3 className="text-base font-semibold">{open ? 'Refund dari shift lain' : 'Rekonsiliasi saat tutup'}</h3>
+          {!open && !s.drawer && <p className="text-xs text-ink-700">Rincian laci kas tidak ada untuk shift ini. Tablet versi lama hanya membandingkan penjualan.</p>}
           <dl className="shift-figures space-y-2">
             <div><dt>{CASH_REFUNDS_PAID_HEADER}</dt><dd>{cashRefundsPaidCell(s, money)}</dd></div>
             {totals && <>
@@ -86,7 +130,7 @@ export function ShiftDetailPanel({ shift: s, outlet, methods, canViewOrders, onC
               <p>Nilai sistem memakai penjualan saat tutup dikurangi refund yang dibayar untuk penjualan shift lain. Selisih total menjumlahkan semua metode.</p>
             </details>
           ) : <p className="text-xs text-ink-500">{open ? 'Refund tunai yang dibayar untuk penjualan dari shift lain.' : 'Data untuk menghitung selisih total tidak lengkap.'}</p>}
-        </section>
+        </section>}
         {corrected && s.corrections && <ShiftCorrectionsList corrections={s.corrections} methods={methods} canViewOrders={canViewOrders} />}
       </div>
     </SlideOver>

@@ -2376,6 +2376,16 @@ components:
           type: object
           additionalProperties: { type: number, format: double }
           nullable: true
+        # Net sales per method at the closing (the sum is totalSales). Null while the shift is open and on
+        # shifts closed before the field existed.
+        salesByMethod:
+          type: object
+          additionalProperties: { type: number, format: double }
+          nullable: true
+        # The drawer at the closing. Present only on a closing that named its drawer methods (see
+        # CloseShiftRequest.drawerMethods). Optional and NOT nullable ($ref + nullable is dropped by
+        # openapi-typescript).
+        drawer: { $ref: '#/components/schemas/ShiftDrawer' }
         # Void phase 2: the close figures above are a frozen snapshot and never change. A void or
         # replacement booked after the close is stored as append-only correction rows, and the
         # corrected* figures are snapshot + corrections. Present only on a closed shift with corrections.
@@ -2396,6 +2406,24 @@ components:
             required: [orderNumber]
             properties:
               orderNumber: { type: string, description: "The sale's transaction number as the tablet reported it; empty when the report carries none." }
+    ShiftDrawer:
+      type: object
+      description: >-
+        What the cash drawer should have held at the closing, stored once and never changed afterwards.
+        expected = startingCash + cashSales + cashIn - cashOut - cashRefunds.
+      required: [startingCash, cashSales, cashIn, cashOut, cashRefunds, officeRefunds, expected, counted, difference, cashMethodIds]
+      properties:
+        startingCash: { type: number, format: double }
+        cashSales: { type: number, format: double, description: "Cash payment lines of this shift's sales, after change and before refunds. Voided sales are not in it." }
+        cashIn: { type: number, format: double }
+        cashOut: { type: number, format: double }
+        cashRefunds: { type: number, format: double, description: 'Cash refunds this shift paid out of the drawer.' }
+        officeRefunds: { type: number, format: double, description: "Cash refunds on this shift's sales that this shift did not pay, for example from the Backoffice. They left no drawer, so expected does not subtract them although cashSales is before refunds." }
+        expected: { type: number, format: double }
+        counted: { type: number, format: double, description: 'closingCash: the drawer as counted.' }
+        difference: { type: number, format: double, description: 'counted - expected.' }
+        cashMethodIds: { type: array, items: { type: string }, description: 'The payment methods whose money lay in the drawer. The first one carries the cash entry of countedByMethod.' }
+        countedAt: { type: string, format: date-time, description: 'When the tablet captured a queued closing. Absent when not known.' }
     ShiftCorrectionItem:
       type: object
       required: [voidId, orderId, orderNumber, kind, method, amount, createdAt]
@@ -3730,6 +3758,16 @@ components:
           type: object
           nullable: true
           additionalProperties: { type: number, format: double }
+        drawerMethods:
+          type: array
+          items: { type: string }
+          description: >-
+            The payment methods whose money lies in the drawer. A list of texts, also an empty one, says that
+            closingCash is the whole drawer as counted (opening cash and cash entries included), and the server
+            then stores Shift.drawer. Its first id carries the cash entry of countedByMethod, which keeps the
+            meaning "cash sales as counted": closingCash - opening cash - cash in + cash out - refunds that left
+            no drawer. The server calculates that entry again from its own figures. Absent, null or anything
+            else means a closing that only compares the sales; it never refuses the closing.
     CashFlowRequest:
       type: object
       required: [type, amount, description]
@@ -3860,6 +3898,10 @@ components:
         products: { type: array, items: { $ref: '#/components/schemas/Product' } }
         categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
         bundles: { type: array, items: { $ref: '#/components/schemas/Bundle' } }
+        deletedCustomerIds:
+          type: array
+          items: { type: string, format: uuid }
+          description: "Ids (never names) of customers deleted in the last 90 days; the tablet forgets them. Optional and NOT nullable; absent = no signal."
         customers:
           type: array
           deprecated: true

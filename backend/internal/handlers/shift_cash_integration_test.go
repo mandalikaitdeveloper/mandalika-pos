@@ -224,7 +224,8 @@ func TestShiftCashPostgres(t *testing.T) {
 	}
 	snapshot := func(shift string) string {
 		return str(`SELECT total_sales::bigint||'|'||total_orders||'|'||total_refunds::bigint||'|'||cash_sales::bigint||'|'||
-		       card_sales::bigint||'|'||transfer_sales::bigint||'|'||qris_sales::bigint||'|'||closed_at::text FROM shifts WHERE id=$1`, shift)
+		       card_sales::bigint||'|'||transfer_sales::bigint||'|'||qris_sales::bigint||'|'||closed_at::text||'|'||
+			       COALESCE(sales_by_method::text,'-')||'|'||COALESCE(drawer::text,'-') FROM shifts WHERE id=$1`, shift)
 	}
 	corrections := func(shift string) string {
 		return str(`SELECT COALESCE(string_agg(kind||':'||method||':'||amount::bigint::text, ',' ORDER BY kind DESC, method, amount), '')

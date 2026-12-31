@@ -106,7 +106,7 @@ export const posRecapOffline = async (page: ScenarioPage) => {
   out.push('same shift: copy, unsent sale and cash counted')
 
   // No copy of this shift: only what the tablet knows.
-  await page.evaluate(() => localStorage.removeItem('mandalika.cache.rekap:current'))
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('poscache.') && k.endsWith('.rekap:current')).forEach((k) => localStorage.removeItem(k)))
   await openRecap()
   await page.getByText(TABLET).waitFor()
   assert((await text()).includes('Rp 100.000') && !(await text()).includes('Rp 250.000'), 'only the tablet sale')

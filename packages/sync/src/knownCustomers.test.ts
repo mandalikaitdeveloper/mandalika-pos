@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { KNOWN_CUSTOMERS_KEY, KNOWN_CUSTOMERS_MAX, KNOWN_CUSTOMERS_TTL_MS, KnownCustomers, RECENT_CUSTOMERS_MAX } from './knownCustomers'
 import { controllableKV } from './testFixtures/controllableKV'
 
@@ -28,7 +28,7 @@ describe('KnownCustomers', () => {
     const { kv } = controllableKV()
     const k = new KnownCustomers(kv)
     const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(k)).filter((m) => m !== 'constructor')
-    expect(methods.sort()).toEqual(['findByPhone', 'recent', 'refresh', 'remember'])
+    expect(methods.sort()).toEqual(['clear', 'findByPhone', 'forget', 'prune', 'recent', 'refresh', 'remember'])
   })
 
   it('persists across instances and stores only the needed fields', () => {
@@ -126,5 +126,63 @@ describe('KnownCustomers', () => {
     expect(k.recent(50)).toHaveLength(RECENT_CUSTOMERS_MAX)
     expect(k.recent(2).map((c) => c.id)).toEqual(['c2', 'c8'])
     expect(k.recent(0)).toEqual([])
+  })
+
+  const stored = (kv: { get(key: string): string | null }) => JSON.parse(kv.get(KNOWN_CUSTOMERS_KEY) ?? '[]') as { id: string; lastUsedAt: number }[]
+
+  it('forget removes only the named customers and keeps the order and age of the rest', () => {
+    const { kv } = controllableKV()
+    let now = 1_000
+    const k = new KnownCustomers(kv, () => now)
+    for (let n = 1; n <= 4; n++, now++) k.remember(cust(n))
+    k.forget(['c2', 'c4', 'nobody'])
+    expect(stored(kv).map((e) => [e.id, e.lastUsedAt])).toEqual([['c3', 1_002], ['c1', 1_000]])
+    expect(k.findByPhone(cust(2).phone)).toEqual([])
+  })
+
+  it('forget writes nothing for an empty or absent list, or when nobody on it is remembered', () => {
+    const { kv } = controllableKV()
+    const k = new KnownCustomers(kv, () => 1_000)
+    k.remember(cust(1))
+    const set = vi.spyOn(kv, 'set')
+    k.forget(undefined)
+    k.forget([])
+    k.forget(['nobody'])
+    expect(set).not.toHaveBeenCalled()
+    expect(stored(kv).map((e) => e.id)).toEqual(['c1'])
+  })
+
+  it('a customer remembered again is forgotten again by the next list', () => {
+    const { kv } = controllableKV()
+    const k = new KnownCustomers(kv, () => 1_000)
+    k.remember(cust(1))
+    k.forget(['c1'])
+    k.remember(cust(1))
+    k.forget(['c1'])
+    expect(stored(kv)).toEqual([])
+  })
+
+  it('prune takes expired entries out of the storage, and writes only then', () => {
+    const { kv } = controllableKV()
+    let now = 1_000
+    const k = new KnownCustomers(kv, () => now)
+    k.remember(cust(1))
+    now += 10 * DAY
+    k.remember(cust(2))
+    const set = vi.spyOn(kv, 'set')
+    k.prune()
+    expect(set).not.toHaveBeenCalled()
+    now += KNOWN_CUSTOMERS_TTL_MS - 5 * DAY
+    k.prune()
+    expect(stored(kv).map((e) => e.id)).toEqual(['c2'])
+  })
+
+  it('clear empties the memory', () => {
+    const { kv } = controllableKV()
+    const k = new KnownCustomers(kv, () => 1_000)
+    k.remember(cust(1))
+    k.clear()
+    expect(kv.get(KNOWN_CUSTOMERS_KEY)).toBeNull()
+    expect(k.recent(5)).toEqual([])
   })
 })

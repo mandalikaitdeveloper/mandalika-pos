@@ -40,21 +40,21 @@ it('loads all active orders/flows, history, and historical orders/flows with ori
 
 it.each(['/api/v1/orders', '/api/v1/cash-flows'])('retains one complete cohort after %s later-page failure and reconstructs offline', async endpoint => {
   const initial = await loadCurrentRecap(client())
-  const saved = storage.get('mandalika.cache.rekap:current')
+  const saved = storage.get('poscache.unbound.rekap:current')
   fail = endpoint
   expect(await loadCurrentRecap(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
-  expect(storage.get('mandalika.cache.rekap:current')).toBe(saved)
+  expect(storage.get('poscache.unbound.rekap:current')).toBe(saved)
   offline = true
   expect(await loadCurrentRecap(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
-  expect(storage.get('mandalika.cache.rekap:current')).toBe(saved)
+  expect(storage.get('poscache.unbound.rekap:current')).toBe(saved)
 })
 
 it('preserves selected-shift complete orders AND flows on failure/reconstruction', async () => {
   const initial = await loadHistoricalRecap(client(), 'past')
-  const saved = storage.get('mandalika.cache.rekap:orders:past')
+  const saved = storage.get('poscache.unbound.rekap:orders:past')
   fail = '/api/v1/cash-flows'
   expect(await loadHistoricalRecap(client(), 'past')).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
-  expect(storage.get('mandalika.cache.rekap:orders:past')).toBe(saved)
+  expect(storage.get('poscache.unbound.rekap:orders:past')).toBe(saved)
   offline = true
   expect(await loadHistoricalRecap(client(), 'past')).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
 })
@@ -73,19 +73,19 @@ it('does not cache any prefix when the first complete fetch fails', async () => 
 
 it('retains but never certifies a legacy potentially truncated cache', async () => {
   const legacy = JSON.stringify({ shift: { id: 'legacy' }, orders: [], flows: [] })
-  storage.set('mandalika.cache.rekap:current', legacy)
+  storage.set('poscache.unbound.rekap:current', legacy)
   offline = true
   await expect(loadCurrentRecap(client())).rejects.toThrow('offline')
-  expect(storage.get('mandalika.cache.rekap:current')).toBe(legacy)
+  expect(storage.get('poscache.unbound.rekap:current')).toBe(legacy)
 })
 
 
 it('retains a complete multi-page history on page-two failure', async () => {
   const initial = await loadRecapHistory(client())
-  const saved = storage.get('mandalika.cache.rekap:history')
+  const saved = storage.get('poscache.unbound.rekap:history')
   fail = '/api/v1/shifts'
   expect(await loadRecapHistory(client())).toEqual({ data: initial.data, stale: true, savedAt: initial.savedAt })
-  expect(storage.get('mandalika.cache.rekap:history')).toBe(saved)
+  expect(storage.get('poscache.unbound.rekap:history')).toBe(saved)
 })
 
 it('freshCurrentRecap rejects when the real completeRecap path fell back to the cache (stale = failure)', async () => {
@@ -112,7 +112,7 @@ it('an answer carries its own time, also when the tablet could not store it', as
 })
 
 describe('cachedCurrentRecap: the stored copy of the current shift, without asking the server', () => {
-  const key = 'mandalika.cache.rekap:current'
+  const key = 'poscache.unbound.rekap:current'
   const data = { shift: { id: 'current' }, orders: [], flows: [] }
 
   it('returns a complete copy with the time it was taken', async () => {
