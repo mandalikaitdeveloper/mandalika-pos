@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { ChangeEvent, ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LoyaltyRateFields } from './LoyaltyRateFields'
 
@@ -13,6 +14,24 @@ describe('the loyalty rate fields', () => {
     expect(html).not.toContain('Poin untuk Rp 1.000 diskon')
     expect(html).toContain('Rp 1 sampai Rp 100.000 per poin. Contoh: 100 poin = potongan Rp 10.000.')
     expect(html).toContain('min="1"')
+  })
+
+  it('hand each typed number to its own setting, and an emptied field as empty', () => {
+    const onChange = vi.fn()
+    type Field = ReactElement<{ label: string; onChange: (e: ChangeEvent<HTMLInputElement>) => void }>
+    const [points, value] = (LoyaltyRateFields({ pointsPerThousand: 1, redemptionRate: 100, storedRate: 100, onChange })
+      .props as { children: Field[] }).children
+    const type = (field: Field, text: string) => field.props.onChange({ target: { value: text } } as ChangeEvent<HTMLInputElement>)
+
+    expect(points.props.label).toBe('Poin per Rp 1.000 belanja')
+    type(points, '0.5')
+    type(value, '200')
+    type(points, '')
+    type(value, '')
+
+    expect(onChange.mock.calls).toEqual([
+      [{ pointsPerThousand: 0.5 }], [{ redemptionRate: 200 }], [{ pointsPerThousand: NaN }], [{ redemptionRate: NaN }],
+    ])
   })
 
   it('say that the stored value is below the limit', () => {

@@ -10,7 +10,7 @@ const TEXT: Record<string, string> = {
   gift_no_reason: 'Barang ditandai hadiah tanpa promo atau syarat loyalti.',
   gift_loyalty_unproven: 'Syarat hadiah loyalti tidak terbukti.',
   gift_customer_gone: 'Pelanggan sudah tidak ada, jadi hak hadiah loyalti tidak bisa diperiksa.',
-  gift_yearly_taken: 'Hadiah ulang tahun atau hari jadi sudah diambil tahun ini.',
+  gift_yearly_taken: 'Hadiah ulang tahun atau hari jadi sudah diambil di tahun transaksi ini.',
   points_unconfirmed: 'Poin dipakai tanpa konfirmasi server saat transaksi.',
   points_debt: 'Saldo poin kurang. Kekurangannya menjadi utang poin pelanggan.',
   not_started: 'Promo atau kode belum mulai berlaku saat transaksi.',

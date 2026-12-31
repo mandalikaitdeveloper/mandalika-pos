@@ -33,6 +33,10 @@ describe('sale mark texts', () => {
     )
   })
 
+  it('ties the yearly gift to the year of the sale, not the year the mark is read', () => {
+    expect(saleMarkText('gift_yearly_taken')).toBe('Hadiah ulang tahun atau hari jadi sudah diambil di tahun transaksi ini.')
+  })
+
   it('shows a token it does not know as it is', () => {
     expect(saleMarkText('something_new,expired')).toBe('something_new Promo atau kode sudah berakhir saat transaksi.')
   })
