@@ -2,6 +2,7 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { Outlet, Product, PromotionInput } from '@mandalika/api'
 import { Button } from '../../ui/Button'
 import { Field, Input, Textarea } from '../../ui/Field'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
 import { Switch } from '../../ui/Switch'
 import { cn } from '../../ui/cn'
@@ -17,6 +18,11 @@ export interface PromoFormSlideOverProps {
   editing: boolean
   load: EditorLoad
   loadError: string | null
+  onRetryLoad: () => void
+  onRetryProducts: () => void
+  onRetryOutlets: () => void
+  bundleState: 'loading' | 'ready' | 'failed'
+  onRetryBundle: () => void
   form: PromotionInput
   setForm: Dispatch<SetStateAction<PromotionInput>>
   products: Product[]
@@ -94,7 +100,13 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
       }
     >
       {p.load === 'loading' && <p className="text-sm text-ink-700">Memuat promosi…</p>}
-      {(p.load === 'missing' || p.load === 'failed') && <p role="alert" className="text-sm text-danger">{p.loadError}</p>}
+      {p.load === 'missing' && <p role="alert" className="text-sm text-danger">{p.loadError}</p>}
+      {p.load === 'failed' && (
+        <MessageStrip tone="error">
+          {p.loadError}{' '}
+          <Button variant="secondary" size="sm" onClick={p.onRetryLoad}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {ready && (
         <div className="promo-editor space-y-6">
           <Section title="Umum">
@@ -106,7 +118,18 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
           <Section title="Jenis dan nilai">
             <PromoTypeFields form={form} setForm={setForm} products={p.products} errors={byField} bundleLines={p.bundleLines} bundleSizes={p.bundleSizes} />
             {p.productsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar produk…</p>}
-            {p.productsState === 'failed' && <p role="alert" className="text-xs font-semibold text-danger">Daftar produk gagal dimuat; pilihan produk kosong. Tutup dan buka lagi untuk mencoba ulang.</p>}
+            {p.productsState === 'failed' && (
+              <MessageStrip tone="error">
+                Daftar produk gagal dimuat. Produk yang sudah dipilih tidak diubah.{' '}
+                <Button variant="secondary" size="sm" onClick={p.onRetryProducts}>Coba lagi</Button>
+              </MessageStrip>
+            )}
+            {form.type === 'bundle_discount' && p.bundleState === 'failed' && (
+              <MessageStrip tone="error">
+                Daftar lini dan ukuran bundle gagal dimuat. Pilihan yang sudah ada tidak diubah.{' '}
+                <Button variant="secondary" size="sm" onClick={p.onRetryBundle}>Coba lagi</Button>
+              </MessageStrip>
+            )}
           </Section>
 
           <Section title="Periode dan jadwal">
@@ -145,7 +168,12 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
             <Field label="Outlet" hint="Semua outlet bila tidak ada yang dipilih.">
               {p.outletsState === 'ready' && <OutletChips outlets={p.outlets} value={form.outletIds ?? []} onChange={(outletIds) => setForm((f) => ({ ...f, outletIds }))} />}
               {p.outletsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar outlet…</p>}
-              {p.outletsState === 'failed' && <p role="alert" className="text-xs font-semibold text-danger">Daftar outlet gagal dimuat. Outlet promosi ini tidak diubah; tutup dan buka lagi untuk memilih outlet.</p>}
+              {p.outletsState === 'failed' && (
+                <MessageStrip tone="error">
+                  Daftar outlet gagal dimuat. Outlet promosi ini tidak diubah.{' '}
+                  <Button variant="secondary" size="sm" onClick={p.onRetryOutlets}>Coba lagi</Button>
+                </MessageStrip>
+              )}
             </Field>
             {form.type !== 'bundle_discount' && <Input label="Minimum Pembelian (Rp)" type="number" value={form.minPurchase || ''} onChange={(e) => setForm((f) => ({ ...f, minPurchase: e.target.value === '' ? null : parseFloat(e.target.value) || 0 }))} />}
             {!isSpin && <SwitchRow label="Bisa dikombinasikan dengan promosi lain" checked={form.combinable ?? false} onChange={(combinable) => setForm((f) => ({ ...f, combinable }))} />}

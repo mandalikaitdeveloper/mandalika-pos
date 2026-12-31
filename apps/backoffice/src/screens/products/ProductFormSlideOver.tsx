@@ -3,6 +3,7 @@ import type { Category, ProductVariant } from '@mandalika/api'
 import { X, Upload } from 'lucide-react'
 import { IMAGE_ACCEPT } from '../../lib/uploadImage'
 import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { Field, Input, Select, Textarea } from '../../ui/Field'
 import { SlideOver } from '../../ui/SlideOver'
 import { Switch } from '../../ui/Switch'
@@ -22,6 +23,7 @@ interface ProductFormSlideOverProps {
   editing: boolean
   load: EditorLoad
   loadError: string | null
+  onRetryLoad?: () => void
   dirty: boolean
   busy: boolean
   /** A refused save (server message). */
@@ -59,7 +61,7 @@ interface ProductFormSlideOverProps {
 }
 
 export function ProductFormSlideOver({
-  catalogueLocked = false, onClose, editing, load, loadError, dirty, busy, err, imageErr, errors, onSave,
+  catalogueLocked = false, onClose, editing, load, loadError, onRetryLoad, dirty, busy, err, imageErr, errors, onSave,
   form, setForm, categories, uploading, onImage, removeImage, makeMainImage,
   recipesEnabled, recipeVariantIds, onUpdVariant, onAddVariant, onRemoveVariant, setRecipeFor,
   ocfgLoading, ocfgOutlets, ocfgFailed, onRetryOutletConfig, ocGet, ocSet, setOutletAllAvailable, basePriceOf, ocCollapsed, setOcCollapsed,
@@ -97,7 +99,13 @@ export function ProductFormSlideOver({
       }
     >
       {load === 'loading' && <p className="text-sm text-ink-700">Memuat produk…</p>}
-      {(load === 'missing' || load === 'failed') && <p role="alert" className="text-sm text-danger">{loadError}</p>}
+      {load === 'missing' && <p role="alert" className="text-sm text-danger">{loadError}</p>}
+      {load === 'failed' && (
+        <MessageStrip tone="error">
+          {loadError}{' '}
+          <Button variant="secondary" size="sm" onClick={onRetryLoad}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {ready && (
         <div className="product-editor space-y-5">
           {catalogueLocked && <CatalogueLockedNote />}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Category } from '@mandalika/api'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
+import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { canEditCatalogue } from '../../lib/navAccess'
 import { useUnsavedChanges } from '../../lib/useUnsavedChanges'
 import { useConfirm } from '../../ui/ConfirmDialog'
@@ -30,18 +31,11 @@ export function ProductEditorHost({ productId, categories, closeEditor, refetchL
   const { user } = useAuth()
   const catalogueLocked = !canEditCatalogue(user)
   const answered = useRef(false)
-  const [recipesEnabled, setRecipesEnabled] = useState(false)
+  // Recipes are a module flag, like Gudang's "Bahan" tab: the per-variant "Resep" button only shows when it is on.
+  const settings = usePolledQuery(() => api.getAppSettings(), [], 600000, { retryFast: true })
+  const recipesEnabled = settings.data?.recipesEnabled === true
   const [recipeFor, setRecipeFor] = useState<{ variantId: string; label: string } | null>(null)
   const [recipeDirty, setRecipeDirty] = useState(false)
-
-  useEffect(() => {
-    let alive = true
-    // Recipes are a module flag, like Gudang's "Bahan" tab: the per-variant "Resep" button only shows when it is on.
-    api.getAppSettings().then((s) => alive && setRecipesEnabled(s.recipesEnabled === true)).catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
 
   const leave = () => {
     answered.current = true
@@ -91,6 +85,7 @@ export function ProductEditorHost({ productId, categories, closeEditor, refetchL
         editing={productId !== null}
         load={editor.load}
         loadError={editor.loadError}
+        onRetryLoad={editor.reload}
         dirty={editor.dirty}
         busy={editor.busy}
         err={editor.err}

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Ingredient, IngredientCategory } from '@mandalika/api'
 import { api } from '../../api'
 import { Button } from '../../ui/Button'
 import { Input, Select, Textarea, Field, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 import { defaultUnitCostError } from '../../lib/inputRules'
 import { COMMON_UNITS, isCommonUnit } from './units'
 import { CategoryManager } from './CategoryManager'
@@ -59,15 +61,17 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
   // Manage-categories panel (delete affordance)
   const [showManageCats, setShowManageCats] = useState(false)
 
-  useEffect(() => {
-    let alive = true
-    api
-      .listIngredientCategories()
-      .then((cats) => { if (alive) setCategories(cats) })
-      .catch(() => { /* non-fatal; dropdown stays empty */ })
-      .finally(() => { if (alive) setCatsLoading(false) })
-    return () => { alive = false }
-  }, [])
+  const [catsErr, setCatsErr] = useState<string | null>(null)
+  const loadCategories = useCallback(
+    () => api.listIngredientCategories()
+      .then(
+        (cats) => { setCategories(cats); setCatsErr(null) },
+        (e: unknown) => setCatsErr(errorText(e, 'Gagal memuat data.')),
+      )
+      .finally(() => setCatsLoading(false)),
+    [],
+  )
+  useEffect(() => { void loadCategories() }, [loadCategories])
 
   const setField = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }))
@@ -91,6 +95,7 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
       await api.createIngredientCategory({ name: newCatName.trim() })
       const updated = await api.listIngredientCategories()
       setCategories(updated)
+      setCatsErr(null)
       // Auto-select the newly created category
       const created = updated.find((c) => c.name === newCatName.trim())
       if (created) setField('categoryId', created.id)
@@ -183,12 +188,22 @@ export function IngredientFormModal({ editing, onClose, onDone }: IngredientForm
             disabled={catsLoading}
           >
             <option value="">— Tanpa kategori —</option>
+            {/* The stored category keeps its own option while the list does not hold it. */}
+            {form.categoryId && !categories.some((c) => c.id === form.categoryId) && (
+              <option value={form.categoryId}>{editing?.categoryName ?? 'Kategori tersimpan'}</option>
+            )}
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
           </Select>
+          {catsErr && (
+            <MessageStrip tone="error" className="mt-2">
+              Daftar kategori gagal dimuat. {editing ? 'Kategori bahan ini tidak berubah. ' : ''}{catsErr}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void loadCategories()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
 
           {/* Action row: add new + manage (delete) */}
           {!showNewCat && (

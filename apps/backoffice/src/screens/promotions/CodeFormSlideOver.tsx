@@ -1,10 +1,11 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import type { Customer, DiscountCodeInput, Promotion } from '@mandalika/api'
+import { errorText, type Customer, type DiscountCodeInput, type Promotion } from '@mandalika/api'
 import { RefreshCw } from 'lucide-react'
 import { api } from '../../api'
 import { generateCode } from '../../lib/csvUtils'
 import { Button } from '../../ui/Button'
 import { Field, Input, Select, fieldClass } from '../../ui/Field'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
 import { Switch } from '../../ui/Switch'
 import { CUSTOMER_PHONE_HINT, customerLookupTerm } from './customerLookupMode'
@@ -16,10 +17,14 @@ export interface CodeFormSlideOverProps {
   editing: boolean
   load: EditorLoad
   loadError: string | null
+  onRetryLoad: () => void
   form: DiscountCodeInput
   setForm: Dispatch<SetStateAction<DiscountCodeInput>>
   /** Every promotion, for the "Tautkan ke promosi" choice (not just the visible page). */
   promotions: readonly Promotion[]
+  /** Why the promotions did not load; the stored link stays as it is. */
+  promotionsError: string | null
+  onRetryPromotions: () => void
   /** Display-only name for form.customerId (DiscountCodeInput has no customerName field). */
   customerName: string
   /** The caller may only find customers by a full phone number (A30). */
@@ -44,12 +49,16 @@ function SwitchRow({ label, checked, onChange }: { label: string; checked: boole
 }
 
 /** Customer typeahead: readers get a debounced search; a phone-only caller searches on Enter / Cari (each lookup spends the shared budget). */
-function CustomerPicker({ form, customerName, phoneOnly, onCustomerChange }: Pick<CodeFormSlideOverProps, 'form' | 'customerName' | 'phoneOnly' | 'onCustomerChange'>) {
+export function CustomerPicker({ form, customerName, phoneOnly, onCustomerChange }: Pick<CodeFormSlideOverProps, 'form' | 'customerName' | 'phoneOnly' | 'onCustomerChange'>) {
   const phone = phoneOnly ?? false
   const [query, setQuery] = useState('')
   const [submitted, setSubmitted] = useState('')
   const [results, setResults] = useState<Customer[]>([])
+  // The term the server last answered for, and why that search failed. "No match" is only said for an answered term.
+  const [answered, setAnswered] = useState<{ term: string; error: string | null } | null>(null)
+  const [tries, setTries] = useState(0)
   const term = customerLookupTerm(phone, query, submitted)
+  const answer = answered?.term === term ? answered : null
 
   useEffect(() => {
     if (!term) return
@@ -57,14 +66,14 @@ function CustomerPicker({ form, customerName, phoneOnly, onCustomerChange }: Pic
     const run = async () => {
       try {
         const found = phone ? await api.lookupCustomerByPhone(term) : await api.lookupCustomers(term, 10)
-        if (!ignore) setResults(found)
-      } catch {
-        if (!ignore) setResults([])
+        if (!ignore) { setResults(found); setAnswered({ term, error: null }) }
+      } catch (e) {
+        if (!ignore) { setResults([]); setAnswered({ term, error: errorText(e, '') }) }
       }
     }
     const t = setTimeout(run, phone ? 0 : 250)
     return () => { clearTimeout(t); ignore = true }
-  }, [term, phone])
+  }, [term, phone, tries])
 
   if (form.customerId) {
     return (
@@ -98,10 +107,16 @@ function CustomerPicker({ form, customerName, phoneOnly, onCustomerChange }: Pic
           <Button variant="secondary" onClick={() => setSubmitted(query)}>Cari</Button>
         </div>
       )}
-      {term && (
+      {term && answer?.error != null && (
+        <MessageStrip tone="error">
+          Pencarian pelanggan gagal. {answer.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => { setAnswered(null); setTries((n) => n + 1) }}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+      {term && answer?.error == null && (
         <div className="max-h-44 overflow-auto rounded-lg border border-paper-2 bg-white">
           {results.length === 0 ? (
-            <p className="px-3 py-2.5 text-xs text-ink-500">Tidak ada pelanggan cocok.</p>
+            <p className="px-3 py-2.5 text-xs text-ink-500">{answer ? 'Tidak ada pelanggan cocok.' : 'Mencari pelanggan…'}</p>
           ) : (
             results.map((c) => (
               <button
@@ -145,7 +160,13 @@ export function CodeFormSlideOver(p: CodeFormSlideOverProps) {
       }
     >
       {p.load === 'loading' && <p className="text-sm text-ink-700">Memuat kode diskon…</p>}
-      {(p.load === 'missing' || p.load === 'failed') && <p role="alert" className="text-sm text-danger">{p.loadError}</p>}
+      {p.load === 'missing' && <p role="alert" className="text-sm text-danger">{p.loadError}</p>}
+      {p.load === 'failed' && (
+        <MessageStrip tone="error">
+          {p.loadError}{' '}
+          <Button variant="secondary" size="sm" onClick={p.onRetryLoad}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {ready && (
         <div className="promo-editor space-y-4">
           <h3 className="border-t border-paper-2 pt-4 text-base font-semibold first:border-0 first:pt-0">Kode dan pelanggan</h3>
@@ -168,6 +189,12 @@ export function CodeFormSlideOver(p: CodeFormSlideOverProps) {
             {linkablePromotions(p.promotions).map((promo) => <option key={promo.id} value={promo.id}>{promo.name}</option>)}
             {staleLink && <option value={staleLink.id}>{staleLink.label}</option>}
           </Select>
+          {p.promotionsError && (
+            <MessageStrip tone="error">
+              Daftar promosi gagal dimuat. {p.promotionsError}{' '}
+              <Button variant="secondary" size="sm" onClick={p.onRetryPromotions}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           <Field label="Khusus pelanggan (opsional)" hint="Kosongkan agar semua pelanggan bisa memakai kode ini.">
             <CustomerPicker form={form} customerName={p.customerName} phoneOnly={p.phoneOnly} onCustomerChange={p.onCustomerChange} />
           </Field>

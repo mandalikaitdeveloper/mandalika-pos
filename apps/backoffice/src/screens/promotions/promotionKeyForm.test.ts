@@ -14,6 +14,7 @@ function render(form: PromotionInput): string {
   return renderToStaticMarkup(
     createElement(PromoFormSlideOver, {
       editing: false, load: 'ready', loadError: null, form, setForm: vi.fn(), products: [], productsState: 'ready', outlets: [], outletsState: 'ready',
+      onRetryLoad: vi.fn(), onRetryProducts: vi.fn(), onRetryOutlets: vi.fn(), bundleState: 'ready', onRetryBundle: vi.fn(),
       dirty: false, busy: false, err: null, problems, saveBlocked: problems.length > 0, onSave: vi.fn(), onClose: vi.fn(),
     }),
   )
