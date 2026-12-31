@@ -42,7 +42,8 @@ export function duplicateCodeMessage(code: string): string {
 
 /** Re-throws a save failure with the duplicate-code case in Indonesian; any other error passes through unchanged. */
 export function mapCodeSaveError(e: unknown, code: string): unknown {
-  if (e instanceof Error && /conflicts with existing data/i.test(e.message)) return new Error(duplicateCodeMessage(code))
+  const raw = e instanceof Error ? (e as { serverMessage?: string }).serverMessage ?? e.message : ''
+  if (/conflicts with existing data/i.test(raw)) return new Error(duplicateCodeMessage(code))
   return e
 }
 

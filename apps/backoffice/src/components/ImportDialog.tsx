@@ -6,7 +6,7 @@ import { exportToCSV } from '../lib/csvUtils'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import {
-  KIND_TITLE, appliedMessage, canApply, errorReportRows, hasBlockingErrors, importReducer,
+  KIND_TITLE, appliedMessage, applyFailedMessage, canApply, errorReportRows, hasBlockingErrors, importReducer,
   initialImportState, summaryChips,
 } from './importDialogState'
 
@@ -80,7 +80,7 @@ export function ImportDialog({ kind, file, onClose, onApplied, onRepick }: Impor
       } else if (e instanceof ApiError && e.status === 422 && reportFromBody(e)) {
         dispatch({ type: 'applyRejected', report: reportFromBody(e) as ImportReport, message: 'Impor ditolak: tidak ada data yang diubah.' })
       } else {
-        dispatch({ type: 'applyFailed', message: `${errorMessage(e)} Coba lagi; kunci yang sama dipakai ulang sehingga tidak ada data ganda.` })
+        dispatch({ type: 'applyFailed', message: applyFailedMessage(e) })
       }
     }
   }

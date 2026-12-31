@@ -121,6 +121,13 @@ func deleteCustomerTx(ctx context.Context, t pgx.Tx, id string) error {
 		return err
 	}
 
+	// The pull tells tablets which customers to forget from this table, so a blanked record is listed
+	// like a removed row.
+	if _, err := t.Exec(ctx,
+		`INSERT INTO customer_deletions (customer_id) SELECT unnest($1::uuid[]) ON CONFLICT DO NOTHING`, ids); err != nil {
+		return err
+	}
+
 	// An assigned code keeps its row, switched off and never unassigned (it must not become a public
 	// code). Its text can name the person, so only a hash of it stays: a sale rung with the code
 	// before this delete is still recognised.

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import type { ErpOutboxList } from '@mandalika/api'
 import { api } from '../../api'
+import { badgeCount } from '../../hooks/badgeCount'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
 
 /** Fired after a retry or a relay run so the sidebar badge refreshes at once. */
@@ -24,13 +25,14 @@ export function erpWaitingCounts(r: ErpOutboxList): ErpWaitingCounts {
 }
 
 /** The same list call as the screen, one row; only the counts and the waiting state are read. */
-export function useErpWaiting(enabled: boolean): ErpWaitingCounts {
+export function useErpWaiting(enabled: boolean): ErpWaitingCounts | null {
   const q = usePolledQuery<ErpWaitingCounts>(
     () => (enabled
       ? api.listErpOutbox({ status: 'dead', page: 1, limit: 1 }).then(erpWaitingCounts)
       : Promise.resolve(NONE)),
     [enabled],
     BADGE_POLL_MS,
+    { retryFast: true },
   )
   const { refetch } = q
   useEffect(() => {
@@ -38,5 +40,5 @@ export function useErpWaiting(enabled: boolean): ErpWaitingCounts {
     window.addEventListener(ERP_OUTBOX_CHANGED, onChange)
     return () => window.removeEventListener(ERP_OUTBOX_CHANGED, onChange)
   }, [refetch])
-  return q.data ?? NONE
+  return badgeCount(q, NONE)
 }

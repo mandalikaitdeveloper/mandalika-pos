@@ -22,7 +22,7 @@ const shift = (id: string): Shift => ({
   id, outletId: 'out', cashierId: 'u', cashierName: 'K', status: 'open', openedAt: '2026-12-28T01:00:00Z',
   startingCash: 0, totalSales: 0, totalOrders: 0, totalRefunds: 0, cashSales: 0, cardSales: 0, transferSales: 0, qrisSales: 0,
 })
-const storeCopy = (s: Shift) => state.storage.set('mandalika.cache.rekap:current',
+const storeCopy = (s: Shift) => state.storage.set('poscache.unbound.rekap:current',
   JSON.stringify({ completePagination: 1, savedAt: new Date(2026, 11, 28, 14, 5).getTime(), data: { shift: s, orders: [], flows: [] } }))
 const unsent: LocalReceipt = {
   orderUuid: 's1', idempotencyKey: 'dev:s1', orderNumber: 'T-1', capturedAt: '2026-12-28T03:00:00Z', outletId: 'out', shiftId: 'A',

@@ -89,6 +89,9 @@ type PullBundle struct {
 	// BundleCatalog is the derived bundle catalog (large + atomizer + vial offers and each piece's
 	// role and line). Go derives it; the POS never does. Omitted by older servers.
 	BundleCatalog *api.BundleCatalog `json:"bundleCatalog,omitempty"`
+	// DeletedCustomerIDs are the customers deleted in the last 90 days, ids only, so a tablet can forget
+	// what it keeps of them. Omitted when none, and by older servers.
+	DeletedCustomerIDs []string `json:"deletedCustomerIds,omitempty"`
 	// Users is the slim {id, displayName} list of people whose coverage includes this outlet;
 	// SalesStaff is the outlet's active Tim Sales list. Both are always arrays, never null.
 	Users            []api.PullUser       `json:"users"`
@@ -202,5 +205,15 @@ func (e *Engine) Pull(ctx context.Context, sc read.Scope, outletID string) (Pull
 	// stays, always empty, so older bundles still parse; approvers come online from
 	// GET /sync/receive-approvers.
 	b.ReceiveApprovers = []api.ReceiveApprover{}
+	// What a tablet keeps of a customer lasts 30 days from the last use, and using it offline starts the
+	// 30 days anew, so the list reaches further back. A failed read fails the pull like the reads above.
+	rows, err := e.Pool.Query(ctx,
+		`SELECT customer_id::text FROM customer_deletions WHERE deleted_at >= now() - interval '90 days' ORDER BY customer_id`)
+	if err != nil {
+		return b, err
+	}
+	if b.DeletedCustomerIDs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return b, err
+	}
 	return b, nil
 }

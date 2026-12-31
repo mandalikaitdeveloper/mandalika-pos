@@ -106,6 +106,10 @@ The connection chip combines two axes: connection (online, offline, warn, locked
 | Capacitor Preferences (`initSecureKV`) | On Android: refresh token, device id, snapshot, small stores | App-private storage, not the evictable WebView storage |
 | SQLite journal (`OutboxJournalPlugin`) | On Android: the outbox itself | Opened with strict settings: `quick_check` must say `ok`, `synchronous` must be FULL or EXTRA, and the journal mode must be `truncate` or `persist`. Otherwise the app refuses to adopt it |
 
+The offline copy of Riwayat and the recap (`lib/offlineCache.ts`) stays in `localStorage` under `poscache.<outlet>.`.
+Its prefix must not start with `mandalika.`: storage boot copies those keys into Preferences. The raw copies of an old
+or unreadable queue (`mandalika.outbox.legacy.*`, `mandalika.outbox.corrupt.*`) are recovery evidence and are kept.
+
 The store interface has a `setDurable` write that rejects when the value could not be stored. Money and stock state must use it. `enqueue` resolves only after the item is durably stored, and rejects if the write failed, in which case nothing was queued.
 
 If the journal cannot be adopted at boot and has never taken over on this tablet, the app keeps selling on the old storage and reports a `journal_fallback` error. Once the journal has taken over, it is the system of record: a later journal failure stops the app with the retryable boot error instead (`packages/sync/src/journalBoot.ts`). If an outbox cannot be parsed, its raw bytes are copied to a quarantine key (never deleted) and an `outbox_corrupt` error is reported.

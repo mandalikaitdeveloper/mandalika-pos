@@ -8,10 +8,11 @@ import {
   type ReactNode,
 } from 'react'
 import type { User } from '@mandalika/api'
-import { defaultKV, getKV, getOutboxStore } from '@mandalika/sync'
+import { KnownCustomers, defaultKV, getKV, getOutboxStore } from '@mandalika/sync'
 import { loginDeviceFor } from './loginDevice'
 import { readAppVersion } from './appVersion'
 import { openCartKey } from './cashier/openCartDraft'
+import { clearOfflineCache } from './lib/offlineCache'
 import { api, authStore } from './api'
 import {
   assertPickSettled,
@@ -196,6 +197,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const bound = readBinding(kv)
     await clearBinding(kv)
     clearOutletCaches(kv, bound?.outletId)
+    // The next account looks a customer up once while online. Held orders stay.
+    new KnownCustomers(kv).clear()
+    clearOfflineCache()
     logout()
   }, [logout])
 

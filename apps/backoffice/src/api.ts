@@ -1,4 +1,4 @@
-import { createClient, type Api, type AuthData } from '@mandalika/api'
+import { createClient, errorText, saveErrorText, type Api, type AuthData } from '@mandalika/api'
 
 // Mutable auth holder shared between the API client and the providers,
 // avoiding a provider↔client import cycle. `outletId` drives X-Outlet-Id
@@ -33,6 +33,8 @@ const client = createClient({
   getRefresh: () => (authStore.offerRefresh ? authStore.offerRefresh() : authStore.refresh),
   onTokens: (d) => authStore.onTokens?.(d),
   onUnauthorized: () => authStore.onUnauthorized?.(),
+  // English failure texts are put into Indonesian here, once for every screen.
+  describeError: (e, isWrite) => (isWrite ? saveErrorText(e, 'Permintaan gagal.') : errorText(e, 'Gagal memuat data.')),
 })
 
 /**

@@ -278,18 +278,18 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByText('Historical 60',{exact:true}).first().click();
   await page.getByText('Kas Masuk',{exact:true}).waitFor();
   const historical=await page.locator('body').innerText();
-  const cache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mandalika.cache.rekap:')).map(k=>[k,localStorage.getItem(k)])));
-  const activeData=JSON.parse(cache['mandalika.cache.rekap:current']!).data;
-  const historyData=JSON.parse(cache['mandalika.cache.rekap:history']!).data;
-  const selectedData=JSON.parse(cache['mandalika.cache.rekap:orders:history-60']!).data;
+  const cache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('poscache.')&&k.includes('.rekap:')).map(k=>[k.slice(k.indexOf('.rekap:')+1),localStorage.getItem(k)])));
+  const activeData=JSON.parse(cache['rekap:current']!).data;
+  const historyData=JSON.parse(cache['rekap:history']!).data;
+  const selectedData=JSON.parse(cache['rekap:orders:history-60']!).data;
   if(activeData.orders.length!==401||activeData.flows.length!==401||historyData.length!==251||selectedData.orders.length!==401||selectedData.flows.length!==401)throw new Error('cache incomplete');
   page.__a26pos.fail='/api/v1/cash-flows';
   await page.getByText('Historical 60',{exact:true}).first().click();
   await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Rekapan',exact:true}).last().click();
   await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
-  const failedCache=await page.evaluate(()=>localStorage.getItem('mandalika.cache.rekap:current'));
-  if(failedCache!==cache['mandalika.cache.rekap:current'])throw new Error('partial cache overwritten');
+  const failedCache=await page.evaluate(()=>localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('poscache.')&&k.endsWith('.rekap:current'))??''));
+  if(failedCache!==cache['rekap:current'])throw new Error('partial cache overwritten');
   // Unmount/remount the real panel, retaining successful storage and failing every recap request.
   page.__a26pos.offline=true;
   await page.getByRole('button',{name:'Kembali ke Kasir',exact:true}).click();
@@ -299,7 +299,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   await page.getByRole('button',{name:'Riwayat',exact:true}).last().click();
   await page.getByText('Historical 0',{exact:true}).waitFor();
-  const finalCache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mandalika.cache.rekap:')).map(k=>[k,localStorage.getItem(k)])));
+  const finalCache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('poscache.')&&k.includes('.rekap:')).map(k=>[k.slice(k.indexOf('.rekap:')+1),localStorage.getItem(k)])));
   const sortedKeys=(o:Record<string,unknown>)=>JSON.stringify(Object.entries(o).sort(([a],[b])=>a<b?-1:a>b?1:0)); // localStorage enumeration order is not stable; compare keys and bytes, not order
   if(sortedKeys(cache)!==sortedKeys(finalCache)){const diff=Object.keys({...cache,...finalCache}).filter(k=>cache[k]!==finalCache[k]).map(k=>{const a=cache[k]??'',b=finalCache[k]??'';let i=0;while(i<a.length&&a[i]===b[i])i++;return `${k} len ${a.length}->${b.length} first diff @${i}: ${a.slice(Math.max(0,i-60),i+60)} => ${b.slice(Math.max(0,i-60),i+60)}`});throw new Error('failed/offline reads modified cache: '+diff.join(' | '))}
   if(process.env.A34C_RUN_DIR){
@@ -627,9 +627,34 @@ export const posCustomerProfile = async (page: ScenarioPage) => {
   assert(/200\.000/.test(cart) && !/220\.000/.test(cart), 'a reward line is never repeated: the total is 2 x Scent M only')
   assert((await page.getByRole('heading', { name: 'Profil Pelanggan' }).count()) === 0, 'the profile closed')
   out.push({ customerProfile: ['+ Pelanggan', 'Cari + Profil', 'Bahan obrolan', 'Ulangi paid lines only', 'Pilih untuk transaksi ini', 'chip Ganti/Lepas'] })
+  // Head office deletes the customer while the sale is open: a pull by hand changes nothing on the sale.
+  const gone = page.__a24.customer.id
+  // The cart lines and the Bayar button (with the total); the chip text changes when rewards arrive.
+  const cartOf = () => page.evaluate(() => Array.from(document.querySelectorAll('button')).filter((b) => /^Ubah /.test(b.getAttribute('aria-label') ?? '') || /^Bayar/.test(b.textContent ?? '')).map((b) => `${b.getAttribute('aria-label') ?? ''}:${b.textContent}`).join('|'))
+  const beforePull = await cartOf()
+  assert(await page.evaluate((id) => (localStorage.getItem('mandalika.pos.knownCustomers') ?? '').includes(id), gone), 'the tablet remembered the customer')
+  page.__a24.snapshot.deletedCustomerIds = [gone]
+  page.__a24.version = 2
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('button', { name: 'Perbarui data' }).click()
+  await page.waitForFunction((id) => !(localStorage.getItem('mandalika.pos.knownCustomers') ?? '').includes(id), gone)
+  await page.keyboard.press('Escape') // the menu
+  await page.getByRole('button', { name: 'Perbarui data' }).waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Lepas', exact: true }).waitFor()
+  assert((await body()).includes('Synthetic Customer') && /Ubah .*200\.000/.test(beforePull) && (await cartOf()) === beforePull, 'the selected customer, the cart and the total stay')
   // Lepas releases the customer (no promo or reward to drop: no confirm).
   await page.getByRole('button', { name: 'Lepas', exact: true }).click()
   assert((await page.getByRole('button', { name: 'Lepas', exact: true }).count()) === 0, 'Lepas releases the customer')
+  // Gone from "Terakhir dilayani", and from a phone search even though this server still answers with the person.
+  await page.getByRole('button', { name: '+ Pelanggan', exact: true }).click()
+  await page.getByRole('heading', { name: 'Pelanggan', exact: true }).waitFor()
+  assert(!(await body()).includes('Synthetic Customer'), 'not among the customers served last')
+  const answered = page.waitForResponse(/\/sync\/customers\/lookup/)
+  await page.getByRole('textbox', { name: 'Cari pelanggan dengan nomor telepon' }).fill(page.__a24.customer.phone)
+  await page.getByRole('textbox', { name: 'Cari pelanggan dengan nomor telepon' }).press('Enter')
+  await answered
+  await page.waitForTimeout(500)
+  assert((await page.getByRole('button', { name: 'Profil Synthetic Customer', exact: true }).count()) === 0, 'a search does not bring the person back')
   out.push({ release: ['Lepas'] })
   return out
 }
