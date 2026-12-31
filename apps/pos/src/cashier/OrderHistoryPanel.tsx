@@ -2,8 +2,8 @@
  * Order history — date-range search over GET /api/v1/orders (server-paginated,
  * outlet-scoped). Expand a row for line items; refund routes into RefundDialog.
  */
-import { useCallback, useEffect, useState } from 'react'
-import { errorText, type components } from '@mandalika/api'
+import { useCallback, useEffect, useState, useRef } from 'react'
+import { ApiError, errorText, type components } from '@mandalika/api'
 import { api } from '../api'
 import { formatRupiah } from './pricing'
 import { cacheRead, cacheWrite, OFFLINE_NOTICE } from '../lib/offlineCache'
@@ -159,8 +159,11 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
   const [total, setTotal] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // true when the rows shown came from the offline cache, not a live fetch.
-  const [isStale, setIsStale] = useState(false)
+  // Set while the rows shown come from the stored copy, not a live fetch: it says why.
+  const [staleNotice, setStaleNotice] = useState<string | null>(null)
+  const isStale = staleNotice !== null
+  // The query the rows on screen answered; asking it again and failing leaves them there.
+  const shownQuery = useRef<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(focus?.orderId ?? null)
   // The order the cashier came for, fetched by id: the day listing is filtered by the shift's business day and may miss it.
   const [pinned, setPinned] = useState<Order | null>(null)
@@ -180,7 +183,8 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
       const t = r.meta?.total ?? 0
       setOrders(data)
       setTotal(t)
-      setIsStale(false)
+      setStaleNotice(null)
+      shownQuery.current = qs
       if (focus && !data.some((o) => o.id === focus.orderId)) {
         try {
           const one = await api.getOrder(focus.orderId)
@@ -193,24 +197,24 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
       if (cacheKey) cacheWrite(cacheKey, { orders: data, total: t }, 'orders:last')
     } catch (e: unknown) {
       if (!loadGate.isCurrent(ticket)) return
-      // Offline / transient: fall back to the last data seen while online so
-      // the cashier still sees their history instead of "Failed to fetch".
-      // A focused search is never cached, and the last unfiltered day listing would show unrelated sales under it: no fallback.
-      const cached = focus && term
-        ? null
-        : cacheKey
-        ? cacheRead<{ orders: Order[]; total: number }>(cacheKey, 'orders:last')
-        : cacheRead<{ orders: Order[]; total: number }>('orders:last')
+      // The plain day listing falls back to the last data seen while online, so the cashier still sees their history.
+      // A search never does (it is not cached): the last day listing would show unrelated sales under it.
+      const cached = cacheKey ? cacheRead<{ orders: Order[]; total: number }>(cacheKey, 'orders:last') : null
+      const cause = errorText(e, 'Gagal memuat riwayat')
       if (cached) {
+        const unanswered = e instanceof ApiError && (e.kind === 'network' || e.kind === 'timeout')
         setOrders(cached.orders)
         setTotal(cached.total)
-        setIsStale(true)
-        setError(null)
+        setStaleNotice(unanswered ? OFFLINE_NOTICE : `${cause.replace(/\.$/, '')}. Menampilkan data terakhir tersinkron.`)
+        shownQuery.current = null
       } else {
-        setError(errorText(e, 'Gagal memuat riwayat'))
-        setOrders([])
-        setTotal(0)
-        setIsStale(false)
+        setError(cause)
+        setStaleNotice(null)
+        if (shownQuery.current !== qs) {
+          setOrders([])
+          setTotal(0)
+          shownQuery.current = null
+        }
       }
     } finally {
       if (loadGate.isCurrent(ticket)) setIsLoading(false)
@@ -308,10 +312,8 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
         {/* List */}
         <div className="flex-1 overflow-y-auto px-5 py-3">
           {error && <Banner tone="danger" message={error} action={{ label: 'Coba lagi', onClick: () => void load() }} className="rounded-control mb-2" />}
-          {isStale && !error && (
-            <p className="text-xs font-semibold text-warn-strong bg-warn-bg rounded-control px-3 py-2 mb-2 text-center">
-              {OFFLINE_NOTICE}
-            </p>
+          {staleNotice && (
+            <Banner tone="warn" message={staleNotice} action={isLoading ? undefined : { label: 'Coba lagi', onClick: () => void load() }} className="rounded-control mb-2" />
           )}
           {isLoading && filtered.length === 0 && <ListSkeleton rows={5} />}
           {!error && !isLoading && filtered.length === 0 && (
@@ -482,7 +484,7 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
         {/* Pagination */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-paper-2 flex-shrink-0">
           <span className="text-xs text-ink-500">
-            {!error && <>{total} transaksi · hal {page}/{totalPages}</>}
+            {!(orders.length === 0 && (error || isLoading)) && <>{total} transaksi · hal {page}/{totalPages}</>}
           </span>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1 || isLoading}>
