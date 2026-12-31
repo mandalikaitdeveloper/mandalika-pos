@@ -14132,6 +14132,15 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["Forbidden"];
+            /** @description Idempotency-Key or orderUuid already used for a sale with other contents (nothing stored), or a lock conflict (retry with the same key) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description discount or tender rejected (online only; cash shortfall or invalid discount) */
             422: {
                 headers: {

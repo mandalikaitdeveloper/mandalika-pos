@@ -341,7 +341,7 @@ func (s *OrderService) createOrderCore(ctx context.Context, in CreateOrderInput,
 	res, err := s.createOrderTx(ctx, tx, in)
 	if err != nil {
 		if errors.Is(err, errOrderKeyConflict) {
-			return s.replayAfterConflict(ctx, tx, in.IdempotencyKey, err)
+			return s.replayAfterConflict(ctx, tx, in, err)
 		}
 		return "", false, false, err
 	}
@@ -397,6 +397,9 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		return "", false, false, ErrNoOutlet
 	}
 
+	// Described before anything below changes in.
+	sent := sentFingerprint(in)
+
 	// Shift-less attribution: the advisory lock is this transaction's first statement.
 	if in.ShiftID == "" && in.PendingShiftOpenKey != "" {
 		opened, e := ResolvePendingShiftOpen(ctx, tx, in.OutletID, in.PendingShiftOpenKey)
@@ -408,16 +411,13 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		}
 	}
 
-	// Durable idempotency guard (Redis is the fast path in the handler).
-	var existing string
-	err = tx.QueryRow(ctx,
-		`SELECT order_id FROM processed_keys WHERE idempotency_key=$1`, in.IdempotencyKey).
-		Scan(&existing)
-	if err == nil {
-		return existing, true, false, nil
+	// Durable idempotency guard: a known key is answered by what the stored sale contained.
+	existing, found, err := storedSale(ctx, tx, in, sent)
+	if err != nil {
+		return "", false, false, err
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", false, false, fmt.Errorf("idempotency check: %w", err)
+	if found {
+		return existing, true, false, nil
 	}
 	// Known receipts retain the existing replay path above. Validate every NEW
 	// command before any business write, irrespective of transport/offline flags.
@@ -1071,8 +1071,8 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	}
 
 	if _, e := tx.Exec(ctx,
-		`INSERT INTO processed_keys (idempotency_key, order_id) VALUES ($1,$2)`,
-		in.IdempotencyKey, orderID); e != nil {
+		`INSERT INTO processed_keys (idempotency_key, order_id, sale_fingerprint) VALUES ($1,$2,NULLIF($3,''))`,
+		in.IdempotencyKey, orderID, sent); e != nil {
 		if isIdempotencyConflict(e) {
 			return "", false, false, orderKeyConflict(e)
 		}
@@ -1098,17 +1098,35 @@ func isIdempotencyConflict(err error) bool {
 }
 
 // replayAfterConflict handles the loser of a same-key race: roll back, re-read the
-// winner's committed key and answer exactly like the normal duplicate path. If the
-// key is not visible yet, fail retryably (never as a rejection of an applied sale).
-func (s *OrderService) replayAfterConflict(ctx context.Context, tx pgx.Tx, key string, cause error) (string, bool, bool, error) {
+// winner's committed sale and answer exactly like the normal duplicate path. The winner is found by
+// the key, else by the order uuid under its own key. If neither is visible yet, or the stored sale
+// under another key holds nothing to compare, fail retryably (never as a rejection of an applied sale).
+func (s *OrderService) replayAfterConflict(ctx context.Context, tx pgx.Tx, in CreateOrderInput, cause error) (string, bool, bool, error) {
 	_ = tx.Rollback(ctx)
-	var existing string
-	err := s.Pool.QueryRow(ctx,
-		`SELECT order_id FROM processed_keys WHERE idempotency_key=$1`, key).Scan(&existing)
-	if err == nil {
-		return existing, true, false, nil
+	sent := sentFingerprint(in)
+	id, found, err := storedSale(ctx, s.Pool, in, sent)
+	var conflict *SaleKeyConflict
+	if errors.As(err, &conflict) {
+		return "", false, false, err
 	}
-	slog.Warn("order idempotency conflict without a replayable key", "idempotencyKey", key, "cause", cause, "err", err)
+	if err == nil && !found {
+		var orderID, stored, outletID string
+		err = s.Pool.QueryRow(ctx,
+			`SELECT o.id::text, COALESCE(p.sale_fingerprint,''), COALESCE(o.outlet_id::text,'')
+			   FROM orders o JOIN processed_keys p ON p.idempotency_key = o.idempotency_key WHERE o.order_uuid=$1`, in.OrderUUID).
+			Scan(&orderID, &stored, &outletID)
+		if err == nil && SaleComparable(stored) {
+			id, err = answerStoredSale(in, sent, orderID, stored, outletID)
+			if err != nil {
+				return "", false, false, err
+			}
+			found = true
+		}
+	}
+	if found {
+		return id, true, false, nil
+	}
+	slog.Warn("order idempotency conflict without a replayable key", "idempotencyKey", in.IdempotencyKey, "cause", cause, "err", err)
 	return "", false, false, apperr.Wrap(apperr.Busy, write.ErrBusy)
 }
 

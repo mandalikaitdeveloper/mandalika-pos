@@ -25,6 +25,9 @@ type inputTestTx struct {
 	commits        int
 	queries        []string
 	existing       string
+	storedFP       string // sale_fingerprint the key lookup returns ("" = a sale from before the column)
+	storedOutlet   string // outlet of the stored sale the key lookup returns
+	recordedFP     string // sale_fingerprint the last INSERT INTO processed_keys wrote
 	allowWrites    bool
 	stock          int
 	taxRate        float64
@@ -43,6 +46,8 @@ func (tx *inputTestTx) QueryRow(_ context.Context, sql string, args ...any) pgx.
 			tx.key = args[0].(string)
 			if tx.existing != "" {
 				*d[0].(*string) = tx.existing
+				*d[1].(*string) = tx.storedFP
+				*d[2].(*string) = tx.storedOutlet
 				return nil
 			}
 			return pgx.ErrNoRows
@@ -124,6 +129,7 @@ func (tx *inputTestTx) Exec(_ context.Context, sql string, args ...any) (pgconn.
 		if strings.Contains(sql, "INSERT INTO processed_keys") {
 			tx.key = args[0].(string)
 			tx.existing = args[1].(string)
+			tx.recordedFP = args[2].(string)
 		}
 		return pgconn.NewCommandTag("OK"), nil
 	}
@@ -647,5 +653,55 @@ func TestOfflineBundleFieldsNeverRejectTheSale(t *testing.T) {
 	frac.BundleBasisPrice = 125000.5
 	if err := validateBundleFields([]OrderItem{frac}); err != nil {
 		t.Fatalf("fractional basis refused: %v", err)
+	}
+}
+
+// A known key is answered by what the stored sale contained: the same sale replays, another one is a
+// key conflict and writes nothing.
+func TestSaleReplayComparesContents(t *testing.T) {
+	stored := ordinaryInput()
+	fp := fingerprintOf(t, stored)
+	other := ordinaryInput()
+	other.Items[0].Quantity = 2
+	otherOutlet := "00000000-0000-4000-8000-0000000000b0"
+	cases := []struct {
+		name     string
+		in       CreateOrderInput
+		offline  bool
+		outlet   string
+		conflict bool
+	}{
+		{"same sale", ordinaryInput(), false, stored.OutletID, false},
+		{"other contents", other, false, stored.OutletID, true},
+		{"other contents from a tablet", other, true, stored.OutletID, true},
+		{"other outlet, direct", ordinaryInput(), false, otherOutlet, true},
+		// An item without an envelope takes the outlet from the request: not part of the sale.
+		{"other outlet, tablet", ordinaryInput(), true, otherOutlet, false},
+	}
+	for _, c := range cases {
+		c.in.Offline = c.offline
+		tx := &inputTestTx{existing: "accepted-original", storedFP: fp, storedOutlet: c.outlet}
+		id, dup, _, err := (&OrderService{}).createOrder(context.Background(), c.in, func(context.Context) (pgx.Tx, error) { return tx, nil })
+		if tx.writes != 0 || tx.commits != 0 || len(tx.queries) != 1 {
+			t.Errorf("%s: writes=%d commits=%d queries=%d", c.name, tx.writes, tx.commits, len(tx.queries))
+		}
+		var conflict *SaleKeyConflict
+		switch {
+		case c.conflict && (!errors.As(err, &conflict) || !errors.Is(err, ErrReceiptKeyConflict) || conflict.OrderID != "accepted-original" || dup):
+			t.Errorf("%s: want a key conflict, got id=%q dup=%v err=%v", c.name, id, dup, err)
+		case !c.conflict && (err != nil || !dup || id != "accepted-original"):
+			t.Errorf("%s: want the replay, got id=%q dup=%v err=%v", c.name, id, dup, err)
+		}
+	}
+}
+
+func TestNewSaleStoresItsFingerprint(t *testing.T) {
+	in := ordinaryInput()
+	tx := &inputTestTx{allowWrites: true, stock: 5}
+	if _, _, _, err := (&OrderService{}).createOrder(context.Background(), in, func(context.Context) (pgx.Tx, error) { return tx, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if want := fingerprintOf(t, ordinaryInput()); tx.recordedFP != want {
+		t.Errorf("stored %q, want %q", tx.recordedFP, want)
 	}
 }

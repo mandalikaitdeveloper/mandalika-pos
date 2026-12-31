@@ -112,13 +112,13 @@ func (s *OrderService) CreateReplacementOrder(ctx context.Context, in CreateOrde
 	}
 	defer tx.Rollback(ctx)
 
-	var existing string
-	err = tx.QueryRow(ctx, `SELECT order_id FROM processed_keys WHERE idempotency_key=$1`, in.IdempotencyKey).Scan(&existing)
-	if err == nil {
-		return CreateOrderResult{OrderID: existing, Duplicate: true}, nil
+	sent := sentFingerprint(in)
+	existing, found, err := storedSale(ctx, tx, in, sent)
+	if err != nil {
+		return CreateOrderResult{}, err
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return CreateOrderResult{}, fmt.Errorf("idempotency check: %w", err)
+	if found {
+		return CreateOrderResult{OrderID: existing, Duplicate: true}, nil
 	}
 	if !canVoidAny {
 		return CreateOrderResult{}, ErrVoidForbidden
@@ -134,8 +134,11 @@ func (s *OrderService) CreateReplacementOrder(ctx context.Context, in CreateOrde
 	if !lv.open() {
 		// A concurrent send of the same key may have committed between the probe above and the row
 		// lock: that is a replay of an applied replacement, never a refusal.
-		var won string
-		if perr := tx.QueryRow(ctx, `SELECT order_id FROM processed_keys WHERE idempotency_key=$1`, in.IdempotencyKey).Scan(&won); perr == nil {
+		won, found, perr := storedSale(ctx, tx, in, sent)
+		if perr != nil {
+			return CreateOrderResult{}, perr
+		}
+		if found {
 			return CreateOrderResult{OrderID: won, Duplicate: true}, nil
 		}
 		return CreateOrderResult{}, ErrVoidReplacementInvalid
