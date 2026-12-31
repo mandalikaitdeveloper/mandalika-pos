@@ -12,7 +12,7 @@ In short: the POS keeps a read-only copy of the reference data (products, prices
 | Receipt archive | Local copies of recent receipts for reprint and history | The engine |
 | Terminal binding | Which outlet this tablet sells for | `terminalBinding.ts` |
 
-Server data that the POS must show right now but that is not in the snapshot (order history, customer history) is fetched online and has an offline fallback only where the code says so (`src/lib/offlineCache.ts`).
+Server data that the POS must show right now but that is not in the snapshot (order history, customer history) is fetched online and has an offline fallback only where the code says so (`src/lib/offlineCache.ts`). A read that failed says so, in Indonesian (`errorText`, chapter 7), with "Coba lagi", and never shows as an empty list, a zero or "nothing bought"; a failed read never blocks a sale. The sync engine, the queue and the error log keep the server's own text.
 
 ## 3.2 The outbox
 
