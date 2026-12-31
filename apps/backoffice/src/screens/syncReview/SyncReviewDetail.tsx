@@ -8,7 +8,7 @@ import { ConfirmDialog, useConfirm } from '../../ui/ConfirmDialog'
 import { Textarea } from '../../ui/Field'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
-import { fmtWib, isStale, payloadSummary, reasonLabel, refundReviewLabel, reviewFreshness, typeLabel } from './reviewLabels'
+import { fmtWib, isStale, payloadSummary, reasonLabel, refundReviewLabel, reviewFreshness, serverState, typeLabel } from './reviewLabels'
 import { SYNC_REVIEW_CHANGED } from './useSyncReviewCount'
 
 const NOTE_MAX = 500
@@ -66,6 +66,7 @@ export function SyncReviewDetail({ item, current, loadError, onRetry, onClose, o
   const moved = item.capturedOutletName && item.capturedOutletId !== item.outletId
   const summary = payloadSummary(item.type, item.payload ?? {})
   const reason = refundReviewLabel(item.reviewReason) ?? item.reviewReason
+  const stored = serverState(item)
   const reference = item.payload?.orderNumber ?? item.payload?.transferId
   const title = `${typeLabel(item.type)} · ${item.outletName}`
   const mayLeave = async () => !pending.current && (!dirty || (await ask({
@@ -108,7 +109,7 @@ export function SyncReviewDetail({ item, current, loadError, onRetry, onClose, o
         </div>
       }>
       <div className="sync-detail space-y-5 text-sm">
-        {item.appliedOnServer && <MessageStrip tone="success">Sudah masuk ke server</MessageStrip>}
+        {stored && <MessageStrip tone={stored.tone === 'ok' ? 'success' : 'warning'}>{stored.label}</MessageStrip>}
         <MessageStrip tone={item.resolvedAt ? 'info' : 'warning'} title={reasonLabel(item.reviewCode)}>
           {reason || 'Server tidak memberikan keterangan tambahan.'}
         </MessageStrip>

@@ -22,7 +22,7 @@ import { useScreenTabs } from '../../lib/router/useScreenTabs'
 import { useListState, type ListSchema } from '../../lib/router/useListState'
 import { Pagination } from '../../ui/Pagination'
 import { StatusBadge } from '../../ui/StatusBadge'
-import { REASON_FILTERS, fmtWib, isStale, outletOf, reasonFilterOf, reasonLabel, shouldStepBack, typeLabel } from './reviewLabels'
+import { REASON_FILTERS, fmtWib, isStale, outletOf, reasonFilterOf, reasonLabel, serverState, shouldStepBack, typeLabel } from './reviewLabels'
 import { SyncReviewDetail } from './SyncReviewDetail'
 
 type Status = 'open' | 'resolved'
@@ -158,12 +158,15 @@ const COMMON: Column<SyncReviewItem>[] = [
         <span className="block text-xs text-ink-700">Dibuat di {it.capturedOutletName}</span>}
     </>
   ) },
-  { id: 'reason', header: 'Alasan', cell: it => (
-    <div className="space-y-1">
-      <p>{reasonLabel(it.reviewCode)}</p>
-      {it.appliedOnServer && <StatusBadge tone="ok" label="Sudah masuk ke server" />}
-    </div>
-  ) },
+  { id: 'reason', header: 'Alasan', cell: it => {
+    const stored = serverState(it)
+    return (
+      <div className="space-y-1">
+        <p>{reasonLabel(it.reviewCode)}</p>
+        {stored && <StatusBadge tone={stored.tone} label={stored.label} />}
+      </div>
+    )
+  } },
 ]
 
 const OPEN_COLUMNS: Column<SyncReviewItem>[] = [

@@ -14,6 +14,7 @@ export const REASON_FILTERS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'actor_mismatch', label: REASONS.actor_mismatch },
   { id: 'offline_expired', label: REASONS.offline_expired },
   { id: 'competing_receipt', label: REASONS.competing_receipt },
+  { id: 'key_conflict', label: REASONS.key_conflict },
   { id: 'rejected', label: 'Ditolak server (rejected)' },
   { id: 'conflict', label: 'Ditolak server (conflict)' },
   { id: 'batch_rejected', label: REASONS.batch_rejected },
@@ -31,6 +32,13 @@ export function outletOf(value: string): string {
 /** A reason filter from the URL; a value that is not one of the options means "all reasons". */
 export function reasonFilterOf(value: string): string {
   return REASON_FILTERS.some((r) => r.id === value) ? value : ''
+}
+
+/** What the server holds under an item's key. The review code goes first: with key_conflict the stored version is
+ *  not this one, so it must never read as arrived, whatever appliedOnServer says. */
+export function serverState(it: Pick<SyncReviewItem, 'reviewCode' | 'appliedOnServer'>): { tone: 'ok' | 'warn'; label: string } | null {
+  if (it.reviewCode === 'key_conflict') return { tone: 'warn', label: 'Versi lain sudah ada di server' }
+  return it.appliedOnServer ? { tone: 'ok', label: 'Sudah masuk ke server' } : null
 }
 
 export function reasonLabel(code: string | null | undefined): string {
