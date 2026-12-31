@@ -1,4 +1,4 @@
-import { ApiError, type Api, type CrossOutletRefundRequest, type CrossOutletRefundResult } from '@mandalika/api'
+import { ApiError, errorText, type Api, type CrossOutletRefundRequest, type CrossOutletRefundResult } from '@mandalika/api'
 import { formatRupiah } from '../pricing'
 import type { RefundPayload } from '../refundView'
 import type { AttemptStore, PendingAttempt } from './crossOutletAttempt'
@@ -23,7 +23,7 @@ export type CrossOutletOutcome =
   | { kind: 'applied'; replayed: boolean; message: string; result: CrossOutletRefundResult; sent: SentRefund }
   /** No usable answer (timeout, network, 5xx, 503): the attempt is kept; pay nothing until it is checked. */
   | { kind: 'unsure'; message: string }
-  /** The server refused (400/403/409...): the attempt is cleared; the message is the server's. */
+  /** The server refused (400/403/409...): the attempt is cleared; the message is the server's, in Indonesian. */
   | { kind: 'refused'; message: string }
 
 /** The sale and reason that were actually sent (from the stored attempt), whatever the dialog shows now. */
@@ -92,7 +92,7 @@ async function send(deps: CrossOutletDeps, a: PendingAttempt): Promise<CrossOutl
   } catch (e) {
     if (e instanceof ApiError && e.kind === 'http' && (REFUSED_ALWAYS.has(e.status) || (firstSend && REFUSED_FIRST_SEND.has(e.status)))) {
       await deps.store.clear()
-      return { kind: 'refused', message: e.message }
+      return { kind: 'refused', message: errorText(e, 'Refund ditolak server.') }
     }
     return { kind: 'unsure', message: CROSS_CHECK_FIRST }
   }

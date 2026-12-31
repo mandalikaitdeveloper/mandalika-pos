@@ -1,4 +1,4 @@
-import { ApiError, SESSION_RENEWED_MESSAGE } from '@mandalika/api'
+import { ApiError, errorText, SESSION_RENEWED_MESSAGE } from '@mandalika/api'
 import type { Api, ListRequisitionsParams, ListResult, RequestOptions, StockRequisition, StockRequisitionInput } from '@mandalika/api'
 
 // Permintaan Barang is online-only: every call goes straight through api.* and is never queued
@@ -62,8 +62,8 @@ export function mapFailure(e: unknown, op: Op): { kind: FlowKind; message: strin
   // Fresh tokens refused again (rights changed twice in a row): not a sign-out, just retry.
   if (e.status === 401 && e.message === SESSION_RENEWED_MESSAGE) return { kind: 'retry', message: SESSION_RENEWING_MESSAGE }
   if (e.status === 401) return { kind: 'unauthorized', message: UNAUTHORIZED_MESSAGE }
-  if ((e.status === 400 || e.status === 422) && isDomainRefusal(e.body)) return { kind: 'invalid', message: e.message }
-  return { kind: 'unconfirmed', message: e.message }
+  if ((e.status === 400 || e.status === 422) && isDomainRefusal(e.body)) return { kind: 'invalid', message: errorText(e, RETRY_MESSAGE) }
+  return { kind: 'unconfirmed', message: errorText(e, RETRY_MESSAGE) }
 }
 
 /** A parsed JSON error body from the server (`{error: string}`), as opposed to a proxy page or a truncated body. */

@@ -1,4 +1,4 @@
-import { ApiError } from '@mandalika/api'
+import { ApiError, errorText } from '@mandalika/api'
 
 // A08: the online step-up for a transfer receive. Pure, so the modal stays thin and the outcomes
 // (offline, refused, locked with a countdown, retryable failure) are tested without a DOM.
@@ -38,7 +38,7 @@ function lockedFrom(err: ApiError): GrantOutcome {
   const secs = typeof body.retryAfterSeconds === 'number' && body.retryAfterSeconds > 0
     ? Math.ceil(body.retryAfterSeconds)
     : hard ? 0 : DEFAULT_LOCK_SECONDS
-  return { kind: 'locked', retryAfterSeconds: secs, hard, message: err.message }
+  return { kind: 'locked', retryAfterSeconds: secs, hard, message: errorText(err, UNREACHABLE_MESSAGE) }
 }
 
 /** Ask the server to verify the approver PIN and mint a grant. Never throws: every outcome is a value. */
@@ -52,14 +52,14 @@ export async function requestReceiveGrant(deps: GrantDeps, input: ReceiveGrantIn
       if (e.kind === 'network' || e.kind === 'timeout' || e.status === 0) return { kind: 'failed', message: UNREACHABLE_MESSAGE }
       if (e.status === 429) return lockedFrom(e)
       if (e.status === 403) {
-        return e.message === REFUSED_MESSAGE ? { kind: 'refused', message: REFUSED_MESSAGE } : { kind: 'failed', message: e.message }
+        return e.message === REFUSED_MESSAGE ? { kind: 'refused', message: REFUSED_MESSAGE } : { kind: 'failed', message: errorText(e, UNREACHABLE_MESSAGE) }
       }
       if (e.status === 404) {
         // The mint's own 404 (unknown transfer) versus a server without the route at all.
         return { kind: 'failed', message: e.message === 'transfer tidak ditemukan' ? TRANSFER_MISSING_MESSAGE : OLD_SERVER_MESSAGE }
       }
       if (e.status >= 500) return { kind: 'failed', message: UNREACHABLE_MESSAGE }
-      return { kind: 'failed', message: e.message }
+      return { kind: 'failed', message: errorText(e, UNREACHABLE_MESSAGE) }
     }
     return { kind: 'failed', message: UNREACHABLE_MESSAGE }
   }

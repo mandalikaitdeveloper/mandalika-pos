@@ -193,3 +193,13 @@ describe('permanent failures (L3)', () => {
     for (const k of ['retry', 'offline', 'unauthorized', 'invalid', 'keyConflict']) expect(PERMANENT_FAILURES.has(k as never)).toBe(false)
   })
 })
+
+describe('requisitionFlow words', () => {
+  const failing = (status: number, message: string, body?: unknown) =>
+    createDraft(deps({ createRequisition: vi.fn().mockRejectedValue(new ApiError(status, message, 'http', body)) }).d, input, 'k')
+
+  it('shows an English refusal in Indonesian and keeps its kind', async () => {
+    expect(await failing(400, 'invalid input', { error: 'invalid input' })).toEqual({ kind: 'invalid', message: 'Data ditolak server. Periksa isian.' })
+    expect(await failing(413, 'request failed (413)')).toEqual({ kind: 'unconfirmed', message: 'Data yang dikirim terlalu besar.' })
+  })
+})
