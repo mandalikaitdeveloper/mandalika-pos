@@ -57,7 +57,9 @@ const orderObjBase = `json_build_object('id',o.id,'orderNumber',o.order_number,
           'bundleGroup',it.bundle_group,'bundleRole',it.bundle_role,'bundleLine',it.bundle_line,
           'bundleSize',it.bundle_size,'bundleDiscount',it.bundle_discount,
           'bundlePromotionId',it.bundle_promotion_id)) END
-     || CASE WHEN it.list_price IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('listPrice',it.list_price) END))
+     || CASE WHEN it.list_price IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('listPrice',it.list_price) END
+     || CASE WHEN it.reward_promotion_id IS NULL THEN '{}'::jsonb
+          ELSE jsonb_build_object('rewardPromotionId',it.reward_promotion_id) END))
      FROM order_items it WHERE it.order_id=o.id),'[]'::json))`
 
 // orderObj is the order JSON every order read returns. json_build_object takes at most 100 arguments
