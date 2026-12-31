@@ -6,6 +6,7 @@
  */
 
 export const MAX_POINTS_PER_THOUSAND = 1000
+export const MIN_REDEMPTION_RATE = 1
 export const MAX_REDEMPTION_RATE = 100000
 export const MIN_RECEIPT_COPIES = 1
 export const MAX_RECEIPT_COPIES = 5
@@ -33,8 +34,9 @@ export function pointsPerThousandError(v: number | undefined): string | null {
 }
 
 export function redemptionRateError(v: number | undefined): string | null {
-  if (!isNum(v) || v <= 0) return 'Isi angka lebih dari 0.'
-  if (v > MAX_REDEMPTION_RATE) return `Paling banyak ${MAX_REDEMPTION_RATE.toLocaleString('id-ID')} poin.`
+  if (!isNum(v)) return `Isi Rp ${MIN_REDEMPTION_RATE} sampai Rp ${MAX_REDEMPTION_RATE.toLocaleString('id-ID')}.`
+  if (v < MIN_REDEMPTION_RATE) return `Paling sedikit Rp ${MIN_REDEMPTION_RATE}.`
+  if (v > MAX_REDEMPTION_RATE) return `Paling banyak Rp ${MAX_REDEMPTION_RATE.toLocaleString('id-ID')}.`
   return null
 }
 

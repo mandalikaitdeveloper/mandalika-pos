@@ -137,6 +137,26 @@ describe('the condition dialog without the product list', () => {
   })
 })
 
+describe('the note on the yearly gift', () => {
+  it('appears under the trigger of a birthday product gift', () => {
+    h.standIn = true
+    h.path = ['pelanggan', 'loyalitas', 'kondisi']
+    const render = mount(() => Customers())
+    const select = (node: unknown, label: string): Record<string, unknown> | undefined => {
+      if (Array.isArray(node)) return node.map((n) => select(n, label)).find(Boolean)
+      if (!node || typeof node !== 'object' || !('props' in node)) return undefined
+      const el = node as { type: unknown; props: Record<string, unknown> }
+      return el.type === Select && el.props.label === label ? el.props : Object.values(el.props).map((n) => select(n, label)).find(Boolean)
+    }
+    const choose = (label: string, value: string) =>
+      (select(render(), label)!.onChange as (e: unknown) => void)({ target: { value } })
+    choose('Trigger', 'birthday')
+    expect(select(render(), 'Trigger')!.hint).toBeUndefined()
+    choose('Reward', 'product_reward')
+    expect(select(render(), 'Trigger')!.hint).toContain('Satu kali per tahun')
+  })
+})
+
 describe('the points tile of a customer while the programme is unknown', () => {
   const id = '00000000-0000-4000-8f6b-000000000001'
 
