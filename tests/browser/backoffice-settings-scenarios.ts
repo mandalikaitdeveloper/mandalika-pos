@@ -111,7 +111,7 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   await button('Lanjut edit').click()
   check(await days.inputValue() === '9' && !locationWrites.length, 'cancel discard preserves the unsaved outlet')
   await saveOutlet.click()
-  await panel.getByRole('alert').waitFor()
+  await panel.getByRole('alert').filter({ hasText: 'Koneksi gagal' }).waitFor()
   check(await days.inputValue() === '9', 'failed PUT preserves the outlet draft')
   await saveOutlet.click()
   await panel.waitFor({ state: 'detached' })
