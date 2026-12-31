@@ -107,6 +107,7 @@ What `neutralise` changes:
   ITRF), so document numbers stay apart. The sequences were moved for 2026 and 2027 only.
 - `receipt_links` emptied (customer ratings stay, with `link_id` cleared).
 - Test prints and error logs cleared.
+- `change_log` (Riwayat Perubahan) emptied.
 - Open documents closed.
 
 Steps for a refresh:
