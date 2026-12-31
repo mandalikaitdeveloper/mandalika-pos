@@ -4,7 +4,7 @@ import type { ReactElement } from 'react'
 // No DOM here: state and effects run on a small stand-in for React's hooks.
 const h = vi.hoisted(() => {
   const state = { calls: [] as string[], fail: true }
-  const read = (name: string, data: unknown) => (..._: unknown[]) => {
+  const read = (name: string, data: unknown) => () => {
     state.calls.push(name)
     return state.fail ? Promise.reject(new Error('gangguan')) : Promise.resolve(data)
   }
