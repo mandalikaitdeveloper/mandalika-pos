@@ -94,7 +94,7 @@ Figure 1: an offline sale queued, sent when the network returns, acknowledged, a
 |---|---|---|
 | ok | under 10 hours | Normal |
 | warn | 10 hours | Warning chip and a banner with the time left, sales still allowed |
-| locked | 12 hours (`OFFLINE_CAP_MS`) | Selling is locked until the tablet reaches the server. Queued transactions stay safe |
+| locked | 12 hours (`OFFLINE_CAP_MS`) | Sales, refunds and cash in/out are locked until the tablet reaches the server. Queued transactions stay safe |
 
 The connection chip combines two axes: connection (online, offline, warn, locked) and queue (empty, sending, queued, stuck, parked, account problem). The matrix and the wording are in the UX direction plan, section 3.5. The pure logic is in `src/lib/connectionChip.ts`.
 

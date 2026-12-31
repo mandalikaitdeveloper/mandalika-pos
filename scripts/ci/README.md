@@ -61,9 +61,9 @@ for `gcloud` run in `quality.yml`; none of them reaches Google.
 Android build/signing needs JS/TS quality, this database workflow, the existing
 backend gen/vet/fmt/build/race workflow, the synthetic Chromium browser gate and
 the dependency-security check at the caller commit (see `tests/browser/README.md`). No signing secrets
-are forwarded to quality jobs. Hosted execution, branch protection and business
-concurrency scenarios remain separate qualifications: the current fixtures
-exercise sequential transactions/replays, not A13/A42 overlapping operations.
+are forwarded to quality jobs. Hosted execution and branch protection remain
+separate qualifications. Some fixtures run overlapping operations, for example
+concurrent actions on one transfer; they do not cover every concurrency scenario.
 
 # CI runners: GitHub-hosted on the public origin; self-hosted GCP VM only for the private mirror
 

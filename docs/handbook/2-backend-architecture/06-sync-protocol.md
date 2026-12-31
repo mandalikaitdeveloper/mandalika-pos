@@ -187,7 +187,9 @@ and loyalty are evaluated at a bounded time and the skew is logged.
   are kept: a price other than the price list, or a gift the server cannot confirm, only marks the sale (price and
   gift marks); it is never a reason to refuse it. A birthday or anniversary gift is given once per customer and
   calendar year of the sale at its outlet: a second one is marked `gift_yearly_taken`. A cancelled or fully refunded
-  sale frees it. A tablet sale also keeps the points it used; the server calculates its total. With a hold for its
+  sale frees it. The points a tablet sale used are never cut to the
+  customer's balance; the server uses no more of them than its own total needs, and none when loyalty is off or the
+  customer was deleted. With a hold for its
   uuid and outlet that covers its points the point value of the hold applies, without one the sale is marked `points_unconfirmed` and
   today's value applies; points the balance does not cover become points debt (`points_debt`). A direct sale spends at
   most the balance minus the debt and minus what other sales hold. A correction may also spend its own restored points,

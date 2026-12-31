@@ -202,6 +202,7 @@ messages never include secret values. Secrets come from Secret Manager; `--env` 
 3. Run every pending migration (chapter 4). Failure exits the process, so a bad migration crash-loops the new
    revision while the old one keeps serving.
 4. Run bounded, non-fatal clean-ups (30 s each): expired refresh tokens, login history past its retention,
-   change-log rows past 24 months and those of deleted customers' codes, and `error_logs` older than 60 days.
+   change-log rows past 24 months, the content of the change-log rows of deleted customers' codes (emptied, the rows
+   stay), and `error_logs` older than 60 days.
 5. Connect Redis. A bad URL logs an error and runs without a cache.
 6. Serve. On SIGTERM the server drains for up to 10 s.

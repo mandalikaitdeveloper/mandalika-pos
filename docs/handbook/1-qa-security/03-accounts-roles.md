@@ -10,7 +10,7 @@ You ask the SA for staging accounts; the password is handed over privately and n
 |---|---|---|
 | `admin` | Backoffice, POS | Full access. Bypasses permission checks (`backend/internal/auth/permissions.go`). Only admins reach user management, custom roles, the error log and the ERP admin routes. |
 | `manager` | Backoffice, POS | Has only the permissions ticked on the account, and only the outlets in its coverage. |
-| `cashier` | POS only | Sells at exactly one outlet. The Backoffice refuses a cashier at sign-in. By default a cashier may void a sale in the shift that is open on the POS (`void_own_shift`). |
+| `cashier` | POS only | Sells at exactly one outlet. The Backoffice refuses a cashier at sign-in. By default a cashier may void their own sale in the shift that is open on the POS (`void_own_shift`). |
 
 Custom roles in the Backoffice ("Manajemen Role" tab under "Pengguna") are **templates**. A user has no
 link to a custom role, so editing a role later does not change users who were given it.
@@ -44,7 +44,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 | `manage_settings` | Pengaturan | "Pengaturan" screen. |
 | `process_refund` | Proses Refund | Refund and cross-outlet return routes. |
 | `void_any` | Batalkan Transaksi | Void routes in the Backoffice (within the void window). On the POS: voids any sale in the open shift, the own one included, and makes replacements. |
-| `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids a sale in the open shift (POS). |
+| `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids their own sale in the open shift (POS). |
 | `manage_inventory` | Kelola Gudang | "Inventori" tabs, "Persetujuan Stok", warehouses, transfers, Stok Masuk/Keluar. |
 | `manage_stock_count` | Stock Count | Stock count ("Opname") routes. |
 | `request_stock` | Ajukan Permintaan Barang | "Permintaan Barang" and "Retur ke Gudang". |
