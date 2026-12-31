@@ -82,13 +82,19 @@
     {
       "id": "POS-RECAP-TWO-TABLETS",
       "finding": "A26",
-      "description": "With the recap open and counts and Kas Akhir typed, another tablet closes the shift (the new-shift card appears, nothing is queued) or opens the next one under the difference dialog (nothing is queued, the next shift shows with empty counts)",
+      "description": "With the recap open and the counts typed, another tablet closes the shift (the new-shift card appears, nothing is queued) or opens the next one under the difference dialog (nothing is queued, the next shift shows with empty counts)",
       "source": "tests/browser/pos-recap-offline-scenarios.ts"
     },
     {
       "id": "POS-RECAP-SENT-LATER",
       "finding": "A26",
       "description": "A sale made without network is still unsent when the recap is opened online: it stays in the figures, which are shown as provisional, and the server figures replace them once it is sent",
+      "source": "tests/browser/pos-recap-offline-scenarios.ts"
+    },
+    {
+      "id": "POS-SHIFT-OPEN-ASK",
+      "finding": "A26",
+      "description": "With the automatic shift opening on, at 1006x601 and 1280x800: the window appears by itself and queues nothing, takes no empty answer, comes once, waits behind an open panel, opens nothing when another tablet was first and never follows a closing",
       "source": "tests/browser/pos-recap-offline-scenarios.ts"
     },
     {

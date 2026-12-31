@@ -14,6 +14,7 @@ import { getKV } from '@mandalika/sync'
 import { api, authStore } from '../api'
 import { useAuth } from '../auth'
 import { SyncContext } from '../cashier/SyncProvider'
+import type { ShiftClosing } from '../cashier/recapDrawer'
 import { pendingVoidReviewBlock, shiftCloseVoidBlock } from '../cashier/void/voidRecap'
 import { createSubmitGate, notSavedMessage } from '../lib/durableSubmit'
 import {
@@ -22,6 +23,7 @@ import {
   SHIFT_GONE_MESSAGE,
   SHIFT_MOVED_MESSAGE,
   withoutShiftNotice,
+  askOpenShift,
   canOpenShift,
   isPendingOpen,
   overlayShift,
@@ -29,6 +31,7 @@ import {
   readShiftCache,
   createAutoOpenChance,
   savedNewWork,
+  askThenQueueOpening,
   writeShiftCache,
 } from './shiftView'
 
@@ -43,11 +46,17 @@ export interface ShiftState {
   canOpenShift: boolean
   /** Resolve true once the shift op is durably queued; false if not saved, offline or already in flight. */
   openShift: (startingCash: number, outletName?: string) => Promise<boolean>
-  closeShift: (closingCash: number, countedByMethod?: Record<string, number>) => Promise<boolean>
+  closeShift: (closing: ShiftClosing) => Promise<boolean>
   /** Persistent error when a shift op could not be stored on the device. */
   shiftError: string | null
   /** Drops the "changed elsewhere" notices only (withoutShiftNotice). */
   dismissShiftNotice: () => void
+  /** The automatic opening asks the screen for the opening window; taken once it is shown or has no use any more. */
+  openAsked: boolean
+  takeOpenAsked: () => void
+  /** Set when an opening found a shift that another tablet had opened. */
+  openedElsewhere: Shift | null
+  clearOpenedElsewhere: () => void
   clearShiftError: () => void
   /** Resolves true when the server answered (the shown shift is then authoritative). */
   refreshShift: () => Promise<boolean>
@@ -68,6 +77,10 @@ export function useShift(): ShiftState {
   const [isLoadingShift, setIsLoadingShift] = useState(() => readShiftCache(getKV(), outletId) === null)
   const [isOpeningShift, setIsOpeningShift] = useState(false)
   const [isClosingShift, setIsClosingShift] = useState(false)
+  const [openAsked, setOpenAsked] = useState(false)
+  const takeOpenAsked = useCallback(() => setOpenAsked(false), [])
+  const [openedElsewhere, setOpenedElsewhere] = useState<Shift | null>(null)
+  const clearOpenedElsewhere = useCallback(() => setOpenedElsewhere(null), [])
   const [shiftError, setShiftError] = useState<string | null>(null)
   const [ops, setOps] = useState(() => engine.pendingShiftOps())
   const [online, setOnline] = useState(() => engine.isReachable())
@@ -131,15 +144,11 @@ export function useShift(): ShiftState {
     return () => clearInterval(t)
   }, [engine, refreshShift, applyOps, keysAtStart])
 
-  const currentShift = useMemo(
-    () =>
-      overlayShift(serverShift, ops, {
-        outletId: outletId ?? '',
-        cashierId: user?.id ?? '',
-        cashierName: user?.displayName ?? '',
-      }),
-    [serverShift, ops, outletId, user],
+  const overlayContext = useMemo(
+    () => ({ outletId: outletId ?? '', cashierId: user?.id ?? '', cashierName: user?.displayName ?? '' }),
+    [outletId, user],
   )
+  const currentShift = useMemo(() => overlayShift(serverShift, ops, overlayContext), [serverShift, ops, overlayContext])
 
   // Captured items carry the shift id when it is known (a pending open has none yet).
   useEffect(() => {
@@ -158,13 +167,29 @@ export function useShift(): ShiftState {
         setShiftError(OFFLINE_OPEN_MESSAGE)
         return false
       }
-      autoOpen.current.spend() // opened by hand (or by the line below): never again by itself
+      autoOpen.current.spend() // opened by hand: the window never comes by itself again
+      setOpenAsked(false)
       setIsOpeningShift(true)
       setShiftError(null)
-      const outcome = await gate.current.run(() => engine.enqueue('shift_open', { startingCash, outletName }))
+      const outcome = await gate.current.run(() => askThenQueueOpening({
+        ask: () => askOpenShift(api.request),
+        ops: () => engine.pendingShiftOps(),
+        ctx: overlayContext,
+        enqueue: () => engine.enqueue('shift_open', { startingCash, outletName }),
+      }))
       if (outcome.status !== 'saved') {
         setIsOpeningShift(false)
         if (outcome.status === 'failed') setShiftError(notSavedMessage('Buka shift', outcome.error))
+        return false
+      }
+      const { answered, other } = outcome.value
+      if (!answered || other) {
+        if (other) {
+          setServerShift(other)
+          writeShiftCache(getKV(), outletId, other)
+          setOpenedElsewhere(other)
+        } else setShiftError(OFFLINE_OPEN_MESSAGE)
+        setIsOpeningShift(false)
         return false
       }
       applyOps(engine.pendingShiftOps()) // show it at once, before the next poll
@@ -174,11 +199,11 @@ export function useShift(): ShiftState {
       }, 1500)
       return true
     },
-    [engine, refreshShift, fetchedThisSession, applyOps],
+    [engine, refreshShift, fetchedThisSession, applyOps, outletId, overlayContext],
   )
 
-  // Auto-open a zero-cash shift when the outlet enables it (app_settings.autoOpenShift),
-  // but only on facts: a fetch succeeded this session and nothing is showing.
+  // Ask for the opening window when the outlet enables it (app_settings.autoOpenShift), but only on facts: a fetch
+  // succeeded this session and nothing is showing. The cashier types the opening cash; nothing opens by itself.
   const autoOpenSetting = engine.getSnapshot().appSettings?.autoOpenShift
   const closeWaiting = ops.some((o) => o.type === 'shift_close' && !o.parked)
   useEffect(() => {
@@ -190,11 +215,11 @@ export function useShift(): ShiftState {
       isOpening: isOpeningShift,
       online,
     })
-    if (open) void openShift(0)
-  }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online, openShift])
+    if (open) setOpenAsked(true)
+  }, [autoOpenSetting, fetchedThisSession, currentShift, closeWaiting, isOpeningShift, online])
 
   const closeShift = useCallback(
-    async (closingCash: number, countedByMethod?: Record<string, number>): Promise<boolean> => {
+    async (closing: ShiftClosing): Promise<boolean> => {
       if (!currentShift || gate.current.isBusy()) return false
       if (isPendingOpen(currentShift)) {
         // Opened offline-pending: the server has no id to close yet.
@@ -213,15 +238,15 @@ export function useShift(): ShiftState {
       setShiftError(null)
       if (engine.isReachable()) {
         try {
-          const r = await api.request<{ data: Shift | null }>('GET', '/api/v1/shifts/current')
-          if (r.data?.id !== currentShift.id) {
+          const open = await askOpenShift(api.request)
+          if (open?.id !== currentShift.id) {
             // Another tablet closed the shift shown here: a closing for it would drop the counts without a word.
             await refreshShift()
-            setShiftError(r.data ? SHIFT_MOVED_MESSAGE : SHIFT_GONE_MESSAGE)
+            setShiftError(open ? SHIFT_MOVED_MESSAGE : SHIFT_GONE_MESSAGE)
             setIsClosingShift(false)
             return false
           }
-          const otherTabletBlock = pendingVoidReviewBlock(r.data.pendingVoidReviews)
+          const otherTabletBlock = pendingVoidReviewBlock(open.pendingVoidReviews)
           if (otherTabletBlock) {
             setShiftError(otherTabletBlock)
             setIsClosingShift(false)
@@ -233,11 +258,7 @@ export function useShift(): ShiftState {
       }
       const outcome = await gate.current.run(() => engine.enqueue('shift_close', {
         shiftId: currentShift.id,
-        closingCash,
-        // Per-method counted cash (reconciliation). Optional — the quick close
-        // from the header omits it; the Rekapan close sends it. Offline-safe:
-        // it rides the same shift_close outbox op.
-        ...(countedByMethod ? { countedByMethod } : {}),
+        ...closing,
       }))
       if (outcome.status !== 'saved') {
         setIsClosingShift(false)
@@ -265,6 +286,10 @@ export function useShift(): ShiftState {
     shiftError,
     clearShiftError,
     dismissShiftNotice,
+    openAsked,
+    takeOpenAsked,
+    openedElsewhere,
+    clearOpenedElsewhere,
     refreshShift,
   }
 }

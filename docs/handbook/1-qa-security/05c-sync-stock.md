@@ -123,7 +123,7 @@ sales, in the method they were paid out in. One case is missing until the next l
 which another tablet had refunded a part before. Without a copy, only refunds made on this tablet are taken off.
 Once everything of this shift has been sent, the figures of the server are loaded again.
 
-Sales that need review are named and not counted. Lines under "Total Tercatat" say how many sales are not
+Sales that need review are named and not counted. Lines under "Total seharusnya" say how many sales are not
 sent yet; with blind count the money shows only after all counts are entered. A difference shown offline is
 not final: do not change a right count.
 
@@ -146,7 +146,7 @@ count fields are empty.
 2. Make one sale offline. Reconnect while the server still cannot take it (or open "Rekap Shift" before it is
    sent).
 
-Expected: step 1 has the refund taken off "Total Tercatat", so a right count shows no difference. Step 2 keeps
+Expected: step 1 has the refund taken off "Total seharusnya", so a right count shows no difference. Step 2 keeps
 the sale in the total, shows the "Angka sementara" banner and asks a count for every method; the banner goes
 once the sale is sent.
 

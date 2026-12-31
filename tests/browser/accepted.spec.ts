@@ -34,7 +34,7 @@ import { approvalsErpFlow } from './backoffice-d3c-scenarios'
 import { reportPagerFlow, roleDeleteFlow } from './backoffice-d5a-scenarios'
 import { posRequisition } from './pos-requisition-scenarios'
 import { posReceiveTransfer, posWindows } from './pos-receive-scenarios'
-import { posRecapOffline, posRecapSentLater, posRecapTwoTablets } from './pos-recap-offline-scenarios'
+import { posRecapOffline, posRecapSentLater, posRecapTwoTablets, posShiftOpenAsk } from './pos-recap-offline-scenarios'
 import { posOpenCart } from './pos-opencart-scenarios'
 import { posStockPending, posTwoTabs } from './pos-wave-g-scenarios'
 import { posTabTakeover } from './pos-tabguard-scenarios'
@@ -181,6 +181,12 @@ test('POS-RECAP-SENT-LATER a sale still unsent when the network is back stays in
   const p = page as ScenarioPage
   await p.addInitScript(() => { localStorage.setItem('pos_blindCount', '0') })
   await evidence(info, await posRecapSentLater(p))
+})
+
+test('POS-SHIFT-OPEN-ASK the automatic opening asks for the opening cash once, waits behind panels and opens nothing when another tablet was first', async ({ page }, info) => {
+  const p = page as ScenarioPage
+  await p.addInitScript(() => { localStorage.setItem('pos_blindCount', '0') })
+  await evidence(info, await posShiftOpenAsk(p))
 })
 
 test('BO-REVIEW-RESOLVE head office resolves a parked tablet item and the badge clears', async ({ page }, info) => {

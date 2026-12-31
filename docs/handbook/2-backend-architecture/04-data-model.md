@@ -101,7 +101,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 130 files from `0001_init.sql` to `0135_shift_drawer.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 131 files from `0001_init.sql` to `0136_earlier_customer_deletions.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that
@@ -120,7 +120,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ### Procedure: add a migration
 
-1. Find the highest number in the folder and on open branches. Use the next free number (today `0136`). If two
+1. Find the highest number in the folder and on open branches. Use the next free number (today `0137`). If two
    branches pick the same number, both run, in filename order; agree on the order before merging.
 2. Name the file `NNNN_short_snake_case.sql`. Start with a comment that says what it does, that it is additive, and
    the rollback stance (what the previous revision does with the new objects).

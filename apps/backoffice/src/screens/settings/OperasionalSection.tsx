@@ -82,7 +82,7 @@ export function OperasionalSection({ s, setS, changes, changed, canEditRetention
     <div className="ops-settings">
       <div className="ops-column">
         <SettingsCard heading="h2" className="ops-card" title="Shift dan riwayat login" changed={changed.has('shift') || changed.has('loginHistory')}>
-          <SettingRow title="Buka shift otomatis" hint="Shift dimulai saat kasir masuk ke POS." change={changeAt(changes, 'autoOpenShift')}>
+          <SettingRow title="Buka shift otomatis" hint="Saat aplikasi dibuka atau kasir masuk, POS langsung meminta Kas Awal." change={changeAt(changes, 'autoOpenShift')}>
             <Switch label="Buka shift otomatis" checked={s.autoOpenShift} onChange={autoOpenShift => setS(p => ({ ...p, autoOpenShift }))} />
           </SettingRow>
           {period('loginHistoryDays')}

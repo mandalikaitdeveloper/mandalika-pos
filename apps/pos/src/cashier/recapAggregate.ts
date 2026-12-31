@@ -25,11 +25,11 @@ export interface Breakdown {
 /** C6: what an order kept, per method. A split order (or any order with real tender lines) counts each line's applied
  *  amount under its own method, less each refund under the method it was paid out in; an order without tender lines
  *  (old, local, or only the server's synthetic line) keeps its whole amount under the payment method, as before. */
-const hasRealTenders = (o: Order): boolean => (o.tenders ?? []).some((t) => !t.synthetic)
+export const hasRealTenders = (o: Order): boolean => (o.tenders ?? []).some((t) => !t.synthetic)
 
 /** A18: a refund paid at another outlet (its outletId differs from the sale's) never left THIS drawer. A refund without
  *  an outletId (older server) or an order without the refunds array counts as paid here, as before. */
-const isCrossRefund = (o: Order, r: NonNullable<Order['refunds']>[number]): boolean => !!r.outletId && !!o.outletId && r.outletId !== o.outletId
+export const isCrossRefund = (o: Order, r: NonNullable<Order['refunds']>[number]): boolean => !!r.outletId && !!o.outletId && r.outletId !== o.outletId
 const crossRefunds = (o: Order) => (o.refunds ?? []).filter((r) => isCrossRefund(o, r))
 const crossRefundAmount = (o: Order): number => crossRefunds(o).reduce((n, r) => n + r.amount, 0)
 

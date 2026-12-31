@@ -1,6 +1,7 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import type { components } from '@mandalika/api'
 import { formatRupiah } from './pricing'
+import { openedByAnother } from '../hooks/shiftView'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
 import { IconLock } from '../components/ui/icons'
@@ -28,6 +29,12 @@ interface ShiftBarProps {
    *  attempted with no active shift). */
   promptOpen?: boolean
   onPromptConsumed?: () => void
+  /** The open-shift window is showing, however it was asked for. */
+  onOpened?: () => void
+  /** A shift showed up while the open-shift window was open: it closed, and the typed amount is gone. */
+  onOpenedElsewhere?: (shift: Shift) => void
+  /** Android Back closes the open-shift window (returns true when it did). */
+  backRef?: MutableRefObject<(() => boolean) | null>
 }
 
 /** "09:12" in the tablet's local clock (the mock's pill copy; id-ID locale would print "09.12"). */
@@ -48,6 +55,9 @@ export const ShiftBar = memo(function ShiftBar({
   onRequestClose,
   promptOpen,
   onPromptConsumed,
+  onOpened,
+  onOpenedElsewhere,
+  backRef,
 }: ShiftBarProps) {
   const [showOpenModal, setShowOpenModal] = useState(false)
   const [showDetail, setShowDetail] = useState(false)
@@ -69,21 +79,41 @@ export const ShiftBar = memo(function ShiftBar({
   }
 
   useEffect(() => {
-    if (promptOpen && !currentShift) {
-      // Offline the modal could only fail; the header already says why.
-      if (canOpen) setShowOpenModal(true)
-      onPromptConsumed?.()
-    }
+    if (!promptOpen) return
+    // Offline the modal could only fail; the header already says why. A request that meets a shift is used up too:
+    // it must not open the window after that shift is closed.
+    if (!currentShift && canOpen) setShowOpenModal(true)
+    onPromptConsumed?.()
   }, [promptOpen, currentShift, canOpen, onPromptConsumed])
+
+  useEffect(() => {
+    if (showOpenModal) onOpened?.()
+  }, [showOpenModal, onOpened])
+
+  // Not this tablet's own opening: that one has no id while it waits, and is still under way when it gets one.
+  // With a shift there, an amount typed earlier is not offered for the next one.
+  useEffect(() => {
+    if (!openedByAnother(isOpening, currentShift)) return
+    setDepositStr('')
+    if (!showOpenModal) return
+    setShowOpenModal(false)
+    onOpenedElsewhere?.(currentShift)
+  }, [showOpenModal, isOpening, currentShift, onOpenedElsewhere])
+
+  useEffect(() => {
+    if (!backRef || !showOpenModal) return
+    backRef.current = () => { if (!isOpening) setShowOpenModal(false); return true }
+    return () => { backRef.current = null }
+  }, [backRef, showOpenModal, isOpening])
 
   if (isLoading) {
     return <span className="text-xs text-ink-500">Memuat shift…</span>
   }
 
   const handleOpen = async () => {
-    // The field only holds digits (whole rupiah, never negative); Number('') is the empty field = Rp 0.
-    const cash = Number(depositStr) || 0
-    if (cash < 0) return
+    // The field only holds digits (whole rupiah, never negative). An empty field is no answer; 0 is one.
+    if (depositStr === '') return
+    const cash = Number(depositStr)
     // Keep the modal (and the typed amount) open unless the shift was saved.
     if (!(await onOpenShift(cash))) return
     setShowOpenModal(false)
@@ -189,11 +219,12 @@ export const ShiftBar = memo(function ShiftBar({
             <label htmlFor="shift-starting-cash" className="mb-1 block text-sm font-semibold text-ink-700">
               Kas Awal
             </label>
+            <p id="shift-starting-cash-hint" className="mb-2 text-xs text-ink-500">Hitung uang yang sudah ada di laci. Ketik 0 bila laci kosong.</p>
             <CashAmountInput
               id="shift-starting-cash"
               raw={depositStr}
               onRawChange={setDepositStr}
-              placeholder="Rp 0"
+              aria-describedby="shift-starting-cash-hint"
               className="tnum mb-4 min-h-12 w-full rounded-control border border-paper-2 bg-paper-0 px-3 text-base font-bold focus:border-ink-700 focus:outline-none"
             />
             {error && (
@@ -202,10 +233,11 @@ export const ShiftBar = memo(function ShiftBar({
               </p>
             )}
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setShowOpenModal(false)} className="flex-1">
+              {/* Like Escape and Back: once the opening is under way, leaving would not stop it. */}
+              <Button variant="secondary" onClick={() => setShowOpenModal(false)} disabled={isOpening} className="flex-1">
                 Batal
               </Button>
-              <Button onClick={() => void handleOpen()} disabled={isOpening} className="flex-1">
+              <Button onClick={() => void handleOpen()} disabled={isOpening || depositStr === ''} className="flex-1">
                 {isOpening ? 'Membuka…' : 'Buka'}
               </Button>
             </div>

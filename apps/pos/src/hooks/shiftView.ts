@@ -1,5 +1,6 @@
-import type { components } from '@mandalika/api'
+import type { Api, components } from '@mandalika/api'
 import type { KV, OutboxType, PendingShiftOp } from '@mandalika/sync'
+import { formatRupiah } from '../cashier/pricing'
 
 type Shift = components['schemas']['Shift']
 
@@ -77,6 +78,44 @@ export function overlayShift(server: Shift | null, ops: readonly PendingShiftOp[
   }
   return shift
 }
+
+/** The open shift of the server that an opening made now would collide with: not one whose closing still waits here. */
+export const shiftOpenOnServer = (server: Shift | null, ops: readonly PendingShiftOp[], ctx: OverlayContext): Shift | null =>
+  server && overlayShift(server, ops, ctx)?.id === server.id ? server : null
+
+/** The cashier waits for this answer with the window locked, so a dead connection counts as no answer sooner than the
+ *  client's usual 35 seconds. */
+export const ASK_SHIFT_TIMEOUT_MS = 10_000
+
+/** The outlet's open shift as the server knows it now, asked right before an opening or a closing. */
+export const askOpenShift = async (request: Api['request']): Promise<Shift | null> =>
+  (await request<{ data: Shift | null }>('GET', '/api/v1/shifts/current', undefined, { timeoutMs: ASK_SHIFT_TIMEOUT_MS })).data
+
+/** An opening by hand: another tablet may have opened the shift since the last answer, so the server is asked right
+ *  before queueing. Without an answer nothing is queued. */
+export async function askThenQueueOpening({ ask, ops, ctx, enqueue }: {
+  ask: () => Promise<Shift | null>
+  /** Read after the answer: a closing saved meanwhile counts. */
+  ops: () => readonly PendingShiftOp[]
+  ctx: OverlayContext
+  enqueue: () => Promise<unknown>
+}): Promise<{ answered: boolean; other: Shift | null }> {
+  let server: Shift | null
+  try {
+    server = await ask()
+  } catch {
+    return { answered: false, other: null }
+  }
+  const other = shiftOpenOnServer(server, ops(), ctx)
+  if (!other) await enqueue()
+  return { answered: true, other }
+}
+
+/** A shift with a server id while the open-shift window is up and this tablet is not opening one: opened elsewhere. */
+export const openedByAnother = (isOpening: boolean, shift: Shift | null): shift is Shift => !isOpening && !!shift?.id
+
+export const openedElsewhereMessage = (s: Shift): string =>
+  `Shift sudah dibuka di perangkat lain. Kas awal ${formatRupiah(s.startingCash)}.`
 
 /** Changes whenever the set of unacknowledged shift operations changes (a shift ack removes one). */
 export const opsSignature = (ops: readonly PendingShiftOp[]): string =>

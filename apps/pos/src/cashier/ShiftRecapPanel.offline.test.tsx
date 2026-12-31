@@ -31,7 +31,7 @@ const unsent: LocalReceipt = {
 }
 const local = (over: Partial<LocalShiftData> = {}): LocalShiftData => ({
   receipts: [], cashFlows: [], closeWaitingIds: [], unsentShiftIds: [], replacements: new Map(), voidedSaleUuids: new Set(),
-  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], ...over,
+  voidedIds: new Set(), refundedIds: new Set(), partialRefunded: () => 0, paidRefunds: [], sentFlows: [], ...over,
 })
 const render = (headerShift: Shift | null, data: LocalShiftData = local(), blindCount = false) => renderToStaticMarkup(
   <ShiftRecapPanel isOpen onClose={() => {}} paymentMethods={[{ id: 'cash', label: 'Tunai', isEnabled: true, isCash: true }]}
@@ -84,5 +84,44 @@ describe('the Rekapan tab without network', () => {
     const html = render(shift('A'))
     expect(html).toContain('Memuat data lengkap…')
     expect(html).not.toContain('aria-label="Tutup Shift"')
+  })
+})
+
+describe('the whole drawer is counted', () => {
+  const opened = { ...shift('A'), startingCash: 100000 }
+  const flows = [
+    { idempotencyKey: 'dev:i', shiftId: 'A', parked: false, type: 'in', amount: 5000, description: 'x', capturedAt: '2026-12-28T03:00:00Z' },
+    { idempotencyKey: 'dev:o', shiftId: 'A', parked: false, type: 'out', amount: 2000, description: 'y', capturedAt: '2026-12-28T03:00:00Z' },
+  ]
+  const data = local({ receipts: [unsent], cashFlows: flows })
+
+  it('has one count field for cash, and expects opening cash, sales, cash in and cash out', () => {
+    const html = render(opened, data)
+    expect(html.match(/aria-label="Terhitung"/g)).toHaveLength(1)
+    expect(html).toContain('Uang di laci')
+    expect(html).toContain('Hitung semua uang tunai di laci, termasuk kas awal.')
+    expect(html).toContain('Seharusnya di laci')
+    expect(html).toContain('190.654')
+    expect(html).toContain('Total seharusnya')
+    expect(html).not.toContain('Kas Akhir')
+    expect(html).not.toContain('Kas awal Rp 0.')
+  })
+
+  it('shows neither cash sales, the expected amount nor a difference while the count is blind', () => {
+    const html = render(opened, data, true)
+    expect(html).toContain('Uang di laci')
+    for (const hidden of ['Seharusnya di laci', 'Penjualan tunai', 'Refund tunai', '87.654', '190.654', 'Total seharusnya']) expect(html).not.toContain(hidden)
+    expect(html).toContain('Kas awal')
+    expect(html).toContain('100.000')
+  })
+
+  it('says where money already in the drawer goes when the shift opened with 0', () => {
+    expect(render(shift('A'), data, true)).toContain('Kas awal Rp 0. Uang yang sudah ada di laci sebelum shift dicatat lewat Kas Masuk.')
+  })
+
+  it('names a parked cash entry and one without a known shift', () => {
+    const html = render(opened, local({ cashFlows: [{ ...flows[0]!, parked: true }, { ...flows[1]!, shiftId: null }] }))
+    expect(html).toContain('1 kas masuk/keluar perlu ditinjau (tidak dihitung)')
+    expect(html).toContain('1 kas masuk/keluar di tablet ini belum bisa dihitung')
   })
 })
