@@ -1,12 +1,17 @@
 import type { components } from '@mandalika/api'
 import type { CashFlagMethod } from '@mandalika/types'
+import { variantLabel } from '@mandalika/types'
 import type { BxgyRewardPick } from '../BxgyRewardModal'
+import type { BundleGift } from '../bundleAssignment'
 import type { HeldAdjustment, HeldOrder } from '../heldOrders'
 import type { TenderLine } from '../tenderSplit'
 import { appliedTenders, type LocalVoidSale, type VoidReasonCode } from './voidRules'
 
 type Order = components['schemas']['Order']
 type CartItem = components['schemas']['CartItem']
+type DiscountCode = components['schemas']['DiscountCode']
+type DiscountComponent = components['schemas']['DiscountComponent']
+type Promotion = components['schemas']['Promotion']
 
 /** The open "Batalkan & perbaiki" / "Buat pengganti" flow: what is being voided and how its replacement settles. */
 export interface VoidDraft {
@@ -36,6 +41,8 @@ export interface VoidDraft {
   giveaway?: { productId: string; variantSize: string } | null
   /** The preview's counted lines, kept so the void payload can leave skip_counted lines out of the stock overlay. */
   previewLines?: { key: string; productId: string; variantSize: string; quantity: number }[]
+  /** Set by startVoidDraftActions for "Batalkan & perbaiki": the codes of the voided sale, whose uses the void gives back. */
+  returnedCodes?: string[]
 }
 
 const adjustment = (type: string | null | undefined, value: number | null | undefined): HeldAdjustment =>
@@ -49,38 +56,107 @@ const promoOfGroup = (group: string | null | undefined): string | null => {
   return m ? m[1] : null
 }
 
+/** The manual discount's entry in a sale's `discountBreakdown`. */
+export const isManualDiscount = (d: DiscountComponent): boolean => d.label === 'Diskon Manual' && !d.promotionId && d.codeVersion == null
+
+/** Whether an entry of `discountBreakdown` is a discount code. A code cached without a version is recognised by its
+ *  name: the order's `discountCode`, or a known code of the same promotion. */
+export const isCodeDiscount = (d: DiscountComponent, orderCode: string | null | undefined, codes: readonly DiscountCode[]): boolean =>
+  d.codeVersion != null || d.label === orderCode ||
+  codes.some((c) => c.code === d.label && (c.promotionId ?? undefined) === d.promotionId)
+
+/** A sale line as a cart line, from a fixed field list: nothing the server or the receipt adds to a line is copied. */
+function cartLine(it: Order['items'][number]): CartItem {
+  const extra = {
+    isBundle: it.isBundle, bundleGroup: it.bundleGroup, bundleRole: it.bundleRole, bundlePrice: it.bundlePrice,
+    bundleBasisPrice: it.bundleBasisPrice, bundleLine: it.bundleLine, bundleSize: it.bundleSize,
+    bundleDiscount: it.bundleDiscount, bundlePromotionId: it.bundlePromotionId,
+  }
+  return {
+    productId: it.productId, productName: it.productName, variantSize: it.variantSize,
+    price: it.price, quantity: it.quantity, subtotal: it.subtotal,
+    ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v != null)),
+  }
+}
+
+/** Units by name and size, for a note. */
+export function giftNames(units: readonly { productName: string; variantSize: string; quantity: number }[]): string[] {
+  const counts = new Map<string, number>()
+  for (const u of units) {
+    const name = [u.productName, variantLabel(u.variantSize)].filter(Boolean).join(' ')
+    counts.set(name, (counts.get(name) ?? 0) + u.quantity)
+  }
+  return [...counts].map(([name, n]) => `${name} \u00d7${n}`)
+}
+
+/** The voided sale gives its code uses back, so its replacement may use them again. */
+export function withReturnedCodeUses(codes: DiscountCode[], returned: readonly string[] | undefined): DiscountCode[] {
+  if (!returned || returned.length === 0) return codes
+  const names = new Set(returned.map((c) => c.toUpperCase()))
+  return codes.map((c) => (names.has(c.code.toUpperCase()) && c.usageCount > 0 ? { ...c, usageCount: c.usageCount - 1 } : c))
+}
+
 /** The voided sale as a cart draft, for the replacement. Same shape as a held order, so the existing planHeldRestore
- *  rebuilds it. Built ONLY from what the order read JSON really carries (backend/internal/read/orders.go):
+ *  rebuilds it. Built ONLY from what the order read JSON (backend/internal/read/orders.go) or the local receipt carries:
  *  - set-bundle pieces keep their bundle fields (bundleGroup/Role/Line/Size); the restore re-prices them from today's offer;
- *  - a Rp0 line outside a set bundle whose refundGroup is `bxgy:<promo>:1` / `bundle:<promo>:1` is that promotion's
- *    gift: it becomes rewardPicks[promo] and the promotion is re-installed; any other line of such a group only adds
- *    its promotion; a Rp0 line with no group is a loyalty reward: dropped, loyaltyDropped (the restore says so);
- *  - only the first discount code (`discountCode`) is stored on an order; the restore notes that more must be re-applied;
- *  - promotions are not named on an Order, and auto promos cannot be told from manual ones, so all come back as manual;
- *  - the customer comes back as id + name only (no phone, points or segment), with a restore note to pick again. */
-export function heldOrderFromVoidedOrder(order: Order, now: number): HeldOrder {
+ *  - a gift line names its promotion (`rewardPromotionId`, else the promotion of its refundGroup). A bundle's gift goes
+ *    back as a paid bottle and into bundleGifts, so the bundle is applied again; any other gift becomes rewardPicks;
+ *    a gift with no promotion is a loyalty reward (or unknown): left out and named;
+ *  - promotions and codes come from `discountBreakdown`; a sale without it falls back to the refund groups and
+ *    `discountCode`. Automatic promotions are sorted out by startVoidDraftActions;
+ *  - the customer comes back as id + name only (no phone, points or segment), with a restore note to pick again,
+ *    except for a sale with gifts, which picking again would remove. */
+export function heldOrderFromVoidedOrder(
+  order: Order, now: number, knownPromotions: readonly Promotion[] = [], knownCodes: readonly DiscountCode[] = [],
+): HeldOrder {
+  const entries = order.discountBreakdown ?? []
+  const isCode = (d: DiscountComponent) => isCodeDiscount(d, order.discountCode, knownCodes)
+  const direct = entries.filter((d) => d.promotionId && !isCode(d))
+  const named = new Set(entries.flatMap((d) => (d.promotionId ? [d.promotionId] : [])))
   const lines: CartItem[] = []
   const rewardPicks: Record<string, BxgyRewardPick[]> = {}
-  const promoIds: string[] = []
-  const codes: string[] = order.discountCode ? [order.discountCode] : []
-  let loyaltyReward = false
+  const bundleGifts: Record<string, BundleGift[]> = {}
+  const giftPromoIds: string[] = []
+  const groupPromoIds: string[] = []
+  const loyalty: Order['items'] = []
+  const unknownGifts: Order['items'] = []
+  const kindOf = (id: string, group: string | null | undefined): string =>
+    entries.find((d) => d.promotionId === id)?.kind ?? knownPromotions.find((p) => p.id === id)?.type ??
+    (promoOfGroup(group) === id && group?.startsWith('bundle:') ? 'bundle' : 'buy_x_get_y')
   for (const it of order.items) {
     // The outlet giveaway of a local receipt (flagged by localReceiptOrder) is added by the server again, never re-rung.
     if ((it as { isGiveaway?: boolean }).isGiveaway) continue
-    const inSet = it.bundleGroup != null
-    const promoId = inSet ? null : promoOfGroup(it.refundGroup)
-    if (promoId) promoIds.push(promoId)
-    if (!inSet && it.price === 0) {
-      if (promoId) {
-        const pick: BxgyRewardPick = { productId: it.productId, productName: it.productName, variantSize: it.variantSize, net: 0 }
-        rewardPicks[promoId] = [...(rewardPicks[promoId] ?? []), ...Array.from({ length: it.quantity }, () => pick)]
-      } else loyaltyReward = true
+    if (it.bundleGroup != null) {
+      lines.push(cartLine(it))
       continue
     }
-    const { id: _id, lineNo: _lineNo, netAmount: _net, refundGroup: _group, refundedQty: _qty, ...line } = it
-    void [_id, _lineNo, _net, _group, _qty]
-    lines.push(line)
+    const groupPromo = promoOfGroup(it.refundGroup)
+    if (groupPromo) groupPromoIds.push(groupPromo)
+    if (!it.rewardPromotionId && it.isReward !== true && it.price !== 0) {
+      lines.push(cartLine(it))
+      continue
+    }
+    const promoId = it.rewardPromotionId ?? groupPromo
+    if (!promoId) {
+      ;(it.price === 0 ? loyalty : unknownGifts).push(it)
+      continue
+    }
+    giftPromoIds.push(promoId)
+    const bottle = { productId: it.productId, productName: it.productName, variantSize: it.variantSize, net: it.price }
+    if (kindOf(promoId, it.refundGroup) === 'bundle') {
+      lines.push(cartLine(it))
+      bundleGifts[promoId] = [...(bundleGifts[promoId] ?? []), { ...bottle, quantity: it.quantity }]
+    } else {
+      rewardPicks[promoId] = [...(rewardPicks[promoId] ?? []), ...Array.from({ length: it.quantity }, () => bottle)]
+    }
   }
+  const promotions = [
+    ...direct.map((d) => ({ id: d.promotionId as string, name: d.label })),
+    ...unique(giftPromoIds).filter((id) => !named.has(id)).map((id) => ({ id, name: knownPromotions.find((p) => p.id === id)?.name ?? 'hadiah' })),
+    ...(named.size === 0 ? unique(groupPromoIds).filter((id) => !giftPromoIds.includes(id)).map((id) => ({ id, name: knownPromotions.find((p) => p.id === id)?.name ?? id })) : []),
+  ]
+  const codes = [...(order.discountCode ? [order.discountCode] : []), ...entries.filter(isCode).map((d) => d.label)]
+  const hasGifts = giftPromoIds.length > 0
   const discount = adjustment(order.discountType, order.discountValue)
   const restoreNotes: string[] = []
   // The voided sale's redeemed points come back with the same customer (the server restores them when it voids), so the
@@ -88,8 +164,13 @@ export function heldOrderFromVoidedOrder(order: Order, now: number): HeldOrder {
   // Capped at the voided sale's own redemption, never a cached balance; the server is authoritative on the final clamp
   // (refuse-vs-clamp for "Buat pengganti" is an owner decision still pending).
   const reusePoints = order.customerId ? Math.max(0, Math.floor(order.pointsRedeemed ?? 0)) : 0
-  if (order.customerId) restoreNotes.push(reusePoints > 0 ? `Poin ${reusePoints} dipakai lagi; segmen terbaru terpasang jika pelanggan dipilih ulang` : 'Pilih ulang pelanggan agar segmen terbaru terpasang')
-  if (order.discountCode) restoreNotes.push('Kode Promo lain (jika ada) harus dipasang ulang di Promo & Diskon')
+  if (order.customerId) {
+    if (reusePoints > 0) restoreNotes.push(`Poin ${reusePoints} dipakai lagi${hasGifts ? '' : '; segmen terbaru terpasang jika pelanggan dipilih ulang'}`)
+    else if (!hasGifts) restoreNotes.push('Pilih ulang pelanggan agar segmen terbaru terpasang')
+  }
+  if (order.discountCode && !entries.some((d) => d.codeVersion != null)) restoreNotes.push('Kode Promo lain (jika ada) harus dipasang ulang di Promo & Diskon')
+  restoreNotes.push(...giftNames(loyalty).map((n) => `Hadiah loyalti belum ada di keranjang: ${n}`))
+  restoreNotes.push(...giftNames(unknownGifts).map((n) => `Hadiah belum ada di keranjang: ${n}`))
   return {
     v: 1,
     id: `void-${order.id}`,
@@ -103,10 +184,11 @@ export function heldOrderFromVoidedOrder(order: Order, now: number): HeldOrder {
     discount,
     surcharge: adjustment(order.surchargeType, order.surchargeValue),
     stagedDiscountType: discount.type,
-    promotions: unique(promoIds).map((id) => ({ id, name: id })),
+    promotions: [...new Map(promotions.map((p) => [p.id, p])).values()],
     codes: unique(codes),
     rewardPicks,
-    loyaltyDropped: (!order.customerId && (order.pointsRedeemed ?? 0) > 0) || loyaltyReward,
+    ...(Object.keys(bundleGifts).length > 0 ? { bundleGifts } : {}),
+    loyaltyDropped: (!order.customerId && (order.pointsRedeemed ?? 0) > 0) || loyalty.length > 0 || unknownGifts.length > 0,
     ...(restoreNotes.length > 0 ? { restoreNotes } : {}),
     ...(reusePoints > 0 ? { reusePoints } : {}),
   }

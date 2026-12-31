@@ -203,3 +203,11 @@ describe('draft re-check against the sale', () => {
     expect(defaultAmountsLocked({ amountsLocked: true }, { shiftId: 's1' })).toBe(true)
   })
 })
+
+describe('code uses of a voided sale in the screen', () => {
+  it('both code checks read the list with the returned uses', () => {
+    expect(screen).toContain('const saleCodes = withReturnedCodeUses(discountCodes, state.voidDraft?.returnedCodes)')
+    expect(screen).toMatch(/decideApplyCode\(\s*code,\s*saleCodes,/)
+    expect(screen).toMatch(/resolveConfirmGuard\(\{\s*state,\s*discountCodes: saleCodes,/)
+  })
+})

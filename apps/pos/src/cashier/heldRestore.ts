@@ -1,4 +1,5 @@
 import type { components } from '@mandalika/api'
+import { assignmentForGifts } from './bundleAssignment'
 import { resolveConfirmGuard } from './confirmGuard'
 import { hasAutoPromotions } from './autoPromoRun'
 import { heldCustomerRecord, type HeldAdjustment, type HeldOrder } from './heldOrders'
@@ -114,8 +115,17 @@ export function planHeldRestore(held: HeldOrder, env: HeldRestoreEnv): HeldResto
     const picks = promoId ? held.rewardPicks[promoId] : undefined
     const separate = !!mech && isSeparateSetBxgy(mech)
     // A spin answered with "Tanpa hadiah" has no picks: it still restores as answered (zero picks), not "pilih ulang".
-    const choice: FulfillmentChoice | undefined = mech?.type === 'spin_wheel' ? { kind: 'bxgy', picks: picks ?? [] }
+    let choice: FulfillmentChoice | undefined = mech?.type === 'spin_wheel' ? { kind: 'bxgy', picks: picks ?? [] }
       : separate && picks && picks.length > 0 ? { kind: 'bxgy', picks } : undefined
+    const gifts = promoId ? held.bundleGifts?.[promoId] : undefined
+    let otherPrice = false
+    if (mech?.type === 'bundle' && gifts) {
+      const found = assignmentForGifts(mech.bundleConfig, state.cart.filter((c) => !c.isReward && c.bundleGroup == null), gifts)
+      if (found) {
+        choice = { kind: 'bundle', assignment: found.assignment }
+        otherPrice = !found.samePrice
+      }
+    }
     const plan = planPromotionFulfillment(state, owner, env.products, choice, { replay: true })
     if (plan.kind === 'simple') {
       push(owner.kind === 'direct'
@@ -123,6 +133,7 @@ export function planHeldRestore(held: HeldOrder, env: HeldRestoreEnv): HeldResto
         : { type: 'APPLY_PROMO_CODE', code: owner.code, combinable: !!owner.code.combinable })
     } else if (plan.kind === 'ready') {
       push({ type: 'APPLY_FULFILLMENT', owner, products: env.products, choice, replay: true })
+      if (otherPrice) notes.push(`${name}: harga bundling berbeda dari transaksi asal`)
     } else {
       notes.push(`${name}: pilih ulang di Promo & Diskon`)
     }

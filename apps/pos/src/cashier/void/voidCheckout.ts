@@ -1,13 +1,19 @@
 import type { components } from '@mandalika/api'
 import type { VoidSlipData } from '@mandalika/printer'
 import type { CashFlagMethod, Shift } from '@mandalika/types'
-import { planHeldRestore, type HeldRestoreEnv } from '../heldRestore'
+import type { HeldOrder } from '../heldOrders'
+import { planHeldRestore, type HeldRestoreEnv, type HeldRestorePlan } from '../heldRestore'
+import { isSeparateSetBxgy } from '../promoEligibility'
 import type { CashierAction } from '../state/cashierReducer'
 import { SPLIT_METHOD_ID, type SalePlan, type TenderLine } from '../tenderSplit'
-import { heldOrderFromVoidedOrder, isLocked, lockedReplacementTenders, lockedTendersProblem, replacementCorrection, type VoidDraft } from './voidReplacement'
+import {
+  giftNames, heldOrderFromVoidedOrder, isCodeDiscount, isLocked, isManualDiscount, lockedReplacementTenders, lockedTendersProblem,
+  replacementCorrection, withReturnedCodeUses, type VoidDraft,
+} from './voidReplacement'
 import { buildVoidPayload, voidAvailability, VOID_REASONS, type VoidAvailabilityInput } from './voidRules'
 
 type Order = components['schemas']['Order']
+type Promotion = components['schemas']['Promotion']
 type OkPlan = Extract<SalePlan, { ok: true }>
 
 // The commit side of a void replacement cart (Void phase 3). Pure except `commitVoidDraftSale`, which only calls the
@@ -25,13 +31,105 @@ export interface VoidStartContext {
   now?: number
 }
 
+/** An automatic promotion that only lowers the price: the reconcile brings it back by itself, so a later change of the
+ *  cart may still pick a better one. Promotions that give goods are installed directly. */
+const isAutoDiscount = (p: Promotion): boolean =>
+  p.isActive && p.autoApply === true && !p.codeOnly && p.type !== 'bundle' && p.type !== 'spin_wheel' && !isSeparateSetBxgy(p)
+
+/** The promotions the sale had (those of its codes and gift lines included), or null when the sale does not say. */
+function salePromotionIds(order: Order, held: HeldOrder, env: HeldRestoreEnv): Set<string> | null {
+  const entries = order.discountBreakdown
+  const known = entries
+    ? entries.every((d) => d.promotionId || isManualDiscount(d) || isCodeDiscount(d, order.discountCode, env.discountCodes))
+    : entries === null && !order.discountCode && order.discountAmount === 0
+  if (!known) return null
+  return new Set([
+    ...(entries ?? []).flatMap((d) => (d.promotionId ? [d.promotionId] : [])),
+    ...Object.keys(held.rewardPicks),
+    ...Object.keys(held.bundleGifts ?? {}),
+  ])
+}
+
+/** The held restore of the sale. An automatic promotion the sale did not have is put on the dismissed list. */
+function planSameSale(held: HeldOrder, saleIds: Set<string> | null, env: HeldRestoreEnv): HeldRestorePlan {
+  let next = held
+  let plan = planHeldRestore(next, env)
+  for (let i = 0; saleIds && i < env.promotions.length; i++) {
+    const extra = plan.result.autoPromotionIds.filter((id) => !saleIds.has(id))
+    if (extra.length === 0) break
+    next = { ...next, dismissedAutoPromotionIds: [...(next.dismissedAutoPromotionIds ?? []), ...extra] }
+    plan = planHeldRestore(next, env)
+  }
+  return plan
+}
+
+/** What the sale had and the restored cart lacks: gifts by bottle, and promotions no other note names. */
+function missingNotes(order: Order, held: HeldOrder, plan: HeldRestorePlan, env: HeldRestoreEnv): string[] {
+  const key = (promoId: string, productId: string, size: string) => JSON.stringify([promoId, productId, size])
+  const given = new Map<string, number>()
+  for (const c of plan.result.cart) {
+    if (!c.isReward || !c.rewardPromotionId) continue
+    const k = key(c.rewardPromotionId, c.productId, c.variantSize)
+    given.set(k, (given.get(k) ?? 0) + c.quantity)
+  }
+  const wanted = [
+    ...Object.entries(held.rewardPicks).flatMap(([id, picks]) => picks.map((p) => ({ ...p, id, quantity: 1 }))),
+    ...Object.entries(held.bundleGifts ?? {}).flatMap(([id, gifts]) => gifts.map((g) => ({ ...g, id }))),
+  ]
+  const missing = wanted.flatMap((w) => {
+    const k = key(w.id, w.productId, w.variantSize)
+    const have = Math.min(given.get(k) ?? 0, w.quantity)
+    given.set(k, (given.get(k) ?? 0) - have)
+    return w.quantity > have ? [{ ...w, quantity: w.quantity - have }] : []
+  })
+
+  const applied = new Set([
+    ...plan.result.appliedPromotions.map((p) => p.id),
+    ...plan.result.appliedPromoCodes.flatMap((c) => (c.promotion ? [c.promotion.id] : [])),
+  ])
+  const breakdown = new Set((order.discountBreakdown ?? []).map((d) => d.promotionId))
+  const lapsed = held.promotions.filter((s) => {
+    if (!breakdown.has(s.id) || applied.has(s.id)) return false
+    const names = [s.name, env.promotions.find((p) => p.id === s.id)?.name]
+    return !plan.notes.some((n) => names.some((name) => n.startsWith(`Promo ${name} `) || n.startsWith(`Promo ${name}:`)))
+  })
+  return [
+    ...giftNames(missing).map((n) => `Hadiah belum ada di keranjang: ${n}`),
+    ...lapsed.map((s) => `Promo ${s.name} tidak berlaku lagi`),
+  ]
+}
+
+const LOCAL_GIFT_NOTE = 'Jika transaksi asal memakai pelanggan, pilih pelanggan dulu: hadiah harus dipilih ulang sesudahnya'
+
 /** Reducer actions that open the replacement cart of `order`: the held-order restore (re-priced from today's
  *  catalogue), then VOID_DRAFT_START. The draft marker goes LAST because the restore's first action is CART_CLEAR,
  *  which drops any draft. The original's payment lines are seeded by OPEN_CHECKOUT (it wipes split lines otherwise). */
 export function startVoidDraftActions(order: Order, draft: VoidDraft, env: HeldRestoreEnv, ctx: VoidStartContext): { actions: CashierAction[]; notes: string[]; lossless: boolean } {
-  const plan = planHeldRestore(heldOrderFromVoidedOrder(order, ctx.now ?? Date.now()), env)
-  const started: VoidDraft = { ...draft, replacementUuid: ctx.replacementUuid, startedShiftId: ctx.shiftId, sale: draft.sale ?? order }
-  return { actions: [...plan.actions, { type: 'VOID_DRAFT_START', draft: started }], notes: plan.notes, lossless: plan.lossless }
+  const sale = draft.sale ?? order
+  const sold = heldOrderFromVoidedOrder(order, ctx.now ?? Date.now(), env.promotions, env.discountCodes)
+  const returnedCodes = draft.kind === 'void_and_replace' && sold.codes.length > 0 ? sold.codes : undefined
+  const restoreEnv = { ...env, discountCodes: withReturnedCodeUses(env.discountCodes, returnedCodes) }
+  // A code-only promotion is never installed by itself: it comes back through its code, or not at all.
+  // A receipt of this tablet names no customer, and picking one afterwards removes the gifts.
+  const localGifts = 'orderUuid' in sale && (Object.keys(sold.rewardPicks).length > 0 || !!sold.bundleGifts)
+  const held: HeldOrder = {
+    ...sold,
+    promotions: sold.promotions.filter((s) => {
+      const promo = env.promotions.find((p) => p.id === s.id)
+      return !promo || (!isAutoDiscount(promo) && !promo.codeOnly)
+    }),
+    ...(localGifts ? { restoreNotes: [...(sold.restoreNotes ?? []), LOCAL_GIFT_NOTE] } : {}),
+  }
+  const plan = planSameSale(held, salePromotionIds(order, sold, env), restoreEnv)
+  const started: VoidDraft = {
+    ...draft, replacementUuid: ctx.replacementUuid, startedShiftId: ctx.shiftId, sale,
+    ...(returnedCodes ? { returnedCodes } : {}),
+  }
+  return {
+    actions: [...plan.actions, { type: 'VOID_DRAFT_START', draft: started }],
+    notes: [...plan.notes, ...missingNotes(order, sold, plan, env)],
+    lossless: plan.lossless,
+  }
 }
 
 /** What the replacement is due: the original total when the gap is booked as Penyesuaian koreksi (adjust or locked),

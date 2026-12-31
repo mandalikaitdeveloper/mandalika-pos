@@ -106,8 +106,8 @@ describe('heldOrderFromVoidedOrder', () => {
       { productId: 'p5', productName: 'R', variantSize: '5ml', net: 0 },
     ])
     expect(h.loyaltyDropped).toBe(false)
+    // The sale has a gift: picking the customer again would remove it, so that advice is left out.
     expect(h.restoreNotes).toEqual([
-      'Pilih ulang pelanggan agar segmen terbaru terpasang',
       'Kode Promo lain (jika ada) harus dipasang ulang di Promo & Diskon',
     ])
   })
@@ -156,6 +156,10 @@ describe('heldOrderFromVoidedOrder', () => {
     const h = heldOrderFromVoidedOrder(order, 1)
     const plan = planHeldRestore(h, { products: [], promotions: [], discountCodes: [], ctx: { now: new Date(), outletId: 'o1', timezone: 'Asia/Jakarta' } } as never)
     expect(plan.actions[0]).toEqual({ type: 'CART_CLEAR' })
-    expect(plan.notes).toContain('Pilih ulang pelanggan agar segmen terbaru terpasang')
+    expect(plan.notes.join()).not.toContain('Pilih ulang pelanggan')
+  })
+  it('a sale without a gift still advises picking the customer again', () => {
+    const h = heldOrderFromVoidedOrder({ ...order, items: [plain({})] }, 1)
+    expect(h.restoreNotes).toContain('Pilih ulang pelanggan agar segmen terbaru terpasang')
   })
 })
