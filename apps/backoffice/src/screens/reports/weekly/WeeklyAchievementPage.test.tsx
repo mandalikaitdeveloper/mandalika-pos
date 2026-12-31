@@ -148,3 +148,12 @@ describe('WeeklyAchievementView', () => {
     expect(stale).toContain('Outlet A')
   })
 })
+
+describe('WeeklyAchievementView after a later load failed', () => {
+  it('keeps the numbers and offers to try again', () => {
+    const out = view({ error: 'gangguan' })
+    expect(out).toContain('Data sebelumnya ditampilkan. gangguan')
+    expect(out).toMatch(/<button[^>]*>(?:<[^>]*>)*Coba lagi/)
+    expect(table(out)).toContain('Outlet A')
+  })
+})
