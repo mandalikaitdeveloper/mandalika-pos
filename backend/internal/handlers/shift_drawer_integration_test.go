@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/config"
 	mw "github.com/mandalika/pos-backend/internal/middleware"
@@ -455,6 +456,61 @@ func TestShiftDrawerPostgres(t *testing.T) {
 			}
 			if got := str(`SELECT count(*)::text FROM cash_flows WHERE shift_id=$1`, shift); got != want {
 				t.Fatalf("tablet=%v: %s entries, want %s", fromTablet, got, want)
+			}
+		}
+	})
+
+	t.Run("the list and the single read return the stored drawer, whatever happens after the closing", func(t *testing.T) {
+		shift := openShift(outletA, 100000)
+		first := sale(shift, "cash", 200000)
+		sale(shift, "qris", 100000)
+		flow(shift, "out", 20000)
+		closeWith(shift, 275000, map[string]float64{"qris": 100000}, cash)
+		old := openShift(outletA, 0)
+		sale(old, "cash", 100000)
+		closeWith(old, 0, nil, nil)
+		sc := read.Scope{OutletID: outletA}
+		reads := func(t *testing.T, id string) []api.Shift {
+			t.Helper()
+			one, err := rd.Shift(ctx, sc, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			list, _, err := rd.Shifts(ctx, sc, "", "", 1, 200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(list, func(s api.Shift) bool { return s.Id == one.Id })
+			if i < 0 {
+				t.Fatal("not listed")
+			}
+			return []api.Shift{one, list[i]}
+		}
+		want := api.ShiftDrawer{StartingCash: 100000, CashSales: 200000, CashOut: 20000, Expected: 280000, Counted: 275000,
+			Difference: -5000, CashMethodIds: cash}
+		check := func(t *testing.T) {
+			t.Helper()
+			for _, got := range reads(t, shift) {
+				if got.Drawer == nil || !reflect.DeepEqual(*got.Drawer, want) {
+					t.Fatalf("drawer = %+v, want %+v", got.Drawer, want)
+				}
+				by, err := got.SalesByMethod.Get()
+				if err != nil || !reflect.DeepEqual(by, map[string]float64{"cash": 200000, "qris": 100000}) {
+					t.Fatalf("salesByMethod = %v %v", by, err)
+				}
+			}
+		}
+		check(t)
+		sale(shift, "cash", 100000) // arrives late
+		flow(shift, "out", 1000)
+		if _, err := svc.VoidOrder(ctx, service.VoidInput{OutletID: outletA, OrderID: first, Reason: service.VoidReasonWrongPayment,
+			Mode: service.VoidModeNone, Source: service.VoidSourceBackoffice, UserID: cashier, UserName: "DRW", CanVoidAny: true}); err != nil {
+			t.Fatal(err)
+		}
+		check(t)
+		for _, got := range reads(t, old) {
+			if got.Drawer != nil || !got.SalesByMethod.IsSpecified() {
+				t.Fatalf("closed the old way: drawer = %+v salesByMethod specified=%v", got.Drawer, got.SalesByMethod.IsSpecified())
 			}
 		}
 	})
