@@ -3189,6 +3189,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/point-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm and reserve the loyalty points one sale is about to use (online), or release them with points 0. */
+        post: operations["holdPoints"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads/sign": {
         parameters: {
             query?: never;
@@ -5148,7 +5165,7 @@ export interface components {
             phone: string;
             email?: string | null;
             points: number;
-            /** @description Refund points the balance could not cover; recovered from future sale earnings. */
+            /** @description Points the balance could not cover (of a refund, or used by a sale beyond the balance); recovered from future sale earnings. Spendable points are points minus this. */
             pointsDebt?: number;
             /** Format: double */
             totalSpent: number;
@@ -5270,6 +5287,7 @@ export interface components {
             enabled: boolean;
             tierEnabled: boolean;
             pointsPerThousand: number;
+            /** @description Rupiah value of one point when it is spent. */
             redemptionRate: number;
         };
         LoyaltySettingsResponse: {
@@ -5324,6 +5342,28 @@ export interface components {
         };
         LoyaltyPreviewResponse: {
             data: components["schemas"]["LoyaltyPreviewReward"][];
+        };
+        PointHoldInput: {
+            /** @description The uuid of the sale that will use the points. */
+            orderUuid: string;
+            /** @description Not needed for a release. */
+            customerId?: string;
+            /** @description 0 releases the hold of this sale. */
+            points: number;
+            /** @description The point value the tablet prices with. A different one on the server refuses the hold. */
+            redemptionRate?: number;
+            /** @description The uuid the same cart had before; its hold is released. */
+            releaseOrderUuid?: string;
+        };
+        PointHold: {
+            held: boolean;
+            /** @description Empty when held or released; else not_enough, rate_changed, loyalty_off or customer_unavailable. */
+            reason: string;
+            /** @description With not_enough, the points that can be held (never more than asked); else 0. */
+            available: number;
+        };
+        PointHoldResponse: {
+            data: components["schemas"]["PointHold"];
         };
         LoyaltyConditionListResponse: {
             data: components["schemas"]["LoyaltyCondition"][];
@@ -16965,6 +17005,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoyaltyPreviewResponse"];
+                };
+            };
+        };
+    };
+    holdPoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PointHoldInput"];
+            };
+        };
+        responses: {
+            /** @description held, released, or not held with the reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointHoldResponse"];
                 };
             };
         };

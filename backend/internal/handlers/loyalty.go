@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"math"
 	"net/http"
 	"time"
 
@@ -53,6 +55,49 @@ func previewClock(c *time.Time, now time.Time) *time.Time {
 		return &now
 	}
 	return c
+}
+
+// HoldPoints confirms and reserves the points one sale is about to use, or releases them (points 0).
+func (h *Handlers) HoldPoints(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeWrite[api.PointHoldInput](w, r)
+	if !ok {
+		return
+	}
+	in := service.PointHoldInput{OrderUUID: body.OrderUuid, Points: body.Points}
+	if body.CustomerId != nil {
+		in.CustomerID = *body.CustomerId
+	}
+	if body.ReleaseOrderUuid != nil {
+		in.ReleaseOrderUUID = *body.ReleaseOrderUuid
+	}
+	if body.RedemptionRate != nil {
+		in.RedemptionRate = float64(*body.RedemptionRate)
+	}
+	if !isUUID(in.OrderUUID) || in.Points < 0 || int64(in.Points) > math.MaxInt32 ||
+		(in.Points > 0 && !isUUID(in.CustomerID)) || (in.ReleaseOrderUUID != "" && !isUUID(in.ReleaseOrderUUID)) {
+		httpx.Err(w, http.StatusBadRequest, "Data poin tidak valid.")
+		return
+	}
+	c, _ := h.caller(r)
+	if c.outletID == "" {
+		httpx.Err(w, http.StatusForbidden, "Outlet aktif belum dipilih untuk akun ini.")
+		return
+	}
+	in.OutletID, in.UserID = c.outletID, c.userID
+	var res service.PointHoldResult
+	err := write.RetryBusy(r.Context(), func() (err error) {
+		res, err = h.OrderSvc.HoldPoints(r.Context(), in)
+		return err
+	})
+	if errors.Is(err, service.ErrPointHoldSaved) {
+		httpx.Err(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.PointHoldResponse{Data: api.PointHold{Held: res.Held, Reason: res.Reason, Available: res.Available}})
 }
 
 // LoyaltyPreview returns the product_reward free-item menus a customer qualifies
