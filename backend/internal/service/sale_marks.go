@@ -182,6 +182,18 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 var copiedGiftMarks = []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, GiftMarkPriceDiffers,
 	GiftMarkNoReason, GiftMarkLoyalty, GiftMarkCustomerGone, GiftMarkYearlyTaken}
 
+// forAnotherCustomer rewrites the gift marks of a sale that moves to another customer: a mark that
+// speaks about the old customer only says that the gift is not proven.
+func forAnotherCustomer(reason string) string {
+	marks := strings.Split(reason, ",")
+	for i, mark := range marks {
+		if mark == GiftMarkCustomerGone || mark == GiftMarkYearlyTaken {
+			marks[i] = GiftMarkLoyalty
+		}
+	}
+	return strings.Join(marks, ",")
+}
+
 // customerDiscountMarks are the discount reasons about the sale's customer.
 var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached)}
 

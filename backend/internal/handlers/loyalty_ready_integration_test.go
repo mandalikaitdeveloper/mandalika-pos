@@ -352,6 +352,131 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 		check(t, "the first customer again", online(t, sale(cust, cond)), given(today.Year()))
 	})
 
+	// A sale moved to another customer says nothing about that customer's yearly gift.
+	t.Run("marked_sale_to_another_customer", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		cust, other, duplicate := customer(bornToday, ""), customer(bornToday, ""), customer("", "")
+		exec(`UPDATE customers SET merged_into=$1, merged_at=now() WHERE id=$2`, cust, duplicate)
+		online(t, sale(cust, cond))
+		marked := func() string {
+			t.Helper()
+			id := online(t, sale(cust, cond))
+			check(t, "the second gift", id, taken)
+			return id
+		}
+		const unproven = "gift_loyalty_unproven|50000.00|-"
+		check(t, "another customer", voidSale(t, marked(), "replace", map[string]any{"customerId": other}), unproven)
+		check(t, "no customer", voidSale(t, marked(), "replace", map[string]any{"customerId": ""}), unproven)
+		check(t, "a merged duplicate of the same customer", voidSale(t, marked(), "replace", map[string]any{"customerId": duplicate}), taken)
+
+		gone := customer(bornToday, "")
+		exec(`UPDATE customers SET deleted_at=now() WHERE id=$1`, gone)
+		id := synced(t, sale(gone, cond))
+		check(t, "deleted customer", id, "gift_customer_gone|50000.00|-")
+		check(t, "given to a customer", voidSale(t, id, "replace", map[string]any{"customerId": other}), unproven)
+	})
+
+	t.Run("backoffice_correction_there_and_back", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		cust, other := customer(bornToday, ""), customer(bornToday, "")
+		moved := voidSale(t, online(t, sale(cust, cond)), "replace", map[string]any{"customerId": other})
+		check(t, "on the other customer", moved, "-|50000.00|-")
+		back := voidSale(t, moved, "replace", map[string]any{"customerId": cust})
+		check(t, "back on the first", back, given(today.Year()))
+		check(t, "gift again", online(t, sale(cust, cond)), taken)
+	})
+
+	// A tablet's correction picks the gifts itself: a later Backoffice correction does not bring back
+	// the history of a gift it left out.
+	t.Run("tablet_correction_without_the_gift", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		shift := newID()
+		exec(`INSERT INTO shifts(id,outlet_id,cashier_id,cashier_name,status,opened_at) VALUES($1,$2,$3,'LY','open',now() - interval '1 hour')`,
+			shift, outlet, cashier)
+		defer exec(`UPDATE shifts SET status='closed', closed_at=now() WHERE id=$1`, shift)
+		correct := func(cust, to string) (string, string) {
+			t.Helper()
+			p := sale(cust, cond)
+			p["shiftId"] = shift
+			original := synced(t, p)
+			repl := sale(to, "")
+			repl["shiftId"] = shift
+			item := batchItem(repl)
+			item["type"] = "void"
+			item["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
+				"deviceId": device, "orderUuid": newID(), "replacement": repl}
+			send(t, item)
+			return original, str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, original)
+		}
+		cust := customer(bornToday, "")
+		_, repl := correct(cust, cust)
+		check(t, "tablet replacement", repl, "-|50000.00|-")
+		check(t, "corrected again in the Backoffice", voidSale(t, repl, "replace", nil), "-|50000.00|-")
+		check(t, "the gift is free", online(t, sale(cust, cond)), given(today.Year()))
+
+		first, other := customer(bornToday, ""), customer(bornToday, "")
+		_, repl = correct(first, other)
+		check(t, "back from a tablet's correction", voidSale(t, repl, "replace", map[string]any{"customerId": first}), "-|50000.00|-")
+		check(t, "the gift of the first is free", online(t, sale(first, cond)), given(today.Year()))
+	})
+
+	// The replacement is judged by the condition as it is now, and may write its own row for it.
+	t.Run("correction_after_the_condition_gives_points", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		cust := customer(bornToday, "")
+		first := online(t, sale(cust, cond))
+		exec(`UPDATE loyalty_conditions SET reward_type='set_points', reward_value=10 WHERE id=$1`, cond)
+		repl := voidSale(t, first, "replace", nil)
+		if got := str(`SELECT count(*)::text FROM loyalty_condition_applications WHERE order_id=$1 AND reward_type='set_points'`, repl); got != "1" {
+			t.Errorf("points rows of the replacement = %s", got)
+		}
+		check(t, "replacement", repl, given(today.Year()))
+		check(t, "gift again", online(t, sale(cust, condition("birthday", "product_reward", 0))), taken)
+	})
+
+	t.Run("bonus_points_do_not_use_up_the_gift", func(t *testing.T) {
+		cust := customer(bornToday, "")
+		condition("birthday", "set_points", 70)
+		online(t, sale(cust, ""))
+		check(t, "gift after points", online(t, sale(cust, condition("birthday", "product_reward", 0))), given(today.Year()))
+	})
+
+	t.Run("older_row_keeps_its_time_when_corrected", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		first := online(t, sale(customer(bornToday, ""), cond))
+		exec(`UPDATE loyalty_condition_applications SET reward_year=NULL, created_at='2023-06-01T05:00:00Z' WHERE order_id=$1`, first)
+		repl := voidSale(t, first, "replace", nil)
+		if got := str(`SELECT concat_ws('|', COALESCE(reward_year::text,'null'), extract(year FROM created_at)::int::text)
+		                 FROM loyalty_condition_applications WHERE order_id=$1`, repl); got != "null|2023" {
+			t.Errorf("copied row = %s", got)
+		}
+	})
+
+	// A row without reward_year counts in the year it was written in Jakarta.
+	t.Run("older_row_written_at_new_year", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		cust := customer("1990-01-01", "")
+		first := soldAt(t, outlet, cust, cond, "2023-01-01T05:00:00Z")
+		// 00:30 on 1 January 2024 in Jakarta.
+		exec(`UPDATE loyalty_condition_applications SET reward_year=NULL, created_at='2023-12-31T17:30:00Z' WHERE order_id=$1`, first)
+		check(t, "1 January", soldAt(t, outlet, cust, cond, "2024-01-01T05:00:00Z"), taken)
+	})
+
+	t.Run("preview_year_at_the_outlet", func(t *testing.T) {
+		cond := condition("birthday", "product_reward", 0)
+		cust := customer("1990-01-01", "")
+		soldAt(t, east, cust, cond, "2024-01-01T05:00:00Z")
+		// 01:00 on 1 January 2024 at the eastern outlet.
+		at := time.Date(2023, 12, 31, 16, 0, 0, 0, time.UTC)
+		rewards, err := svc.PreviewRewards(ctx, cust, nil, 0, &at, east, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rewards) != 0 {
+			t.Errorf("rewards after this year's gift = %d, want 0", len(rewards))
+		}
+	})
+
 	// The tablet's replacement picks the gift again, after the original is cancelled.
 	t.Run("tablet_correction", func(t *testing.T) {
 		cond := condition("birthday", "product_reward", 0)

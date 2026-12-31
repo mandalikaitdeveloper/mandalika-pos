@@ -2116,7 +2116,7 @@ components:
         discountWarningReason: { type: string, nullable: true }
         stockWarning: { type: boolean }
         priceWarningReason: { type: string, nullable: true, description: 'Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none.' }
-        giftWarningReason: { type: string, nullable: true, description: 'Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone. Absent when none.' }
+        giftWarningReason: { type: string, nullable: true, description: 'Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone, gift_yearly_taken (the yearly gift was already taken this year). Absent when none.' }
         # Loyalty points redeemed on this order and their Rupiah value (frozen at sale time). Read-only; absent
         # on orders from an older server. pointsRedemptionAmount is null for a pre-0085 order that could not be derived.
         pointsRedeemed: { type: integer, description: 'Loyalty points spent on this order (0 when none)' }

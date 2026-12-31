@@ -114,7 +114,7 @@ func (s *OrderService) VoidAndReplaceTx(ctx context.Context, tx pgx.Tx, in VoidI
 	}
 	// A Backoffice correction copies the gift lines without judging them again, so their history
 	// rows go with them. A tablet's replacement picks its gifts again.
-	if in.Source == VoidSourceBackoffice && same {
+	if in.Source == VoidSourceBackoffice {
 		if err := write.CopyGiftApplications(ctx, tx, in.OrderID, created.OrderID); err != nil {
 			return VoidResult{}, err
 		}
@@ -340,6 +340,13 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 			in.replacedCustomerReason = ""
 			in.replacedDiscountReason = strings.Join(slices.DeleteFunc(strings.Split(in.replacedDiscountReason, ","),
 				func(mark string) bool { return contains(customerDiscountMarks, mark) }), ",")
+			same, err := sameCustomerKeeper(ctx, tx, in.CustomerID, *ov.CustomerID)
+			if err != nil {
+				return in, err
+			}
+			if !same {
+				in.replacedGiftMarks = forAnotherCustomer(in.replacedGiftMarks)
+			}
 		}
 		in.CustomerID = *ov.CustomerID
 	}

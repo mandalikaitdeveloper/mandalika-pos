@@ -6183,7 +6183,7 @@ export interface components {
             stockWarning?: boolean;
             /** @description Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none. */
             priceWarningReason?: string | null;
-            /** @description Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone. Absent when none. */
+            /** @description Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone, gift_yearly_taken (the yearly gift was already taken this year). Absent when none. */
             giftWarningReason?: string | null;
             /** @description Loyalty points spent on this order (0 when none) */
             pointsRedeemed?: number;
