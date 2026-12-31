@@ -316,6 +316,9 @@ APK's build commit unless acknowledged (rule 4 below).
   **never retried** on that tablet: withdraw it, publish a higher version, check that at the
   pilot outlet and open it. The app keeps the failed version and checksum itself (`otaUpdate.ts`),
   so this holds once the bundle the tablet goes back to contains that rule (OTA 2.38.0 or later).
+  While the broken release stays offered, its copy holds the one queue place, so another version queued
+  beside it may not apply at a cold start. Withdraw the broken one: the next check that offers the tablet
+  a version other than the one it runs queues that one in its place.
 - A bundle that has already confirmed is never auto-reverted. A later defect
   (BootError on a later launch, bad queue writes) needs an APK, or the bad release
   withdrawn and a higher-version fix, checked at the pilot outlet and then opened for every tablet.

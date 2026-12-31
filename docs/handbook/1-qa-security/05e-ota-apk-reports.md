@@ -42,7 +42,8 @@ APK on a test tablet (neither was done as of 2026-12-21).
 - **Rollback:** the app confirms a bundle (`notifyAppReady`) after the journal booted and the app first
   rendered. A bundle that is not confirmed on its first launch (about 30 seconds) is rolled back to the
   previous good bundle or the APK's builtin, and that version is not tried again on that tablet: the app keeps
-  its version and checksum, so a new download of the same file is queued but not applied. Withdraw the
+  its version and checksum, so a new download of the same file is queued but not applied. The same goes for a
+  bundle that was tried and is queued again without having started, also a good one that was only too slow. Withdraw the
   release and publish a higher version. A bundle that confirmed is never auto-reverted; a later fault needs the
   same steps or an APK.
 
@@ -95,6 +96,8 @@ update; this case checks the app is safe anyway. A lost item is critical.)
 **QA-OTA-06: failed bundle rolls back**
 
 1. Ask the Frontend developer to publish a staging bundle that fails to mount the app. Let the tablet check.
+2. With another broken version: during the empty page press Home, come back within 30 seconds and wait. Then close
+   the app and start it again.
 
 Expected: an empty page for up to 30 seconds, once, then the previous good bundle or builtin is back and the
 queue is as before. That version is not tried again, also while it is still offered: the next starts have no
