@@ -37,6 +37,13 @@ There is no router library. `apps/pos/src/App.tsx` chooses what to show from the
 
 A tablet is one fixed terminal for one outlet. The binding lives in `apps/pos/src/terminalBinding.ts` and changes only through "Lepas terminal" (release terminal) in the settings. While sales are waiting to be sent, a different account is refused. Treat this as a data-integrity rule, not a nuisance.
 
+Releasing also clears the tablet's memory of customers and the cached Riwayat and recap. Held orders stay. The next
+account therefore has to look a customer up once while online.
+
+What the tablet keeps of customers follows head office: at start and after each applied pull, deleted customers
+leave the memory and the held orders of every outlet (`cashier/forgetDeletedCustomers.ts`). Expired held orders are
+removed from storage, and an expired split payment draft loses its customer but keeps the record of the charge.
+
 `App.tsx` also calls `otaNotifyReady()` in its first effect. That call confirms to the updater that the new web bundle started. Chapter 5 explains why it must not move.
 
 ## 2.4 Folder map

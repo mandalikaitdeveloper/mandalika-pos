@@ -208,6 +208,19 @@ owner stamp stay in the queue and do not block it (`apps/pos/src/lib/queueGuard.
 Expected: the tablet picks up the change without a restart (or after **Perbarui data**). Sold stock does not
 reappear after reconnect (the server stock sequence prevents a stale pull from restoring units).
 
+**QA-SYNC-12: a deleted customer leaves the tablet** (needs a tablet)
+
+1. With a made-up customer: find and attach them once, then save a cart for them as a held order. Put the tablet
+   in airplane mode.
+2. Delete the customer in the Backoffice (admin). Reconnect the tablet and wait for the pull.
+
+Expected: the customer is gone from "Terakhir dilayani di tablet ini" and from the phone search. The held order
+has no customer, and if it was named after them it is now "Pesanan HH:MM"; its items, promotions and notes stay.
+A customer already selected on the open sale stays, with the same total, and the sale can be finished. Waiting
+items are sent as they were. "Lepas terminal" empties the list of recent customers and the saved copies of
+Riwayat and the recap; held orders stay. The tablet forgets only at a pull, so one that stays offline still shows
+the customer.
+
 **QA-SYNC-11: bad parent**
 
 1. Queue an order that points at a customer not yet created on the server (create the customer offline too).

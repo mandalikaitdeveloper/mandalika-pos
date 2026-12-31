@@ -57,6 +57,10 @@ POS write never waits on the ERP.
   the resolved receipt template and POS layout, the outlet's giveaway, products with stock, categories, bundles and
   the derived bundle catalog, customers, promotions, discount codes, loyalty settings and conditions, app settings,
   the slim list of users who may work at the outlet, the outlet's sales staff, and receive approvers.
+- The pull also carries `deletedCustomerIds`: the ids (never names) of customers deleted in the last 90 days,
+  from `customer_deletions`. The tablet forgets them in its customer memory and held orders
+  (`apps/pos/src/cashier/forgetDeletedCustomers.ts`). The selected customer, the open cart, a split payment in
+  progress and the queue are left alone. No field means no signal (an older server), and an older tablet ignores it.
 - The pull is a **full snapshot, not a delta** (the package comment says "delta", the code sends everything).
   Sending the whole snapshot keeps the swap atomic and conflict-free: the POS is read-only on reference data.
 - In `Pull`, the version read must stay the first query. The stock counter has to be read before the products so the
