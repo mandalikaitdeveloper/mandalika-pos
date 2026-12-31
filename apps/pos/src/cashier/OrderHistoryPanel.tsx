@@ -3,7 +3,7 @@
  * outlet-scoped). Expand a row for line items; refund routes into RefundDialog.
  */
 import { useCallback, useEffect, useState } from 'react'
-import type { components } from '@mandalika/api'
+import { errorText, type components } from '@mandalika/api'
 import { api } from '../api'
 import { formatRupiah } from './pricing'
 import { cacheRead, cacheWrite, OFFLINE_NOTICE } from '../lib/offlineCache'
@@ -16,6 +16,7 @@ import { LatestLoad, PAGE_SIZE, businessToday, defaultHistoryDay, historyWindowF
 import { Sheet } from '../components/ui/Sheet'
 import { orderTimeLabels } from './orderTimes'
 import { Button } from '../components/ui/Button'
+import { Banner } from '../components/ui/Banner'
 import { StatusBadge } from '../components/ui/StatusBadge'
 import type { Tone } from '../components/ui/tone'
 import { IconPrinter } from '../components/ui/icons'
@@ -206,7 +207,7 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
         setIsStale(true)
         setError(null)
       } else {
-        setError(e instanceof Error ? e.message : 'Gagal memuat riwayat')
+        setError(errorText(e, 'Gagal memuat riwayat'))
         setOrders([])
         setTotal(0)
         setIsStale(false)
@@ -306,7 +307,7 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
 
         {/* List */}
         <div className="flex-1 overflow-y-auto px-5 py-3">
-          {error && <p className="text-sm text-danger py-4 text-center">{error}</p>}
+          {error && <Banner tone="danger" message={error} action={{ label: 'Coba lagi', onClick: () => void load() }} className="rounded-control mb-2" />}
           {isStale && !error && (
             <p className="text-xs font-semibold text-warn-strong bg-warn-bg rounded-control px-3 py-2 mb-2 text-center">
               {OFFLINE_NOTICE}
@@ -314,7 +315,7 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
           )}
           {isLoading && filtered.length === 0 && <ListSkeleton rows={5} />}
           {!error && !isLoading && filtered.length === 0 && (
-            <p className="text-sm text-ink-500 py-8 text-center">Tidak ada transaksi</p>
+            <p className="text-sm text-ink-500 py-8 text-center">{isStale ? 'Tidak ada transaksi di data terakhir yang tersimpan.' : 'Tidak ada transaksi'}</p>
           )}
           <div className="space-y-2">
             {filtered.map((o) => {
@@ -481,7 +482,7 @@ export function OrderHistoryPanel({ isOpen, focus, onClose, onRefund, onReprint,
         {/* Pagination */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-paper-2 flex-shrink-0">
           <span className="text-xs text-ink-500">
-            {total} transaksi · hal {page}/{totalPages}
+            {!error && <>{total} transaksi · hal {page}/{totalPages}</>}
           </span>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1 || isLoading}>
