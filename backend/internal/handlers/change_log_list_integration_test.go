@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -70,6 +71,22 @@ func (g *clGate) listFilters(t *testing.T) {
 	check("q="+url.QueryEscape("zed 100"), 1, "ZZ 1000")
 	check("q=besok&type=cl_list", 0)
 	check("type=cl_old", 1, "ZZ 23 bulan")
+
+	// Rows of the same moment keep one order, so a page neither repeats nor skips one. The ids are
+	// inserted out of order.
+	g.exec(`INSERT INTO change_log(id,occurred_at,source,entity_type,action,entity_label)
+		SELECT ('00000000-0000-4000-8c00-0000000000f' || n)::uuid, $1, 'system', 'cl_tie', 'updated', 'ZZ kembar ' || n
+		  FROM unnest(ARRAY[2,3,1]) AS n`, start)
+	for i, label := range []string{"ZZ kembar 3", "ZZ kembar 2", "ZZ kembar 1"} {
+		check(fmt.Sprintf("type=cl_tie&limit=1&page=%d", i+1), 3, label)
+	}
+
+	const actor = "00000000-0000-4000-8c00-0000000000e1"
+	g.exec(`UPDATE change_log SET actor_id=$1 WHERE entity_label='ZZ 1000'`, actor)
+	_, _, named := g.listed(tok, "type=cl_list&q=1000")
+	if id, err := named[0].ActorId.Get(); err != nil || id.String() != actor {
+		t.Errorf("actor id: %v %v, want %s", id, err, actor)
+	}
 
 	_, _, rows := g.listed(tok, "type=cl_list&q=pagi")
 	raw, err := json.Marshal(rows[0])
