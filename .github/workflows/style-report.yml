@@ -50,7 +50,8 @@ jobs:
           const rules = new Map()
           for (const file of results) {
             for (const m of file.messages) {
-              const rule = m.ruleId ?? 'file could not be read'
+              // No rule id: the file could not be parsed (fatal), or an eslint-disable comment does nothing.
+              const rule = m.ruleId ?? (m.fatal ? 'file could not be read' : 'unused eslint-disable comment')
               rules.set(rule, (rules.get(rule) ?? 0) + 1)
               console.log(`${file.filePath}:${m.line} ${rule} ${m.message}`)
             }
