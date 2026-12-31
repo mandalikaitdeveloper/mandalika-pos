@@ -82,6 +82,10 @@ case "$cmd" in
       -c "CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA $crypto" \
       -c "CREATE SCHEMA IF NOT EXISTS $trgm" \
       -c "CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA $trgm"
+    # The dump carries no rights, and its list of migrations says that this one is done. Run first, it closes
+    # everything that the restore then creates.
+    "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q --single-transaction \
+      -f "$ROOT/backend/internal/db/migrations/0132_table_rights.sql"
     list="$(mktemp)"; trap 'rm -f "$list"' EXIT
     # Supabase already has schema public: drop its CREATE SCHEMA entry from the restore list.
     pg_restore -l "$dump" | grep -v -e ' SCHEMA - public ' -e ' COMMENT - SCHEMA public ' >"$list"

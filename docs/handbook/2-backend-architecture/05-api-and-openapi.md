@@ -50,7 +50,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 | `/reports/*`, `/refund-report`, `/void-report`, `/bundle-report`, `/oversell-*`, bottle targets | about 20 | `view_reports` (bottle target writes also catalogue-wide) |
 | `/orders`, `/shifts`, `/cash-flows`, `/receipt-links`, `/error-logs` | about 15 | Any authenticated role, with outlet scope; refund and void routes need `process_refund` / `void_any`; reading `/error-logs` is admin only |
 | `/users`, `/custom-roles`, `/admin/*` | about 20 | Admin only |
-| `/auth/*` | 5 | Login, refresh and logout are public in the strict `auth` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
+| `/auth/*` | 5 | Login, refresh and logout are public: login is in the strict `auth` bucket, refresh and logout share the `session` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
 | `/account/password` | 1 | Any signed-in role changes their own password; it shares the sign-in's limits |
 | `/ota/*`, `/internal/erp/*`, `/r/*`, health | 9 | See chapter 3 |
 

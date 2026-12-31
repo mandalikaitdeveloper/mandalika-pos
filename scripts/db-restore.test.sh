@@ -359,6 +359,7 @@ for q in "CREATE ROLE app LOGIN PASSWORD '$PW'" "CREATE ROLE anon" "CREATE ROLE 
 sql supa "CREATE SCHEMA extensions; GRANT ALL ON SCHEMA extensions TO app; CREATE EXTENSION pgcrypto SCHEMA extensions;
           ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
           ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated;
+          ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated;
           ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT SELECT ON TABLES TO PUBLIC;
           ALTER DEFAULT PRIVILEGES FOR ROLE provider_admin IN SCHEMA public GRANT ALL ON TABLES TO anon;"
 psql -X -q "$(url supa app)" -c "CREATE EXTENSION pg_trgm SCHEMA extensions"     # switched on by hand, in the wrong place
@@ -374,6 +375,17 @@ check "Supabase-like target: the restored database is the same as the source" sa
 check "Supabase-like target: neither the web roles nor everybody have any right on any table or counter" is \
   "$(sql supa "SELECT count(*) FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
                WHERE c.relnamespace = 'public'::regnamespace AND (a.grantee = 0 OR r.rolname IN ('anon', 'authenticated'))")" 0
+
+check "Supabase-like target: neither the web roles nor everybody can run any function of the app" is \
+  "$(sql supa "SELECT count(*) FROM pg_proc p, unnest(ARRAY['public', 'anon', 'authenticated']) AS r (name)
+               WHERE p.pronamespace = 'public'::regnamespace AND has_function_privilege(r.name, p.oid, 'EXECUTE')
+                 AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')")" 0
+
+mkdir -p "$WORK/alone"; cp -r "$SCRIPTS" "$WORK/alone/scripts"      # the scripts without the rest of the repository
+new_db no_rights_file
+run env TARGET_DATABASE_URL="$(url no_rights_file restorer)" bash "$WORK/alone/scripts/db-restore.sh" "$GOOD"
+check "a restore that cannot set the rights is refused" refused_saying "REFUSED: the file 0132_table_rights.sql is missing"
+check "a restore that cannot set the rights: the target is still empty" is "$(tables_in no_rights_file)" 0
 
 new_db staging_copy src
 sql staging_copy "CREATE TABLE _staging_copy (restored_at timestamptz)"     # the marker copy-prod-to-staging.sh leaves

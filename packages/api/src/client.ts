@@ -392,6 +392,8 @@ export interface RequestOptions {
   timeoutMs?: number
   /** Extra request headers (e.g. Idempotency-Key). */
   headers?: Record<string, string>
+  /** The browser finishes the request although the page that sent it closes or reloads. */
+  keepalive?: boolean
 }
 
 export interface ListResult<T> {
@@ -952,6 +954,7 @@ export function createClient(opts: ClientOptions): Api {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
+        ...(reqOpts?.keepalive ? { keepalive: true } : {}),
       })
     }
     // fetch rejects with a TypeError when there is no answer, and with an
@@ -1105,7 +1108,7 @@ export function createClient(opts: ClientOptions): Api {
       return data<AuthData>('POST', `${API}/auth/refresh`, { refresh }, reqOpts)
     },
     async logout(refresh) {
-      await request<unknown>('POST', `${API}/auth/logout`, { refresh })
+      await request<unknown>('POST', `${API}/auth/logout`, { refresh }, { keepalive: true })
     },
     // Not refreshed on 401 (the path contains /auth/): a token revoked by a rights change signs out here. No app calls me().
     me: () => data<User>('GET', `${API}/auth/me`),

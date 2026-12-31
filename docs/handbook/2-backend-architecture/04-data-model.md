@@ -1,6 +1,6 @@
 # 4. Data model and migrations
 
-In short: 112 tables in PostgreSQL, created by 124 forward-only SQL files that the server applies at every
+In short: 112 tables in PostgreSQL, created by 129 forward-only SQL files that the server applies at every
 boot. Three ideas hold the model together: an append-only stock ledger with an ERP queue written in the same
 transaction, durable idempotency records so a retried write has one effect, and a per-outlet content version that
 tells tablets when reference data changed. This chapter lists the table families, their key invariants, and the
@@ -100,7 +100,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ## 4.6 Migrations
 
-- **Where.** `backend/internal/db/migrations/`, 128 files from `0001_init.sql` to `0134_sale_fingerprint.sql`. They are
+- **Where.** `backend/internal/db/migrations/`, 129 files from `0001_init.sql` to `0134_sale_fingerprint.sql`. They are
   embedded in the binary.
 - **Runner.** `db.Migrate` creates `schema_migrations(name, applied_at)` and applies files in lexical filename
   order. Each file runs in its own transaction that first takes a transaction-scoped advisory lock and re-checks that
@@ -119,7 +119,7 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 ### Procedure: add a migration
 
-1. Find the highest number in the folder and on open branches. Use the next free number (today `0119`). If two
+1. Find the highest number in the folder and on open branches. Use the next free number (today `0135`). If two
    branches pick the same number, both run, in filename order; agree on the order before merging.
 2. Name the file `NNNN_short_snake_case.sql`. Start with a comment that says what it does, that it is additive, and
    the rollback stance (what the previous revision does with the new objects).
@@ -129,6 +129,10 @@ that changes data a tablet caches must bump the version or tablets will not noti
    drop or rename a column that an older revision still uses. Put contract changes in a later release.
 5. For a new column, trace every place that reads or writes the row: the read query, the JSON shape, the INSERT
    and the UPDATE paths. A column that is only added to the read side silently never saves.
+   On new tables, counters and functions neither Supabase's web roles (`anon`, `authenticated`) nor `PUBLIC` have a
+   right (migration 0132); `service_role` keeps the rights that Supabase gives it by name. Never grant anything to
+   `anon`, `authenticated` or `PUBLIC`; the gate `TestTableRightsPostgres` fails if a migration does. Functions of the
+   extensions stay runnable for everybody on purpose.
 6. Add or update Go tests. If the change touches locking or transactions, run the PostgreSQL gate locally
    (`python3 -B scripts/ci/postgres_gate.py ...`).
 7. Run it against a scratch local database: `go run ./cmd/seed` applies everything from empty. Check first that
@@ -140,6 +144,11 @@ that changes data a tablet caches must bump the version or tablets will not noti
 
 If a migration fails at boot, the new revision never becomes ready and the old revision keeps serving. Fix forward
 with a new file; do not edit the failed one if it already ran anywhere.
+
+One exception, `0132_table_rights.sql`: if it ran on staging and fails on production, correct that same file.
+Databases that have it skip it by name, and a new file with a higher number would never be reached, because the runner
+stops at the failed one. If staging needs the change too, repeat it in a new file (0132 is safe to run twice). Never
+write a row into `schema_migrations` by hand.
 
 ## 4.7 Database access outside the server
 
