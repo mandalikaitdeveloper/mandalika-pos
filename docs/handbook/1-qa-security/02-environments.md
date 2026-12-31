@@ -2,8 +2,7 @@
 
 **In short:** you test on staging. Production is off limits. Staging is a full second copy of the system
 (own server, own database, own Redis, own bucket) with one important exception: it shares the same ERP, and
-the same ERP key, as production. Staging data is a copy of production test data, with customer phone
-numbers unmasked.
+the same ERP key, as production. Staging data is a copy of production test data (customers: 2.3).
 
 ## 2.1 The three environments
 
@@ -62,7 +61,8 @@ Staging was filled with a copy of the production `public` schema and then neutra
 At copy time the data was small: 15 orders, 212 products, 3 shifts and 28 outlets (the copy counts recorded
 in `HANDOFF.md`, 2026-12-21). Expect to create your own data.
 
-**Personal data.** The copy holds customer names and phone numbers, **unmasked**, by owner decision. So:
+**Personal data.** Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered. Names and email addresses
+of employees stay in every copy, because they sign in with them. So:
 
 - never export customer lists off staging (no Pelanggan CSV export, no screenshots of the full list);
 - blur customer names and phone numbers in every screenshot and bug report;

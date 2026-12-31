@@ -108,7 +108,7 @@ decision.
 ## 7.6 Evidence rules
 
 - **No customer data.** Blur customer names and phone numbers in every screenshot and recording. Staging holds
-  copied customers with real-looking names and numbers. Use made-up customers for new data.
+  a copy of production test data (chapter 2.3). Use made-up customers for new data.
 - **No credentials.** No passwords, tokens, keys, connection strings, signing details or full headers with an
   `Authorization` value. If a request must be shown, replace the token with `<token>`.
 - **No exports.** Do not attach a customer list or an export with personal data. Attach the first rows of a

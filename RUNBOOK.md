@@ -23,7 +23,8 @@ Operator guide: [`docs/runbooks/staging.md`](docs/runbooks/staging.md).
 
 - Server, database and POS changes go to `staging` first; production is fast-forwarded only after the staging test.
 - Staging tags start with `stg-`; production tags must not.
-- Refresh staging data only with `scripts/staging/copy-prod-to-staging.sh`; the dump holds customer data.
+- Refresh staging data only with `scripts/staging/copy-prod-to-staging.sh`, which replaces the customers by invented
+  ones (`docs/runbooks/staging.md`); the dump holds customer data.
 - Staging uses the same ERP and key as production (relay ON), so production and staging documents share the ERP.
 
 ## Backend release (gated)

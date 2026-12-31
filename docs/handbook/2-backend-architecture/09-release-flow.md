@@ -49,7 +49,7 @@ without the staging test, with the SA's OK, and `main` is then merged back into 
 | `scripts/lib/cloudrun.sh` | Target selection (`production` or `staging`), `stg-` tag rule, staging service assertions |
 | `scripts/ota-release.sh` (`make ota-release`) | Builds, zips, uploads and registers a POS web-layer bundle |
 | `scripts/lib/ota-journal-guard.sh` | Refuses journal-adjacent changes since the APK build unless acknowledged |
-| `scripts/staging/copy-prod-to-staging.sh`, `guard.sh`, `neutralise.sql` | Staging data copy (chapter 8.4) |
+| `scripts/staging/copy-prod-to-staging.sh`, `guard.sh`, `mask.sql`, `neutralise.sql` | Staging data copy with invented customers (chapter 8.4) |
 | `scripts/db-backup.sh`, `scripts/db-restore.sh` | Portable backup, and a restore that only fills a new, empty database (`RUNBOOK.md`, "Backups and restore") |
 | `scripts/db-after-restore.sh` | Moves the counters of a restored database past the lost ones (`docs/runbooks/recovery.md`) |
 | `ops/backup/setup.sh`, `ops/backup/check.py`, `ops/backup/restore.sh` | Set up the daily backup job, check the newest copy, open and restore a copy (`docs/runbooks/backup.md`). The job is deployed by `setup.sh`, not with the server |
