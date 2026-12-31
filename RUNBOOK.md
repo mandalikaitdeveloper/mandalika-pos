@@ -64,6 +64,17 @@ gcloud run services update-traffic mandalika-pos --region asia-southeast2 \
   them). Do not drop or rename a column while an older revision can still
   receive traffic. Contract changes ship in a later release.
 
+### User rights with `basedOn`: release order
+
+- Release the server **first**, then the Backoffice. The server refuses fields it does not know, so a Backoffice that
+  sends `basedOn` to an older server gets 400 on every save of rights. Use the order in
+  [`docs/runbooks/staging.md`](docs/runbooks/staging.md), "Production, backend first": the Backoffice is published
+  only after the new server has the traffic.
+- On staging the merge publishes the Backoffice at once, before the server is deployed: deploy and promote the staging
+  server right after the merge, and test the saving of rights only after that.
+- To roll back, roll the Backoffice back **first**, then the server. Never roll back the server alone while that
+  Backoffice is live.
+
 ### Per-line refund (C4a, migration 0077) release and rollback
 
 - **Release order:** backend deploy (migration 0077 runs at revision start) -> smoke -> promote 100% -> let it soak

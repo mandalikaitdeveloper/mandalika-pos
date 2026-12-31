@@ -55,6 +55,10 @@ describe('PromoGrantsTab', () => {
     ])
   })
 
+  it('says that the time of a row is the server time', () => {
+    expect(render().match(/<tbody[\s\S]*<\/tbody>/)?.[0]).toContain('Tercatat di server ')
+  })
+
   it('asks for every type until one is picked', async () => {
     urlState = { promo: '', produk: '', jenis: '', hal: 1 }
     listPromoRewardGrants.mockClear()

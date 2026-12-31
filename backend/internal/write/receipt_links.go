@@ -49,7 +49,7 @@ type OrderRatingRow struct {
 }
 
 // InsertOrderRating stores the rating; the first one per order wins. inserted is false when the
-// order already had a rating.
+// order already had a rating, or is cancelled (also for a page that was opened before).
 func (r *Repo) InsertOrderRating(ctx context.Context, o OrderRatingRow) (inserted bool, err error) {
 	var sid, sname, comment any
 	if o.SalesmanID != "" {
@@ -68,7 +68,8 @@ func (r *Repo) InsertOrderRating(ctx context.Context, o OrderRatingRow) (inserte
 	tag, err := r.Pool.Exec(ctx,
 		`INSERT INTO order_ratings (order_id, link_id, outlet_id, salesman_id, salesman_name, business_date,
 		   stars, tags, comment, flag_fast, flag_same_network)
-		 VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6::date,$7,$8,$9,$10,$11)
+		 SELECT $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::date,$7::smallint,$8::text[],$9::text,$10::boolean,$11::boolean
+		   FROM orders WHERE id = $1::uuid AND status <> 'cancelled'
 		 ON CONFLICT (order_id) DO NOTHING`,
 		o.OrderID, o.LinkID, o.OutletID, sid, sname, o.BusinessDate, o.Stars, tags, comment, o.FlagFast, o.FlagSameNetwork)
 	if err != nil {

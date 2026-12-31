@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ArrowDown, Package } from 'lucide-react'
 import { api } from '../../api'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { FULL_LIST_POLL_MS } from '../../hooks/fullListPoll'
 import { Button } from '../../ui/Button'
 import { LocationLinks } from './LocationLinks'
 import { TableSkeleton } from '../../components/Skeleton'
@@ -36,7 +37,7 @@ const KIND_OPTIONS: { id: KindFilter; label: string }[] = [
 const STOCK_OVERVIEW_SCHEMA = { ...OVERVIEW_SCHEMA, low: { key: 'par', default: false } }
 
 export function OverviewMatrix() {
-  const q = usePolledQuery(() => api.getInventoryOverview(), [])
+  const q = usePolledQuery(() => api.getInventoryOverview(), [], FULL_LIST_POLL_MS)
   const data = q.data
 
   // Search, location type, page and page size are in the URL; so is the location opened from the list of locations.
@@ -50,6 +51,13 @@ export function OverviewMatrix() {
     const hit = picked && data ? data.locations.find((l) => l.kind === picked.kind && l.id === picked.id) : undefined
     return hit ? { kind: hit.kind, id: hit.id, name: hit.name } : null
   }, [picked?.kind, picked?.id, data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Stock can change while one location is open, so closing it asks again.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !picked) void q.refetch()
+    wasOpen.current = !!picked
+  }, [picked?.kind, picked?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // All hooks must run unconditionally before any early return
   const filteredLocations = useMemo(() => {

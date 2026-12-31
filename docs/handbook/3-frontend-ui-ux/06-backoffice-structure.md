@@ -84,11 +84,18 @@ There is no React Query or SWR. Three patterns are in use:
 
 Writes that change the catalogue or stock are wrapped in `withCatalogueSignal` (`src/api.ts`), which tells the shared product cache to refresh once the write settles, even when it failed (a failed write may have half-applied). If you add a write that changes products, variants, outlet config or stock, add its name to the `CATALOGUE_WRITES` list there.
 
+A list that loads every page, or a whole stock table, asks once a minute (`FULL_LIST_POLL_MS` in
+`src/hooks/fullListPoll.ts`), and asks again where a person needs the newest rows: when a user form opens and when one
+stock location is closed. The heavy reports ask every 5 minutes.
+
+The browser tab is named after the tab on show, its screen and the brand (`src/lib/pageTitle.ts`, set in `App.tsx`
+through `titleFor`, which keeps the STAGING prefix).
+
 All server calls go through `@mandalika/api` (chapter 7). Do not call `fetch` directly from a screen.
 
 The sidebar badges poll on their own (`shell/navBadges.ts`), slower than the screens they point to. The "Integrasi ERP"
 badge refreshes every minute (and after a retry or a send), the tablet badge on "Pengaturan" and the number on its
-"Tablet POS" tab every 5 minutes; the screens themselves every 12 seconds. A badge and its screen can differ for a short
+"Tablet POS" tab every 5 minutes; the screens themselves every 12 seconds, or once a minute where they load a full list. A badge and its screen can differ for a short
 time.
 
 ## 6.7 List state in the URL

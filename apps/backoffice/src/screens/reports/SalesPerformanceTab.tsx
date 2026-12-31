@@ -211,7 +211,7 @@ interface ResultsProps extends Omit<TabProps, 'today'> {
 
 function SalesResults({ dateFrom, dateTo, outletId, scope, canViewOrders, query, rating, applied }: ResultsProps) {
   const [selected, setSelected] = useState<string | null>(null)
-  const rq = usePolledQuery(() => api.getSalesPerformance({ dateFrom, dateTo, outletId: outletId || undefined }), [])
+  const rq = usePolledQuery(() => api.getSalesPerformance({ dateFrom, dateTo, outletId: outletId || undefined }), [], 300000)
   const report = rq.data && filterSalesReport(rq.data, query, rating)
   const current = selected && report?.data.find(r => ratingsSalesmanFilter(r) === selected)
   if (selected && !current) setSelected(null)

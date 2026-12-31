@@ -82,6 +82,7 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   check(await reportOn(page, 'refund'), 'reload keeps Refund')
   check((await hashOf(page)) === '#/laporan/refund', `hash stays #/laporan/refund, got ${await hashOf(page)}`)
   check(/Refund/.test((await crumb(page).textContent()) ?? ''), 'breadcrumb ends with the tab')
+  await page.waitForFunction(() => document.title === 'Refund · Laporan · Mandalika Backoffice')
   results.push({ step: 'tab-deep-link' })
 
   // (b) a bare path is the chooser; an unknown report falls back to the first; a chooser click writes the path, Back and Forward move between them

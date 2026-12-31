@@ -16,11 +16,12 @@ export const DASHBOARD_POLL_MS = 12_000
 
 /**
  * How often the SERVER AGGREGATE is actually requested. "Semua" scans every order of the outlet scope (about 8 s for
- * 300k orders, linear), so it is refreshed once a minute; every other period keeps the 12 s refresh. The order-list
+ * 300k orders, linear) and 30 days is a long window too, so both are refreshed once a minute; today and 7 days keep
+ * the 12 s refresh. The order-list
  * fallback keeps its own 12 s cadence (it is the older, heavier path and is not throttled here).
  */
 export function aggregateRefreshMs(period: Period): number {
-  return period === 'all' ? 60_000 : DASHBOARD_POLL_MS
+  return period === 'all' || period === '30d' ? 60_000 : DASHBOARD_POLL_MS
 }
 
 /** The last aggregate answer per (scope, period, day): lets a 12 s poll return it instead of asking again while it is young. */
@@ -28,6 +29,11 @@ const lastAggregate: { key: string; at: number; data: DashboardData | null } = {
 
 /** Per-tab memory of "the backend has no aggregate route yet"; module scope so a remount does not re-probe on every poll. */
 const unsupported = { until: 0 }
+
+/** A new visit of the screen asks again for 30 days: it may follow the reader's own refund. Only the poll is slowed. */
+export function forgetLast30Days(): void {
+  if (lastAggregate.key.includes('|30d|')) lastAggregate.data = null
+}
 
 /** Test hook: forget a remembered 404. */
 export function resetAggregateProbe(): void {

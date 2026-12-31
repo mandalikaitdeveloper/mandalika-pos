@@ -210,6 +210,8 @@ operation timeouts are 1000 ms and 500 ms (`REDIS_*_TIMEOUT_MS`).
   limit.
   Production and staging share the Cloudinary account.
 - **Public receipt and rating page.** `GET /r/{token}` shows a customer receipt and a rating form (no JavaScript;
-  `POST /r/{token}` stores a rating and optional problem tags). Tokens come from `receipt_links`. The page's links are
+  `POST /r/{token}` stores a rating and optional problem tags). The page reads the sale's status when it opens: a
+  cancelled or refunded sale says so, and a cancelled one takes no rating. Its "Waktu" is the time of the sale (the
+  tablet's while it is within reason, else the server's). Tokens come from `receipt_links`. The page's links are
   built from `PUBLIC_LINK_BASE_URL`, which staging must set to its own address. The WhatsApp hand-off is a `wa.me`
   click-to-chat link built by the server (`POST /receipt-links`, rate limited); no message is sent by the backend.

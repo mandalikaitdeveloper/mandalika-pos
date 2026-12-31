@@ -2,6 +2,7 @@ package auth
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -58,8 +59,9 @@ type LoginEvent struct {
 var emailShape = regexp.MustCompile(`^[^@\s\p{C}]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$`)
 
 // ClassifyLoginApp maps the request Origin to an app code. Native (Capacitor)
-// origins win over the allowed list; comparison ignores case and one trailing slash.
-func ClassifyLoginApp(origin string, allowed []string) string {
+// origins win over the allowed list; an allowed origin that serves the browser POS is
+// POS too; comparison ignores case and one trailing slash.
+func ClassifyLoginApp(origin string, allowed, browserPOS []string) string {
 	o := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(origin), "/"))
 	if o == "" {
 		return AppOther
@@ -67,12 +69,18 @@ func ClassifyLoginApp(origin string, allowed []string) string {
 	if config.IsNativeOrigin(o) {
 		return AppPOS
 	}
-	for _, a := range allowed {
-		if o == strings.ToLower(strings.TrimSuffix(strings.TrimSpace(a), "/")) {
-			return AppBackoffice
-		}
+	listed := func(origins []string) bool {
+		return slices.ContainsFunc(origins, func(a string) bool {
+			return o == strings.ToLower(strings.TrimSuffix(strings.TrimSpace(a), "/"))
+		})
 	}
-	return AppOther
+	switch {
+	case !listed(allowed):
+		return AppOther
+	case listed(browserPOS):
+		return AppPOS
+	}
+	return AppBackoffice
 }
 
 // EmailSnapshot returns the typed login email for the history, normalized, or a

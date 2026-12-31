@@ -49,6 +49,34 @@ func TestKeptStringsAndFields(t *testing.T) {
 	}
 }
 
+func TestCancelledAndRefundedNotices(t *testing.T) {
+	render := func(d PageData) string {
+		rec := httptest.NewRecorder()
+		RenderReceipt(rec, 200, d)
+		return rec.Body.String()
+	}
+	plain := render(sampleData())
+	for _, bad := range []string{`class="err"`, "Dibatalkan", "dibatalkan", "Direfund"} {
+		if strings.Contains(plain, bad) {
+			t.Errorf("a normal receipt shows %q", bad)
+		}
+	}
+	d := sampleData()
+	d.Cancelled = true
+	if body := render(d); !strings.Contains(body, "Pesanan ini sudah dibatalkan. Struk ini tidak berlaku lagi. Hubungi outlet jika ada pertanyaan.") || strings.Contains(body, "<form") {
+		t.Error("cancelled page")
+	}
+	d.ReplacedBy = "<i>X</i>"
+	if body := render(d); !strings.Contains(body, "diganti dengan pesanan &lt;i&gt;X&lt;/i&gt;. Struk ini tidak berlaku lagi. Minta tautan struk yang baru di outlet.") {
+		t.Error("replaced page")
+	}
+	d = sampleData()
+	d.RefundLabel, d.Refunded = "Direfund sebagian", "Rp 50.000"
+	if body := render(d); !strings.Contains(body, "Direfund sebagian: <b>Rp 50.000</b>") || !strings.Contains(body, "<form") {
+		t.Error("refunded page")
+	}
+}
+
 func TestStatePages(t *testing.T) {
 	for _, logo := range []template.URL{"", testLogo} {
 		a, b := httptest.NewRecorder(), httptest.NewRecorder()

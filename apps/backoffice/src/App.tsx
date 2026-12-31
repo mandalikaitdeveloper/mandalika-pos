@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { APP_ENV, titleFor } from './appEnv'
 import { useAuth } from './auth'
 import { useOutlet } from './outlet'
+import { BRAND } from './lib/brand'
 import { confirmLeave } from './lib/navGuard'
+import { pageTitle } from './lib/pageTitle'
 import { policyReports } from './lib/policyReports'
 import { navigate } from './lib/router/navigate'
-import { groupBySection, resolveLocation, visibleRoutes } from './lib/router/routes'
+import { groupBySection, resolveLocation, tabForPath, visibleRoutes } from './lib/router/routes'
 import { useRoute } from './lib/router/useRoute'
 import { ChangePasswordModal } from './shell/ChangePasswordModal'
 import { Header } from './shell/Header'
@@ -76,6 +79,11 @@ export default function App() {
 
   // main is the scroll box: a new place starts at the top, Back/Forward restores where the entry was.
   useScrollRestore(mainRef)
+
+  const title = pageTitle(shown, shown ? tabForPath(shown, loc.path, user) : undefined, BRAND.name)
+  useEffect(() => {
+    document.title = titleFor(APP_ENV, title)
+  }, [title])
 
   if (waiting) return <ResumeScreen onRetry={retry} onLogout={logout} />
   if (!ready) return <div className="flex min-h-screen items-center justify-center bg-paper-0 text-ink-500">Memuat…</div>

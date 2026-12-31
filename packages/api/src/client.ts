@@ -825,6 +825,8 @@ export interface Api {
 
   // users / roles
   listUsers: (page?: number, limit?: number) => Promise<ListResult<User>>
+  /** One user, read from the database: the rights a form is opened with. */
+  getUser: (id: string) => Promise<User>
   createUser: (input: CreateUserRequest) => Promise<User>
   updateUser: (id: string, input: UpdateUserRequest) => Promise<User>
   setUserReceivePin: (id: string, input: SetReceivePinRequest) => Promise<void>
@@ -1666,6 +1668,7 @@ export function createClient(opts: ClientOptions): Api {
       data<{ id: string }>('POST', `${API}/products/${productId}/variants/${variantId}/recipe/versions/${versionId}/restore`, { expectedCurrentVersionId }),
 
     listUsers: (page = 1, limit = 200) => list<User>(`${API}/users`, { page, limit }),
+    getUser: (id) => data<User>('GET', `${API}/users/${id}`),
     createUser: (input) => data<User>('POST', `${API}/users`, input),
     updateUser: (id, input) => data<User>('PUT', `${API}/users/${id}`, input),
     setUserReceivePin: async (id, input) => {

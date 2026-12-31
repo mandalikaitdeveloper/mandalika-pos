@@ -82,6 +82,7 @@ export function BundleReportTab(props: Props) {
   const rq = usePolledQuery(
     () => invalid ? Promise.resolve(undefined) : api.getBundleReport(bundleReportParams(dateFrom, dateTo, outletId)),
     [dateFrom, dateTo, outletId],
+    300000,
   )
   return <BundleReportView {...props} report={rq.data} loading={rq.loading} error={rq.error} onRetry={rq.refetch} />
 }
