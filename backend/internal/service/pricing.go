@@ -245,8 +245,9 @@ func bundleSlotIndex(c *BundleConfig, productID, size string) int {
 // bundleSets judges the freed units of one bundle promo (qty-expanded, with their catalog full
 // prices) against the PAID (non-reward) lines. A number of sets k is allowed when every slot holds
 // its freed units in k sets and enough other units, the dearest of which are not cheaper than the
-// dearest freed unit of that slot: no unit of a set stays paid while a dearer one is freed. Cheaper
-// units beyond that are bought at full price outside the bundle, so they are never compared.
+// dearest freed unit of that slot: no unit of a set stays paid while a dearer one is freed. A unit at
+// Rp0 is such a unit too, because there is nothing to free on it. Cheaper units beyond that are bought
+// at full price outside the bundle, so they are never compared.
 //
 // The tablet keeps the sets it applied when more units go into the cart, so any allowed k may be the
 // one it used. Its freed units then come to k x bundle price minus the other units of the sets: at
@@ -263,6 +264,7 @@ func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cap
 		paid     []float64 // ascending
 		sums     []float64 // sums[n] is the total of the n cheapest
 		first    int       // the cheapest paid unit that is not cheaper than maxFreed
+		zeros    int       // paid units at Rp0 below first
 	}
 	slots := make([]slotUnits, len(cfg.Slots))
 	// bundleApplications ignores price, so freed units carry their full price harmlessly here.
@@ -295,6 +297,7 @@ func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cap
 			u.sums[i+1] = u.sums[i] + price
 		}
 		u.first = sort.SearchFloat64s(u.paid, u.maxFreed)
+		u.zeros = min(sort.Search(len(u.paid), func(i int) bool { return u.paid[i] > 0 }), u.first)
 	}
 
 	// Each k costs only the number of slots: the sale's transaction holds locks.
@@ -304,12 +307,12 @@ func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cap
 		for si, slot := range cfg.Slots {
 			u := &slots[si]
 			n := k*slot.Quantity - u.freed // other units the slot needs
-			if n < 0 || n > len(u.paid)-u.first {
+			if n < 0 || n > len(u.paid)-u.first+u.zeros {
 				ok = false
 				break
 			}
-			dearest += u.sums[len(u.paid)] - u.sums[len(u.paid)-n]
-			cheapest += u.sums[u.first+n] - u.sums[u.first]
+			dearest += u.sums[len(u.paid)] - u.sums[max(len(u.paid)-n, u.first)]
+			cheapest += u.sums[u.first+max(n-u.zeros, 0)] - u.sums[u.first]
 		}
 		if !ok {
 			continue
@@ -331,7 +334,8 @@ func bundleSets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit, cap
 // tested). It reprices each freed unit of `sets` sets, a number bundleSets allows, via
 // bundleAllocate over the reconstructed CONSUMED set: the freed units + the PRICIEST paid
 // anchors needed to complete the sets, mirroring the POS, which keeps the pricier consumed
-// unit as the anchor and frees the cheapest.
+// unit as the anchor and frees the cheapest. When too few paid units are as dear as the dearest
+// freed one, units at Rp0 complete the set, not cheaper ones bought outside it.
 //
 // Returns per-unit nets aligned to `freed`, ok=false when there is no such set. The freed
 // units are placed before anchors of equal price so equal-price ties zero the freed
@@ -385,6 +389,15 @@ func bundleFreedNets(cfg *BundleConfig, paid []LineItem, freed []bundleFreedUnit
 			return nil, false
 		}
 		anchors := paidUnits[len(paidUnits)-anchorsNeeded:] // priciest anchorsNeeded; empty when anchorsNeeded==0
+		maxFreed := 0.0
+		for _, f := range freedUnits {
+			maxFreed = max(maxFreed, f.price)
+		}
+		dear := len(paidUnits) - sort.Search(len(paidUnits), func(i int) bool { return paidUnits[i].price >= maxFreed })
+		zeros := sort.Search(len(paidUnits), func(i int) bool { return paidUnits[i].price > 0 })
+		if rest := anchorsNeeded - dear; rest > 0 && rest <= zeros {
+			anchors = append(paidUnits[:rest:rest], paidUnits[len(paidUnits)-dear:]...)
+		}
 
 		for _, f := range freedUnits { // freed first → equal-price ties zero the freed unit
 			consumed = append(consumed, f.price)

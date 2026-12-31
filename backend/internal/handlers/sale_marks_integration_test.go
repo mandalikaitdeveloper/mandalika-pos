@@ -538,6 +538,17 @@ func TestSaleMarksPostgres(t *testing.T) {
 		check(t, "half-price gift", ways[1].replace(t, original, line(plain, size, 50000, 1), line(gift, size, 20000, 1)), original,
 			"list_price_differs|-|70000.00", "50000.00/1/50000.00/- 20000.00/1/20000.00/40000.00")
 
+		// Nor is it taken over from a correction that stores the gift without its promotion, because
+		// that promotion was switched off since.
+		for _, way := range ways[1:] {
+			exec(`UPDATE promotions SET is_active=true WHERE id=$1`, promo)
+			original = sold(t, line(plain, size, 50000, 1), free)
+			exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+			repl := voidSale(t, original, "replace")
+			check(t, way.name+" corrected half-price gift", way.replace(t, repl, line(plain, size, 50000, 1), line(gift, size, 20000, 1)), repl,
+				"list_price_differs|-|70000.00", "50000.00/1/50000.00/- 20000.00/1/20000.00/40000.00")
+		}
+
 		// A price is taken over only for as many units as the replaced sale had at it. The filler
 		// keeps the total of the replaced sale, which the replacement has to match.
 		for _, way := range ways[1:] {

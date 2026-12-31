@@ -63,6 +63,7 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		         sum(i.quantity) AS units, max(i.list_price) AS list_price
 		    FROM order_items i JOIN orders o ON o.id = i.order_id
 		   WHERE i.order_id = $5 AND i.bundle_group IS NULL AND i.reward_promotion_id IS NULL AND i.price > 0
+		     AND i.sold_as_gift IS NOT TRUE
 		     AND (i.list_price IS NOT NULL OR o.gift_warning_reason IS NULL
 		          AND strpos(COALESCE(o.discount_warning_reason, ''), 'bundle_invalid') = 0
 		          AND strpos(COALESCE(o.price_warning_reason, ''), 'not_in_price_list') = 0)

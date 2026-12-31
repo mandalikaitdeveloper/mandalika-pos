@@ -234,6 +234,12 @@ func TestBundleSets(t *testing.T) {
 	anyOfB := []LineItem{paidLine("b", 90, 1), paidLine("b", 150, 1)}
 	// One set: the freed "a" next to one "b", 50 to 100. Two sets: 130 and both "b", 30.
 	bothSlots := []LineItem{paidLine("a", 130, 1), paidLine("b", 90, 1), paidLine("b", 150, 1)}
+	// A unit at Rp0 is never the freed one, so it completes a set next to a dearer freed unit.
+	trio := &BundleConfig{BundlePrice: 300, Slots: []BundleSlot{{ProductKeys: []string{"a", "b", "c", "d"}, Quantity: 3}}}
+	atZero := []LineItem{paidLine("b", 0, 1), paidLine("c", 200, 1)}
+	zeroAndTwo := []LineItem{paidLine("b", 0, 1), paidLine("c", 200, 1), paidLine("d", 250, 1)}
+	// Both one and two sets give this sum, with two units of 100 freed out of a pair for 300.
+	double := &BundleConfig{BundlePrice: 300, Slots: pair.Slots}
 	one := units(freedUnit("a", 100))
 	other := units(freedUnit("b", 120))
 	for _, c := range []struct {
@@ -277,11 +283,43 @@ func TestBundleSets(t *testing.T) {
 		{"two slots, two sets", twoSlots, bothSlots, one, 30, 2, true},
 		{"two slots, below two sets", twoSlots, bothSlots, one, 29, 2, false},
 		{"two slots, between", twoSlots, bothSlots, one, 40, 2, false},
+		{"Rp0 next to the freed one", trio, atZero, units(freedUnit("a", 150)), 100, 1, true},
+		{"Rp0 next to the freed one, below", trio, atZero, units(freedUnit("a", 150)), 99, 1, false},
+		{"Rp0 next to the freed one, above", trio, atZero, units(freedUnit("a", 150)), 101, 1, false},
+		{"Rp0 or a dearer partner, the least", trio, zeroAndTwo, units(freedUnit("a", 150)), 0, 1, true},
+		{"and the most", trio, zeroAndTwo, units(freedUnit("a", 150)), 100, 1, true},
+		{"and above", trio, zeroAndTwo, units(freedUnit("a", 150)), 101, 1, false},
+		{"partners must not be cheaper than the dearest freed unit", trio, []LineItem{paidLine("b", 120, 1)},
+			units(freedUnit("a", 150), freedUnit("c", 100)), 0, 0, false},
+		{"the most sets that give the sum", double, []LineItem{paidLine("b", 100, 2)},
+			units(freedUnit("a", 100), freedUnit("c", 100)), 200, 2, true},
+		{"a gift at its full price", double, []LineItem{paidLine("b", 150, 1)}, one, 100, 1, true},
 		{"a unit of no slot", pair, spare, units(freedUnit("z", 100)), 50, 0, false},
 		{"no freed unit", pair, spare, nil, 0, 0, false},
 	} {
 		if sets, fits := bundleSets(c.cfg, c.paid, c.freed, c.captured); sets != c.sets || fits != c.fits {
 			t.Errorf("%s: sets %d fits %v, want %d %v", c.name, sets, fits, c.sets, c.fits)
 		}
+	}
+}
+
+func TestBundleFreedNets_GivenSets(t *testing.T) {
+	pair := &BundleConfig{BundlePrice: 200, Slots: []BundleSlot{{ProductKeys: []string{"a", "b", "c"}, Quantity: 2}}}
+	paid := []LineItem{paidLine("b", 120, 1), paidLine("c", 150, 1)}
+	freed := []bundleFreedUnit{freedUnit("a", 100), freedUnit("a", 100)}
+	if nets, ok := bundleFreedNets(pair, paid, freed, 2); !ok || nets[0] != 30 || nets[1] != 100 {
+		t.Errorf("two sets: nets = %v %v, want [30 100]", nets, ok)
+	}
+	// The Rp0 unit is the partner in the first slot, not the cheaper bottle bought next to it, so the
+	// discount stays on the freed units of both slots.
+	two := &BundleConfig{BundlePrice: 380, Slots: []BundleSlot{
+		{ProductKeys: []string{"a", "z", "c"}, Quantity: 2}, {ProductKeys: []string{"b", "d"}, Quantity: 2}}}
+	paid = []LineItem{paidLine("z", 0, 1), paidLine("c", 90, 1), paidLine("d", 200, 1)}
+	freed = []bundleFreedUnit{freedUnit("a", 150), freedUnit("b", 40)}
+	if nets, ok := bundleFreedNets(two, paid, freed, 1); !ok || nets[0] != 150 || nets[1] != 30 {
+		t.Errorf("a partner at Rp0: nets = %v %v, want [150 30]", nets, ok)
+	}
+	if sets, fits := bundleSets(two, paid, freed, 180); sets != 1 || !fits {
+		t.Errorf("a partner at Rp0: sets %d fits %v, want 1 true", sets, fits)
 	}
 }
