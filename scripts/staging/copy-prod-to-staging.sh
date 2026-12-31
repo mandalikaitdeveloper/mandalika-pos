@@ -94,7 +94,7 @@ case "$cmd" in
     read_migrations "$dump" "$work"
     grep -q "^$MASK_NEEDS" "$work/migrations" || { echo "$TOO_OLD Nothing was changed." >&2; exit 1; }
     filled="$("${PSQL[@]}" "$STAGING_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_class c WHERE c.relnamespace = to_regnamespace('public') AND c.relkind IN ('r', 'p') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')" | tr -d '\r')"
-    [ "$filled" = 0 ] || { echo "refused: staging's schema public already holds tables, so empty it first (docs/runbooks/staging.md, \"Refresh the data\"); if you have just emptied it, a server start filled it again: close the staging pages and empty it once more. Nothing was changed." >&2; exit 1; }
+    [ "$filled" = 0 ] || { echo "refused: staging's schema public already holds tables, so empty it first (docs/runbooks/staging.md, \"Refreshing staging data\"); if you have just emptied it, a server start filled it again: close the staging pages and empty it once more. Nothing was changed." >&2; exit 1; }
     "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q \
       -c "CREATE SCHEMA IF NOT EXISTS $crypto" \
       -c "CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA $crypto" \

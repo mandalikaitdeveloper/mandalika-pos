@@ -277,7 +277,9 @@ UPDATE public.operation_receipts SET
       ELSE '{"ok":true}' END,
     fingerprint = pg_temp.hash(idempotency_key);
 UPDATE public.transfer_receive_approvals SET fingerprint = pg_temp.hash(id::text);
-UPDATE public.import_runs SET file_sha256 = pg_temp.hash(id::text);
+UPDATE public.import_runs SET file_sha256 = pg_temp.hash(id::text),   -- the stored report repeats it
+    result = CASE WHEN jsonb_typeof(result) = 'object' AND result ? 'fileSha256'
+      THEN jsonb_set(result, '{fileSha256}', to_jsonb(pg_temp.hash(id::text))) ELSE result END;
 DO $$
 BEGIN   -- a production from before the column has nothing to clear
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute

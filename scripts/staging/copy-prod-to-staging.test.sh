@@ -51,7 +51,7 @@ INSERT INTO operation_receipts (idempotency_key, op_type, scope, fingerprint, ou
  ('dev:00000000-0000-0000-0000-000000000001', 'customer_create', 's', 'sidik-pelanggan', '{"orderId":"00000000-0000-0000-0000-0000000000e1","name":"Rahasia Satu"}');
 INSERT INTO processed_keys (idempotency_key, order_id, sale_fingerprint) VALUES ('k1', '00000000-0000-0000-0000-0000000000e1', 'sidik-penjualan');
 INSERT INTO import_runs (kind, idempotency_key, file_name, file_sha256, delimiter, total_rows, summary, result)
- VALUES ('customers', 'imp-1', 'pelanggan Rahasia.csv', 'sidik-berkas', ',', 1, '{}', '{}');
+ VALUES ('customers', 'imp-1', 'pelanggan Rahasia.csv', 'sidik-berkas', ',', 1, '{}', '{"fileSha256":"sidik-berkas","kind":"customers"}');
 INSERT INTO stock_count_late_sales (movement_id, outlet_id, stock_count_id, product_id, variant_size, qty, sold_at, arrived_at, resolved_at, resolution, note)
  VALUES (gen_random_uuid(), :o, gen_random_uuid(), gen_random_uuid(), '30ml', 1, now(), now(), now(), 'closed', 'sudah dihitung Rahasia');
 INSERT INTO transfers (id, source_outlet_id, dest_outlet_id, note) VALUES ('00000000-0000-0000-0000-000000000071', :o, :o2, 'antar Rahasia');
@@ -146,6 +146,7 @@ check "a stored answer keeps only the ids the server reads" is "$(receipt custom
 check "a receipt's fingerprint comes from its key" is "$(receipt customer_create "fingerprint = encode(sha256(convert_to(idempotency_key, 'UTF8')), 'hex')")" t
 check "a sale's fingerprint is cleared" is "$(sql staging "SELECT count(*), count(sale_fingerprint) FROM processed_keys")" "1|0"
 check "other fingerprints of typed text are replaced" is "$(sql staging "SELECT (SELECT count(*) FROM import_runs WHERE file_sha256 = 'sidik-berkas') + (SELECT count(*) FROM transfer_receive_approvals WHERE fingerprint = 'sidik-transfer')")" 0
+check "the stored report carries the file's new hash" is "$(sql staging "SELECT result->>'fileSha256' = file_sha256, result->>'kind' FROM import_runs")" "t|customers"
 check "typed notes become one sentence" is "$(sql staging "SELECT string_agg(DISTINCT n, ',') FROM (
   SELECT note AS n FROM stock_count_late_sales UNION ALL SELECT decision_note FROM transfer_receive_requests
   UNION ALL SELECT discrepancy_reason FROM transfer_receive_requests UNION ALL SELECT note FROM order_voids
@@ -224,7 +225,7 @@ bundles.description describes a product
 categories.description describes a category
 content_versions.data_manifest version numbers
 erp_outbox.erp_response the ERP's answer about stock documents
-erp_outbox.hold_reason fixed words of the server
+erp_outbox.hold_reason why a stock document is held, the ERP's message about it
 erp_outbox.payload articles, amounts and staff ids
 import_runs.result counts and codes, without the values of the file
 import_runs.summary counts
