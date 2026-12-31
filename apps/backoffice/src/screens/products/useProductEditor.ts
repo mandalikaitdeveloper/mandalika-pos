@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, type Product, type ProductInput, type OutletVariantConfig, type ProductVariant } from '@mandalika/api'
+import { ApiError, errorText, type Product, type ProductInput, type OutletVariantConfig, type ProductVariant } from '@mandalika/api'
 import { SINGLE_UNIT_SIZE } from '@mandalika/types'
 import { api } from '../../api'
 import { IMAGE_FILE_MESSAGE, isUploadableImage, uploadImage } from '../../lib/uploadImage'
@@ -73,6 +73,14 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   useEffect(() => { formRef.current = form })
   const retrying = useRef(false)
 
+  // Counts the "Coba lagi" presses: each one loads the product again.
+  const [tries, setTries] = useState(0)
+  const reload = () => {
+    setLoad('loading')
+    setLoadError(null)
+    setTries((n) => n + 1)
+  }
+
   useEffect(() => {
     if (!productId) return
     let alive = true
@@ -97,7 +105,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
       } catch (e: unknown) {
         if (!alive) return
         const missing = e instanceof ApiError && e.status === 404
-        setLoadError(missing ? 'Produk tidak ditemukan. Mungkin sudah dihapus.' : e instanceof Error ? e.message : 'Produk gagal dimuat.')
+        setLoadError(missing ? 'Produk tidak ditemukan. Mungkin sudah dihapus.' : `Produk gagal dimuat. ${errorText(e, '')}`.trim())
         setLoad(missing ? 'missing' : 'failed')
       }
     }
@@ -105,7 +113,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
     return () => {
       alive = false
     }
-  }, [productId])
+  }, [productId, tries])
 
   useEffect(() => {
     if (!productId || !recipesEnabled) return
@@ -266,7 +274,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
   }
 
   return {
-    form, setForm, load, loadError, dirty, busy, err, imageErr, shownErrors, uploading,
+    form, setForm, load, loadError, reload, dirty, busy, err, imageErr, shownErrors, uploading,
     onImage, removeImage, makeMainImage, save,
     addVariant, removeVariant, updVariant,
     recipeVariantIds, refreshRecipeIds,

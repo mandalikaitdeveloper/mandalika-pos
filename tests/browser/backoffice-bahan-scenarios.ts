@@ -58,6 +58,8 @@ async function mockApi(page: ScenarioPage, state: State) {
       return json({ data: rows.slice((pageNo - 1) * limit, pageNo * limit), meta: { total: rows.length, page: pageNo, limit } })
     }
     if (path === '/inventory/ingredient-overview') return json({ locations: [{ kind: 'warehouse', id: WAREHOUSE, name: 'MV Gudang' }], rows: [] })
+    // Inventori shows Stok until the settings say the Bahan tab is there.
+    if (path === '/inventory/overview') return json({ locations: [], rows: [] })
     if (path === '/inventory/ingredient-location-stock') {
       if (state.failStock) return json({ error: 'internal error (ref b1)' }, 500)
       return json({ data: [{ ingredientId: ingId(1), name: 'Minyak 001', unit: 'ml', qty: 500 }] })

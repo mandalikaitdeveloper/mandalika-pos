@@ -212,13 +212,16 @@ export default function Customers() {
   const remTotal = remQ.data?.meta?.total ?? 0
   const remTotalPages = Math.max(1, Math.ceil(remTotal / remLimit))
 
-  // What failed to load for the view on show (the list's own error is inside its table, the loyalty parts show theirs).
-  const loadErr =
-    view === 'pengingat'
-      ? remQ.error
-      : view === 'daftar'
-        ? tagsQ.error ?? segmentsQ.error
-        : null
+  // The tag and segment lists behind the filters; the list's own error is inside its table.
+  const filterStrip = (tagsQ.error ?? segmentsQ.error) && (
+    <MessageStrip tone="error">
+      Filter tag dan segmen gagal dimuat. {tagsQ.error ?? segmentsQ.error}{' '}
+      <Button variant="secondary" size="sm" onClick={() => {
+        if (tagsQ.error) void tagsQ.refetch()
+        if (segmentsQ.error) void segmentsQ.refetch()
+      }}>Coba lagi</Button>
+    </MessageStrip>
+  )
   // The edit panel, the delete question and the errors of actions that have no dialog of their own.
   const [editor, setEditor] = useState<{ customer: Customer | null; refresh?: () => Promise<void> } | null>(null)
   const [delTarget, setDelTarget] = useState<Customer | null>(null)
@@ -413,10 +416,10 @@ export default function Customers() {
         }
       />
 
-      {(pageErr || loadErr) && (
+      {pageErr && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
-          <span>{pageErr ?? loadErr}</span>
-          {pageErr && <Button variant="ghost" size="sm" onClick={() => setPageErr(null)}>Tutup</Button>}
+          <span>{pageErr}</span>
+          <Button variant="ghost" size="sm" onClick={() => setPageErr(null)}>Tutup</Button>
         </div>
       )}
 
@@ -536,12 +539,16 @@ export default function Customers() {
               </Select>
             </div>
           </div>
-          {remQ.error && !remQ.data ? (
-            <Button variant="ghost" onClick={() => void remQ.refetch()}>Coba lagi</Button>
-          ) : remQ.loading && reminders.length === 0 ? (
-            <TableSkeleton />
-          ) : reminders.length === 0 ? (
-            <EmptyState icon={<Cake />} title="Tidak ada pengingat dalam rentang ini" />
+          {remQ.error && (
+            <div className="p-4">
+              <MessageStrip tone="error">
+                Pengingat gagal dimuat. {remQ.error}{' '}
+                <Button variant="secondary" size="sm" onClick={() => void remQ.refetch()}>Coba lagi</Button>
+              </MessageStrip>
+            </div>
+          )}
+          {reminders.length === 0 ? (
+            remQ.error ? null : remQ.loading ? <TableSkeleton /> : <EmptyState icon={<Cake />} title="Tidak ada pengingat dalam rentang ini" />
           ) : (
             <div className="divide-y divide-paper-1">
               {reminders.map((rm: Reminder, i: number) => (
@@ -571,8 +578,9 @@ export default function Customers() {
         </Card>
       ) : (
         <>
+          {filterStrip}
           <CustomerFilters search={search} value={{ tag: tagId, segmen: segmentId, urut: sort }}
-            tags={allTags} segments={allSegments} onChange={setList} />
+            tags={tagsQ.data} segments={segmentsQ.data} onChange={setList} />
           <CustomersTable
             rows={customers}
             loading={cq.loading}
@@ -606,6 +614,7 @@ export default function Customers() {
       )}
 
       <Modal open={segModalOpen} onClose={() => setSegModalOpen(false)} title="Kelola Segmen">
+        {filterStrip}
         <SegmentManager segments={allSegments} onChange={() => void segmentsQ.refetch()} />
       </Modal>
 

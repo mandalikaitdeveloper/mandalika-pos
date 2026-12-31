@@ -2,6 +2,7 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { Outlet, Product, PromotionInput } from '@mandalika/api'
 import { Button } from '../../ui/Button'
 import { Field, Input, Textarea } from '../../ui/Field'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { SlideOver } from '../../ui/SlideOver'
 import { Switch } from '../../ui/Switch'
 import { cn } from '../../ui/cn'
@@ -15,8 +16,15 @@ const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
 
 export interface PromoFormSlideOverProps {
   editing: boolean
+  /** The jenis of the stored promotion, null for a new one. */
+  storedType: PromotionInput['type'] | null
   load: EditorLoad
   loadError: string | null
+  onRetryLoad: () => void
+  onRetryProducts: () => void
+  onRetryOutlets: () => void
+  bundleState: 'loading' | 'ready' | 'failed'
+  onRetryBundle: () => void
   form: PromotionInput
   setForm: Dispatch<SetStateAction<PromotionInput>>
   products: Product[]
@@ -72,6 +80,15 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
   const showVariants = form.type !== 'buy_x_get_y' && form.type !== 'tiered' && form.type !== 'bundle' && form.type !== 'bundle_discount' && form.type !== 'spin_wheel'
   // Spin Wheel is always combinable and never code-only (the server forces / refuses both), so it shows neither switch.
   const isSpin = form.type === 'spin_wheel'
+  // An empty choice means "all": a new promotion waits for the lists this jenis chooses from, and so does a stored one
+  // whose jenis was changed (it starts with an empty choice). Otherwise a stored promotion keeps what it has.
+  const choosesAnew = !p.editing || form.type !== p.storedType
+  const needsProducts = showVariants || form.type === 'buy_x_get_y'
+  const waitingFor = !p.editing && p.outletsState !== 'ready' ? 'outlet'
+    : choosesAnew && needsProducts && p.productsState !== 'ready' ? 'produk'
+    : choosesAnew && form.type === 'bundle_discount' && p.bundleState !== 'ready' ? 'lini dan ukuran bundle'
+    : null
+  const mustWait = p.editing ? 'Perubahan jenis belum bisa disimpan.' : 'Promosi baru belum bisa disimpan.'
   const toggleDay = (d: number) => setForm((f) => ({ ...f, activeDays: (f.activeDays ?? []).includes(d) ? (f.activeDays ?? []).filter((x) => x !== d) : [...(f.activeDays ?? []), d] }))
 
   return (
@@ -88,13 +105,19 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
         <SlideOver.Footer dirty={p.dirty}>
           <Button variant="secondary" disabled={p.busy} onClick={p.onClose}>{ready ? 'Batal' : 'Tutup'}</Button>
           {ready && (
-            <Button variant="primary" loading={p.busy} disabled={p.saveBlocked} title={p.saveBlocked ? 'Lengkapi isian yang wajib atau perbaiki isian yang salah dulu.' : undefined} onClick={p.onSave}>Simpan</Button>
+            <Button variant="primary" loading={p.busy} disabled={p.saveBlocked || waitingFor !== null} title={p.saveBlocked ? 'Lengkapi isian yang wajib atau perbaiki isian yang salah dulu.' : waitingFor ? `Tunggu sampai daftar ${waitingFor} dimuat.` : undefined} onClick={p.onSave}>Simpan</Button>
           )}
         </SlideOver.Footer>
       }
     >
       {p.load === 'loading' && <p className="text-sm text-ink-700">Memuat promosi…</p>}
-      {(p.load === 'missing' || p.load === 'failed') && <p role="alert" className="text-sm text-danger">{p.loadError}</p>}
+      {p.load === 'missing' && <p role="alert" className="text-sm text-danger">{p.loadError}</p>}
+      {p.load === 'failed' && (
+        <MessageStrip tone="error">
+          {p.loadError}{' '}
+          <Button variant="secondary" size="sm" onClick={p.onRetryLoad}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {ready && (
         <div className="promo-editor space-y-6">
           <Section title="Umum">
@@ -106,7 +129,18 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
           <Section title="Jenis dan nilai">
             <PromoTypeFields form={form} setForm={setForm} products={p.products} errors={byField} bundleLines={p.bundleLines} bundleSizes={p.bundleSizes} />
             {p.productsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar produk…</p>}
-            {p.productsState === 'failed' && <p role="alert" className="text-xs font-semibold text-danger">Daftar produk gagal dimuat; pilihan produk kosong. Tutup dan buka lagi untuk mencoba ulang.</p>}
+            {p.productsState === 'failed' && (
+              <MessageStrip tone="error">
+                Daftar produk gagal dimuat. {choosesAnew && needsProducts ? mustWait : 'Produk yang sudah dipilih tidak diubah.'}{' '}
+                <Button variant="secondary" size="sm" onClick={p.onRetryProducts}>Coba lagi</Button>
+              </MessageStrip>
+            )}
+            {form.type === 'bundle_discount' && p.bundleState === 'failed' && (
+              <MessageStrip tone="error">
+                Daftar lini dan ukuran bundle gagal dimuat. {choosesAnew ? mustWait : 'Pilihan yang sudah ada tidak diubah.'}{' '}
+                <Button variant="secondary" size="sm" onClick={p.onRetryBundle}>Coba lagi</Button>
+              </MessageStrip>
+            )}
           </Section>
 
           <Section title="Periode dan jadwal">
@@ -145,7 +179,12 @@ export function PromoFormSlideOver(p: PromoFormSlideOverProps) {
             <Field label="Outlet" hint="Semua outlet bila tidak ada yang dipilih.">
               {p.outletsState === 'ready' && <OutletChips outlets={p.outlets} value={form.outletIds ?? []} onChange={(outletIds) => setForm((f) => ({ ...f, outletIds }))} />}
               {p.outletsState === 'loading' && <p className="text-xs text-ink-700">Memuat daftar outlet…</p>}
-              {p.outletsState === 'failed' && <p role="alert" className="text-xs font-semibold text-danger">Daftar outlet gagal dimuat. Outlet promosi ini tidak diubah; tutup dan buka lagi untuk memilih outlet.</p>}
+              {p.outletsState === 'failed' && (
+                <MessageStrip tone="error">
+                  Daftar outlet gagal dimuat. {p.editing ? 'Outlet promosi ini tidak diubah.' : mustWait}{' '}
+                  <Button variant="secondary" size="sm" onClick={p.onRetryOutlets}>Coba lagi</Button>
+                </MessageStrip>
+              )}
             </Field>
             {form.type !== 'bundle_discount' && <Input label="Minimum Pembelian (Rp)" type="number" value={form.minPurchase || ''} onChange={(e) => setForm((f) => ({ ...f, minPurchase: e.target.value === '' ? null : parseFloat(e.target.value) || 0 }))} />}
             {!isSpin && <SwitchRow label="Bisa dikombinasikan dengan promosi lain" checked={form.combinable ?? false} onChange={(combinable) => setForm((f) => ({ ...f, combinable }))} />}

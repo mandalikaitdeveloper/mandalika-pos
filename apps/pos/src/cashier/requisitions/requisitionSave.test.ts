@@ -431,3 +431,36 @@ describe('L3: a way out of a pending create stuck on a permanent cause', () => {
     expect(s.log.cancels).toEqual([])
   })
 })
+
+describe('what a half-done save or discard says', () => {
+  const lostCreate = async () => {
+    const s = setup()
+    s.ctl.loseCreateResponses = 1
+    await saveRequisition({ ...s, form: form('2'), andSubmit: false })
+    return s
+  }
+  const afterUpdate = async (error: ApiError) => {
+    const s = await lostCreate()
+    s.api.updateRequisition = vi.fn().mockRejectedValue(error) as never
+    const out = await saveRequisition({ ...s, form: form('5'), andSubmit: false })
+    return 'message' in out ? out.message : ''
+  }
+
+  it.each([
+    ['no answer', timeout()],
+    ['an answer that is not from the server', new ApiError(408, 'request failed (408)')],
+  ])('after %s does not claim that the change was not applied', async (_, error) => {
+    expect(await afterUpdate(error)).toBe('Draf tersimpan, tetapi belum pasti apakah perubahan terakhir sudah diterapkan. Simpan lagi; tidak akan tercatat dua kali.')
+  })
+
+  it('after a refusal of the server says that the change was not applied', async () => {
+    expect(await afterUpdate(domain400())).toContain('perubahan terakhir belum diterapkan. ukuran')
+  })
+
+  it('does not claim that an unanswered cancel did not happen', async () => {
+    const s = await lostCreate()
+    s.ctl.cancelFails = 1
+    const out = await discardPending(s.deps, s.keys)
+    expect(out).toMatchObject({ kind: 'draftExists', message: 'Draf PB-1 sudah tersimpan di server, tetapi belum pasti apakah sudah dibatalkan. Periksa statusnya di sini.' })
+  })
+})

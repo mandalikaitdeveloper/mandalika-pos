@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { BundleSettings, Outlet, Product, Promotion, PromotionInput } from '@mandalika/api'
+import { useCallback } from 'react'
+import type { BundleSettings, Outlet, Promotion, PromotionInput } from '@mandalika/api'
 import { api } from '../../api'
+import { useCachedList } from '../../hooks/useCachedList'
+import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { activeProducts, productCatalogue } from '../../lib/productCatalogue'
 import { useConfirm } from '../../ui/ConfirmDialog'
 import { bundleSizeList } from '../products/bundleSettings'
@@ -18,56 +20,49 @@ interface PromotionEditorHostProps {
   refetchList: () => Promise<unknown>
 }
 
+/** The lists behind the pickers change rarely. */
+const PICKER_POLL_MS = 600_000
+
 // Stable functions: the editor hook reads them once, at mount.
 const fetchPromotions = () => api.listPromotions()
 const emptyPromo = (): PromotionInput => ({ ...EMPTY_PROMO })
 const createPromo = (input: PromotionInput) => api.createPromotion(input)
 const updatePromo = (id: string, input: PromotionInput) => api.updatePromotion(id, input)
 
-/** The pickers' data, read once when the editor opens (not polled: the list screen no longer walks the catalogue). */
+/** The pickers' data, read when the editor opens. Each list that did not load can be tried again by itself. */
 function isBundleSettings(v: unknown): v is BundleSettings {
   const s = v as Partial<BundleSettings> | null | undefined
   return !!s && Array.isArray(s.standard) && Array.isArray(s.lines) && Array.isArray(s.linePrices)
 }
 
+/** A malformed reply must not crash the editor: only a complete settings object is used. */
+const fetchBundleSettings = async (): Promise<BundleSettings> => {
+  const { data } = await api.getBundleSettings()
+  if (!isBundleSettings(data)) throw new Error('Jawaban server tidak lengkap.')
+  return data
+}
+
+type PickerState = 'loading' | 'ready' | 'failed'
+const stateOf = (q: { data?: unknown; error: string | null }): PickerState => (q.data ? 'ready' : q.error ? 'failed' : 'loading')
+
 function usePickerData() {
-  const [products, setProducts] = useState<Product[]>([])
-  const [productsState, setProductsState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  const [outlets, setOutlets] = useState<Outlet[]>([])
-  const [outletsState, setOutletsState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  // Diskon Bundle's pickers only; a failed load leaves them empty (the jenis then reads Semua lini / Semua ukuran).
-  const [bundle, setBundle] = useState<BundleSettings | null>(null)
-  useEffect(() => {
-    let alive = true
-    api
-      .getBundleSettings()
-      // A malformed reply must not crash the editor: only a complete settings object is used.
-      .then((r) => alive && isBundleSettings(r.data) && setBundle(r.data))
-      .catch(() => undefined)
-    // The shared catalogue: opening the editor again within its TTL costs no request, and a product saved in this tab refetches.
-    productCatalogue
-      .get()
-      .then((all) => {
-        if (!alive) return
-        setProducts(activeProducts(all) ?? [])
-        setProductsState('ready')
-      })
-      .catch(() => alive && setProductsState('failed'))
-    api
-      .listOutlets()
-      .then((o) => {
-        if (!alive) return
-        setOutlets(o)
-        setOutletsState('ready')
-      })
-      .catch(() => alive && setOutletsState('failed'))
-    return () => {
-      alive = false
-    }
-  }, [])
-  const bundleLines = bundle?.lines ?? []
-  const bundleSizes = bundle ? bundleSizeList(bundle) : []
-  return { products, productsState, outlets, outletsState, bundleLines, bundleSizes }
+  // The shared catalogue: opening the editor again within its TTL costs no request, and a product saved in this tab refetches.
+  const pq = useCachedList(productCatalogue)
+  const oq = usePolledQuery<Outlet[]>(() => api.listOutlets(), [], PICKER_POLL_MS, { retryFast: true })
+  const bq = usePolledQuery<BundleSettings>(fetchBundleSettings, [], PICKER_POLL_MS, { retryFast: true })
+  const bundle = bq.data
+  return {
+    products: activeProducts(pq.data) ?? [],
+    productsState: stateOf(pq),
+    retryProducts: () => void pq.refetch(),
+    outlets: oq.data ?? [],
+    outletsState: stateOf(oq),
+    retryOutlets: () => void oq.refetch(),
+    bundleLines: bundle?.lines ?? [],
+    bundleSizes: bundle ? bundleSizeList(bundle) : [],
+    bundleState: stateOf(bq),
+    retryBundle: () => void bq.refetch(),
+  }
 }
 
 /** The promotion editor overlay, mounted while `?ubah=<id>` / `?baru=1` is in the URL. */
@@ -103,8 +98,10 @@ export function PromotionEditorHost({ promoId, closeEditor, refetchList }: Promo
   return (
     <PromoFormSlideOver
       editing={promoId !== null}
+      storedType={editor.row?.type ?? null}
       load={editor.load}
       loadError={editor.loadError}
+      onRetryLoad={editor.reload}
       form={editor.form}
       setForm={editor.setForm}
       products={picker.products}
@@ -113,6 +110,10 @@ export function PromotionEditorHost({ promoId, closeEditor, refetchList }: Promo
       productsState={picker.productsState}
       outlets={picker.outlets}
       outletsState={picker.outletsState}
+      onRetryProducts={picker.retryProducts}
+      onRetryOutlets={picker.retryOutlets}
+      bundleState={picker.bundleState}
+      onRetryBundle={picker.retryBundle}
       dirty={editor.dirty}
       busy={editor.busy}
       err={editor.err}

@@ -31,6 +31,7 @@ describe('code link targets', () => {
       editing: true, load: 'ready', loadError: null, form: { ...EMPTY_CODE, code: 'K', promotionId: 's' }, setForm: () => undefined,
       promotions: promos, customerName: '', onCustomerChange: () => undefined, dirty: false, busy: false, err: null,
       problems: [], saveBlocked: false, onSave: () => undefined, onClose: () => undefined,
+      onRetryLoad: () => undefined, promotionsError: null, onRetryPromotions: () => undefined,
     }))
     expect(html).toContain('Diskon Biasa')
     expect(html).toContain('Putar Hadiah (Spin Wheel, tidak bisa ditautkan)')
@@ -39,7 +40,7 @@ describe('code link targets', () => {
 
   it('the bulk-generation picker does not offer a spin promo', () => {
     const html = renderToStaticMarkup(createElement(DiscountCodeBatchModal, {
-      open: true, busy: false, form: EMPTY_BATCH, setForm: () => undefined, promotions: promos, onGenerate: () => undefined, onClose: () => undefined,
+      open: true, busy: false, form: EMPTY_BATCH, setForm: () => undefined, promotions: promos, promotionsError: null, onRetryPromotions: () => undefined, onGenerate: () => undefined, onClose: () => undefined,
     }))
     expect(html).toContain('Diskon Biasa')
     expect(html).not.toContain('Putar Hadiah')
