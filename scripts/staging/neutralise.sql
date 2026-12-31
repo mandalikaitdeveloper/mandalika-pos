@@ -69,6 +69,10 @@ SELECT setval('order_no_seq', nextval('order_no_seq') + 90000);
 DELETE FROM receipt_links;
 DELETE FROM receipt_test_prints;
 TRUNCATE error_logs;
+-- Riwayat Perubahan of production names its staff; a copy starts with an empty one.
+DO $$ BEGIN
+  IF to_regclass('public.change_log') IS NOT NULL THEN TRUNCATE change_log; END IF;
+END $$;
 
 -- Read back: refuse (roll back) unless every neutralisation holds.
 DO $$
@@ -86,6 +90,10 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION 'receipt_test_prints not empty (%)', n; END IF;
   SELECT count(*) INTO n FROM error_logs;
   IF n <> 0 THEN RAISE EXCEPTION 'error_logs not empty (%)', n; END IF;
+  IF to_regclass('public.change_log') IS NOT NULL THEN
+    SELECT count(*) INTO n FROM change_log;
+    IF n <> 0 THEN RAISE EXCEPTION 'change_log not empty (%)', n; END IF;
+  END IF;
   SELECT (SELECT count(*) FROM transfers WHERE status IN ('draft', 'in_transit'))
        + (SELECT count(*) FROM ingredient_transfers WHERE status IN ('draft', 'in_transit'))
        + (SELECT count(*) FROM stock_io_documents WHERE status IN ('draft', 'pending_approval'))

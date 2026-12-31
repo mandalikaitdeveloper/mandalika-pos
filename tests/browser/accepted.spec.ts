@@ -5,6 +5,7 @@ import { reviewResolveFlow } from './backoffice-review-scenarios'
 import { csvImportFlow } from './backoffice-import-scenarios'
 import { stockCardFlow } from './backoffice-stockcard-scenarios'
 import { loginHistoryFlow } from './backoffice-loginhistory-scenarios'
+import { changeLogFlow } from './backoffice-changelog-scenarios'
 import { sessionRetryFlow, sessionTabsFlow } from './backoffice-session-scenarios'
 import { peakHoursFlow } from './backoffice-peakhours-scenarios'
 import { periodCompareFlow } from './backoffice-periodcompare-scenarios'
@@ -222,6 +223,12 @@ test('BO-PEAK-HOURS Jam Ramai opens on the 4-week range, Ukuran changes a cell a
 test('BO-PERIOD-COMPARE Bandingkan Periode sends A and B ranges, tiles go green up / red down, search narrows products, Tahun lalu moves B, CSV header matches the export columns', async ({ page }, info) => {
   const result = await periodCompareFlow(page as ScenarioPage)
   expect(result).toHaveLength(7)
+  await evidence(info, result)
+})
+
+test('BO-CHANGE-LOG Riwayat Perubahan shows changes in words, Jenis reaches the API, a row opens its detail, a failed read is not an empty list', async ({ page }, info) => {
+  const result = await changeLogFlow(page as ScenarioPage)
+  expect(result).toHaveLength(6)
   await evidence(info, result)
 })
 

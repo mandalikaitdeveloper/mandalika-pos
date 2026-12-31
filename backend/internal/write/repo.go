@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 var ErrNotFound = apperr.New(apperr.NotFound, "not found")
@@ -87,6 +89,24 @@ func (r *Repo) delete(ctx context.Context, resource, table, id string) error {
 			return ErrNotFound
 		}
 		return e
+	})
+}
+
+// deleteLogged is delete with the row of the change log.
+func (r *Repo) deleteLogged(ctx context.Context, resource, table string, k changelog.Kind, id string) error {
+	return r.tx(ctx, resource, func(t pgx.Tx) error {
+		tracked, e := changelog.BeginDelete(ctx, t, k, id)
+		if e != nil {
+			return e
+		}
+		ct, e := t.Exec(ctx, `DELETE FROM `+table+` WHERE id=$1`, id)
+		if e == nil && ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		return tracked.Done(ctx, t)
 	})
 }
 

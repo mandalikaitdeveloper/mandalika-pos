@@ -233,6 +233,7 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				Get("/cross-outlet-returns/lookup", h.CrossOutletLookup)
 			r.With(mw.RequireRole("admin")).
 				Get("/cross-outlet-returns/lookups", h.CrossOutletLookups)
+			r.With(mw.RequireRole("admin")).Get("/change-log", h.ChangeLog)
 			// Riwayat Login: scope (admin all; others verified POS rows of covered outlets) is enforced in the handler.
 			r.With(mw.RequirePermission("view_login_history")).Get("/login-events", h.LoginEvents)
 			// Void (migration 0092): the Backoffice path needs void_any; the preview also serves a

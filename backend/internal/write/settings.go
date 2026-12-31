@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/api"
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 // reservedSplitMethodID is the orders.payment_method sentinel of a split-payment sale; it is
@@ -132,6 +133,10 @@ func (r *Repo) UpdateAppSettingsBy(ctx context.Context, actor string, isAdmin bo
 	}
 
 	return r.tx(ctx, "appSettings", func(t pgx.Tx) error {
+		logged, err := changelog.Begin(ctx, t, changelog.Settings, "")
+		if err != nil {
+			return err
+		}
 		if s.LoginHistoryDays != nil && !isAdmin {
 			// Compare against the row locked for this transaction, so a non-admin save cannot
 			// revert an admin change that commits concurrently.
@@ -233,7 +238,7 @@ func (r *Repo) UpdateAppSettingsBy(ctx context.Context, actor string, isAdmin bo
 				return fmt.Errorf("update inventory_approval_required: %w", e)
 			}
 		}
-		return e
+		return logged.Done(ctx, t)
 	})
 }
 
@@ -255,11 +260,18 @@ func (r *Repo) UpdateLoyaltySettings(ctx context.Context, raw json.RawMessage) e
 		}
 	}
 	return r.tx(ctx, "loyaltySettings", func(t pgx.Tx) error {
-		_, e := t.Exec(ctx, `
+		logged, e := changelog.Begin(ctx, t, changelog.Loyalty, "")
+		if e != nil {
+			return e
+		}
+		_, e = t.Exec(ctx, `
 			UPDATE loyalty_settings SET enabled=$1, tier_enabled=$2,
 			  points_per_thousand=$3, redemption_rate=$4 WHERE id=1`,
 			s.Enabled, s.TierEnabled, s.PointsPerK, s.RedemptionRate)
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }
 

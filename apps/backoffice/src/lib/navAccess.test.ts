@@ -45,6 +45,12 @@ describe('canSeeNav', () => {
     expect(canSeeNav('loginHistory', 'view_login_history', null)).toBe(false)
   })
 
+  it('shows Riwayat Perubahan only for the admin role, even when a manager carries view_change_log', () => {
+    expect(canSeeNav('changeLog', 'view_change_log', { role: 'admin', permissions: [] })).toBe(true)
+    expect(canSeeNav('changeLog', 'view_change_log', { role: 'manager', permissions: ['view_change_log', 'manage_users'] })).toBe(false)
+    expect(canSeeNav('changeLog', 'view_change_log', null)).toBe(false)
+  })
+
   it('lets only the admin, or the outlet owner, edit an outlet', () => {
     expect(canEditOutlet({ role: 'admin', outletId: null }, 'o-b')).toBe(true)
     expect(canEditOutlet({ role: 'admin', outletId: 'o-a' }, 'o-b')).toBe(true)

@@ -191,8 +191,7 @@ and loyalty are evaluated at a bounded time and the skew is logged.
   that covers its points the point value of the hold applies, without one the sale is marked `points_unconfirmed` and
   today's value applies; points the balance does not cover become points debt (`points_debt`). A direct sale spends at
   most the balance minus the debt and minus what other sales hold. A correction may also spend its own restored points,
-  and with locked amounts it values them as the replaced sale did; a tablet's correction with editable amounts is not
-  lowered by a debt. For refunds, a difference between the
+  and with locked amounts it values them as the replaced sale did. For refunds, a difference between the
   tablet's claimed amount and the computed amount is flagged (`amount_warning`) and the amount of record is capped. The
   quote-versus-server rules for sales are audit finding A10 (status: private supplement, ask the SA).
 - **Transfers:** a transfer receive is bound to its approval grant, outlet, requesting user and count fingerprint; a

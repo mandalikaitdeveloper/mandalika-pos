@@ -3321,6 +3321,35 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/LoginEvent' } }
         meta: { $ref: '#/components/schemas/Meta' }
+    ChangeLogField:
+      type: object
+      required: [field]
+      properties:
+        field: { type: string }
+        key: { type: string, nullable: true, description: "size, outlet or other sub-key" }
+        old: { type: array, items: { type: string }, nullable: true }
+        new: { type: array, items: { type: string }, nullable: true }
+    ChangeLogEntry:
+      type: object
+      required: [id, occurredAt, source, actorName, entityType, action, entityLabel, changeCount, changes]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        source: { type: string, enum: [user, import, erp, system] }
+        actorId: { type: string, format: uuid, nullable: true }
+        actorName: { type: string }
+        entityType: { type: string }
+        action: { type: string }
+        entityId: { type: string, format: uuid, nullable: true }
+        entityLabel: { type: string }
+        changeCount: { type: integer }
+        changes: { type: array, items: { $ref: '#/components/schemas/ChangeLogField' } }
+    ChangeLogListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ChangeLogEntry' } }
+        meta: { $ref: '#/components/schemas/Meta' }
     PosDevice:
       type: object
       required: [deviceId, outletId, outletName, code, appVersion, nativeVersionCode, lastSeenAt, versionSeenAt, status, latestVersion, active, lastUserName]
@@ -8641,6 +8670,26 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoginEventListResponse' }
+        '400': { description: "invalid filter", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/change-log:
+    get:
+      operationId: listChangeLog
+      tags: [settings]
+      summary: Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: from, in: query, schema: { type: string }, description: "YYYY-MM-DD, Asia/Jakarta day start" }
+        - { name: to, in: query, schema: { type: string }, description: "YYYY-MM-DD, that Asia/Jakarta day included" }
+        - { name: type, in: query, schema: { type: string, maxLength: 40 }, description: "entityType of the rows" }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "name of the person or of the record (substring)" }
+      responses:
+        '200':
+          description: change log rows, newest first, at most 24 months old
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeLogListResponse' }
         '400': { description: "invalid filter", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/pos/devices:

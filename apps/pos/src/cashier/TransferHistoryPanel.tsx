@@ -7,10 +7,11 @@
  * REPRINT marker. Network is required to load (no offline cache here).
  */
 import { useEffect, useState } from 'react'
-import type { Transfer } from '@mandalika/api'
+import { errorText, type Transfer } from '@mandalika/api'
 import { api } from '../api'
 import { Sheet } from '../components/ui/Sheet'
 import { Button } from '../components/ui/Button'
+import { Banner } from '../components/ui/Banner'
 
 type Tab = 'completed' | 'cancelled'
 
@@ -36,16 +37,18 @@ export function TransferHistoryPanel({ onClose, onReprint }: Props) {
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [open, setOpen] = useState<Transfer | null>(null)
+  // "Coba lagi" loads the same tab again.
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let alive = true
     setLoading(true); setErr(null); setOpen(null)
     api.outletTransfers(tab)
       .then((r) => { if (alive) setRows(r) })
-      .catch(() => { if (alive) setErr('Perlu koneksi untuk memuat riwayat transfer.') })
+      .catch((e: unknown) => { if (alive) setErr(`Riwayat transfer gagal dimuat. ${errorText(e, '')}`.trim()) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [tab])
+  }, [tab, attempt])
 
   return (
     <Sheet open variant="side" maxWidth="max-w-md" onClose={onClose} header title="Riwayat Transfer" panelClassName="flex flex-col">
@@ -59,7 +62,7 @@ export function TransferHistoryPanel({ onClose, onReprint }: Props) {
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {loading ? <p className="p-4 text-sm text-ink-500">Memuat…</p>
-            : err ? <p className="p-4 text-sm text-danger">{err}</p>
+            : err ? <Banner tone="danger" message={err} action={{ label: 'Coba lagi', onClick: () => setAttempt((n) => n + 1) }} />
             : rows.length === 0 ? <p className="p-4 text-sm text-ink-500">Tidak ada transfer.</p>
             : rows.map((t) => (
               <button type="button" key={t.id} onClick={() => setOpen(t)}

@@ -1,0 +1,19 @@
+.change-log { font-size: .875rem; }
+.change-log td:is([data-col-label="Data"], [data-col-label="Perubahan"]) { overflow-wrap: anywhere; }
+.change-log td[data-col-label="Data"] { width: 20%; }
+.change-log td[data-col-label="Perubahan"] { width: 36%; }
+.change-log td[data-col-label="Waktu (WIB)"] { width: 6.5rem; font-variant-numeric: tabular-nums; }
+.change-log time span { display: block; white-space: nowrap; }
+.change-name { display: block; font-weight: 600; }
+.change-type, .change-more { display: block; font-size: .8125rem; color: var(--muted-foreground); }
+.change-first { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.change-notes { color: var(--muted-foreground); font-size: .8125rem; line-height: 1.65; }
+.change-detail { display: grid; gap: 1.25rem; font-size: .875rem; overflow-wrap: anywhere; }
+.change-detail h3 { font-size: 1.125rem; font-weight: 600; }
+.change-detail dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.change-detail dt { color: var(--muted-foreground); }
+.change-detail dd { margin-top: .25rem; font-weight: 500; }
+.change-detail table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.change-detail :is(th, td) { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.change-detail thead th { font-size: .75rem; font-weight: 600; color: var(--muted-foreground); }
+.change-detail tbody th { font-weight: 600; }

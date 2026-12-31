@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/csvimport"
 )
 
@@ -64,6 +66,8 @@ type importPlan struct {
 	report csvimport.Report
 	count  *csvimport.StockCountReport // kind stock_count: replaces report
 	apply  func(ctx context.Context, tx pgx.Tx) error
+	// priceChanges is the prices of existing sizes that apply changed, for the change log.
+	priceChanges []changelog.Change
 }
 
 func (p *importPlan) hasErrors() bool {
@@ -256,6 +260,9 @@ func (r *Repo) commitImport(ctx context.Context, req ImportRequest, table *csvim
 		}
 		return ImportResult{}, fmt.Errorf("record import run: %w", err)
 	}
+	if err = logImport(ctx, tx, runID, req, p); err != nil {
+		return ImportResult{}, err
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return ImportResult{}, err
 	}
@@ -270,6 +277,33 @@ func (r *Repo) commitImport(ctx context.Context, req ImportRequest, table *csvim
 			"skip", p.report.Summary.Skip, "warnings", p.report.Summary.Warning)
 	}
 	return p.result(ImportApplied), nil
+}
+
+// logImport writes the one row of a product or SKU mapping import into the change log: the file, the
+// counts and the changed prices. An import that wrote nothing has no row. The other kinds are not in
+// the log: customers are personal data, and stock has its own history.
+func logImport(ctx context.Context, tx pgx.Tx, runID string, req ImportRequest, p *importPlan) error {
+	if req.Kind != csvimport.KindProducts && req.Kind != csvimport.KindSkuMapping {
+		return nil
+	}
+	s := p.report.Summary
+	if s.Create == 0 && s.Update == 0 && s.NewCategories == 0 {
+		return nil
+	}
+	changes := []changelog.Change{}
+	add := func(field, value string) {
+		changes = append(changes, changelog.Change{Field: field, New: []string{value}})
+	}
+	if req.FileName != "" {
+		add("fileName", req.FileName)
+	}
+	add("created", strconv.Itoa(s.Create))
+	add("updated", strconv.Itoa(s.Update))
+	add("newCategories", strconv.Itoa(s.NewCategories))
+	return changelog.Event(ctx, tx, changelog.Entry{
+		Source: "import", Type: changelog.Product.Type, Action: "imported", EntityID: runID,
+		Changes: append(changes, p.priceChanges...),
+	})
 }
 
 // replayImport returns the stored result for a key that already applied: the same file

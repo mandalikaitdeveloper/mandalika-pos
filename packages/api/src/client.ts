@@ -86,6 +86,8 @@ export type CashFlow = S['CashFlow']
 export type ErrorLog = S['ErrorLog']
 export type CrossOutletLookupLog = S['CrossOutletLookupLog']
 export type LoginEvent = S['LoginEvent']
+export type ChangeLogEntry = S['ChangeLogEntry']
+export type ChangeLogField = S['ChangeLogField']
 export type PosDevice = S['PosDevice']
 export type PosDeviceSummary = S['PosDeviceSummary']
 export type PosDeviceList = S['PosDeviceList']
@@ -593,6 +595,8 @@ export interface Api {
   listCrossOutletLookups: (params?: Record<string, string | number>) => Promise<ListResult<CrossOutletLookupLog>>
   /** Riwayat Login: sign-in attempts, scoped by the server to the caller's outlets (view_login_history). */
   listLoginEvents: (params?: Record<string, string | number>) => Promise<ListResult<LoginEvent>>
+  /** Riwayat Perubahan: who changed what, with the old and new value (admin). */
+  listChangeLog: (params?: Record<string, string | number>) => Promise<ListResult<ChangeLogEntry>>
   /** Tablet POS: each POS tablet with its reported app version and update status (manage_settings). */
   listPosDevices: () => Promise<PosDeviceList>
   /** Tablet updates (admin): the releases, newest first, and the pilot outlet. Each change answers with the fresh list. */
@@ -1308,6 +1312,7 @@ export function createClient(opts: ClientOptions): Api {
     crossOutletLookup: (q) => data<CrossOutletOrder[]>('GET', `${API}/cross-outlet-returns/lookup` + qs(q)),
     listCrossOutletLookups: (params) => list<CrossOutletLookupLog>(`${API}/cross-outlet-returns/lookups`, params),
     listLoginEvents: (params) => list<LoginEvent>(`${API}/login-events`, params),
+    listChangeLog: (params) => list<ChangeLogEntry>(`${API}/change-log`, params),
     listPosDevices: () => data<PosDeviceList>('GET', `${API}/pos/devices`),
     listOtaReleases: () => data<OtaReleaseList>('GET', `${API}/ota/releases`),
     openOtaRelease: (id) => data<OtaReleaseList>('POST', `${API}/ota/releases/${encodeURIComponent(id)}/open`),

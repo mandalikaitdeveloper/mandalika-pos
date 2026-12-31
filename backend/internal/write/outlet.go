@@ -5,6 +5,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 type Outlet struct {
@@ -42,6 +44,9 @@ func (r *Repo) CreateOutlet(ctx context.Context, o Outlet) (string, error) {
 			Scan(&id); e != nil {
 			return e
 		}
+		if e := changelog.Created(ctx, t, changelog.Outlet, id); e != nil {
+			return e
+		}
 		// Seed a content_versions row so the new outlet has a baseline.
 		_, e := t.Exec(ctx,
 			`INSERT INTO content_versions (outlet_id) VALUES ($1)
@@ -54,6 +59,10 @@ func (r *Repo) CreateOutlet(ctx context.Context, o Outlet) (string, error) {
 func (r *Repo) UpdateOutlet(ctx context.Context, id string, o Outlet) error {
 	leadSet, lead := o.leadTimeArgs()
 	return r.tx(ctx, "outlets", func(t pgx.Tx) error {
+		logged, e := changelog.Begin(ctx, t, changelog.Outlet, id)
+		if e != nil {
+			return e
+		}
 		ct, e := t.Exec(ctx,
 			`UPDATE outlets SET name=$1, code=$2, address=$3, phone=$4, logo_url=$5, is_active=$6,
 			   timezone=COALESCE(NULLIF($7,''),timezone),
@@ -63,6 +72,9 @@ func (r *Repo) UpdateOutlet(ctx context.Context, id string, o Outlet) error {
 		if e == nil && ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }

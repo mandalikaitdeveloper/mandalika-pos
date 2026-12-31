@@ -31,7 +31,7 @@ var tiers = map[string]tier{
 	"api": leaf, "apperr": leaf, "bizday": leaf, "phone": leaf, "custrules": leaf, "promotionkeys": leaf,
 	"redact": leaf, "ota": leaf, "csvimport": leaf, "uploads": leaf, "httpx": leaf,
 	"clientip": leaf, "receiptlink": leaf, "rules": leaf, "tenderlines": leaf, "receipttpl": leaf, "poslayout": leaf, "voidreview": leaf, "syncreview": leaf,
-	"db": infra, "coverage": infra, "ledger": infra, "cache": infra, "config": infra, "observability": infra,
+	"db": infra, "coverage": infra, "ledger": infra, "cache": infra, "config": infra, "observability": infra, "changelog": infra,
 	"auth": platform, "middleware": platform,
 	"read": domain, "write": domain, "service": domain, "bundles": domain,
 	"integration/erp": adapter, "integration/erp/erpapi": leaf, "integration/erp/erpstub": leaf, "integration/erp/erpmap": leaf,
@@ -44,10 +44,10 @@ var tiers = map[string]tier{
 var allowed = map[string][]string{
 	"db":              {},
 	"ledger":          {"db"},
-	"read":            {"db", "ledger", "bundles", "coverage"},
-	"write":           {"db", "ledger", "coverage"},
+	"read":            {"db", "ledger", "bundles", "coverage", "changelog"},
+	"write":           {"db", "ledger", "coverage", "changelog"},
 	"service":         {"db", "ledger", "bundles"},
-	"integration/erp": {"db", "ledger"},
+	"integration/erp": {"db", "ledger", "changelog"},
 	"sync":            {"db", "ledger", "read", "write", "service", "integration/erp", "auth", "cache", "coverage"},
 	"handlers":        {"db", "ledger", "read", "write", "service", "sync", "integration/erp", "auth", "cache", "config", "middleware", "coverage"},
 }

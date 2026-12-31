@@ -104,6 +104,8 @@ type OrderItem struct {
 	soldAsGift bool
 	// storedPromo, on a rebuilt line: its reward_promotion_id in the replaced sale.
 	storedPromo string
+	// keptFree, server-internal: order_items.free_quantity of the line this one replaces; nil = count it.
+	keptFree *int
 }
 
 // setBundleInfo is what the server resolved for a bundle piece (persisted to order_items).
@@ -989,6 +991,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	if allocOK {
 		groupKeys = withSentGiftGroups(in.Items, refundGroups(in.Items))
 	}
+	freeQty := freeQuantities(in.Items, pricingIn) // also without an allocation: a gift is still known
 	itemIDs := make([]string, len(in.Items))
 	for i, it := range in.Items {
 		itemIDs[i] = uuid.NewString()
@@ -1004,12 +1007,12 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			  variant_size, price, quantity, subtotal, is_bundle,
 			  line_no, net_amount, refund_group,
 			  bundle_group, bundle_role, bundle_line, bundle_size, bundle_discount, bundle_promotion_id,
-			  reward_promotion_id, list_price, sold_as_gift)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+			  reward_promotion_id, list_price, sold_as_gift, free_quantity)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
 			itemIDs[i], orderID, it.ProductID, it.ProductName, it.VariantSize,
 			it.Price, it.Quantity, it.Subtotal, it.IsBundle,
 			lineNoArg, netArg, groupArg, bundleCols[0], bundleCols[1], bundleCols[2],
-			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice, it.IsReward || it.soldAsGift); e != nil {
+			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice, it.IsReward || it.soldAsGift, freeQty[i]); e != nil {
 			return "", false, false, fmt.Errorf("insert item: %w", e)
 		}
 	}

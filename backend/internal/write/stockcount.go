@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/ledger"
 )
 
@@ -45,7 +46,10 @@ func (r *Repo) CreateCustomRole(ctx context.Context, c CustomRole) (string, erro
 			c.Name).Scan(&id); e != nil {
 			return e
 		}
-		return insertRolePerms(ctx, t, id, c.Permissions)
+		if e := insertRolePerms(ctx, t, id, c.Permissions); e != nil {
+			return e
+		}
+		return changelog.Created(ctx, t, changelog.Role, id)
 	})
 	return id, err
 }
@@ -55,6 +59,10 @@ func (r *Repo) UpdateCustomRole(ctx context.Context, id string, c CustomRole) er
 		return err
 	}
 	return r.tx(ctx, "customRoles", func(t pgx.Tx) error {
+		tracked, e := changelog.Begin(ctx, t, changelog.Role, id)
+		if e != nil {
+			return e
+		}
 		ct, e := t.Exec(ctx, `UPDATE custom_roles SET name=$1 WHERE id=$2`, c.Name, id)
 		if e != nil {
 			return e
@@ -66,7 +74,10 @@ func (r *Repo) UpdateCustomRole(ctx context.Context, id string, c CustomRole) er
 			`DELETE FROM custom_role_permissions WHERE role_id=$1`, id); e != nil {
 			return e
 		}
-		return insertRolePerms(ctx, t, id, c.Permissions)
+		if e := insertRolePerms(ctx, t, id, c.Permissions); e != nil {
+			return e
+		}
+		return tracked.Done(ctx, t)
 	})
 }
 
@@ -82,7 +93,7 @@ func insertRolePerms(ctx context.Context, t pgx.Tx, roleID string, perms []strin
 }
 
 func (r *Repo) DeleteCustomRole(ctx context.Context, id string) error {
-	return r.delete(ctx, "customRoles", "custom_roles", id)
+	return r.deleteLogged(ctx, "customRoles", "custom_roles", changelog.Role, id)
 }
 
 // ── Stock counts (outlet-scoped; not reference data) ──────────────

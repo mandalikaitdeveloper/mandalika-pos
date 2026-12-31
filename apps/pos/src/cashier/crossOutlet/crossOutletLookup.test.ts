@@ -59,3 +59,11 @@ describe('lookupErrorMessage (A18 per-user limit)', () => {
     expect(lookupErrorMessage('boom')).toBe('Gagal mencari transaksi')
   })
 })
+
+describe('lookupErrorMessage words', () => {
+  it('shows an English server or browser text in Indonesian', () => {
+    expect(lookupErrorMessage(new ApiError(500, 'internal error (ref t1)'))).toBe('Terjadi gangguan di server (ref t1).')
+    expect(lookupErrorMessage(new ApiError(0, 'Failed to fetch', 'network'))).toBe('Tidak ada jawaban dari server. Periksa koneksi internet.')
+    expect(lookupErrorMessage(new TypeError('Cannot read properties of null'))).toBe('Gagal mencari transaksi')
+  })
+})

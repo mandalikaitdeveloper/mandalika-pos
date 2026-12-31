@@ -14,6 +14,7 @@ import (
 
 	"github.com/mandalika/pos-backend/internal/api"
 	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 // txStock is tx for a writer that also changes outlet stock. fn returns the outlets
@@ -184,6 +185,9 @@ func (r *Repo) CreateProduct(ctx context.Context, seedOutletID string, p Product
 		if e := insertVariants(ctx, t, id, p.Variants); e != nil {
 			return nil, e
 		}
+		if e := changelog.Created(ctx, t, changelog.Product, id); e != nil {
+			return nil, e
+		}
 		seeded, e := seedOutletStock(ctx, t, id, seedOutletID, p.Variants)
 		if e != nil || seeded == "" {
 			return nil, e
@@ -258,6 +262,15 @@ func (r *Repo) UpdateProduct(ctx context.Context, id string, p Product) error {
 func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 	p.Variants = append([]Variant(nil), p.Variants...)
 	return barcodeConflict(r.tx(ctx, "products", func(t pgx.Tx) error {
+		logged, e := changelog.Begin(ctx, t, changelog.Product, id)
+		if e != nil {
+			return e
+		}
+		// Read now, written only if a size is renamed or removed: its outlet prices go with it.
+		outlets, e := changelog.Begin(ctx, t, changelog.OutletPrice, id)
+		if e != nil {
+			return e
+		}
 		if e := updateProductRow(ctx, t, id, p); e != nil {
 			return e
 		}
@@ -272,7 +285,8 @@ func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 		if e := checkSkusFree(ctx, t, id, existingSKUs(p.Variants, matched, byID), p.Variants); e != nil {
 			return e
 		}
-		if e := lockVariantStock(ctx, t, id, sizesAtRisk(p.Variants, matched, byID)); e != nil {
+		atRisk := sizesAtRisk(p.Variants, matched, byID)
+		if e := lockVariantStock(ctx, t, id, atRisk); e != nil {
 			return e
 		}
 		for i, v := range p.Variants {
@@ -299,7 +313,16 @@ func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 				}
 			}
 		}
-		return dropRemovedVariants(ctx, t, id, matched, byID)
+		if e := dropRemovedVariants(ctx, t, id, matched, byID); e != nil {
+			return e
+		}
+		if e := logged.Done(ctx, t); e != nil {
+			return e
+		}
+		if len(atRisk) == 0 {
+			return nil
+		}
+		return outlets.Done(ctx, t)
 	}))
 }
 
@@ -463,6 +486,15 @@ func (r *Repo) deleteProduct(ctx context.Context, id string) error {
 		if e := lockProductRow(ctx, t, id); e != nil {
 			return e
 		}
+		logged, e := changelog.BeginDelete(ctx, t, changelog.Product, id)
+		if e != nil {
+			return e
+		}
+		var outletPrices int
+		if e := t.QueryRow(ctx, `SELECT count(*) FROM outlet_variant_price WHERE product_id=$1`, id).Scan(&outletPrices); e != nil {
+			return e
+		}
+		logged.Lost("outletPrices", outletPrices)
 		if e := guardLinkedProductDelete(ctx, t, id); e != nil {
 			return e
 		}
@@ -496,7 +528,10 @@ func (r *Repo) deleteProduct(ctx context.Context, id string) error {
 			slog.Warn("product delete blocked by an unlisted foreign key", "constraint", pg.ConstraintName, "table", pg.TableName)
 			return ErrProductHasHistory
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }
 
@@ -517,6 +552,10 @@ func (r *Repo) setProductOutletConfig(ctx context.Context, productID string, ite
 		return err
 	}
 	defer t.Rollback(ctx)
+	logged, err := changelog.Begin(ctx, t, changelog.OutletPrice, productID)
+	if err != nil {
+		return err
+	}
 
 	// Upsert in (outlet, size) order so concurrent writers (and the CSV import's rename)
 	// take the per-outlet rows in one consistent order.
@@ -585,6 +624,9 @@ func (r *Repo) setProductOutletConfig(ctx context.Context, productID string, ite
 	if _, e := t.Exec(ctx,
 		`DELETE FROM outlet_variant_price WHERE product_id=$1 AND variant_size <> ALL($2::text[])`+priceScope,
 		append([]any{productID, sizes}, scopeArgs...)...); e != nil {
+		return e
+	}
+	if e := logged.Done(ctx, t); e != nil {
 		return e
 	}
 	if e := bumpVersionOutlets(ctx, t, "products", outletIDs); e != nil {

@@ -361,7 +361,8 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		             LEFT JOIN outlet_variant_price op
 		               ON op.outlet_id = $2 AND op.product_id = v.product_id AND op.variant_size = v.size
 		            WHERE v.product_id = order_items.product_id AND v.size = order_items.variant_size
-		              AND COALESCE(op.price, v.price) = 0)))
+		              AND COALESCE(op.price, v.price) = 0))),
+		        free_quantity
 		   FROM order_items WHERE order_id=$1 ORDER BY line_no NULLS LAST, id`, orderID, outletID)
 	if err != nil {
 		return in, err
@@ -372,7 +373,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		var it OrderItem
 		var inSet bool
 		var group string
-		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift); err != nil {
+		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift, &it.keptFree); err != nil {
 			return in, err
 		}
 		if inSet {

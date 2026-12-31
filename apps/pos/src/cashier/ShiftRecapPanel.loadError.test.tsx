@@ -1,0 +1,113 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, type components } from '@mandalika/api'
+import { ShiftRecapPanel } from './ShiftRecapPanel'
+import { elements, mount, press, textOf } from '../lib/hookHarness'
+
+type Shift = components['schemas']['Shift']
+
+const fake = vi.hoisted(() => {
+  const storage = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v) }, removeItem: (k: string) => { storage.delete(k) } },
+    configurable: true,
+  })
+  return { storage, current: vi.fn(), history: vi.fn(), oneShift: vi.fn() }
+})
+vi.mock('react', async (original) => ({ ...(await original<typeof import('react')>()), ...(await import('../lib/hookHarness')).hooks }))
+vi.mock('../api', () => ({ api: {}, authStore: { outletId: 'out' } }))
+vi.mock('../printer', () => ({ usePrinter: () => ({ printRecap: vi.fn() }) }))
+vi.mock('../hooks/useQueueCounts', () => ({ useQueueCounts: () => ({ pending: 0, parked: 0, parkedUnstamped: 0, online: true }) }))
+vi.mock('../hooks/useIsWide', () => ({ useIsWide: () => true }))
+vi.mock('./recapData', () => ({
+  RECAP_STALE_NOTICE: 'stale', cachedCurrentRecap: () => null, freshCurrentRecap: vi.fn(),
+  loadCurrentRecap: fake.current, loadRecapHistory: fake.history, loadHistoricalRecap: fake.oneShift,
+}))
+
+const failure = new ApiError(500, 'internal error')
+const settle = () => new Promise((r) => setTimeout(r, 0))
+const closed: Shift = {
+  id: 'S1', outletId: 'out', cashierId: 'u', cashierName: 'Dewi', status: 'closed', openedAt: '2026-12-28T01:00:00Z',
+  startingCash: 0, totalSales: 1000, totalOrders: 1, totalRefunds: 0, cashSales: 1000, cardSales: 0, transferSales: 0, qrisSales: 0,
+}
+
+/** The recap without a shift on the tablet, as a tree that can be searched and pressed. */
+async function open() {
+  const panel = ShiftRecapPanel({
+    isOpen: true, onClose: vi.fn(), paymentMethods: [], userName: 'Kasir', userRole: 'cashier', outletName: 'Outlet', receipt: {} as never,
+    headerShift: null, onRefreshShift: async () => true, local: null, onOpenShift: async () => true, onCloseShift: async () => true,
+    isOpeningShift: false, isClosingShift: false, queuedRefunds: [],
+  }) as unknown as { type: (p: object) => unknown; props: object }
+  const render = mount(() => panel.type(panel.props))
+  await settle()
+  return render
+}
+
+async function toHistory(render: () => unknown) {
+  press(render(), 'Riwayat')
+  render()
+  await settle()
+}
+
+beforeEach(() => {
+  fake.current.mockReset().mockResolvedValue({ data: { shift: null, orders: [], flows: [] }, stale: false })
+  fake.history.mockReset().mockResolvedValue({ data: [closed], stale: false })
+  fake.oneShift.mockReset()
+})
+
+describe('the shift recap when an answer is missing', () => {
+  it('offers to load the Rekapan again', async () => {
+    fake.current.mockRejectedValueOnce(failure)
+    const render = await open()
+    expect(textOf(render())).toContain('Terjadi gangguan di server.')
+    press(render(), 'Coba lagi')
+    await settle()
+    expect(fake.current).toHaveBeenCalledTimes(2)
+    expect(textOf(render())).not.toContain('gangguan')
+  })
+
+  it('offers to load the Riwayat again and does not say there is none', async () => {
+    fake.history.mockRejectedValueOnce(failure)
+    const render = await open()
+    await toHistory(render)
+    expect(textOf(render())).toContain('Terjadi gangguan di server.')
+    expect(textOf(render())).not.toContain('Tidak ada riwayat')
+    press(render(), 'Coba lagi')
+    await settle()
+    expect(fake.history).toHaveBeenCalledTimes(2)
+    expect(textOf(render())).toContain('Dewi')
+  })
+
+  it('keeps the shifts already listed when a later load fails', async () => {
+    const render = await open()
+    await toHistory(render)
+    fake.history.mockRejectedValueOnce(failure)
+    press(render(), 'Rekapan')
+    render()
+    await settle()
+    await toHistory(render)
+    const text = textOf(render())
+    expect(text).toContain('Terjadi gangguan di server.')
+    expect(text).toContain('Coba lagi')
+    expect(text).toContain('Dewi')
+
+    press(render(), 'Coba lagi')
+    await settle()
+    expect(fake.history).toHaveBeenCalledTimes(3)
+    expect(textOf(render())).not.toContain('gangguan')
+    expect(textOf(render())).toContain('Dewi')
+  })
+
+  it('offers to load one old shift again', async () => {
+    const render = await open()
+    await toHistory(render)
+    fake.oneShift.mockRejectedValueOnce(failure).mockResolvedValueOnce({ data: { orders: [], flows: [] }, stale: false })
+    const row = elements(render()).find((e) => e.type === 'button' && textOf(e.props.children).includes('Dewi'))!
+    ;(row.props.onClick as () => void)()
+    await settle()
+    expect(textOf(render())).toContain('Terjadi gangguan di server.')
+    press(render(), 'Coba lagi')
+    await settle()
+    expect(fake.oneShift).toHaveBeenCalledTimes(2)
+    expect(textOf(render())).not.toContain('gangguan')
+  })
+})

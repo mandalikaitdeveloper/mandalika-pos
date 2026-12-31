@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/integration/erp/erpapi"
 	"github.com/mandalika/pos-backend/internal/integration/erp/erpmap"
 )
@@ -214,20 +215,24 @@ func reconcileVariants(ctx context.Context, tx pgx.Tx, seen []string) (int, stri
 	rows, err := tx.Query(ctx,
 		`UPDATE product_variants SET is_active=false
 		  WHERE erp_slug IS NOT NULL AND is_active AND NOT (erp_slug = ANY($1::text[]))
-		  RETURNING product_id::text`, seen)
+		  RETURNING product_id::text, sku`, seen)
 	if err != nil {
 		return 0, "", err
 	}
-	var products []string
+	var products, skus []string
 	for rows.Next() {
-		var pid string
-		if err := rows.Scan(&pid); err != nil {
+		var pid, sku string
+		if err := rows.Scan(&pid, &sku); err != nil {
 			rows.Close()
 			return 0, "", err
 		}
-		products = append(products, pid)
+		products, skus = append(products, pid), append(skus, sku)
 	}
 	if err := rows.Err(); err != nil || len(products) == 0 {
+		return 0, "", err
+	}
+	slices.Sort(skus)
+	if err := logPulled(ctx, tx, changelog.Product.Type, "deactivated", skus); err != nil {
 		return 0, "", err
 	}
 	// After the variant update (a data-modifying CTE would not see it): clear
@@ -267,12 +272,14 @@ func (e itemError) Error() string { return string(e) }
 // item-level failure (itemError or an integrity violation) rolls back only that item.
 // fn returns changed (rows were written) and whether the item counts as upserted.
 //
+// entity is what the change log files the changed items under.
+//
 // pre (optional) runs first inside the tx and may peel off items that need no write
 // (R7): it returns the items still to apply, the outcomes of the skipped ones (counted
 // as processed, never a savepoint or a version bump) and an optional after step. after
 // runs once the item loop is done, so its row locks come after the product locks the
 // items take (the app locks product, then variants).
-func applyPage[T any](ctx context.Context, pool *pgxpool.Pool, items []T, label func(T) string,
+func applyPage[T any](ctx context.Context, pool *pgxpool.Pool, entity string, items []T, label func(T) string,
 	pre func(ctx context.Context, q pgx.Tx, items []T) ([]T, []itemOutcome, func(context.Context, pgx.Tx) error, error),
 	fn func(ctx context.Context, q pgx.Tx, it T) (itemOutcome, error), resources ...string) (pageApply, error) {
 
@@ -283,6 +290,7 @@ func applyPage[T any](ctx context.Context, pool *pgxpool.Pool, items []T, label 
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var res pageApply
+	var changed []string
 	bump := map[string]bool{}
 	var after func(context.Context, pgx.Tx) error
 	if pre != nil {
@@ -334,11 +342,17 @@ func applyPage[T any](ctx context.Context, pool *pgxpool.Pool, items []T, label 
 		for _, r := range out.bump {
 			bump[r] = true
 		}
+		if len(out.bump) > 0 {
+			changed = append(changed, out.name)
+		}
 	}
 	if after != nil {
 		if err := after(ctx, tx); err != nil {
 			return pageApply{}, err
 		}
+	}
+	if err := logPulled(ctx, tx, entity, "items", changed); err != nil {
+		return pageApply{}, err
 	}
 	// Bump only in a tx that changed rows, once per resource.
 	for _, r := range resources {
@@ -351,10 +365,35 @@ func applyPage[T any](ctx context.Context, pool *pgxpool.Pool, items []T, label 
 	return res, tx.Commit(ctx)
 }
 
+// maxLogged is how many names a row of the change log lists; its count stays the real number.
+const maxLogged = 300
+
+// logPulled writes what a pull changed into the change log, with the admin who started it, if one
+// did. Nothing changed, no row.
+func logPulled(ctx context.Context, tx pgx.Tx, entity, field string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	return changelog.Event(ctx, tx, changelog.Entry{
+		Source: "erp", Type: entity, Action: "pulled", Count: len(names),
+		Changes: []changelog.Change{{Field: field, New: names[:min(len(names), maxLogged)]}},
+	})
+}
+
+// itemName is how the change log names an item of the ERP.
+func itemName(code, name string, active bool) string {
+	s := strings.TrimSpace(code) + " " + collapseSpaces(name)
+	if !active {
+		s += " (nonaktif)"
+	}
+	return s
+}
+
 // itemOutcome: skipped items (e.g. an unknown tombstone) count nowhere; bump lists
 // the content-version resources whose rows this item changed; note is a report line
 // for the run (not an error).
 type itemOutcome struct {
+	name                string // what the change log calls the item
 	skipped, tombstoned bool
 	bump                []string
 	note                string
@@ -362,7 +401,7 @@ type itemOutcome struct {
 
 func (p *pgStore) ApplyFG(ctx context.Context, items []erpapi.IntegrationFG) (pageApply, error) {
 	genders := GroupGenders(items) // the category default of a product this page creates
-	return applyPage(ctx, p.Pool, items,
+	return applyPage(ctx, p.Pool, changelog.Product.Type, items,
 		func(fg erpapi.IntegrationFG) string { return "fg " + fg.Slug },
 		skipUnchangedFG,
 		func(ctx context.Context, q pgx.Tx, fg erpapi.IntegrationFG) (itemOutcome, error) {
@@ -371,7 +410,7 @@ func (p *pgStore) ApplyFG(ctx context.Context, items []erpapi.IntegrationFG) (pa
 }
 
 func (p *pgStore) ApplyOutlets(ctx context.Context, items []erpapi.IntegrationOutlet) (pageApply, error) {
-	return applyPage(ctx, p.Pool, items,
+	return applyPage(ctx, p.Pool, changelog.Outlet.Type, items,
 		func(o erpapi.IntegrationOutlet) string { return "outlet " + o.Slug },
 		nil, applyOutletItem, "outlets")
 }
@@ -516,7 +555,7 @@ func applyFGItem(ctx context.Context, q pgx.Tx, fg erpapi.IntegrationFG, gender 
 		return itemOutcome{}, itemError("missing slug, code or name")
 	}
 	active := FGActive(fg)
-	out := itemOutcome{tombstoned: fg.DeletedAt != nil}
+	out := itemOutcome{tombstoned: fg.DeletedAt != nil, name: itemName(fg.Code, fg.Name, active)}
 	name := fgSourceName(fg)
 
 	var variantID, productID, curSKU string
@@ -764,7 +803,7 @@ func applyOutletItem(ctx context.Context, q pgx.Tx, o erpapi.IntegrationOutlet) 
 		return itemOutcome{}, itemError("missing slug, code or name")
 	}
 	deleted := o.DeletedAt != nil
-	out := itemOutcome{tombstoned: deleted}
+	out := itemOutcome{tombstoned: deleted, name: itemName(o.Code, o.Name, !deleted)}
 
 	var id string
 	err := q.QueryRow(ctx, `SELECT id::text FROM outlets WHERE erp_slug=$1`, o.Slug).Scan(&id)
@@ -815,7 +854,9 @@ func applyOutletItem(ctx context.Context, q pgx.Tx, o erpapi.IntegrationOutlet) 
 		out.bump = []string{"outlets"}
 		return out, err
 	case 0:
-		return createOutlet(ctx, q, o)
+		created, err := createOutlet(ctx, q, o)
+		created.name = itemName(o.Code, o.Name, false) // a new outlet starts switched off
+		return created, err
 	}
 	return out, itemError(fmt.Sprintf("more than one unlinked outlet has code %q", o.Code))
 }
