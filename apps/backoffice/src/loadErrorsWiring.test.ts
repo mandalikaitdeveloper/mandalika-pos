@@ -34,4 +34,15 @@ describe('failed requests, wiring', () => {
   it('the reads of the Stok Masuk/Keluar form try again sooner', () => {
     expect(source('./screens/stockio/StockIoEditor.tsx').match(/retryFast: true/g)).toHaveLength(4)
   })
+  it('a failed CSV apply, of either kind, gives one instruction', () => {
+    expect(source('./components/ImportDialog.tsx')).toContain("type: 'applyFailed', message: applyFailedMessage(e)")
+    const panel = source('./screens/stockcount/CountCsvPanel.tsx')
+    expect(panel).toContain('setMessage(applyFailedMessage(e))')
+    expect(panel).not.toContain('Coba lagi; kunci')
+  })
+  it('a count that could not be loaded reaches its screen as unknown, not as zero', () => {
+    expect(source('./screens/StockCount.tsx')).toContain('count={lateSales.count} known={lateSales.known}')
+    expect(source('./shell/navBadges.ts')).toContain('badgeFor(id, { review, approval, oversell, erp, lateSales, tablets })')
+    expect(source('./screens/Reports.tsx')).toContain('oversellOpen={oversellOpen}')
+  })
 })

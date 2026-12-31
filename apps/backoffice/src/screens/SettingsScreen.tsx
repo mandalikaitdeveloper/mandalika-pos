@@ -115,7 +115,7 @@ export default function SettingsScreen() {
       <div className="p-6 space-y-5">
         <PageHeader title="Pengaturan" subtitle={subtitle} />
         {loadError ? (
-          <p role="alert" className="text-sm font-bold text-danger">Gagal memuat pengaturan: {loadError}. Mencoba lagi otomatis.</p>
+          <p role="alert" className="text-sm font-bold text-danger">Gagal memuat pengaturan: {loadError.replace(/\.$/, '')}. Mencoba lagi otomatis.</p>
         ) : (
           <p className="text-sm text-ink-700">Memuat pengaturan…</p>
         )}
