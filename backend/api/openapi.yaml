@@ -363,7 +363,7 @@ components:
         basedOn: { $ref: '#/components/schemas/UserRightsBase' }
     UserRightsBase:
       type: object
-      description: The rights a form was opened with, as User shows them. A save that differs from them and from what is there now answers 409 and writes nothing.
+      description: The rights a form was opened with, as User shows them. When they are no longer the account's and the update asks for other rights than the account has now, it answers 409 and writes nothing.
       required: [role, permissions, outletIds, allOutlets, outletId]
       properties:
         role: { type: string, enum: [admin, manager, cashier] }

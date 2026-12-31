@@ -231,8 +231,8 @@ func writeUserErr(w http.ResponseWriter, r *http.Request, prefix string, err err
 	httpx.Err(w, status, msg)
 }
 
-// rightsBase turns the optional basedOn of an update into the store's form. ok is false when a part is missing, which
-// must not be compared as if that part were empty.
+// rightsBase turns the optional basedOn of an update into the store's form. ok is false when a list, the role or the
+// home outlet is missing, which must not be compared as if it were empty. A missing allOutlets reads as false.
 func rightsBase(in *api.UserRightsBase) (*auth.UserRights, bool) {
 	if in == nil {
 		return nil, true

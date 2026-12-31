@@ -4453,7 +4453,7 @@ export interface components {
             permissions?: string[];
             basedOn?: components["schemas"]["UserRightsBase"];
         };
-        /** @description The rights a form was opened with, as User shows them. A save that differs from them and from what is there now answers 409 and writes nothing. */
+        /** @description The rights a form was opened with, as User shows them. When they are no longer the account's and the update asks for other rights than the account has now, it answers 409 and writes nothing. */
         UserRightsBase: {
             /** @enum {string} */
             role: "admin" | "manager" | "cashier";
