@@ -596,6 +596,30 @@ func TestOutletCoveragePostgres(t *testing.T) {
 		mustPut("move an admin's home", a2.ID, map[string]any{"outletId": outB})
 		refused("admin home moved", a2.ID, map[string]any{"outletId": outA, "basedOn": oldAdmin})
 
+		// Only the role was changed by the other admin: a one-outlet manager made a cashier keeps the outlet and rights.
+		r := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA}, "permissions": []string{"view_reports", "process_refund"}})
+		asManager := opened(r.ID)
+		mustPut("role only", r.ID, map[string]any{"role": "cashier"})
+		asCashier := opened(r.ID)
+		asCashier["role"] = "manager"
+		if !reflect.DeepEqual(asCashier, asManager) {
+			t.Fatalf("more than the role changed: %v -> %v", asManager, asCashier)
+		}
+		refused("role changed", r.ID, map[string]any{"permissions": []string{"view_reports"}, "basedOn": asManager})
+		// Nor is a role the account does not have "already there", though the coverage would be the same.
+		q := create("manager", map[string]any{"outletId": outA, "outletIds": []string{outA}, "permissions": []string{"view_reports", "process_refund"}})
+		oldRole := opened(q.ID)
+		mustPut("permissions only", q.ID, map[string]any{"permissions": []string{"view_reports"}})
+		refused("other role asked for", q.ID, map[string]any{"role": "cashier", "basedOn": oldRole})
+
+		// Only Semua Outlet was switched on for a manager without an outlet: every other part reads the same.
+		const bare2 = "00000000-0000-4000-8f20-0000000000c3"
+		exec(`INSERT INTO users(id,email,password_hash,display_name,role)
+		      VALUES($1,'ocv-bare2@example.invalid','x','Bare 2','manager')`, bare2)
+		none := opened(bare2)
+		mustPut("Semua Outlet only", bare2, map[string]any{"allOutlets": true})
+		refused("Semua Outlet switched on", bare2, map[string]any{"permissions": []string{"view_reports"}, "basedOn": none})
+
 		// A base with a part missing is not compared as if that part were empty.
 		partial := opened(a2.ID)
 		delete(partial, "permissions")
