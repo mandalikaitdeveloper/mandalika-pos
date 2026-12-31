@@ -180,7 +180,7 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
   answer()
   await form.getByRole('alert').filter({ hasText: 'tekan simpan lagi' }).waitFor()
   await submit.click()
-  await form.getByRole('alert').filter({ hasText: /rate limit exceeded.*tekan simpan lagi/ }).waitFor()
+  await form.getByRole('alert').filter({ hasText: /Terlalu banyak permintaan.*tekan simpan lagi/ }).waitFor()
   for (const [how, button] of [['x', x], ['Batal', form.getByRole('button', { name: 'Batal' })]] as const) {
     await button.click()
     await dialog.getByText('Buang perubahan?').waitFor()
