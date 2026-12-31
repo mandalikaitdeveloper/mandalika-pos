@@ -43,7 +43,8 @@ describe('forgetDeletedCustomers: held orders', () => {
       }
       forgetDeletedCustomers([gone.id], kv)
       for (const key of [heldOrdersKey('here'), heldOrdersKey('elsewhere')]) {
-        const { reusePoints: _dropped, ...kept } = held('a', { heldAt, reusePoints: 5 })
+        const { reusePoints: _points, ...kept } = held('a', { heldAt, reusePoints: 5 })
+        void _points
         expect(list(kv, key)).toEqual([{ ...kept, customer: null, name: 'Pesanan 09:05' }])
         expect(kv.get(key)).not.toContain(gone.phone)
         expect(kv.get(key)).not.toContain(gone.name)

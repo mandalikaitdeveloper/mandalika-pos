@@ -275,18 +275,18 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByText('Historical 60',{exact:true}).first().click();
   await page.getByText('Kas Masuk',{exact:true}).waitFor();
   const historical=await page.locator('body').innerText();
-  const cache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mandalika.cache.rekap:')).map(k=>[k,localStorage.getItem(k)])));
-  const activeData=JSON.parse(cache['mandalika.cache.rekap:current']!).data;
-  const historyData=JSON.parse(cache['mandalika.cache.rekap:history']!).data;
-  const selectedData=JSON.parse(cache['mandalika.cache.rekap:orders:history-60']!).data;
+  const cache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('poscache.')&&k.includes('.rekap:')).map(k=>[k.slice(k.indexOf('.rekap:')+1),localStorage.getItem(k)])));
+  const activeData=JSON.parse(cache['rekap:current']!).data;
+  const historyData=JSON.parse(cache['rekap:history']!).data;
+  const selectedData=JSON.parse(cache['rekap:orders:history-60']!).data;
   if(activeData.orders.length!==401||activeData.flows.length!==401||historyData.length!==251||selectedData.orders.length!==401||selectedData.flows.length!==401)throw new Error('cache incomplete');
   page.__a26pos.fail='/api/v1/cash-flows';
   await page.getByText('Historical 60',{exact:true}).first().click();
   await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Rekapan',exact:true}).last().click();
   await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
-  const failedCache=await page.evaluate(()=>localStorage.getItem('mandalika.cache.rekap:current'));
-  if(failedCache!==cache['mandalika.cache.rekap:current'])throw new Error('partial cache overwritten');
+  const failedCache=await page.evaluate(()=>localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('poscache.')&&k.endsWith('.rekap:current'))??''));
+  if(failedCache!==cache['rekap:current'])throw new Error('partial cache overwritten');
   // Unmount/remount the real panel, retaining successful storage and failing every recap request.
   page.__a26pos.offline=true;
   await page.getByRole('button',{name:'Kembali ke Kasir',exact:true}).click();
@@ -296,7 +296,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   await page.getByRole('button',{name:'Riwayat',exact:true}).last().click();
   await page.getByText('Historical 0',{exact:true}).waitFor();
-  const finalCache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mandalika.cache.rekap:')).map(k=>[k,localStorage.getItem(k)])));
+  const finalCache=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('poscache.')&&k.includes('.rekap:')).map(k=>[k.slice(k.indexOf('.rekap:')+1),localStorage.getItem(k)])));
   const sortedKeys=(o:Record<string,unknown>)=>JSON.stringify(Object.entries(o).sort(([a],[b])=>a<b?-1:a>b?1:0)); // localStorage enumeration order is not stable; compare keys and bytes, not order
   if(sortedKeys(cache)!==sortedKeys(finalCache)){const diff=Object.keys({...cache,...finalCache}).filter(k=>cache[k]!==finalCache[k]).map(k=>{const a=cache[k]??'',b=finalCache[k]??'';let i=0;while(i<a.length&&a[i]===b[i])i++;return `${k} len ${a.length}->${b.length} first diff @${i}: ${a.slice(Math.max(0,i-60),i+60)} => ${b.slice(Math.max(0,i-60),i+60)}`});throw new Error('failed/offline reads modified cache: '+diff.join(' | '))}
   if(process.env.A34C_RUN_DIR){

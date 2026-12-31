@@ -125,7 +125,8 @@ export function heldCustomerRecord(c: HeldCustomer, heldAt: number): Customer {
 
 /** The order without its customer: a name that only repeated the customer's becomes "Pesanan HH:MM". */
 export function withoutHeldCustomer(order: HeldOrder): HeldOrder {
-  const { reusePoints: _points, ...rest } = order // points belong to that customer
+  const { reusePoints: _points, ...rest } = order
+  void _points // points belong to that customer
   const name = order.customer && order.name.trim() === order.customer.name.trim() ? defaultHeldName(null, new Date(order.heldAt)) : order.name
   return { ...rest, name, customer: null }
 }
