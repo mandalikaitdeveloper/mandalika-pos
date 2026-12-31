@@ -487,6 +487,36 @@ func TestSaleFingerprintPostgres(t *testing.T) {
 		}
 	})
 
+	sub("a batch closes an entry by what it stores too", func() {
+		send := func(key string, p map[string]any, id string) {
+			e.t.Helper()
+			if res := e.batchItem(o, "order", key, p, ""); res["orderId"] != id {
+				e.t.Fatalf("batch: %v", res)
+			}
+		}
+		p, key := e.sold(pid), e.newKey("batch-close")
+		id := e.created(o, p, key)
+		e.report(o, key, other(p))
+		send(key, p, id)
+		if e.open(key) != 1 {
+			e.t.Fatal("the stored sale sent again closed an entry that holds another one")
+		}
+		q, key2 := e.sold(pid), e.newKey("batch-close")
+		id2 := e.created(o, q, key2)
+		e.exec(`UPDATE processed_keys SET sale_fingerprint=NULL WHERE idempotency_key=$1`, key2)
+		e.report(o, key2, other(q))
+		send(key2, other(q), id2)
+		if e.open(key2) != 1 {
+			e.t.Fatal("an old sale closed an entry with another total")
+		}
+		r, key3 := e.sold(pid), e.newKey("batch-close")
+		e.report(o, key3, r)
+		res := e.batchItem(o, "order", key3, r, "")
+		if res["status"] != "ok" || e.open(key3) != 0 {
+			e.t.Fatalf("the parked sale sent again left its entry open: %v", res)
+		}
+	})
+
 	sub("an entry closes by what it stores, not by a later report", func() {
 		p, key := e.sold(pid), e.newKey("later")
 		e.created(o, p, key)

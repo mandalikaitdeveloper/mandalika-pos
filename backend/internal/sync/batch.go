@@ -121,7 +121,7 @@ func (e *Engine) closeAppliedReviews(ctx context.Context, userID string, results
 	keys := closableKeys(results)
 	ctx, cancel := context.WithTimeout(ctx, reviewCloseTimeout)
 	defer cancel()
-	if err := e.Write.CloseAppliedSyncReviews(ctx, keys, userID); err != nil {
+	if err := e.Write.CloseAppliedSyncReviews(ctx, keys, userID, SameSale); err != nil {
 		slog.Warn("sync review close failed", "error", err)
 	}
 }

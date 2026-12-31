@@ -88,37 +88,47 @@ const closeAppliedSQL = `
 	   AND s.review_code IS DISTINCT FROM 'key_conflict'
 	   AND ` + syncreview.AppliedSQL
 
+// closeAppliedSyncReviews closes the entries among keys whose own stored item is on the server, after a report and
+// after a batch alike.
 func closeAppliedSyncReviews(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, keys []string, userID, outletID string) error {
-	_, err := db.Exec(ctx, closeAppliedSQL, keys, userID, syncReviewAppliedNote, outletID)
+}, keys []string, userID, outletID string, same SameSale) error {
+	closable, err := closableEntries(ctx, db, outletID, keys, same)
+	if err != nil || len(closable) == 0 {
+		return err
+	}
+	_, err = db.Exec(ctx, closeAppliedSQL, closable, userID, syncReviewAppliedNote, outletID)
 	return err
 }
 
 // CloseAppliedSyncReviews closes the review entries of items a batch of userID just stored.
-func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userID string) error {
+func (r *Repo) CloseAppliedSyncReviews(ctx context.Context, keys []string, userID string, same SameSale) error {
 	if len(keys) == 0 || userID == "" {
 		return nil
 	}
-	return closeAppliedSyncReviews(ctx, r.Pool, keys, userID, "")
+	return closeAppliedSyncReviews(ctx, r.Pool, keys, userID, "", same)
 }
 
-// closableReports is the keys among a check-in's entries that may close by themselves. It reads the
-// entries as stored, never the report: a later report changes neither their kind nor their payload.
-// A sale's entry closes only when the sale stored under its key is the one the entry holds.
-func closableReports(ctx context.Context, tx pgx.Tx, outletID string, reported []string, same SameSale) ([]string, error) {
-	rows, err := tx.Query(ctx, `
+// closableEntries is the keys among keys whose open entry may close by itself. It reads the entry as stored, never
+// what was sent: a later report changes neither its kind nor its payload. A sale's entry closes only when the sale
+// stored under its key is the one the entry holds. An empty outletID reads the entries of every outlet.
+func closableEntries(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, outletID string, keys []string, same SameSale) ([]string, error) {
+	rows, err := db.Query(ctx, `
 		SELECT s.idempotency_key, s.op_type, s.payload::text, o.id IS NOT NULL, COALESCE(p.sale_fingerprint,''),
 		  COALESCE(o.order_uuid::text,''), COALESCE(round(o.total*100)::bigint::text,'')
 		  FROM sync_review_items s
 		  LEFT JOIN processed_keys p ON s.op_type = 'order' AND p.idempotency_key = s.idempotency_key
 		  LEFT JOIN orders o ON o.id = p.order_id
-		 WHERE s.idempotency_key = ANY($1) AND s.outlet_id::text = $2 AND s.resolved_at IS NULL`, reported, outletID)
+		 WHERE s.idempotency_key = ANY($1) AND ($2::text = '' OR s.outlet_id::text = $2::text) AND s.resolved_at IS NULL`,
+		keys, outletID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var keys []string
+	var closable []string
 	for rows.Next() {
 		var key, opType, payload string
 		var stored bool
@@ -126,12 +136,12 @@ func closableReports(ctx context.Context, tx pgx.Tx, outletID string, reported [
 		if err := rows.Scan(&key, &opType, &payload, &stored, &sale.Fingerprint, &sale.OrderUUID, &sale.TotalCents); err != nil {
 			return nil, err
 		}
-		// A sale stored only after this read is not closed: the next check-in looks again.
+		// A sale stored only after this read is not closed: the next send or check-in looks again.
 		if opType != "order" || (stored && same != nil && same([]byte(payload), sale)) {
-			keys = append(keys, key)
+			closable = append(closable, key)
 		}
 	}
-	return keys, rows.Err()
+	return closable, rows.Err()
 }
 
 // UpsertSyncReviewReports stores a check-in for outletID and returns the keys of
@@ -169,11 +179,7 @@ func (r *Repo) UpsertSyncReviewReports(ctx context.Context, outletID, reporterID
 		keys = append(keys, it.Key)
 	}
 	// A report can arrive after the item itself was stored.
-	closable, err := closableReports(ctx, tx, outletID, keys, same)
-	if err != nil {
-		return nil, err
-	}
-	if err := closeAppliedSyncReviews(ctx, tx, closable, reporterID, outletID); err != nil {
+	if err := closeAppliedSyncReviews(ctx, tx, keys, reporterID, outletID, same); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, resolutionSelect+`
