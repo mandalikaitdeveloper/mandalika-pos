@@ -5,6 +5,7 @@ import { reviewResolveFlow } from './backoffice-review-scenarios'
 import { csvImportFlow } from './backoffice-import-scenarios'
 import { stockCardFlow } from './backoffice-stockcard-scenarios'
 import { loginHistoryFlow } from './backoffice-loginhistory-scenarios'
+import { changeLogFlow } from './backoffice-changelog-scenarios'
 import { sessionRetryFlow, sessionTabsFlow } from './backoffice-session-scenarios'
 import { peakHoursFlow } from './backoffice-peakhours-scenarios'
 import { periodCompareFlow } from './backoffice-periodcompare-scenarios'
@@ -225,6 +226,12 @@ test('BO-PERIOD-COMPARE Bandingkan Periode sends A and B ranges, tiles go green 
   await evidence(info, result)
 })
 
+test('BO-CHANGE-LOG Riwayat Perubahan shows changes in words, Jenis reaches the API, a row opens its detail, a failed read is not an empty list', async ({ page }, info) => {
+  const result = await changeLogFlow(page as ScenarioPage)
+  expect(result).toHaveLength(6)
+  await evidence(info, result)
+})
+
 test('BO-WEEKLY Pencapaian Mingguan opens from the chooser, the matrix shows the expected target, actual and percentage, Kelompok hari, Kolom, Target and Minggu change the numbers without a new request, Atur target saves only the edited outlet with its version, CSV matches', async ({ page }, info) => {
   const result = await weeklyReportFlow(page as ScenarioPage)
   expect(result).toHaveLength(6)
@@ -351,9 +358,9 @@ test('BO-ROUTE-BACK Pelanggan list filters and page are URL state, opening a cus
   await evidence(info, result)
 })
 
-test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and its search and page size are URL state that survive a reload, the edit slide-over asks one question for Escape, the x, Batal and browser Back on unsaved work, a refused save and a refused delete stay visible, and delete asks first, and a points correction with an unknown answer is sent again with the same key', async ({ page }, info) => {
+test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and its search and page size are URL state that survive a reload, the edit slide-over asks one question for Escape, the x, Batal and browser Back on unsaved work, a refused save and a refused delete stay visible, and delete asks first, and a points correction with an unknown answer is sent again with the same key, and the point value in rupiah has its limits and example while the customer page shows the points debt', async ({ page }, info) => {
   const result = await customersListFlow(page as ScenarioPage)
-  expect(result).toHaveLength(7)
+  expect(result).toHaveLength(8)
   await evidence(info, result)
 })
 

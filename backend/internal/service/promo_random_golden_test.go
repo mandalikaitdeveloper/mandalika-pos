@@ -289,6 +289,33 @@ func checkRandomProperties(t *testing.T, n int, c randomCase, got randomResult) 
 			t.Errorf("case %d: nets add up to %d, total %v", n, sum, got.Total)
 		}
 	}
+	// Free units: within the line, and over the lines that are no gifts never worth more than the promotions took off.
+	items := make([]OrderItem, len(c.Cart))
+	for i, l := range c.Cart {
+		items[i] = OrderItem{Quantity: l.Quantity, IsReward: l.IsReward}
+	}
+	var freeWorth, promoSum float64
+	for i, f := range freeQuantities(items, in) {
+		if f < 0 || f > c.Cart[i].Quantity {
+			t.Fatalf("case %d: line %d has %d free of %d", n, i, f, c.Cart[i].Quantity)
+		}
+		if !c.Cart[i].IsReward {
+			freeWorth += float64(f) * c.Cart[i].Price
+		}
+	}
+	for _, v := range got.PerPromo {
+		promoSum += v
+	}
+	if freeWorth > math.Min(promoSum, sub) {
+		t.Fatalf("case %d: free units worth %v, promotions took %v of %v", n, freeWorth, promoSum, sub)
+	}
+	if len(c.Promotions) == 1 && c.Manual.Value == 0 {
+		p := c.Promotions[0]
+		whole := p.Type == "bogo" || p.Type == "buy_x_get_y" && p.BXGYConfig.GetDiscountKind == DiscountPercentage && p.BXGYConfig.GetDiscountValue == 100
+		if whole && freeWorth != got.PerPromo[0] {
+			t.Fatalf("case %d: free units worth %v, the promotion took %v", n, freeWorth, got.PerPromo[0])
+		}
+	}
 }
 
 func TestPromoRandomGolden(t *testing.T) {

@@ -714,6 +714,7 @@ body:has(.trx-actions) .bo-toasts { bottom: calc(6rem + env(safe-area-inset-bott
 .customer-table td:last-child > div { justify-content: center }
 .customer-detail [role=button]:focus-visible, .customer-table td:first-child button:focus-visible { outline-offset: -2px !important }
 .customer-detail .report-summary dd { font-size: 1.25rem }
+.customer-detail .customer-summary dd + dd { font-size: .8125rem; font-weight: 400; letter-spacing: normal; color: var(--muted-foreground) }
 .customer-detail > button:first-child { min-height: 2.25rem }
 .customer-editor label { font-size: .875rem }
 @container (max-width: 65rem) {

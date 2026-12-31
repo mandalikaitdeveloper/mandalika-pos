@@ -35,6 +35,9 @@ type EvalContext struct {
 	ProductIDs map[string]bool // set of order item product IDs
 	SaleDate   time.Time       // already converted to the order outlet's zone by the caller
 	Customer   EvalCustomer
+	// YearlyGiftTaken names the yearly triggers whose product gift the customer already had in the
+	// calendar year of SaleDate.
+	YearlyGiftTaken map[string]bool
 }
 
 // AppliedCondition records one matched condition for the audit table.
@@ -50,6 +53,7 @@ type LoyaltyOutcome struct {
 	BestMultiplier float64
 	FlatBonus      int
 	Applied        []AppliedCondition
+	AlreadyTaken   map[string]bool // ids of matched product_reward conditions left out as already taken this year
 }
 
 // FinalEarned folds the outcome over a base: round(base × bestMultiplier) + flatBonus.
@@ -61,9 +65,23 @@ func dateOnly(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-func mmddEqual(a, b time.Time) bool {
-	return a.Month() == b.Month() && a.Day() == b.Day()
+// IsLeapYear reports whether y has a 29 February.
+func IsLeapYear(y int) bool {
+	return y%4 == 0 && (y%100 != 0 || y%400 == 0)
 }
+
+// SameYearlyDay reports whether on is the yearly return of date. 29 February returns on 1 March in a
+// year without one.
+func SameYearlyDay(date, on time.Time) bool {
+	month, dayOfMonth := date.Month(), date.Day()
+	if month == time.February && dayOfMonth == 29 && !IsLeapYear(on.Year()) {
+		month, dayOfMonth = time.March, 1
+	}
+	return on.Month() == month && on.Day() == dayOfMonth
+}
+
+// YearlyGiftTriggers are the triggers whose product gift a customer gets once per calendar year.
+var YearlyGiftTriggers = []string{"birthday", "anniversary"}
 
 // matches reports whether one condition fires for this order.
 func (c LoyaltyCondition) matches(ctx EvalContext) bool {
@@ -84,9 +102,9 @@ func (c LoyaltyCondition) matches(ctx EvalContext) bool {
 	case "first_registration":
 		return ctx.Customer.VisitCount == 0
 	case "birthday":
-		return ctx.Customer.Birthday != nil && mmddEqual(*ctx.Customer.Birthday, ctx.SaleDate)
+		return ctx.Customer.Birthday != nil && SameYearlyDay(*ctx.Customer.Birthday, ctx.SaleDate)
 	case "anniversary":
-		return ctx.Customer.Anniversary != nil && mmddEqual(*ctx.Customer.Anniversary, ctx.SaleDate)
+		return ctx.Customer.Anniversary != nil && SameYearlyDay(*ctx.Customer.Anniversary, ctx.SaleDate)
 	case "double_date":
 		return ctx.SaleDate.Day() == int(ctx.SaleDate.Month())
 	case "member_day":
@@ -165,6 +183,15 @@ func EvaluateLoyalty(conds []LoyaltyCondition, ctx EvalContext) LoyaltyOutcome {
 				RewardValue: c.RewardValue, PointsContributed: pc,
 			})
 		case "product_reward":
+			// ctx.YearlyGiftTaken holds yearly triggers only. The limit is on the gift alone, not in
+			// matches(), so that points of the same trigger still apply.
+			if ctx.YearlyGiftTaken[c.Trigger] {
+				if out.AlreadyTaken == nil {
+					out.AlreadyTaken = map[string]bool{}
+				}
+				out.AlreadyTaken[c.ID] = true
+				continue
+			}
 			out.Applied = append(out.Applied, AppliedCondition{
 				ConditionID: c.ID, Name: c.Name, Trigger: c.Trigger, RewardType: c.RewardType,
 				RewardValue: c.RewardValue, RewardProductIDs: c.RewardProductIDs,

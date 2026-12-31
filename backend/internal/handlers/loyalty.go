@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"math"
 	"net/http"
 	"time"
 
@@ -39,6 +41,7 @@ type loyaltyPreviewBody struct {
 	Total           float64             `json:"total"`
 	ClientCreatedAt *time.Time          `json:"clientCreatedAt"`
 	Items           []service.OrderItem `json:"items"`
+	ReplacesOrderID string              `json:"replacesOrderId"` // "Batalkan & perbaiki": the sale being replaced, by id or sale uuid
 }
 
 // previewClock bounds the client-supplied preview time (A05): the preview is online-only,
@@ -52,6 +55,49 @@ func previewClock(c *time.Time, now time.Time) *time.Time {
 		return &now
 	}
 	return c
+}
+
+// HoldPoints confirms and reserves the points one sale is about to use, or releases them (points 0).
+func (h *Handlers) HoldPoints(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeWrite[api.PointHoldInput](w, r)
+	if !ok {
+		return
+	}
+	in := service.PointHoldInput{OrderUUID: body.OrderUuid, Points: body.Points}
+	if body.CustomerId != nil {
+		in.CustomerID = *body.CustomerId
+	}
+	if body.ReleaseOrderUuid != nil {
+		in.ReleaseOrderUUID = *body.ReleaseOrderUuid
+	}
+	if body.RedemptionRate != nil {
+		in.RedemptionRate = *body.RedemptionRate
+	}
+	if !isUUID(in.OrderUUID) || in.Points < 0 || int64(in.Points) > math.MaxInt32 ||
+		(in.Points > 0 && !isUUID(in.CustomerID)) || (in.ReleaseOrderUUID != "" && !isUUID(in.ReleaseOrderUUID)) {
+		httpx.Err(w, http.StatusBadRequest, "Data poin tidak valid.")
+		return
+	}
+	c, _ := h.caller(r)
+	if c.outletID == "" {
+		httpx.Err(w, http.StatusForbidden, "Outlet aktif belum dipilih untuk akun ini.")
+		return
+	}
+	in.OutletID, in.UserID = c.outletID, c.userID
+	var res service.PointHoldResult
+	err := write.RetryBusy(r.Context(), func() (err error) {
+		res, err = h.OrderSvc.HoldPoints(r.Context(), in)
+		return err
+	})
+	if errors.Is(err, service.ErrPointHoldSaved) {
+		httpx.Err(w, http.StatusConflict, "Transaksi ini sudah tersimpan.")
+		return
+	}
+	if err != nil {
+		writeErr(w, r, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.PointHoldResponse{Data: api.PointHold{Held: res.Held, Reason: res.Reason, Available: res.Available}})
 }
 
 // LoyaltyPreview returns the product_reward free-item menus a customer qualifies
@@ -68,7 +114,7 @@ func (h *Handlers) LoyaltyPreview(w http.ResponseWriter, r *http.Request) {
 	// Same outlet resolution as CreateOrder (caller falls back to the user's home outlet), so the
 	// preview's clock matches the commit's.
 	c, _ := h.caller(r)
-	rewards, err := h.OrderSvc.PreviewRewards(r.Context(), body.CustomerID, body.Items, body.Total, previewClock(body.ClientCreatedAt, time.Now()), c.outletID)
+	rewards, err := h.OrderSvc.PreviewRewards(r.Context(), body.CustomerID, body.Items, body.Total, previewClock(body.ClientCreatedAt, time.Now()), c.outletID, body.ReplacesOrderID)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, err)
 		return

@@ -215,3 +215,11 @@ describe('resendPendingCrossOutletRefund', () => {
     expect(storage.map.size).toBe(1)
   })
 })
+
+describe('a refused cross-outlet refund', () => {
+  it('shows an English refusal in Indonesian and stays refused', async () => {
+    const { storage, deps } = setup({ api: async () => { throw new ApiError(403, 'outlet not permitted', 'http') } })
+    expect(await submitCrossOutletRefund(deps, sub())).toEqual({ kind: 'refused', message: 'Akun Anda tidak punya akses ke outlet ini.' })
+    expect(storage.map.size).toBe(0)
+  })
+})

@@ -38,7 +38,8 @@ POS write never waits on the ERP.
 | `POST /api/v1/pos/devices/register` | Registers an install and returns its receipt-number device code. |
 | `GET /api/v1/sync/inbound-transfers`, `/outlet-transfers` | Transfer data the POS needs at receive time. |
 | `GET /api/v1/sync/customers/lookup`, `/customers/{id}/profile` | Customer lookup and profile sheet (rate limited per user). |
-| `POST /api/v1/sync/loyalty-preview` | Online loyalty preview. |
+| `POST /api/v1/sync/loyalty-preview` | Online loyalty preview. `replacesOrderId` names the sale a correction replaces, so that what it took does not count against the replacement. |
+| `POST /api/v1/sync/point-holds` | Confirms and reserves the loyalty points one sale uuid is about to use (`points` 0 releases; `releaseOrderUuid` frees the cart's earlier uuid). Refusals are `held: false` with `reason` `not_enough` (with `available`), `rate_changed`, `loyalty_off` or `customer_unavailable`. Rate limited per IP. |
 | `GET /api/v1/sync/receive-approvers`, `POST /sync/transfer-receive-approvals` | Transfer-receive step-up (A08). |
 
 ## 6.2 Version and pull
@@ -184,7 +185,13 @@ and loyalty are evaluated at a bounded time and the skew is logged.
   line for a recount; its time comes from the envelope (capture time, contact and offline duration).
 - **Totals:** the server prices the sale and applies promotions and points itself. The captured line and gift prices
   are kept: a price other than the price list, or a gift the server cannot confirm, only marks the sale (price and
-  gift marks); it is never a reason to refuse it. For refunds, a difference between the
+  gift marks); it is never a reason to refuse it. A birthday or anniversary gift is given once per customer and
+  calendar year of the sale at its outlet: a second one is marked `gift_yearly_taken`. A cancelled or fully refunded
+  sale frees it. A tablet sale also keeps the points it used and its total: with a hold for its uuid and outlet
+  that covers its points the point value of the hold applies, without one the sale is marked `points_unconfirmed` and
+  today's value applies; points the balance does not cover become points debt (`points_debt`). A direct sale spends at
+  most the balance minus the debt and minus what other sales hold. A correction may also spend its own restored points,
+  and with locked amounts it values them as the replaced sale did. For refunds, a difference between the
   tablet's claimed amount and the computed amount is flagged (`amount_warning`) and the amount of record is capped. The
   quote-versus-server rules for sales are audit finding A10 (status: private supplement, ask the SA).
 - **Transfers:** a transfer receive is bound to its approval grant, outlet, requesting user and count fingerprint; a

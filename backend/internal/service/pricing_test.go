@@ -201,7 +201,7 @@ func TestCalcBXGYRepeatAndCap(t *testing.T) {
 func TestCalcBXGYSeparateSetPercentAndScarcity(t *testing.T) {
 	// separate-set promos no longer contribute to PromoDiscount via Compute —
 	// the saving lives in the reward line's reduced price instead (see calcPromotionDiscount).
-	// calcBXGY itself is unchanged; only the routing in calcPromotionDiscount changed.
+	// cheapestUnits lists no unit for it (see calcPromotionDiscount).
 	cfg := &BXGYConfig{BuyQuantity: 2, GetQuantity: 1, BuyProductIDs: []string{"a"},
 		GetProductIDs: []string{"b"}, GetDiscountKind: DiscountPercentage, GetDiscountValue: 50}
 	r := Compute(PricingInput{Items: []LineItem{bxgyItem("a", "M", 10000, 2), bxgyItem("b", "M", 8000, 1)},
@@ -227,7 +227,7 @@ func TestCalcBXGYFixedCappedAtUnit(t *testing.T) {
 
 func TestCalcBXGYVariantLevelKey(t *testing.T) {
 	// separate-set: both wrong- and right-variant cases return 0 via Compute (reward is a priced line).
-	// calcBXGY variant matching is exercised directly by TestBXGYRewardDue which calls bxgyBuyUnits.
+	// Variant matching of the buy set is exercised directly by TestBXGYRewardDue which calls bxgyBuyUnits.
 	cfg := &BXGYConfig{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{"a"},
 		GetProductIDs: []string{variantKey("b", "10ml")}, GetDiscountKind: DiscountPercentage, GetDiscountValue: 100}
 	r := Compute(PricingInput{Items: []LineItem{bxgyItem("a", "M", 10000, 1), bxgyItem("b", "50ml", 8000, 1)},

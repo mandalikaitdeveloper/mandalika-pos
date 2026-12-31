@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 // BundlePriceIn is one standard bundle price (line ”).
@@ -139,6 +141,12 @@ func (r *Repo) UpdateBundleSettings(ctx context.Context, userID string, in Bundl
 		return 0, err
 	}
 
+	// The revision row lock above keeps every other bundle write out until commit.
+	logged, err := changelog.Begin(ctx, t, changelog.BundlePrice, "")
+	if err != nil {
+		return 0, err
+	}
+
 	groups, before, err := loadBundleGroups(ctx, t)
 	if err != nil {
 		return 0, err
@@ -235,6 +243,10 @@ func (r *Repo) UpdateBundleSettings(ctx context.Context, userID string, in Bundl
 			return 0, err
 		}
 		moved = append(moved, id)
+	}
+
+	if err := logged.Done(ctx, t); err != nil {
+		return 0, err
 	}
 
 	if bundlePriceRowsChanged(before, after) {

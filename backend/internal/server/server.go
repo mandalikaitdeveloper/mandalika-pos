@@ -233,6 +233,7 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 				Get("/cross-outlet-returns/lookup", h.CrossOutletLookup)
 			r.With(mw.RequireRole("admin")).
 				Get("/cross-outlet-returns/lookups", h.CrossOutletLookups)
+			r.With(mw.RequireRole("admin")).Get("/change-log", h.ChangeLog)
 			// Riwayat Login: scope (admin all; others verified POS rows of covered outlets) is enforced in the handler.
 			r.With(mw.RequirePermission("view_login_history")).Get("/login-events", h.LoginEvents)
 			// Void (migration 0092): the Backoffice path needs void_any; the preview also serves a
@@ -260,6 +261,8 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 			r.Get("/sync/customers/lookup", h.CustomersLookup)
 			r.Get("/sync/customers/{id}/profile", h.CustomerProfile) // any role (D-25); outside /customers (A30 guard); order data scope(r)-limited
 			r.Post("/sync/loyalty-preview", h.LoyaltyPreview)
+			// Points a sale is about to use, confirmed and reserved online. Any role that sells, like the sale sync.
+			r.With(mw.RateLimit(c, "point-holds", 120, time.Minute)).Post("/sync/point-holds", h.HoldPoints)
 			// A08 online step-up for transfer receive. The mint has its own coarse per-IP
 			// bucket (each call costs an argon2 hash); the real brake is the server-side
 			// per-user lockout in Postgres.

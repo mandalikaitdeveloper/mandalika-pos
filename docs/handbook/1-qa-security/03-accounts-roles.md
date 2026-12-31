@@ -57,6 +57,14 @@ Two more Backoffice screens are admin only: "Integrasi ERP" and "Log Kesalahan" 
 A manager who has `manage_users` ticked in the UI sees "Pengguna" but the server still refuses; that was an
 open UI finding (not re-verified).
 
+"Riwayat Perubahan" (change log, under Sistem) is admin only; no permission opens it. It shows who changed which
+user, right or custom role, product price or outlet price, bundle price or price group, promotion, discount code,
+outlet, setting, loyalty rule, receipt template, cashier layout or pilot outlet, with the old and the new value, and
+that a customer was deleted. A password or a PIN is never recorded, only that it changed. A CSV import of products or
+SKU codes is one row with the counts and the changed prices, and a batch of codes is one row. Sales write nothing
+into it, and customers' personal data is not stored there. It does not cover categories, warehouses, minimum and
+maximum stock, Tim Sales and bottle targets. Rows are kept for 24 months.
+
 **Design facts that are not bugs.**
 
 - `GET /orders`, `GET /reports/dashboard`, shifts, stock counts and cash flows are readable by

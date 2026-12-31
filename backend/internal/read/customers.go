@@ -191,7 +191,8 @@ func (r *Repo) PointTransactions(ctx context.Context, customerID string, page, l
 	return listJSON[api.PointTransaction](ctx, r.Pool, sql, customerID, off(page, limit), limit)
 }
 
-// RewardGrants lists a customer's product_reward grants (SP-CRM-8), newest first.
+// RewardGrants lists a customer's product_reward grants (SP-CRM-8), newest first. A cancelled sale
+// is left out: its correction has its own row.
 func (r *Repo) RewardGrants(ctx context.Context, customerID string) ([]api.RewardGrant, error) {
 	const sql = `SELECT json_build_object(
 		  'id', a.id, 'conditionName', a.condition_name,
@@ -199,7 +200,7 @@ func (r *Repo) RewardGrants(ctx context.Context, customerID string) ([]api.Rewar
 		  'orderId', a.order_id, 'orderNumber', o.order_number, 'createdAt', a.created_at)
 		FROM loyalty_condition_applications a
 		LEFT JOIN orders o ON o.id = a.order_id
-		WHERE a.customer_id = $1 AND a.reward_type = 'product_reward'
+		WHERE a.customer_id = $1 AND a.reward_type = 'product_reward' AND o.status IS DISTINCT FROM 'cancelled'
 		ORDER BY a.created_at DESC, a.id DESC`
 	rows, _, err := listJSON[api.RewardGrant](ctx, r.Pool, sql, customerID)
 	return rows, err

@@ -25,7 +25,12 @@
 | 18 | 2026-12-31 | Stock counts: refunds, voids and deliveries stored after a count are marked like late sales (5.4, case QA-STK-06). | IT Dev |
 | 19 | 2026-12-31 | A deleted customer leaves the tablet (case QA-SYNC-12). | IT Dev |
 | 20 | 2026-12-31 | Closing a shift counts the whole cash drawer on the tablet, the money rules of the drawer, and the automatic opening asks for the opening cash (5.1 and 5.3, cases QA-SALE-13 and 14b). | IT Dev |
-| 21 | 2027-01-01 | Staging copies carry invented customers (1, 2.3, 7.6, appendices). | IT Dev |
+| 21 | 2027-01-01 | Weekly achievement: free bottles are not counted; returns take paid bottles off first (5.12, case QA-RPT-06). | IT Dev |
+| 22 | 2027-01-01 | Change log "Riwayat Perubahan" for admins: what it records and leaves out (3.3, 4.3, case QA-AUTH-15). | IT Dev |
+| 23 | 2027-01-01 | A birthday or anniversary gift is given once a year; 29 February counts on 1 March (cases QA-SALE-11 and QA-REF-10). | IT Dev |
+| 24 | 2027-01-01 | Loyalty points are confirmed by the server; a paid sale keeps its points and total; only the balance minus the points debt can be spent; a point is worth at least Rp1 (cases QA-SALE-11 and QA-REF-10). | IT Dev |
+| 25 | 2027-01-01 | Loyalty in the Backoffice: the point value in rupiah with its limits, the words of the point and yearly gift marks, the points debt on the customer page and in its history (cases QA-SALE-11 and QA-REF-10). | IT Dev |
+| 26 | 2027-01-01 | Staging copies carry invented customers (1, 2.3, 7.6, appendices). | IT Dev |
 
 ## Related documents
 

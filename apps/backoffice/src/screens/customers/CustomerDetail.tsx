@@ -27,7 +27,7 @@ import {
   INTERACTION_TYPES, interactionLabel, interactionChipClasses,
   type InteractionType,
 } from './interactionTypes'
-import { pointTypeLabel, pointTypeChipClasses } from './pointTypes'
+import { pointEntryType, pointTypeLabel, pointTypeChipClasses } from './pointTypes'
 import { TagManager } from './TagManager'
 import {
   DetailHeader, ProfileCard, CustomerStatsCards, PurchaseHistoryCard, RewardGrantsList,
@@ -335,6 +335,7 @@ export default function CustomerDetail({
                 <Star className="w-4 h-4 text-brand-strong" />
                 <h2 className="text-base font-semibold">Poin</h2>
                 <span className="text-sm font-bold text-brand-strong">{c.points.toLocaleString('id-ID')}</span>
+                {(c.pointsDebt ?? 0) > 0 && <span className="text-sm text-ink-700">Utang poin {(c.pointsDebt ?? 0).toLocaleString('id-ID')}</span>}
               </div>
               {canAdjust && (
                 <Button variant="secondary" disabled={adjOpen} onClick={() => setAdjOpen(true)}>Sesuaikan Poin</Button>
@@ -363,17 +364,17 @@ export default function CustomerDetail({
               <div className="divide-y divide-paper-1">
                 {ptx.map((t) => (
                   <div key={t.id} className="px-5 py-3 flex items-center gap-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold border flex-shrink-0 ${pointTypeChipClasses(t.type)}`}>
-                      {pointTypeLabel(t.type)}
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-bold border flex-shrink-0 ${pointTypeChipClasses(pointEntryType(t))}`}>
+                      {pointTypeLabel(pointEntryType(t))}
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-ink-500">{fmtDate(t.createdAt)}{t.orderNumber ? ` · ${t.orderNumber}` : ''}{t.createdByName ? ` · ${t.createdByName}` : ''}</p>
                       {t.reason && <p className="text-sm text-ink-700">{t.reason}</p>}
                     </div>
                     <div className="text-right flex-shrink-0">
-                      <p className={`text-sm font-black ${t.points >= 0 ? 'text-ok' : 'text-danger'}`}>{t.points >= 0 ? '+' : ''}{t.points.toLocaleString('id-ID')}</p>
+                      <p className={`text-sm font-black ${t.points > 0 ? 'text-ok' : t.points < 0 ? 'text-danger' : 'text-ink-700'}`}>{t.points > 0 ? '+' : ''}{t.points.toLocaleString('id-ID')}</p>
                       <p className="text-xs text-ink-500">{t.balanceAfter.toLocaleString('id-ID')}</p>
-                      {!!t.debtDelta && <p className="text-xs text-ink-500">Utang {t.debtDelta > 0 ? '+' : ''}{t.debtDelta.toLocaleString('id-ID')}</p>}
+                      {!!t.debtDelta && <p className="text-xs text-ink-500">Utang poin {t.debtDelta > 0 ? '+' : ''}{t.debtDelta.toLocaleString('id-ID')}</p>}
                     </div>
                   </div>
                 ))}

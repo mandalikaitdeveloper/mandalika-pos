@@ -3,6 +3,8 @@ package read
 import (
 	"testing"
 	"time"
+
+	"github.com/mandalika/pos-backend/internal/rules"
 )
 
 func keyByMMDD(keys []dayKey, mmdd int) (dayKey, bool) {
@@ -76,5 +78,19 @@ func TestMMDDWindow_NegativeDaysClampedToZero(t *testing.T) {
 	keys := mmddWindow(time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC), -5)
 	if len(keys) != 1 {
 		t.Fatalf("negative days should clamp to 0: len=%d", len(keys))
+	}
+}
+
+// The reminders and the loyalty rules agree on the day a 29 February date returns.
+func TestMmddWindowAgreesWithSameYearlyDay(t *testing.T) {
+	leap := time.Date(1996, time.February, 29, 0, 0, 0, 0, time.UTC)
+	for d := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC); d.Year() <= 2028; d = d.AddDate(0, 0, 1) {
+		listed := false
+		for _, k := range mmddWindow(d, 0) {
+			listed = listed || k.mmdd == 229
+		}
+		if same := rules.SameYearlyDay(leap, d); listed != same {
+			t.Errorf("%s: reminder=%v rule=%v", d.Format(time.DateOnly), listed, same)
+		}
 	}
 }

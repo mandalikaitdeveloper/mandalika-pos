@@ -2508,6 +2508,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/change-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin) */
+        get: operations["listChangeLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pos/devices": {
         parameters: {
             query?: never;
@@ -3183,6 +3200,23 @@ export interface paths {
         put?: never;
         /** Eligible product_reward free-item menus for a cart + customer (online preview). */
         post: operations["loyaltyPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/point-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm and reserve the loyalty points one sale is about to use (online), or release them with points 0. */
+        post: operations["holdPoints"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5148,7 +5182,7 @@ export interface components {
             phone: string;
             email?: string | null;
             points: number;
-            /** @description Refund points the balance could not cover; recovered from future sale earnings. */
+            /** @description Points the balance could not cover (of a refund, or used by a sale beyond the balance); recovered from future sale earnings. Spendable points are points minus this. */
             pointsDebt?: number;
             /** Format: double */
             totalSpent: number;
@@ -5270,6 +5304,7 @@ export interface components {
             enabled: boolean;
             tierEnabled: boolean;
             pointsPerThousand: number;
+            /** @description Rupiah value of one point when it is spent. */
             redemptionRate: number;
         };
         LoyaltySettingsResponse: {
@@ -5319,9 +5354,36 @@ export interface components {
             total: number;
             clientCreatedAt?: string | null;
             items: components["schemas"]["OrderItemInput"][];
+            /** @description The sale a correction replaces (id or sale uuid). What it took does not count against the replacement. */
+            replacesOrderId?: string;
         };
         LoyaltyPreviewResponse: {
             data: components["schemas"]["LoyaltyPreviewReward"][];
+        };
+        PointHoldInput: {
+            /** @description The uuid of the sale that will use the points. */
+            orderUuid: string;
+            /** @description Not needed for a release. */
+            customerId?: string;
+            /** @description 0 releases the hold of this sale. */
+            points: number;
+            /**
+             * Format: double
+             * @description The point value the tablet prices with. A different one on the server refuses the hold.
+             */
+            redemptionRate?: number;
+            /** @description The uuid the same cart had before; its hold is released. */
+            releaseOrderUuid?: string;
+        };
+        PointHold: {
+            held: boolean;
+            /** @description Empty when held or released; else not_enough, rate_changed, loyalty_off or customer_unavailable. */
+            reason: string;
+            /** @description With not_enough, the points that can be held (never more than asked); else 0. */
+            available: number;
+        };
+        PointHoldResponse: {
+            data: components["schemas"]["PointHold"];
         };
         LoyaltyConditionListResponse: {
             data: components["schemas"]["LoyaltyCondition"][];
@@ -6181,7 +6243,7 @@ export interface components {
             stockWarning?: boolean;
             /** @description Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none. */
             priceWarningReason?: string | null;
-            /** @description Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone. Absent when none. */
+            /** @description Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone, gift_yearly_taken (the yearly gift was already taken this year). Absent when none. */
             giftWarningReason?: string | null;
             /** @description Loyalty points spent on this order (0 when none) */
             pointsRedeemed?: number;
@@ -7398,6 +7460,35 @@ export interface components {
         };
         LoginEventListResponse: {
             data: components["schemas"]["LoginEvent"][];
+            meta?: components["schemas"]["Meta"];
+        };
+        ChangeLogField: {
+            field: string;
+            /** @description size, outlet or other sub-key */
+            key?: string | null;
+            old?: string[] | null;
+            new?: string[] | null;
+        };
+        ChangeLogEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** @enum {string} */
+            source: "user" | "import" | "erp" | "system";
+            /** Format: uuid */
+            actorId?: string | null;
+            actorName: string;
+            entityType: string;
+            action: string;
+            /** Format: uuid */
+            entityId?: string | null;
+            entityLabel: string;
+            changeCount: number;
+            changes: components["schemas"]["ChangeLogField"][];
+        };
+        ChangeLogListResponse: {
+            data: components["schemas"]["ChangeLogEntry"][];
             meta?: components["schemas"]["Meta"];
         };
         PosDevice: {
@@ -15357,6 +15448,47 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listChangeLog: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                limit?: components["parameters"]["Limit"];
+                /** @description YYYY-MM-DD, Asia/Jakarta day start */
+                from?: string;
+                /** @description YYYY-MM-DD, that Asia/Jakarta day included */
+                to?: string;
+                /** @description entityType of the rows */
+                type?: string;
+                /** @description name of the person or of the record (substring) */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description change log rows, newest first, at most 24 months old */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeLogListResponse"];
+                };
+            };
+            /** @description invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listPosDevices: {
         parameters: {
             query?: {
@@ -16963,6 +17095,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoyaltyPreviewResponse"];
+                };
+            };
+        };
+    };
+    holdPoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PointHoldInput"];
+            };
+        };
+        responses: {
+            /** @description held, released, or not held with the reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointHoldResponse"];
                 };
             };
         };

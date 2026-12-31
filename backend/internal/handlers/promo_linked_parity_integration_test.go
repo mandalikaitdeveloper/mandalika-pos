@@ -481,7 +481,7 @@ func TestPromoLinkedParityPostgres(t *testing.T) {
 			{"preview with no outlet defaults to WIB", "", "2026-10-19T16:30:00Z", true},
 		} {
 			at, _ := time.Parse(time.RFC3339, c.at)
-			rw, err := svc.PreviewRewards(ctx, cust, items, 50000, &at, c.outlet)
+			rw, err := svc.PreviewRewards(ctx, cust, items, 50000, &at, c.outlet, "")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/mandalika/pos-backend/internal/api"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/poslayout"
 	"github.com/mandalika/pos-backend/internal/receipttpl"
 )
@@ -114,6 +115,9 @@ func (r *Repo) CreatePosLayout(ctx context.Context, actor string, in PosLayoutIn
 			receipttpl.TrimName(in.Name), cfg, in.IsDefault, nilIfEmpty(actor)).Scan(&id); err != nil {
 			return nil, err
 		}
+		if err := changelog.Created(ctx, t, changelog.PosLayout, id); err != nil {
+			return nil, err
+		}
 		if !in.IsDefault {
 			return nil, nil
 		}
@@ -149,10 +153,17 @@ func (r *Repo) UpdatePosLayout(ctx context.Context, actor, id string, in PosLayo
 		if stored != version {
 			return nil, &PosLayoutConflict{Msg: msgLayoutStale}
 		}
+		logged, err := changelog.Begin(ctx, t, changelog.PosLayout, id)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := t.Exec(ctx,
 			`UPDATE pos_layouts SET name=$2, config=$3, version=version+1,
 			        updated_at=now(), updated_by=$4 WHERE id=$1`,
 			id, receipttpl.TrimName(in.Name), cfg, nilIfEmpty(actor)); err != nil {
+			return nil, err
+		}
+		if err := logged.Done(ctx, t); err != nil {
 			return nil, err
 		}
 		return queryIDs(ctx, t,
@@ -185,8 +196,14 @@ func (r *Repo) DeletePosLayout(ctx context.Context, id string) error {
 		if used > 0 {
 			return nil, &PosLayoutConflict{Msg: fmt.Sprintf("Tata letak masih dipakai di %d outlet. Pindahkan outletnya dulu.", used)}
 		}
-		_, err = t.Exec(ctx, `DELETE FROM pos_layouts WHERE id=$1`, id)
-		return nil, err
+		logged, err := changelog.BeginDelete(ctx, t, changelog.PosLayout, id)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := t.Exec(ctx, `DELETE FROM pos_layouts WHERE id=$1`, id); err != nil {
+			return nil, err
+		}
+		return nil, logged.Done(ctx, t)
 	})
 }
 
@@ -228,10 +245,18 @@ func (r *Repo) AssignPosLayout(ctx context.Context, layoutID *string, outletIDs 
 				return nil, ErrNotFound
 			}
 		}
+		logged, err := changelog.Begin(ctx, t, changelog.PosLayoutOutlets, "")
+		if err != nil {
+			return nil, err
+		}
 		if target == nil {
-			return queryIDs(ctx, t,
+			back, err := queryIDs(ctx, t,
 				`UPDATE outlets SET pos_layout_id=NULL
 				  WHERE id = ANY($1::uuid[]) AND pos_layout_id IS NOT NULL RETURNING id::text`, outletIDs)
+			if err != nil {
+				return nil, err
+			}
+			return back, logged.Done(ctx, t)
 		}
 		moved, err := queryIDs(ctx, t,
 			`UPDATE outlets SET pos_layout_id=$1
@@ -245,6 +270,6 @@ func (r *Repo) AssignPosLayout(ctx context.Context, layoutID *string, outletIDs 
 		if err != nil {
 			return nil, err
 		}
-		return append(moved, dropped...), nil
+		return append(moved, dropped...), logged.Done(ctx, t)
 	})
 }

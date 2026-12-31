@@ -25,5 +25,6 @@ var (
 	InsertSaleStockException      = ledger.InsertSaleStockException
 	InsertRefundUnresolvedVariant = ledger.InsertRefundUnresolvedVariant
 	InsertConditionApplication    = ledger.InsertConditionApplication
+	CopyGiftApplications          = ledger.CopyGiftApplications
 	InsertRewardGrant             = ledger.InsertRewardGrant
 )
