@@ -23,6 +23,43 @@ export function openLateSaleLines(sc: Pick<StockCount, 'lateSales'>): Set<string
   return new Set((sc.lateSales ?? []).filter(isOpen).map(saleLineKey))
 }
 
+export type LateGroup = 'sale' | 'return' | 'receipt'
+
+/** What was stored late. A server that sends no kind marks sales and, with a transferId, receipts. */
+export function lateGroup(s: StockCountLateSale): LateGroup {
+  if (s.transferId) return 'receipt'
+  return s.kind === 'refund' || s.kind === 'void' ? 'return' : 'sale'
+}
+
+export function lateSaleLabel(s: StockCountLateSale): string {
+  if (s.transferId) return `Terima ${s.orderNumber ?? 'transfer'}`
+  const number = s.orderNumber ?? '—'
+  if (s.kind === 'refund') return `Refund ${number}`
+  return s.kind === 'void' ? `Batal ${number}` : number
+}
+
+const LATE_AFTER = 'sebelum barang dihitung, tetapi baru masuk sesudahnya, jadi stoknya mungkin'
+const LATE_ACTION = 'Hitung ulang baris ini, atau tutup tanda bila stok sudah benar.'
+const LATE_TEXT: Record<LateGroup, string> = {
+  sale: `Penjualan ini terjadi ${LATE_AFTER} terpotong dua kali. ${LATE_ACTION}`,
+  return: `Refund atau pembatalan ini dibuat ${LATE_AFTER} tercatat dua kali. ${LATE_ACTION}`,
+  receipt: `Penerimaan transfer ini dikonfirmasi ${LATE_AFTER} tercatat dua kali. ${LATE_ACTION}`,
+}
+
+/** The advice above the open marks. Mixed kinds go wrong in different directions, so none is named. */
+export function lateAdvice(open: StockCountLateSale[]): string | null {
+  const groups = new Set(open.map(lateGroup))
+  if (groups.size === 0) return null
+  const [only] = groups
+  return groups.size === 1 ? LATE_TEXT[only] : `Data ini terjadi ${LATE_AFTER} tidak tepat. ${LATE_ACTION}`
+}
+
+/** What closing the marks of a line says; "penjualan" only when every one of them is a sale. */
+export function closeConsequence(sales: StockCountLateSale[], closes: string[]): string {
+  const others = sales.some((s) => lateGroup(s) !== 'sale' && closes.includes(s.movementId))
+  return `${closes.length} ${others ? 'catatan' : 'penjualan'} di baris ini ditandai selesai. Stok tidak berubah; lakukan bila stok sudah benar.`
+}
+
 export interface LateSaleRow {
   sale: StockCountLateSale
   productName: string

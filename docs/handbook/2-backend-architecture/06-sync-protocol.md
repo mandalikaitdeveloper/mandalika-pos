@@ -180,8 +180,8 @@ and loyalty are evaluated at a bounded time and the skew is logged.
 - **Reference data:** server wins. The POS never edits products, prices or promotions.
 - **Stock:** the server applies the sale even if stock goes negative, and records an exception for audit. It does not
   fail the sale. Stock counts apply the counted difference against a server-held baseline, so sales during a count
-  survive. A sale that arrives after a count it was sold before is accepted as always and marks the line for a
-  recount.
+  survive. A sale, refund or void that arrives after a count it was made before is accepted as always and marks the
+  line for a recount; its time comes from the envelope (capture time, contact and offline duration).
 - **Totals:** the server prices the sale and applies promotions and points itself. The captured line and gift prices
   are kept: a price other than the price list, or a gift the server cannot confirm, only marks the sale (price and
   gift marks); it is never a reason to refuse it. For refunds, a difference between the

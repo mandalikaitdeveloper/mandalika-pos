@@ -17,6 +17,7 @@ import (
 	"github.com/mandalika/pos-backend/internal/ledger"
 	mw "github.com/mandalika/pos-backend/internal/middleware"
 	"github.com/mandalika/pos-backend/internal/read"
+	"github.com/mandalika/pos-backend/internal/rules"
 	"github.com/mandalika/pos-backend/internal/service"
 	syncpkg "github.com/mandalika/pos-backend/internal/sync"
 	"github.com/mandalika/pos-backend/internal/write"
@@ -73,7 +74,7 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 	key := syncpkg.DeriveContactKey(secret)
 	eng.ContactKey = key
 	h := New(rd, nil, auth.NewStore(pool), wr, svc, eng, nil)
-	tok, err := auth.IssueAccess(secret, time.Hour, user, "cashier", outlet, []string{"create_order", "void_any"})
+	tok, err := auth.IssueAccess(secret, time.Hour, user, "cashier", outlet, []string{"create_order", "void_any", "process_refund"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +658,8 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		wantOK(map[string]any{"type": "void", "idempotencyKey": device + ":" + uid, "envelope": env,
 			"payload": map[string]any{"orderId": orderID, "reasonCode": "salah_barang", "mode": "replace",
 				"deviceId": device, "orderUuid": uid, "replacement": payload}})
-		want("sale and replacement", openOn(p, id), 2)
+		// The void was sent before the count too: its return is one more line to weigh again.
+		want("sale, replacement and return", openOn(p, id), 3)
 	})
 
 	sub("a replacement made later counts as sold when the replaced sale was", func(t *testing.T) {
@@ -1021,7 +1023,7 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		got := lateOf(id)
 		if len(got) != 3 || got[0]["productId"] != p || got[0]["variantSize"] != "110ml" || got[0]["qty"] != float64(2) ||
 			got[0]["orderNumber"] != first["payload"].(map[string]any)["orderNumber"] || got[0]["orderId"] == nil ||
-			got[0]["movementId"] == nil || got[0]["soldAt"] == nil || got[0]["arrivedAt"] == nil || got[0]["resolvedAt"] != nil {
+			got[0]["kind"] != "sale" || got[0]["movementId"] == nil || got[0]["soldAt"] == nil || got[0]["arrivedAt"] == nil || got[0]["resolvedAt"] != nil {
 			t.Fatalf("late sales: %v", got)
 		}
 		want("lines to recount", openCount(counter), 2)
@@ -1178,6 +1180,9 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		review("lsr3", outlet, otherOutlet, "order", false)
 		review("lsr4", outlet, "", "void", false)
 		review("lsr5", outlet, "", "order", true)
+		review("lsr6", outlet, "", "refund", false)
+		review("lsr7", outlet, "", "transfer_receive", false)
+		review("lsr8", outlet, "", "cash_flow", false) // moves no stock
 		data := ok(counter, "GET", "/inventory/count-readiness", nil, 200)["data"].(map[string]any)
 		got := map[string]any{}
 		for _, v := range data["tablets"].([]any) {
@@ -1190,7 +1195,7 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 		if len(got) != 2 || got["LSA"] != false || got["LSB"] != true {
 			t.Fatalf("tablets: %v", got)
 		}
-		if data["waitingReviewSales"] != float64(2) {
+		if data["waitingReviewSales"] != float64(5) { // two sales, a void, a refund, a receipt
 			t.Fatalf("waiting: %v", data["waitingReviewSales"])
 		}
 	})
@@ -1308,7 +1313,7 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 	})
 
 	sub("typed: a warehouse line that moved is asked about", func(t *testing.T) {
-		const wh = "00000000-0000-4000-8d50-000000000002"
+		const wh = "00000000-0000-4000-8d50-000000000009"
 		exec(`INSERT INTO warehouses(id,name) VALUES($1,'LS warehouse 2')`, wh)
 		p := newProduct(0)
 		exec(`INSERT INTO warehouse_variant_stock(warehouse_id,product_id,variant_size,stock) VALUES($1,$2,'110ml',10)`, wh, p)
@@ -1485,5 +1490,499 @@ func TestStockCountLateSalesPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		want("open marks", openOn(p, id), 0)
+	})
+
+	// Returns, cancellations and deliveries that arrive after a count.
+	// envAt is the envelope of something done on the tablet ago; 0 = now, with the tablet's clock only.
+	envAt := func(ago time.Duration) map[string]any {
+		env := map[string]any{"v": 1, "outletId": outlet, "userId": user, "deviceId": device, "capturedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+		if ago > 0 {
+			const offline = 30 * time.Minute
+			c := syncpkg.SignContact(key, device, time.Now().Add(-ago-offline))
+			env["contact"] = map[string]any{"at": c.At, "sig": c.Sig}
+			env["offlineMs"] = offline.Milliseconds()
+		}
+		return env
+	}
+	lateUUID := 0
+	op := func(kind, orderID string, env map[string]any, extra map[string]any) map[string]any {
+		lateUUID++
+		uid := fmt.Sprintf("00000000-0000-4000-8d70-%012d", lateUUID)
+		payload := map[string]any{"orderId": orderID, "deviceId": device, "orderUuid": uid}
+		for k, v := range extra {
+			payload[k] = v
+		}
+		item := map[string]any{"type": kind, "idempotencyKey": device + ":" + uid, "payload": payload}
+		if env != nil {
+			item["envelope"] = env
+		}
+		return item
+	}
+	// refundAgo is a refund of the whole sale, or of the named lines, made on the tablet ago.
+	refundAgo := func(ago time.Duration, orderID string, lines ...int) map[string]any {
+		extra := map[string]any{"reason": "salah"}
+		if len(lines) > 0 {
+			var items []map[string]any
+			for _, l := range lines {
+				items = append(items, map[string]any{"lineNo": l, "quantity": 1})
+			}
+			extra["items"] = items
+		}
+		return op("refund", orderID, envAt(ago), extra)
+	}
+	returnMarks := func(pid, kind string) int {
+		cur.Helper()
+		return count(`SELECT count(*) FROM stock_count_late_sales l JOIN stock_movements m ON m.id=l.movement_id
+			WHERE l.product_id=$1 AND m.kind=$2 AND l.resolved_at IS NULL`, pid, kind)
+	}
+	const ago = 30 * time.Minute
+	// kindOfFirst is the kind the API names for a count's first mark.
+	kindOfFirst := func(id string) any {
+		cur.Helper()
+		list, _ := ok(counter, "GET", "/stock-counts/"+id, nil, 200)["data"].(map[string]any)["lateSales"].([]any)
+		if len(list) == 0 {
+			return nil
+		}
+		return list[0].(map[string]any)["kind"]
+	}
+
+	sub("a refund made before the count that arrives after it is marked and a recount settles it", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		item := refundAgo(ago, orderID) // the bottle is back on the shelf
+		id := counted(p, 10)
+		if res := wantOK(item); res["status"] != "ok" {
+			t.Fatalf("status: %v", res)
+		}
+		want("stock one too high", stockOf(p), 11)
+		want("open mark", openOn(p, id), 1)
+		want("of the refund", returnMarks(p, "refund"), 1)
+		want("the mark says when", count(`SELECT count(*) FROM stock_count_late_sales l JOIN stock_movements m ON m.id=l.movement_id
+			WHERE l.product_id=$1 AND l.qty=1 AND l.sold_at=m.sold_at AND l.order_id=m.ref_id
+			  AND m.sold_at BETWEEN now()-interval '31 minutes' AND now()-interval '29 minutes'`, p), 1)
+		wantOK(item)
+		want("the same batch again: still one mark", marks(p), 1)
+		if got := kindOfFirst(id); got != "refund" {
+			t.Errorf("kind: %v", got)
+		}
+		counted(p, 10)
+		want("settled", openOn(p, id), 0)
+		want("recounted", count(`SELECT count(*) FROM stock_count_late_sales WHERE product_id=$1 AND resolution='recounted'`, p), 1)
+	})
+
+	sub("a refund that lands between saving the line and completing is marked", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		item := refundAgo(ago, orderID)
+		id := start(p)
+		saveLine(id, p, n(10))
+		wantOK(item)
+		want("no mark while the count runs", marks(p), 0)
+		complete(id)
+		want("open mark", openOn(p, id), 1)
+		want("stock", stockOf(p), 11)
+	})
+
+	sub("with approval on a refund is marked at approval", func(t *testing.T) {
+		clean()
+		exec(`INSERT INTO app_settings(id,inventory_approval_required) VALUES(1,true)
+			ON CONFLICT (id) DO UPDATE SET inventory_approval_required=true`)
+		defer exec(`UPDATE app_settings SET inventory_approval_required=false WHERE id=1`)
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		item := refundAgo(ago, orderID)
+		id := start(p)
+		saveLine(id, p, n(10))
+		wantOK(item)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := wr.SubmitStockCountTx(ctx, tx, id, outlet, user, false, write.CountSubmit{ReasonCode: "count_variance"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want("no mark before approval", marks(p), 0)
+		tx2, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx2.Rollback(ctx)
+		if err := wr.ApproveStockCountTx(ctx, tx2, id, admin, false, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx2.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want("open mark", openOn(p, id), 1)
+	})
+
+	sub("a void whose restock was chosen before a newer count is marked", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		counted(p, 9)
+		choice := str(`SELECT dedupe_key FROM stock_movements WHERE ref_id=$1 AND kind='sale'`, orderID)
+		item := op("void", orderID, envAt(0), map[string]any{"reasonCode": "salah_barang", "mode": "none",
+			"stockChoices": map[string]string{choice: "restock"}})
+		id := counted(p, 10) // the bottle is back on the shelf
+		wantOK(item)
+		want("stock one too high", stockOf(p), 11)
+		want("open mark", openOn(p, id), 1)
+		want("of the void", returnMarks(p, "void"), 1)
+		wantOK(item)
+		want("the same batch again: still one mark", marks(p), 1)
+	})
+
+	sub("a refund of a bundle marks every piece", func(t *testing.T) {
+		clean()
+		pids := []string{newProduct(10), newProduct(10), newProduct(10)}
+		orderID := syncedOrder(sale(0, nil, "", soldLine{pids[0], 1}, soldLine{pids[1], 1}, soldLine{pids[2], 1}))
+		exec(`UPDATE order_items SET bundle_group=1, bundle_role=(ARRAY['large','atomizer','vial'])[line_no+1] WHERE order_id=$1`, orderID)
+		item := refundAgo(ago, orderID)
+		id := start(pids...)
+		for _, p := range pids {
+			saveLine(id, p, n(10))
+		}
+		complete(id)
+		wantOK(item)
+		for _, p := range pids {
+			want("one mark per piece", openOn(p, id), 1)
+		}
+	})
+
+	sub("every line of a refund document split into parts is marked", func(t *testing.T) {
+		clean()
+		const lines = 201 // one more than a ledger document holds
+		p := newProduct(500)
+		sold := make([]soldLine, lines)
+		for i := range sold {
+			sold[i] = soldLine{p, 1}
+		}
+		orderID := syncedOrder(sale(0, nil, "", sold...))
+		item := refundAgo(ago, orderID)
+		id := counted(p, 500)
+		wantOK(item)
+		want("parts", count(`SELECT count(DISTINCT document_id) FROM stock_movements WHERE product_id=$1 AND kind='refund'`, p), 2)
+		want("every line", openOn(p, id), lines)
+	})
+
+	sub("returns that the count did weigh are not marked", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		// Made after the count.
+		orderID := syncedOrder(late(p, 2))
+		counted(p, 8)
+		wantOK(refundAgo(0, orderID, 0))
+		want("refund after the count", marks(p), 0)
+
+		// A sale and a first refund stored before a count that weighed both, then a refund in the Backoffice:
+		// neither the sale nor the first refund is looked at again.
+		q := newProduct(10)
+		orderID = syncedOrder(sale(ago, nil, "", soldLine{q, 1}, soldLine{q, 1}))
+		wantOK(refundAgo(ago, orderID, 0))
+		counted(q, 9)
+		if err := svc.Refund(ctx, service.RefundInput{OutletID: outlet, OrderID: orderID, Reason: "LS", UserID: admin, UserName: "LS admin",
+			Items: []service.RefundItemInput{{LineNo: 1, Quantity: 1}}}); err != nil {
+			t.Fatal(err)
+		}
+		want("an online refund of a sale counted correctly", marks(q), 0)
+		want("it has the time it was made", count(`SELECT count(*) FROM stock_movements WHERE product_id=$1 AND kind='refund'
+			AND sold_at BETWEEN now()-interval '1 minute' AND now()`, q), 1)
+
+		// No envelope, so no time from the tablet.
+		r := newProduct(10)
+		orderID = syncedOrder(late(r, 1))
+		counted(r, 10)
+		wantOK(op("refund", orderID, nil, map[string]any{"reason": "salah"}))
+		want("no evidence", marks(r), 0)
+
+		// A return at another outlet is online, so it is made when it arrives.
+		x := newProduct(10)
+		orderID = syncedOrder(late(x, 1))
+		const shift = "00000000-0000-4000-8d80-000000000001"
+		exec(`INSERT INTO shifts(id,outlet_id,cashier_id,cashier_name,status,opened_at,starting_cash)
+			VALUES($1,$2,$3,'LS','open',now(),0)`, shift, otherOutlet, otherManager)
+		exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'110ml',5)`, otherOutlet, x)
+		there, err := wr.CreateStockCount(ctx, otherOutlet, otherManager, false, write.StockCountCreate{Name: "LS other", Items: []write.StockCountItem{countLine(x, nil)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.UpdateStockCountBy(ctx, there, otherOutlet, otherManager, false, write.StockCountUpdate{Status: "in_progress"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.CompleteStockCountBy(ctx, there, otherOutlet, otherManager, false, []write.StockCountItem{countLine(x, n(5))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.RefundCrossOutlet(ctx, service.RefundInput{OutletID: otherOutlet, OrderID: orderID, Reason: "LS", ShiftID: shift,
+			UserID: otherManager, UserName: "LS manager", DeviceID: "bo", ClientRefundUUID: "00000000-0000-4000-8d80-000000000002"}); err != nil {
+			t.Fatal(err)
+		}
+		want("return at another outlet", marks(x), 0)
+	})
+
+	sub("a mark that cannot be written never stops a refund or a void", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		first := syncedOrder(late(p, 1))
+		second := syncedOrder(late(p, 1))
+		refund := refundAgo(ago, first)
+		void := op("void", second, envAt(0), map[string]any{"reasonCode": "salah_barang", "mode": "none",
+			"stockChoices": map[string]string{str(`SELECT dedupe_key FROM stock_movements WHERE ref_id=$1 AND kind='sale'`, second): "restock"}})
+		counted(p, 10)
+		exec(`ALTER TABLE stock_count_late_sales RENAME TO stock_count_late_sales_away`)
+		a, errA := send(refund)
+		b, errB := send(void)
+		exec(`ALTER TABLE stock_count_late_sales_away RENAME TO stock_count_late_sales`)
+		if errA != nil || errB != nil || a["status"] != "ok" || b["status"] != "ok" {
+			t.Fatalf("must be accepted: %v %v %v %v", a, errA, b, errB)
+		}
+		want("stock moved", stockOf(p), 12)
+		want("marks", marks(p), 0)
+	})
+
+	sub("a void that lands between saving the line and completing is marked", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		choice := str(`SELECT dedupe_key FROM stock_movements WHERE ref_id=$1 AND kind='sale'`, orderID)
+		item := op("void", orderID, envAt(ago), map[string]any{"reasonCode": "salah_barang", "mode": "none",
+			"stockChoices": map[string]string{choice: "restock"}})
+		id := start(p)
+		saveLine(id, p, n(10)) // the bottle is back on the shelf
+		wantOK(item)
+		want("no mark while the count runs", marks(p), 0)
+		complete(id)
+		want("stock", stockOf(p), 11)
+		want("open mark", openOn(p, id), 1)
+		want("of the void", returnMarks(p, "void"), 1)
+	})
+
+	sub("an online void has the time it was made", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		orderID := syncedOrder(late(p, 1))
+		if _, err := svc.VoidOrder(ctx, service.VoidInput{OutletID: outlet, OrderID: orderID, Reason: "salah_barang",
+			Mode: service.VoidModeNone, Source: service.VoidSourceBackoffice, UserID: admin, UserName: "LS admin",
+			DeviceID: "bo", ClientVoidUUID: "00000000-0000-4000-8d30-0000000000f1", CanVoidAny: true}); err != nil {
+			t.Fatal(err)
+		}
+		want("sold_at", count(`SELECT count(*) FROM stock_movements WHERE product_id=$1 AND kind='void'
+			AND sold_at BETWEEN now()-interval '1 minute' AND now()`, p), 1)
+	})
+
+	sub("refunds in parallel with a completion: no deadlock, one mark each", func(t *testing.T) {
+		clean()
+		const refunds = 8
+		a, b := newProduct(100), newProduct(100)
+		items := make([]map[string]any, refunds)
+		for i := range items {
+			first, second := a, b
+			if i%2 == 1 {
+				first, second = b, a
+			}
+			items[i] = refundAgo(ago, syncedOrder(sale(0, nil, "", soldLine{first, 1}, soldLine{second, 1})))
+		}
+		id := start(a, b)
+		saveLine(id, a, n(100))
+		saveLine(id, b, n(100-refunds))
+		errs := make(chan error, refunds+1)
+		for _, item := range items {
+			go func() {
+				res, err := send(item)
+				if err == nil && res["status"] != "ok" {
+					err = fmt.Errorf("refund: %v", res)
+				}
+				errs <- err
+			}()
+		}
+		go func() { errs <- wr.CompleteStockCountBy(ctx, id, outlet, user, false, nil) }()
+		for range refunds + 1 {
+			if err := <-errs; err != nil {
+				t.Error(err)
+			}
+		}
+		want("marks a", openOn(a, id), refunds)
+		want("marks b", openOn(b, id), refunds)
+	})
+
+	// Deliveries: the goods are on the shelf from the first time their count was confirmed on the tablet.
+	const (
+		depot    = "00000000-0000-4000-8d50-0000000000a1"
+		approver = "00000000-0000-4000-8d00-0000000000b1"
+		pin      = "135790"
+	)
+	hash, err := rules.HashPassword(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO warehouses(id,name) VALUES($1,'LS depot')`, depot)
+	exec(`INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,'lsb@example.invalid','x','LS second admin','admin')`, approver)
+	exec(`UPDATE users SET receive_pin_hash=$2, receive_pin_set_at=now() WHERE id=$1`, admin, hash)
+	// sent makes a transfer of 5 bottles of pid to the outlet.
+	sent := func(pid string) string {
+		cur.Helper()
+		exec(`INSERT INTO warehouse_variant_stock(warehouse_id,product_id,variant_size,stock) VALUES($1,$2,'110ml',50)`, depot, pid)
+		id, err := wr.CreateTransfer(ctx, admin, write.TransferCreate{
+			Source: write.TransferLoc{Kind: "warehouse", ID: depot}, Dest: write.TransferLoc{Kind: "outlet", ID: outlet},
+			Items: []write.TransferItemInput{{ProductID: pid, VariantSize: "110ml", Qty: 5}},
+		})
+		if err != nil {
+			cur.Fatal(err)
+		}
+		if err := wr.SendTransferBy(ctx, id, admin); err != nil {
+			cur.Fatal(err)
+		}
+		return id
+	}
+	reasonFor := func(got int) string {
+		if got == 5 {
+			return ""
+		}
+		return "selisih"
+	}
+	receiveItems := func(pid string, got int) []write.TransferReceiveItem {
+		return []write.TransferReceiveItem{{ProductID: pid, VariantSize: "110ml", ReceivedQty: got}}
+	}
+	receipts := 0
+	// grant is what the tablet asks for when the count is confirmed with a PIN.
+	grant := func(transferID, pid string, got int) (receiptKey, grantID string) {
+		cur.Helper()
+		receipts++
+		receiptKey = fmt.Sprintf("%s:receipt-%d", device, receipts)
+		res, err := wr.MintReceiveApproval(ctx, write.MintInput{OutletID: outlet, RequesterID: user, DeviceID: device,
+			TransferID: transferID, ReceiptKey: receiptKey, ApproverID: admin, PIN: pin, Items: receiveItems(pid, got), Reason: reasonFor(got)})
+		if err != nil {
+			cur.Fatal(err)
+		}
+		return receiptKey, res.GrantID
+	}
+	receipt := func(transferID, pid string, got int, receiptKey, grantID string) map[string]any {
+		return map[string]any{"type": "transfer_receive", "idempotencyKey": receiptKey, "envelope": envAt(0), "payload": map[string]any{
+			"transferId": transferID, "approvalGrantId": grantID, "discrepancyReason": reasonFor(got),
+			"items": []map[string]any{{"productId": pid, "variantSize": "110ml", "receivedQty": got}}}}
+	}
+	// expire makes a grant one of thirteen hours ago that was never used.
+	expire := func(grantID string) {
+		cur.Helper()
+		exec(`UPDATE transfer_receive_approvals SET issued_at=now()-interval '13 hours', expires_at=now()-interval '1 hour' WHERE id=$1`, grantID)
+	}
+	sub("a delivery confirmed before the count that arrives after it is marked", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		tr := sent(p)
+		rk, g := grant(tr, p, 5)
+		id := counted(p, 15)
+		wantOK(receipt(tr, p, 5, rk, g))
+		want("stock", stockOf(p), 20)
+		want("open mark", openOn(p, id), 1)
+		if got := kindOfFirst(id); got != "transfer_in" {
+			t.Errorf("kind: %v", got)
+		}
+		// The same between saving the line and completing.
+		q := newProduct(10)
+		tr = sent(q)
+		rk, g = grant(tr, q, 5)
+		id = start(q)
+		saveLine(id, q, n(15))
+		wantOK(receipt(tr, q, 5, rk, g))
+		complete(id)
+		want("marked at completion", openOn(q, id), 1)
+		// Made after the count.
+		x := newProduct(10)
+		tr = sent(x)
+		counted(x, 10)
+		rk, g = grant(tr, x, 5)
+		wantOK(receipt(tr, x, 5, rk, g))
+		want("confirmed after the count", marks(x), 0)
+	})
+
+	sub("a delivery with a difference is marked when it is approved", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		tr := sent(p)
+		rk, g := grant(tr, p, 4)
+		id := counted(p, 14)
+		exec(`INSERT INTO app_settings(id,inventory_approval_required) VALUES(1,true)
+			ON CONFLICT (id) DO UPDATE SET inventory_approval_required=true`)
+		defer exec(`UPDATE app_settings SET inventory_approval_required=false WHERE id=1`)
+		wantOK(receipt(tr, p, 4, rk, g))
+		want("held", marks(p), 0)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := wr.ApproveTransferReceiveTx(ctx, tx, tr, str(`SELECT id::text FROM transfer_receive_requests WHERE transfer_id=$1`, tr), approver, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want("stock", stockOf(p), 18)
+		want("open mark", openOn(p, id), 1)
+	})
+
+	sub("a delivery done again after its grant expired keeps the first time", func(t *testing.T) {
+		clean()
+		p, q := newProduct(10), newProduct(10)
+		onTablet, inBackoffice := sent(p), sent(q)
+		_, first := grant(onTablet, p, 5)
+		expire(first)
+		_, second := grant(inBackoffice, q, 5)
+		expire(second)
+		idP, idQ := counted(p, 15), counted(q, 15)
+		rk, g := grant(onTablet, p, 5)
+		wantOK(receipt(onTablet, p, 5, rk, g))
+		want("done again under a new key", openOn(p, idP), 1)
+		if err := wr.ReceiveTransfer(ctx, inBackoffice, write.TransferReceive{Items: receiveItems(q, 5)},
+			write.ReceiveMeta{ReceivedBy: admin, ReceivedVia: "backoffice"}); err != nil {
+			t.Fatal(err)
+		}
+		want("done in the Backoffice", openOn(q, idQ), 1)
+	})
+
+	sub("typed: a delivery booked during the count is asked about by when it was counted in", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		tr := sent(p)
+		id := start(p)
+		exec(`UPDATE stock_counts SET started_at=started_at-interval '10 minutes' WHERE id=$1`, id)
+		rk, g := grant(tr, p, 5)
+		exec(`UPDATE transfer_receive_approvals SET issued_at=issued_at-interval '5 minutes' WHERE id=$1`, g)
+		wantOK(receipt(tr, p, 5, rk, g)) // the shelf was weighed between the two: 15
+		var countedIn time.Time
+		if err := pool.QueryRow(ctx, `SELECT issued_at FROM transfer_receive_approvals WHERE id=$1`, g).Scan(&countedIn); err != nil {
+			t.Fatal(err)
+		}
+		q := wantMoved(typed(id, p, 15, 0, ""), p, 5)
+		if !q.FirstMovedAt.Equal(countedIn) || !q.LastMovedAt.Equal(countedIn) {
+			t.Errorf("first %v last %v, want the time the goods were counted in %v", q.FirstMovedAt, q.LastMovedAt, countedIn)
+		}
+		answer(id, p, 15, "after_movement")
+		complete(id)
+		want("stock", stockOf(p), 15)
+		want("marks", marks(p), 0)
+	})
+
+	sub("a mark that cannot be written never stops a delivery", func(t *testing.T) {
+		clean()
+		p := newProduct(10)
+		tr := sent(p)
+		rk, g := grant(tr, p, 5)
+		counted(p, 15)
+		exec(`ALTER TABLE stock_count_late_sales RENAME TO stock_count_late_sales_away`)
+		res, err := send(receipt(tr, p, 5, rk, g))
+		exec(`ALTER TABLE stock_count_late_sales_away RENAME TO stock_count_late_sales`)
+		if err != nil || res["status"] != "ok" {
+			t.Fatalf("receipt must be accepted: %v %v", res, err)
+		}
+		want("stock", stockOf(p), 20)
+		want("marks", marks(p), 0)
 	})
 }
