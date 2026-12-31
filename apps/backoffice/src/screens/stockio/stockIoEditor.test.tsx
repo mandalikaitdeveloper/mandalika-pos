@@ -1,6 +1,6 @@
 // What the form does between two renders while a read is missing: the line from a link, the scanner and the
 // question before sending.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { find, mount } from '../../testing/hookHarness'
 import { answer } from '../../testing/loadStates'
 
@@ -16,6 +16,7 @@ vi.mock('../../ui/ConfirmDialog', () => ({
 import { Input } from '../../ui/Field'
 import { PageHeader } from '../../ui/PageHeader'
 import { StockIoForm } from './StockIoEditor'
+import { DEFAULT_TIMEZONE, dayInZone } from '../../lib/businessDay'
 
 /** Every text in what the component returned, including element props such as children and actions. */
 const texts = (node: unknown): string[] => {
@@ -105,8 +106,12 @@ describe('a scan without the product list', () => {
 })
 
 describe('the question before sending', () => {
+  // Past midnight in Jakarta while it is still the day before in UTC.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-05-10T18:00:00Z') }) })
+  afterEach(() => { vi.useRealTimers() })
+
   const draft = {
-    id: 'd1', number: 'SIO-1', outletId: 'o1', status: 'draft', transactionDate: new Date().toISOString().slice(0, 10),
+    id: 'd1', number: 'SIO-1', outletId: 'o1', status: 'draft', transactionDate: dayInZone(new Date().toISOString(), DEFAULT_TIMEZONE),
     lines: [{ id: 'l1', productId: 'p1', variantSize: '30ml', liveQty: 7, direction: 'in', qty: 1, reasonCode: 'found' }],
   }
   const send = async () => {

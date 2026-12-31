@@ -70,7 +70,7 @@ export function useProductEditor({ productId, recipesEnabled, catalogueLocked = 
 
   // Read after a later answer, when the form may have moved on.
   const formRef = useRef(form)
-  formRef.current = form
+  useEffect(() => { formRef.current = form })
   const retrying = useRef(false)
 
   useEffect(() => {
