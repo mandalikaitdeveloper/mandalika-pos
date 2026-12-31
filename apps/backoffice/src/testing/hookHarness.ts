@@ -17,7 +17,7 @@ const changed = (a?: readonly unknown[], b?: readonly unknown[]) =>
 
 const slot = (init: () => Slot): Slot => (slots[cursor++] ??= init())
 
-const useMemo = <T>(make: () => T, deps?: readonly unknown[]): T => {
+const memo = <T>(make: () => T, deps?: readonly unknown[]): T => {
   const s = slot(() => ({}))
   if (changed(s.deps, deps)) {
     s.value = make()
@@ -38,8 +38,8 @@ export const hooks = {
     return [s.value, set]
   },
   useRef: (init: unknown) => slot(() => ({ value: { current: init } })).value,
-  useMemo,
-  useCallback: <T>(fn: T, deps?: readonly unknown[]) => useMemo(() => fn, deps),
+  useMemo: memo,
+  useCallback: <T>(fn: T, deps?: readonly unknown[]) => memo(() => fn, deps),
   useEffect: (effect: () => unknown, deps?: readonly unknown[]) => {
     const s = slot(() => ({}))
     if (!changed(s.deps, deps)) return
