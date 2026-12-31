@@ -280,6 +280,9 @@ func (g *clGate) twoSettingsSavesAtOnce(t *testing.T) {
 		r := g.newest(c.typ)
 		if c.id != "" {
 			rows := g.typed(c.id, c.typ)
+			if len(rows) == 0 {
+				t.Fatalf("%s %s: no row for the record", c.method, c.path)
+			}
 			r = rows[len(rows)-1]
 		}
 		g.has(r, "updated", c.want)
@@ -441,6 +444,55 @@ func (g *clGate) importIsOneRow(t *testing.T) {
 	if rows() != "2" {
 		t.Errorf("imported rows = %s, want 2", rows())
 	}
+}
+
+// An import that waits for a save of the same product logs the price that save left.
+func (g *clGate) importAndProductSave(t *testing.T) {
+	g.t = t
+	_, tok := g.boss("CL Impor Antre")
+	id := g.do("POST", "/products", strings.Replace(clProduct("CL Impor Antre Parfum", "CLIA", "100000"),
+		`"sellable"`, `"brand":"CL","sellable"`, 1), tok, 201)
+	file := clImportHeader + "CL Impor Antre Parfum,CL,,,50ml,130000,CLIA-50,,,,\n" +
+		"CL Impor Antre Parfum,CL,,,100ml,190000,CLIA-100,,,,\n"
+	w := g.call("POST", "/products/import", clJSON(map[string]any{"csv": file, "dryRun": true}), tok)
+	var preview struct {
+		FileSHA256 string `json:"fileSha256"`
+		Summary    map[string]any
+	}
+	g.data(w, &preview)
+	if w.Code != 200 || preview.FileSHA256 == "" {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+
+	holder, err := g.pool.Begin(g.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(g.ctx) }()
+	for _, sql := range []string{
+		`SELECT 1 FROM products WHERE id=$1 FOR NO KEY UPDATE`,
+		`UPDATE product_variants SET price=125000 WHERE product_id=$1 AND size='50ml'`,
+	} {
+		if _, err := holder.Exec(g.ctx, sql, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan int, 1)
+	go func() {
+		done <- g.commitCSV(tok, "/products/import", file, "antre.csv", "cl-imp-wait", preview.FileSHA256, preview.Summary)
+	}()
+	g.waitForLocks(1)
+	// The import waits at the product, before it holds any of its sizes.
+	g.exec(`SELECT 1 FROM product_variants WHERE product_id=$1 AND size='100ml' FOR UPDATE NOWAIT`, id)
+	if err := holder.Commit(g.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-done; code != 200 {
+		t.Fatalf("import behind the save: %d", code)
+	}
+	r := g.last(g.one(`SELECT id::text FROM import_runs WHERE idempotency_key='cl-imp-wait'`), 1)
+	g.has(r, "imported", "price[CL Impor Antre Parfum 50ml] 125000>130000",
+		"price[CL Impor Antre Parfum 100ml] 180000>190000")
 }
 
 // waitForLocks returns once n other connections wait for a lock.

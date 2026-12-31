@@ -110,6 +110,7 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("two_settings_saves_at_once", g.twoSettingsSavesAtOnce)
 	t.Run("settings_fail_when_the_log_fails", g.settingsFailWhenTheLogFails)
 	t.Run("import_is_one_row", g.importIsOneRow)
+	t.Run("import_and_product_save", g.importAndProductSave)
 	t.Run("sku_mapping_and_product_save", g.skuMappingAndProductSave)
 	t.Run("columns_are_decided", g.columnsAreDecided)
 }
