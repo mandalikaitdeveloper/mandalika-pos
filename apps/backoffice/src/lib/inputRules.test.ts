@@ -23,6 +23,13 @@ describe('loyalty rate rules', () => {
     expect(pointsPerThousandError(1)).toBeNull()
     expect(pointsPerThousandError(0.5)).toBeNull()
     expect(redemptionRateError(100)).toBeNull()
+    expect(redemptionRateError(1)).toBeNull()
+    expect(redemptionRateError(100000)).toBeNull()
+  })
+  it('says in rupiah what a point value may be', () => {
+    for (const v of [-5, 0, 0.5]) expect(redemptionRateError(v)).toBe('Paling sedikit Rp 1.')
+    expect(redemptionRateError(NaN)).toBe('Isi Rp 1 sampai Rp 100.000.')
+    expect(redemptionRateError(100001)).toBe('Paling banyak Rp 100.000.')
   })
 })
 

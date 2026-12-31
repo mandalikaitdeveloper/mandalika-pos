@@ -240,8 +240,13 @@ Reports are read endpoints scoped to the caller's outlets. The rules that matter
   summary of the sale period (owner decision 2026-12-03). "Item terjual" and "Per produk" take refunded
   units off the sale's own period.
 - **"Pencapaian Mingguan"** (weekly achievement; bottle targets vs bottles sold per outlet): refunds on the
-  refund day at the selling outlet; voids and Rp 0 promotion items are not counted; today counts once the
-  outlet has closed its shift; an outlet counts from its first sale. Targets are four daily numbers per outlet
+  refund day at the selling outlet; voids are not counted, and neither are free bottles:
+  gifts at Rp 0 (promotion, spin wheel, loyalty) and units whose whole price a promotion or code took off. When part
+  of a sale is returned, its paid bottles come off first; a returned free bottle that gave no money back takes nothing
+  off. A bottle that a manual discount or points paid for counts as sold. Sales from before the free number was stored
+  leave out only Rp 0 lines known to be gifts. A correction on the tablet whose cart comes back without the promotion
+  counts the free bottle again, and a payment correction of an older sale can change the figure of its past day; today
+  counts once the outlet has closed its shift; an outlet counts from its first sale. Targets are four daily numbers per outlet
   and month (S-K, J, S, M groups), with date exceptions, set by admins and "Semua Outlet" managers. "Ukuran
   botol" says which size labels count (19 seeded, 11 counted). Cashiers are refused.
 - Lists and exports page through all rows (the 50-row truncation bug was fixed, A26). Exports are CSV or XLSX.
@@ -297,11 +302,13 @@ Expected: only covered data; uncovered outlet 403; the analyst cannot reach scre
 **QA-RPT-06: weekly achievement**
 
 1. As an all-outlets manager set targets for an outlet and month. Sell bottles across a week, refund one
-   bottle, void one sale, sell a Rp 0 promotion item.
+   bottle, void one sale, sell a Rp 0 promotion item. Also sell buy 2 get 1 of one product, buy one get one on two
+   scents, and a loyalty gift next to a paid bottle.
 2. Open "Pencapaian Mingguan" before and after closing the outlet's shift.
 
-Expected: the refund counts on the refund day, the void and the Rp 0 item do not count; today appears once the
-shift closes. Cashier access is refused; a manager with ticked outlets sees only those.
+Expected: the refund counts on the refund day, the void and the Rp 0 item do not count; buy 2 get 1
+counts 2; the two scents count 1, and returning either one brings that sale to 0; the loyalty gift does not count;
+today appears once the shift closes. Cashier access is refused; a manager with ticked outlets sees only those.
 
 **QA-RPT-07: time zone**
 

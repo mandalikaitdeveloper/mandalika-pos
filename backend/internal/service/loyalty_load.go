@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -27,6 +29,40 @@ func loadLoyalty(ctx context.Context, q rowQueryRower) (bool, float64, float64, 
 // can run inside the order tx (commit) or directly on the pool (preview).
 type rowQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// loadYearlyGifts names the yearly triggers whose product gift the customer already had in the
+// calendar year of saleDate (the sale's time at its outlet). A cancelled or fully refunded sale does
+// not count; exceptOrder (id or sale uuid, "" = none) is left out, for the sale a correction replaces.
+// A row without reward_year counts in the year it was written. No query runs when no condition
+// can give a yearly gift.
+func loadYearlyGifts(ctx context.Context, q rowQuerier, conds []LoyaltyCondition, customerID string, saleDate time.Time, exceptOrder string) (map[string]bool, error) {
+	if !slices.ContainsFunc(conds, func(c LoyaltyCondition) bool {
+		return c.RewardType == "product_reward" && slices.Contains(YearlyGiftTriggers, c.Trigger)
+	}) {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `
+		SELECT DISTINCT a.trigger
+		  FROM loyalty_condition_applications a JOIN orders o ON o.id = a.order_id
+		 WHERE a.customer_id = $1 AND a.reward_type = 'product_reward' AND a.trigger = ANY($2)
+		   AND o.status NOT IN ('cancelled','refunded')
+		   AND COALESCE(a.reward_year, extract(year FROM a.created_at AT TIME ZONE 'Asia/Jakarta')::int) = $3
+		   AND ($4 = '' OR (o.id::text <> lower($4) AND o.order_uuid::text <> lower($4)))`,
+		customerID, YearlyGiftTriggers, saleDate.Year(), exceptOrder)
+	if err != nil {
+		return nil, fmt.Errorf("load yearly gifts: %w", err)
+	}
+	defer rows.Close()
+	taken := map[string]bool{}
+	for rows.Next() {
+		var trigger string
+		if err := rows.Scan(&trigger); err != nil {
+			return nil, fmt.Errorf("scan yearly gift: %w", err)
+		}
+		taken[trigger] = true
+	}
+	return taken, rows.Err()
 }
 
 // loadActiveConditions reads the active loyalty_conditions inside the order tx into

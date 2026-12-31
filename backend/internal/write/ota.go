@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/ota"
 )
 
@@ -158,8 +159,12 @@ func (r *Repo) SetOtaPilotOutlet(ctx context.Context, outletID, userID string) e
 		return errOtaOutletNotFound
 	}
 	return r.otaTx(ctx, func(t pgx.Tx) error {
+		logged, err := changelog.Begin(ctx, t, changelog.OtaPilot, "")
+		if err != nil {
+			return err
+		}
 		var active bool
-		err := t.QueryRow(ctx, `SELECT is_active FROM outlets WHERE id = $1`, outletID).Scan(&active)
+		err = t.QueryRow(ctx, `SELECT is_active FROM outlets WHERE id = $1`, outletID).Scan(&active)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return errOtaOutletNotFound
@@ -172,6 +177,9 @@ func (r *Repo) SetOtaPilotOutlet(ctx context.Context, outletID, userID string) e
 			`INSERT INTO ota_settings (id, pilot_outlet_id, updated_at, updated_by) VALUES (1, $1, now(), $2)
 			 ON CONFLICT (id) DO UPDATE SET pilot_outlet_id = $1, updated_at = now(), updated_by = $2`,
 			outletID, nullUUID(userID))
-		return err
+		if err != nil {
+			return err
+		}
+		return logged.Done(ctx, t)
 	})
 }

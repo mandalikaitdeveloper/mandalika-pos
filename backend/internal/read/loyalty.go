@@ -15,7 +15,10 @@ func (r *Repo) LoyaltyConditions(ctx context.Context) ([]api.LoyaltyCondition, i
 		   'activeDays',active_days,'applicableProductIds',applicable_product_ids,
 		   'minimumSpend',minimum_spend,'isActive',is_active,'createdAt',created_at,
 		   'appliedCount',(SELECT count(*) FROM loyalty_condition_applications a
-		                     WHERE a.condition_id = loyalty_conditions.id))
+		                     WHERE a.condition_id = loyalty_conditions.id
+		                       AND CASE WHEN a.reward_type = 'product_reward' -- a corrected sale's gift counts once
+		                                THEN (SELECT o.status FROM orders o WHERE o.id = a.order_id) IS DISTINCT FROM 'cancelled'
+		                                ELSE true END))
 		   FROM loyalty_conditions ORDER BY created_at DESC`)
 }
 

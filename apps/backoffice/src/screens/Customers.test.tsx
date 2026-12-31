@@ -35,7 +35,7 @@ vi.mock('../lib/productCatalogue', () => ({ productCatalogue: {}, activeProducts
 import type { Order } from '@mandalika/api'
 import Customers from './Customers'
 import { CustomerAvatar } from './customers/CustomerAvatar'
-import { PurchaseHistoryCard } from './customers/CustomerDetailSections'
+import { CustomerStatsCards, PurchaseHistoryCard } from './customers/CustomerDetailSections'
 
 const render = (view: string, loaded = true) => {
   h.view = view
@@ -118,5 +118,19 @@ describe('Customer profile and filters', () => {
       <PurchaseHistoryCard orders={orders} total={60} error={null} loading={false} onRetry={() => {}} expanded={null} setExpanded={() => {}} />,
     )
     expect(html).toContain('Riwayat Pembelian (60)')
+  })
+})
+
+describe('the points debt of a customer', () => {
+  const tiles = (pointsDebt: number) => renderToStaticMarkup(
+    <CustomerStatsCards customer={{ name: 'A', points: 500, pointsDebt, totalSpent: 0, visitCount: 1 } as never} loyaltyEnabled />,
+  )
+
+  it('stands beside the points when there is one', () => {
+    expect(tiles(1200)).toContain('Utang poin 1.200')
+  })
+
+  it('is left out when there is none', () => {
+    expect(tiles(0)).not.toContain('Utang poin')
   })
 })

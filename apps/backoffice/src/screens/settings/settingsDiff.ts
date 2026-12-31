@@ -210,6 +210,9 @@ const FIELDS: FieldSpec[] = [
 
 const SPEC_BY_PATH = new Map(FIELDS.map((f) => [f.path, f]))
 
+/** The name of a setting as this screen shows it, for Riwayat Perubahan. Undefined for a path without one. */
+export const settingLabel = (path: string): string | undefined => SPEC_BY_PATH.get(path)?.label
+
 type Value = string | number | boolean | undefined
 
 export interface Change {

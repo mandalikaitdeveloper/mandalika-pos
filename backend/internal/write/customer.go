@@ -3,8 +3,11 @@ package write
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 type Customer struct {
@@ -173,7 +176,23 @@ func deleteCustomerTx(ctx context.Context, t pgx.Tx, id string) error {
 		`UPDATE customers SET name=$2, phone='', email=NULL, birthday=NULL, anniversary=NULL, notes=NULL,
 		   points=0, points_debt=0, total_spent=0, visit_count=0, last_visit=NULL, deleted_at=now()
 		  WHERE id = ANY($1::uuid[])`, ids, deletedCustomerName)
-	return err
+	if err != nil {
+		return err
+	}
+	return logCustomerDelete(ctx, t, id, ids)
+}
+
+// logCustomerDelete empties what the change log holds about this person's codes and writes the row
+// of the deletion: the id only, and how many merged records went with it.
+func logCustomerDelete(ctx context.Context, t pgx.Tx, id string, ids []string) error {
+	if err := changelog.ForgetCustomers(ctx, t, ids); err != nil {
+		return err
+	}
+	row := changelog.Entry{Type: "customer", Action: "deleted", EntityID: id}
+	if merged := len(ids) - 1; merged > 0 {
+		row.Changes = []changelog.Change{{Field: "mergedRecords", Old: []string{strconv.Itoa(merged)}}}
+	}
+	return changelog.Event(ctx, t, row)
 }
 
 // flagDupCandidate puts customer id into the Duplikat review queue when another live customer

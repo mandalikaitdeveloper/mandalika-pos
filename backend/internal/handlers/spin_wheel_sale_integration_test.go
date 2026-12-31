@@ -212,6 +212,10 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		return id
 	}
 	p1Prize := write.SpinWheelPrizeInput{ProductID: p1, VariantSize: p1Size}
+	// free reads the stored free units of every line: two bundles of three pieces, then the prize.
+	free := func(oid string) string {
+		return str(`SELECT string_agg(COALESCE(free_quantity::text,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, oid)
+	}
 
 	t.Run("spin_online_ok", func(t *testing.T) {
 		setStock()
@@ -235,6 +239,9 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 		}
 		if got := str(`SELECT count(*)::text FROM order_items WHERE order_id=$1 AND reward_promotion_id IS NOT NULL`, oid); got != "1" {
 			t.Errorf("%s lines carry a reward_promotion_id, want only the prize", got)
+		}
+		if got := free(oid); got != "0,0,0,0,0,0,1" {
+			t.Errorf("free_quantity = %s, want only the prize", got)
 		}
 	})
 
@@ -299,7 +306,11 @@ func spinWheelSaleSubtests(t *testing.T, e bundleEnv) {
 	t.Run("spin_online_not_on_list_kept_and_marked", func(t *testing.T) {
 		setStock()
 		s := newSpin(nil, p1Prize)
-		keptOnline(t, sale(append(bundleLines(2), prize(p2, p2Size, 1, 0, s)), 1700000), s, p2, p2Size, "4", "1")
+		p := sale(append(bundleLines(2), prize(p2, p2Size, 1, 0, s)), 1700000)
+		keptOnline(t, p, s, p2, p2Size, "4", "1")
+		if got := free(orderID(p)); got != "0,0,0,0,0,0,1" {
+			t.Errorf("free_quantity = %s, want only the prize", got)
+		}
 	})
 
 	t.Run("spin_online_below_min_kept_and_marked", func(t *testing.T) {

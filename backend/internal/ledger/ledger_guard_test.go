@@ -173,6 +173,7 @@ var ledgerNonMovers = map[string]string{
 	"internal/service/lockorder.go":     "lazy zero row (INSERT ... stock 0 ON CONFLICT DO NOTHING) so the sorted row lock has something to lock; quantity unchanged",
 	"internal/write/import_products.go": "renames/moves only zero-stock keys (D13 guard)",
 	"internal/write/catalog.go":         "create refuses opening stock (D12), so it writes no stock row; renames/deletes move only zero rows under the D13 guard (L7)",
+	"internal/changelog/kinds.go":       "names the table in the list of columns the change log follows; its snapshots read, nothing writes",
 }
 
 // ledgerPendingWriters: movers not yet converted, with the task that converts them.

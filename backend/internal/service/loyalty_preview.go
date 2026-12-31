@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -35,8 +36,9 @@ type RewardPreview struct {
 // customer and returns the eligible free-item menus. Read-only, online-only,
 // advisory: CreateOrder re-evaluates authoritatively at commit. total is the
 // client-computed cart total (for the spending_threshold trigger). outletID picks the clock
-// date triggers run on (A28); empty = Asia/Jakarta.
-func (s *OrderService) PreviewRewards(ctx context.Context, customerID string, items []OrderItem, total float64, clientCreated *time.Time, outletID string) ([]RewardPreview, error) {
+// date triggers run on (A28); empty = Asia/Jakarta. replacesOrder (id or sale uuid, "" = none) is
+// the sale a correction replaces: what it took does not count against the replacement.
+func (s *OrderService) PreviewRewards(ctx context.Context, customerID string, items []OrderItem, total float64, clientCreated *time.Time, outletID, replacesOrder string) ([]RewardPreview, error) {
 	if customerID == "" {
 		return nil, nil
 	}
@@ -47,6 +49,11 @@ func (s *OrderService) PreviewRewards(ctx context.Context, customerID string, it
 	if !loyEnabled {
 		return nil, nil
 	}
+	// A merged duplicate's history is on the kept customer.
+	customerID, err = resolveMergedCustomer(ctx, s.Pool, customerID)
+	if err != nil {
+		return nil, err
+	}
 	var cust EvalCustomer
 	if e := s.Pool.QueryRow(ctx,
 		`SELECT birthday, anniversary, visit_count FROM customers WHERE id=$1 AND deleted_at IS NULL`,
@@ -55,6 +62,14 @@ func (s *OrderService) PreviewRewards(ctx context.Context, customerID string, it
 			return nil, nil
 		}
 		return nil, fmt.Errorf("load customer: %w", e)
+	}
+	// The void of the replaced sale takes its visit back before the replacement is judged.
+	replaced, err := s.replacesVisitOf(ctx, replacesOrder, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if replaced {
+		cust.VisitCount = max(cust.VisitCount-1, 0)
 	}
 	conds, err := loadActiveConditions(ctx, s.Pool)
 	if err != nil {
@@ -69,12 +84,17 @@ func (s *OrderService) PreviewRewards(ctx context.Context, customerID string, it
 	if err != nil {
 		return nil, err
 	}
+	taken, err := loadYearlyGifts(ctx, s.Pool, conds, customerID, saleTime.In(saleZone), replacesOrder)
+	if err != nil {
+		return nil, err
+	}
 	rewards := ProductRewards(conds, EvalContext{
-		Total:      total,
-		BasePoints: int(total/1000) * int(pointsPerK),
-		ProductIDs: pidSet,
-		SaleDate:   saleTime.In(saleZone),
-		Customer:   cust,
+		Total:           total,
+		BasePoints:      int(total/1000) * int(pointsPerK),
+		ProductIDs:      pidSet,
+		SaleDate:        saleTime.In(saleZone),
+		Customer:        cust,
+		YearlyGiftTaken: taken,
 	})
 	if len(rewards) == 0 {
 		return nil, nil
@@ -93,6 +113,30 @@ func (s *OrderService) PreviewRewards(ctx context.Context, customerID string, it
 		})
 	}
 	return out, nil
+}
+
+// replacesVisitOf reports whether order (id or sale uuid) is a stored sale of this customer that
+// still counts as a visit.
+func (s *OrderService) replacesVisitOf(ctx context.Context, order, customerID string) (bool, error) {
+	id, err := uuid.Parse(order)
+	if err != nil {
+		return false, nil
+	}
+	var owner string
+	err = s.Pool.QueryRow(ctx,
+		`SELECT customer_id::text FROM orders
+		  WHERE (id=$1 OR order_uuid=$1) AND customer_id IS NOT NULL AND status<>'cancelled'`,
+		id.String()).Scan(&owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load replaced sale: %w", err)
+	}
+	if owner, err = resolveMergedCustomer(ctx, s.Pool, owner); err != nil {
+		return false, err
+	}
+	return owner == customerID, nil
 }
 
 // parseMenu splits SP-CRM-9b composite menu entries ("pid" or "pid|size") into

@@ -24,6 +24,8 @@ import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 import { Input, Select, Field } from '../ui/Field'
 import { pointsPerThousandError, redemptionRateError } from '../lib/inputRules'
+import { LoyaltyRateFields } from './customers/LoyaltyRateFields'
+import { yearlyGiftHint } from './customers/loyaltyExample'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Modal } from '../ui/Modal'
 import { Card } from '../ui/Card'
@@ -72,6 +74,8 @@ import {
   type CustomerView,
   type LoyaltySub,
 } from './customers/customerRoute'
+import { LOYALTY_REWARD, LOYALTY_TRIGGER, LOYALTY_TYPE } from '../lib/labels/loyalty'
+import type { LabelMap } from '../lib/labels/types'
 
 const DEFAULT_LOYALTY: LoyaltySettings = {
   enabled: true,
@@ -80,20 +84,9 @@ const DEFAULT_LOYALTY: LoyaltySettings = {
   redemptionRate: 100,
 }
 const DAYS_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
-const TRIGGER_OPTIONS = [
-  { value: 'first_registration', label: 'Registrasi Pertama' },
-  { value: 'birthday', label: 'Ulang Tahun Member' },
-  { value: 'anniversary', label: 'Hari Jadi Member' },
-  { value: 'double_date', label: 'Double Date (tgl = bln)' },
-  { value: 'member_day', label: 'Member Day (hari tertentu)' },
-  { value: 'product_purchase', label: 'Pembelian Produk Tertentu' },
-  { value: 'spending_threshold', label: 'Capai Target Belanja' },
-]
-const REWARD_OPTIONS = [
-  { value: 'set_points', label: 'Set Poin (langsung diberi)' },
-  { value: 'multiply_points', label: 'Pengali Poin (multiplier)' },
-  { value: 'product_reward', label: 'Reward Produk Gratis' },
-]
+const options = (map: LabelMap<string>) => Object.entries(map).map(([value, { label }]) => ({ value, label }))
+const TRIGGER_OPTIONS = options(LOYALTY_TRIGGER)
+const REWARD_OPTIONS = options(LOYALTY_REWARD)
 type CondForm = Omit<LoyaltyCondition, 'id' | 'createdAt'>
 const EMPTY_COND: CondForm = {
   name: '', type: 'always_on', trigger: 'first_registration',
@@ -463,21 +456,11 @@ export default function Customers() {
               </div>
               {loyaltyForm.enabled && (
                 <>
-                  <Input
-                    label="Poin per Rp 1.000 belanja"
-                    type="number"
-                    min={0}
-                    value={Number.isNaN(loyaltyForm.pointsPerThousand) ? '' : loyaltyForm.pointsPerThousand}
-                    error={loyaltyErrors.pointsPerThousand}
-                    onChange={(e) => setLoyaltyForm((f) => ({ ...f, pointsPerThousand: e.target.value === '' ? NaN : Number(e.target.value) }))}
-                  />
-                  <Input
-                    label="Poin untuk Rp 1.000 diskon"
-                    type="number"
-                    min={0}
-                    value={Number.isNaN(loyaltyForm.redemptionRate) ? '' : loyaltyForm.redemptionRate}
-                    error={loyaltyErrors.redemptionRate}
-                    onChange={(e) => setLoyaltyForm((f) => ({ ...f, redemptionRate: e.target.value === '' ? NaN : Number(e.target.value) }))}
+                  <LoyaltyRateFields
+                    pointsPerThousand={loyaltyForm.pointsPerThousand}
+                    redemptionRate={loyaltyForm.redemptionRate}
+                    storedRate={lq.data.redemptionRate}
+                    onChange={(patch) => setLoyaltyForm((f) => ({ ...f, ...patch }))}
                   />
                 </>
               )}
@@ -508,7 +491,7 @@ export default function Customers() {
                     <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 hover:bg-paper-1">
                       <div className="flex flex-wrap items-start gap-3">
                         <Badge tone={c.type === 'always_on' ? 'gold' : 'neutral'} className="mt-0.5 rounded-full">
-                          {c.type === 'always_on' ? 'Always-On' : 'Campaign'}
+                          {LOYALTY_TYPE[c.type].label}
                         </Badge>
                         <div>
                           <p className="font-bold text-ink-900 text-sm">{c.name}</p>
@@ -667,7 +650,7 @@ export default function Customers() {
               ))}
             </div>
           </Field>
-          <Select label="Trigger" value={condForm.trigger} onChange={(e) => setCondForm((f) => ({ ...f, trigger: e.target.value }))}>
+          <Select label="Trigger" hint={yearlyGiftHint(condForm.trigger, condForm.rewardType)} value={condForm.trigger} onChange={(e) => setCondForm((f) => ({ ...f, trigger: e.target.value }))}>
             {TRIGGER_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </Select>
           {condForm.trigger === 'member_day' && (

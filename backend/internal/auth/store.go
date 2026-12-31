@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mandalika/pos-backend/internal/apperr"
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/coverage"
 	"github.com/mandalika/pos-backend/internal/rules"
 )
@@ -390,6 +391,11 @@ func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID,
 	if err != nil {
 		return err
 	}
+	// Read for the change log only now that the row is held: a snapshot taken while waiting could be old.
+	tracked, err := changelog.Begin(ctx, tx, changelog.User, id)
+	if err != nil {
+		return err
+	}
 	var curRole string
 	var curOutlet *string
 	var curAll bool
@@ -542,6 +548,9 @@ func (s *Store) UpdateUser(ctx context.Context, id string, name, role, outletID,
 			return err
 		}
 	}
+	if err := tracked.Done(ctx, tx); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
@@ -603,28 +612,42 @@ func (s *Store) SetReceivePin(ctx context.Context, userID, pin string) error {
 	if err != nil {
 		return err
 	}
-	return s.updatePinClearingLockouts(ctx, userID,
-		`UPDATE users SET receive_pin_hash=$1, receive_pin_set_at=now() WHERE id=$2`, hash, userID)
+	return s.updatePinClearingLockouts(ctx, userID, "pin_set",
+		`UPDATE users SET receive_pin_hash=$1, receive_pin_set_at=now() WHERE id=$2 RETURNING display_name`, hash, userID)
 }
 
 func (s *Store) ClearReceivePin(ctx context.Context, userID string) error {
-	return s.updatePinClearingLockouts(ctx, userID,
-		`UPDATE users SET receive_pin_hash=NULL, receive_pin_set_at=NULL WHERE id=$1`, userID)
+	return s.updatePinClearingLockouts(ctx, userID, "pin_cleared",
+		`UPDATE users SET receive_pin_hash=NULL, receive_pin_set_at=NULL WHERE id=$1 RETURNING display_name`, userID)
 }
 
-func (s *Store) updatePinClearingLockouts(ctx context.Context, userID, sql string, args ...any) error {
+// updatePinClearingLockouts runs sql, which returns the user's name, and logs action when a user was changed.
+func (s *Store) updatePinClearingLockouts(ctx context.Context, userID, action, sql string, args ...any) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+	var name string
+	err = tx.QueryRow(ctx, sql, args...).Scan(&name)
+	found := !errors.Is(err, pgx.ErrNoRows)
+	if err != nil && found {
 		return err
 	}
 	if err := clearReceiveLockouts(ctx, tx, userID); err != nil {
 		return err
 	}
+	if found {
+		if err := userEvent(ctx, tx, userID, action, name); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
+}
+
+// userEvent logs a change of an account that has no values to show: a password or a PIN.
+func userEvent(ctx context.Context, tx pgx.Tx, id, action, name string) error {
+	return changelog.Event(ctx, tx, changelog.Entry{Type: changelog.User.Type, Action: action, EntityID: id, Label: name})
 }
 
 func clearReceiveLockouts(ctx context.Context, tx pgx.Tx, userID string) error {
@@ -643,14 +666,17 @@ func (s *Store) ClearReceiveLockouts(ctx context.Context, userID string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var one int
-	if err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id=$1`, userID).Scan(&one); err != nil {
+	var name string
+	if err := tx.QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, userID).Scan(&name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
 	}
 	if err := clearReceiveLockouts(ctx, tx, userID); err != nil {
+		return err
+	}
+	if err := userEvent(ctx, tx, userID, "pin_unlocked", name); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -678,7 +704,14 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 	if open {
 		return ErrOpenShiftDelete
 	}
+	tracked, err := changelog.BeginDelete(ctx, tx, changelog.User, id)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id=$1`, id); err != nil {
+		return err
+	}
+	if err := tracked.Done(ctx, tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -749,6 +782,9 @@ func (s *Store) CreateUser(ctx context.Context, email, password, name, role, out
 			return "", err
 		}
 	}
+	if err := changelog.Created(ctx, tx, changelog.User, id); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -777,10 +813,11 @@ func (s *Store) ResetPassword(ctx context.Context, id, hash string) (ResetResult
 
 	var res ResetResult
 	var newVersion int64
+	var name string
 	err = tx.QueryRow(ctx,
 		`UPDATE users SET password_hash=$1, refresh_revoked_before=now(), perm_version=perm_version+1
-		  WHERE id=$2 RETURNING email, role, perm_version`, hash, id,
-	).Scan(&res.Email, &res.Role, &newVersion)
+		  WHERE id=$2 RETURNING email, role, perm_version, display_name`, hash, id,
+	).Scan(&res.Email, &res.Role, &newVersion, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ResetResult{}, ErrNotFound
 	}
@@ -815,6 +852,9 @@ func (s *Store) ResetPassword(ctx context.Context, id, hash string) (ResetResult
 		  WHERE user_id=$1 AND NOT revoked`, id); err != nil {
 		return ResetResult{}, err
 	}
+	if err := userEvent(ctx, tx, id, "password_reset", name); err != nil {
+		return ResetResult{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return ResetResult{}, err
 	}
@@ -838,10 +878,11 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, in OwnPasswordChange) ([]
 	defer tx.Rollback(ctx)
 
 	var newVersion int64
+	var name string
 	err = tx.QueryRow(ctx,
 		`UPDATE users SET password_hash=$1, refresh_revoked_before=now(), perm_version=perm_version+1
-		  WHERE id=$2 AND password_hash=$3 RETURNING perm_version`, in.NewHash, in.UserID, in.VerifiedHash,
-	).Scan(&newVersion)
+		  WHERE id=$2 AND password_hash=$3 RETURNING perm_version, display_name`, in.NewHash, in.UserID, in.VerifiedHash,
+	).Scan(&newVersion, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCredentialsChanged
 	}
@@ -867,6 +908,9 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, in OwnPasswordChange) ([]
 	}
 	revoked, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
+		return nil, err
+	}
+	if err := userEvent(ctx, tx, in.UserID, "password_changed", name); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -234,6 +234,12 @@ func (r *Repo) MergeCustomers(ctx context.Context, candidateID, keeperID string,
 		keeperID, dupID); err != nil {
 		return fmt.Errorf("repoint loyalty applications: %w", err)
 	}
+	// Points confirmed for a sale under the duplicate stay confirmed for the keeper.
+	if _, err := t.Exec(ctx,
+		`UPDATE loyalty_point_holds SET customer_id=$1 WHERE customer_id=$2`,
+		keeperID, dupID); err != nil {
+		return fmt.Errorf("repoint point holds: %w", err)
+	}
 
 	// 8. Points reconciliation (skip if dup has no points and no debt; a debt-only move is a 0-point row
 	// with a debt_delta, which the ledger CHECK allows).

@@ -1065,11 +1065,11 @@ func TestSaleMarksPostgres(t *testing.T) {
 	})
 
 	// stored is everything a correction has to keep: marks and total, lines, grants per product,
-	// stamps, refund groups, which lines are gifts, and the discount reason.
+	// stamps, refund groups, which lines are gifts and how many units were free, and the discount reason.
 	stored := func(id string) string {
 		return strings.Join([]string{marks(id), lines(id),
 			str(`SELECT COALESCE(string_agg(product_id::text||' '||variant_size||' '||reward_price::text, ',' ORDER BY product_id, variant_size, reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id),
-			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-')||' '||COALESCE(sold_as_gift::text,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
+			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-')||' '||COALESCE(sold_as_gift::text,'-')||' '||COALESCE(free_quantity::text,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
 			str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)}, " | ")
 	}
 	// soldInShift sends a sale into a fresh open shift, so that the Backoffice can correct it.

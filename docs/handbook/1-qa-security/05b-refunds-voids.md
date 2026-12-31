@@ -170,6 +170,22 @@ Expected: redeemed points are restored first, then earned points are clawed back
 spent the points, the balance stops at 0 and the shortfall is recorded as points debt, recovered from future
 earnings (rule A20, `backend/internal/service/refund.go`). The balance never goes negative.
 
+Debt first: a customer can newly spend only the balance minus the points debt. Returned points do not pay the debt by
+themselves; both numbers stay. Example: sale A earns 200 points, sale B is paid with those 200, and both are
+refunded: the customer has a balance of 200 and a debt of 200, so nothing can be spent until later sales have paid
+the debt. This replaces the earlier rule that returned points stay usable beside a debt. A correction
+("Batalkan & perbaiki", "Buat pengganti") uses the sale's own points again first and pays the debt only from what is
+left, never more of it than the sale earns, so the same sale corrected leaves balance and debt as they were. A
+correction with locked amounts also keeps the point value of the corrected sale; a tablet's correction with editable
+amounts is priced at today's value. A
+cancelled (voided) sale writes off the earned points it cannot take back; it books no debt for them.
+
+The customer page shows the debt as "Utang poin" beside the points, and in the tab "Poin" each row that changes the
+debt shows the change. Points earned that pay a debt are listed as "Pelunasan utang".
+
+The yearly gift (QA-SALE-11) is free again after the sale that gave it is cancelled or fully refunded. A partial
+refund does not free it.
+
 **QA-REF-11: Backoffice refund**
 
 1. As admin (ask the SA) open an order in "Laporan" > "Transaksi" and refund from the detail panel.

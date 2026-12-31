@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mandalika/pos-backend/internal/changelog"
 )
 
 // ReceiptLinkRow is one receipt_links insert. The token itself is never stored: TokenHash is its
@@ -80,7 +82,17 @@ func (r *Repo) InsertOrderRating(ctx context.Context, o OrderRatingRow) (inserte
 
 // SetWaReceiptTemplate stores the WhatsApp message template; nil resets to the built-in default.
 func (r *Repo) SetWaReceiptTemplate(ctx context.Context, tpl *string) error {
-	if _, err := r.Pool.Exec(ctx, `UPDATE app_settings SET wa_receipt_template = $1 WHERE id = 1`, tpl); err != nil {
+	err := pgx.BeginFunc(ctx, r.Pool, func(t pgx.Tx) error {
+		logged, err := changelog.Begin(ctx, t, changelog.Settings, "")
+		if err != nil {
+			return err
+		}
+		if _, err := t.Exec(ctx, `UPDATE app_settings SET wa_receipt_template = $1 WHERE id = 1`, tpl); err != nil {
+			return err
+		}
+		return logged.Done(ctx, t)
+	})
+	if err != nil {
 		return fmt.Errorf("set wa receipt template: %w", err)
 	}
 	return nil
@@ -94,9 +106,18 @@ var ErrReceiptPageStale = errors.New("receipt page settings changed")
 // is ErrReceiptPageStale.
 func (r *Repo) UpdateReceiptPageSettings(ctx context.Context, stored []byte, expect int) (int, error) {
 	var v int
-	err := r.Pool.QueryRow(ctx,
-		`UPDATE app_settings SET receipt_page = $1::jsonb, receipt_page_version = receipt_page_version + 1
-		  WHERE id = 1 AND receipt_page_version = $2 RETURNING receipt_page_version`, stored, expect).Scan(&v)
+	err := pgx.BeginFunc(ctx, r.Pool, func(t pgx.Tx) error {
+		logged, err := changelog.Begin(ctx, t, changelog.Settings, "")
+		if err != nil {
+			return err
+		}
+		if err := t.QueryRow(ctx,
+			`UPDATE app_settings SET receipt_page = $1::jsonb, receipt_page_version = receipt_page_version + 1
+			  WHERE id = 1 AND receipt_page_version = $2 RETURNING receipt_page_version`, stored, expect).Scan(&v); err != nil {
+			return err
+		}
+		return logged.Done(ctx, t)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrReceiptPageStale
 	}

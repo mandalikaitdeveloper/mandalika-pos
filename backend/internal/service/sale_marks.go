@@ -23,6 +23,13 @@ const (
 	GiftMarkNoReason      = "gift_no_reason"        // names neither a promotion nor a loyalty condition
 	GiftMarkLoyalty       = "gift_loyalty_unproven" // the loyalty condition does not give this item
 	GiftMarkCustomerGone  = "gift_customer_gone"    // the customer of the loyalty condition is gone
+	GiftMarkYearlyTaken   = "gift_yearly_taken"     // the yearly gift of this trigger was already taken this year
+)
+
+// The marks about the points a sale used (orders.discount_warning_reason).
+const (
+	PointsMarkUnconfirmed = "points_unconfirmed" // a tablet sale used points the server had not confirmed for it
+	PointsMarkDebt        = "points_debt"        // the balance did not cover the points; the rest is points debt
 )
 
 // markListPrices compares each normal line, as captured, with the price list (the outlet price,
@@ -127,8 +134,9 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 // judgeGifts gives the gift reason of a sale: one token per kind, in line order. A line that names a
 // promotion is judged by its resolver. A line that names a loyalty condition is proven by a matched
 // product_reward condition of this sale, for one unit of an item on its menu, once per condition; a
-// proven one not sold at Rp0 is marked for its price. earned holds, by line index, the proven conditions, for the audit rows.
-func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool) (string, map[int]AppliedCondition) {
+// proven one not sold at Rp0 is marked for its price. alreadyTaken names the matched conditions whose
+// yearly gift the customer had before. earned holds, by line index, the proven conditions, for the audit rows.
+func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool, alreadyTaken map[string]bool) (string, map[int]AppliedCondition) {
 	menu := map[string]AppliedCondition{} // conditionID -> matched product_reward
 	for _, a := range applied {
 		if a.RewardType == "product_reward" {
@@ -163,6 +171,8 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 			mark = GiftMarkNoReason
 		case customerGone:
 			mark = GiftMarkCustomerGone
+		case alreadyTaken[it.RewardConditionID]:
+			mark = GiftMarkYearlyTaken
 		default:
 			mark = GiftMarkLoyalty
 		}
@@ -176,10 +186,23 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 // copiedGiftMarks are the gift marks a Backoffice correction takes over from the replaced sale: all
 // of them. The lines are copied, so they are still true, whatever the promotions say today.
 var copiedGiftMarks = []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, GiftMarkPriceDiffers,
-	GiftMarkNoReason, GiftMarkLoyalty, GiftMarkCustomerGone}
+	GiftMarkNoReason, GiftMarkLoyalty, GiftMarkCustomerGone, GiftMarkYearlyTaken}
+
+// forAnotherCustomer rewrites the gift marks of a sale that moves to another customer: a mark that
+// speaks about the old customer only says that the gift is not proven.
+func forAnotherCustomer(reason string) string {
+	marks := strings.Split(reason, ",")
+	for i, mark := range marks {
+		if mark == GiftMarkCustomerGone || mark == GiftMarkYearlyTaken {
+			marks[i] = GiftMarkLoyalty
+		}
+	}
+	return strings.Join(marks, ",")
+}
 
 // customerDiscountMarks are the discount reasons about the sale's customer.
-var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached)}
+var customerDiscountMarks = []string{string(ViolationRequiresCustomer), string(ViolationWrongCustomer), string(ViolationPerCustomerCapReached),
+	PointsMarkUnconfirmed}
 
 // copiedDiscountMarks are the discount reasons a Backoffice correction takes over from the replaced
 // sale: the lines are copied, so they are still true, whatever the promotions say today.

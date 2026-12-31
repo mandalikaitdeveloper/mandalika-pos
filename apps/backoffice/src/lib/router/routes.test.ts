@@ -12,7 +12,7 @@ describe('route table', () => {
   })
 
   it('keeps the existing nav ids that navAccess keys on', () => {
-    for (const id of ['dashboard', 'products', 'customers', 'promotions', 'reports', 'warehouses', 'approvals', 'requisitions', 'storeReturns', 'users', 'syncReview', 'settings', 'erpOutbox', 'errors', 'crossLookups', 'loginHistory']) {
+    for (const id of ['dashboard', 'products', 'customers', 'promotions', 'reports', 'warehouses', 'approvals', 'requisitions', 'storeReturns', 'users', 'syncReview', 'settings', 'erpOutbox', 'errors', 'crossLookups', 'loginHistory', 'changeLog']) {
       expect(routeById(id)).toBeDefined()
     }
   })
@@ -42,7 +42,7 @@ describe('sections', () => {
       ['Pelanggan', ['customers', 'promotions']],
       ['Produk & Stok', ['products', 'warehouses', 'approvals', 'requisitions', 'storeReturns']],
       ['Operasional', ['users', 'salesStaff', 'syncReview', 'settings']],
-      ['Sistem', ['erpOutbox', 'errors', 'crossLookups', 'loginHistory']],
+      ['Sistem', ['erpOutbox', 'errors', 'crossLookups', 'loginHistory', 'changeLog']],
     ])
   })
 

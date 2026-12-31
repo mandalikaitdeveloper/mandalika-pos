@@ -79,7 +79,7 @@ func (h *Handlers) CustomerProfile(w http.ResponseWriter, r *http.Request) {
 	p := data.Profile
 	p.Customer.Tier = api.CustomerProfileHeaderTier(service.CustomerTier(data.TotalSpend))
 	c, _ := h.caller(r)
-	rewards, err := h.OrderSvc.PreviewRewards(r.Context(), p.Customer.Id.String(), nil, 0, nil, c.outletID)
+	rewards, err := h.OrderSvc.PreviewRewards(r.Context(), p.Customer.Id.String(), nil, 0, nil, c.outletID, "")
 	// The count is advisory: a failed preview must not hide the profile.
 	if err == nil {
 		p.RewardsAvailable = len(rewards)

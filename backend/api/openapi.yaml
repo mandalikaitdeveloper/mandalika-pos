@@ -1115,7 +1115,7 @@ components:
         phone: { type: string }
         email: { type: string, nullable: true }
         points: { type: integer }
-        pointsDebt: { type: integer, description: 'Refund points the balance could not cover; recovered from future sale earnings.' }
+        pointsDebt: { type: integer, description: 'Points the balance could not cover (of a refund, or used by a sale beyond the balance); recovered from future sale earnings. Spendable points are points minus this.' }
         totalSpent: { type: number, format: double }
         visitCount: { type: integer }
         lastVisit: { type: string, format: date-time, nullable: true }
@@ -1248,7 +1248,7 @@ components:
         enabled: { type: boolean }
         tierEnabled: { type: boolean }
         pointsPerThousand: { type: number }
-        redemptionRate: { type: number }
+        redemptionRate: { type: number, description: 'Rupiah value of one point when it is spent.' }
     LoyaltySettingsResponse:
       type: object
       required: [data]
@@ -1307,6 +1307,9 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/OrderItemInput' }
+        replacesOrderId:
+          type: string
+          description: The sale a correction replaces (id or sale uuid). What it took does not count against the replacement.
     LoyaltyPreviewResponse:
       type: object
       required: [data]
@@ -1314,6 +1317,27 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/LoyaltyPreviewReward' }
+    PointHoldInput:
+      type: object
+      required: [orderUuid, points]
+      properties:
+        orderUuid: { type: string, description: 'The uuid of the sale that will use the points.' }
+        customerId: { type: string, description: 'Not needed for a release.' }
+        points: { type: integer, minimum: 0, description: '0 releases the hold of this sale.' }
+        redemptionRate: { type: number, format: double, description: 'The point value the tablet prices with. A different one on the server refuses the hold.' }
+        releaseOrderUuid: { type: string, description: 'The uuid the same cart had before; its hold is released.' }
+    PointHold:
+      type: object
+      required: [held, reason, available]
+      properties:
+        held: { type: boolean }
+        reason: { type: string, description: 'Empty when held or released; else not_enough, rate_changed, loyalty_off or customer_unavailable.' }
+        available: { type: integer, description: 'With not_enough, the points that can be held (never more than asked); else 0.' }
+    PointHoldResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/PointHold' }
     LoyaltyConditionListResponse:
       type: object
       required: [data]
@@ -2113,7 +2137,7 @@ components:
         discountWarningReason: { type: string, nullable: true }
         stockWarning: { type: boolean }
         priceWarningReason: { type: string, nullable: true, description: 'Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none.' }
-        giftWarningReason: { type: string, nullable: true, description: 'Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone. Absent when none.' }
+        giftWarningReason: { type: string, nullable: true, description: 'Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone, gift_yearly_taken (the yearly gift was already taken this year). Absent when none.' }
         # Loyalty points redeemed on this order and their Rupiah value (frozen at sale time). Read-only; absent
         # on orders from an older server. pointsRedemptionAmount is null for a pre-0085 order that could not be derived.
         pointsRedeemed: { type: integer, description: 'Loyalty points spent on this order (0 when none)' }
@@ -3296,6 +3320,35 @@ components:
       required: [data]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/LoginEvent' } }
+        meta: { $ref: '#/components/schemas/Meta' }
+    ChangeLogField:
+      type: object
+      required: [field]
+      properties:
+        field: { type: string }
+        key: { type: string, nullable: true, description: "size, outlet or other sub-key" }
+        old: { type: array, items: { type: string }, nullable: true }
+        new: { type: array, items: { type: string }, nullable: true }
+    ChangeLogEntry:
+      type: object
+      required: [id, occurredAt, source, actorName, entityType, action, entityLabel, changeCount, changes]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        source: { type: string, enum: [user, import, erp, system] }
+        actorId: { type: string, format: uuid, nullable: true }
+        actorName: { type: string }
+        entityType: { type: string }
+        action: { type: string }
+        entityId: { type: string, format: uuid, nullable: true }
+        entityLabel: { type: string }
+        changeCount: { type: integer }
+        changes: { type: array, items: { $ref: '#/components/schemas/ChangeLogField' } }
+    ChangeLogListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ChangeLogEntry' } }
         meta: { $ref: '#/components/schemas/Meta' }
     PosDevice:
       type: object
@@ -8619,6 +8672,26 @@ paths:
               schema: { $ref: '#/components/schemas/LoginEventListResponse' }
         '400': { description: "invalid filter", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/change-log:
+    get:
+      operationId: listChangeLog
+      tags: [settings]
+      summary: Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: from, in: query, schema: { type: string }, description: "YYYY-MM-DD, Asia/Jakarta day start" }
+        - { name: to, in: query, schema: { type: string }, description: "YYYY-MM-DD, that Asia/Jakarta day included" }
+        - { name: type, in: query, schema: { type: string, maxLength: 40 }, description: "entityType of the rows" }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: "name of the person or of the record (substring)" }
+      responses:
+        '200':
+          description: change log rows, newest first, at most 24 months old
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChangeLogListResponse' }
+        '400': { description: "invalid filter", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/pos/devices:
     get:
       operationId: listPosDevices
@@ -9507,6 +9580,22 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoyaltyPreviewResponse' }
+  /api/v1/sync/point-holds:
+    post:
+      operationId: holdPoints
+      tags: [sync]
+      summary: Confirm and reserve the loyalty points one sale is about to use (online), or release them with points 0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PointHoldInput' }
+      responses:
+        '200':
+          description: held, released, or not held with the reason
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PointHoldResponse' }
   /api/v1/uploads/sign:
     post:
       operationId: signUpload

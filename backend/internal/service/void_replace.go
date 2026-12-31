@@ -112,6 +112,13 @@ func (s *OrderService) VoidAndReplaceTx(ctx context.Context, tx pgx.Tx, in VoidI
 	if err := insertVoidAudit(ctx, tx, in, voidID, created.OrderID, ap); err != nil {
 		return VoidResult{}, err
 	}
+	// A Backoffice correction copies the gift lines without judging them again, so their history
+	// rows go with them. A tablet's replacement picks its gifts again.
+	if in.Source == VoidSourceBackoffice {
+		if err := write.CopyGiftApplications(ctx, tx, in.OrderID, created.OrderID); err != nil {
+			return VoidResult{}, err
+		}
+	}
 
 	var origSide, replSide []tenderAmount
 	if voidCountedInClose(ap.Facts) {
@@ -333,6 +340,13 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 			in.replacedCustomerReason = ""
 			in.replacedDiscountReason = strings.Join(slices.DeleteFunc(strings.Split(in.replacedDiscountReason, ","),
 				func(mark string) bool { return contains(customerDiscountMarks, mark) }), ",")
+			same, err := sameCustomerKeeper(ctx, tx, in.CustomerID, *ov.CustomerID)
+			if err != nil {
+				return in, err
+			}
+			if !same {
+				in.replacedGiftMarks = forAnotherCustomer(in.replacedGiftMarks)
+			}
 		}
 		in.CustomerID = *ov.CustomerID
 	}
@@ -347,7 +361,8 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		             LEFT JOIN outlet_variant_price op
 		               ON op.outlet_id = $2 AND op.product_id = v.product_id AND op.variant_size = v.size
 		            WHERE v.product_id = order_items.product_id AND v.size = order_items.variant_size
-		              AND COALESCE(op.price, v.price) = 0)))
+		              AND COALESCE(op.price, v.price) = 0))),
+		        free_quantity
 		   FROM order_items WHERE order_id=$1 ORDER BY line_no NULLS LAST, id`, orderID, outletID)
 	if err != nil {
 		return in, err
@@ -358,7 +373,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		var it OrderItem
 		var inSet bool
 		var group string
-		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift); err != nil {
+		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift, &it.keptFree); err != nil {
 			return in, err
 		}
 		if inSet {
