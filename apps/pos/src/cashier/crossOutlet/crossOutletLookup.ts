@@ -1,4 +1,4 @@
-import { ApiError, type Api, type CrossOutletOrder } from '@mandalika/api'
+import { ApiError, errorText, type Api, type CrossOutletOrder } from '@mandalika/api'
 
 /** Only digits and the usual phone punctuation = a phone number; anything else is an order number (A18). */
 const PHONE_SHAPE = /^[\d\s+\-()]+$/
@@ -25,7 +25,7 @@ export function lookupErrorMessage(e: unknown): string {
     if (!e.retryAfterMs) return 'Terlalu banyak pencarian. Coba lagi nanti.'
     return `Terlalu banyak pencarian. Coba lagi dalam ${Math.max(1, Math.ceil(e.retryAfterMs / 60000))} menit.`
   }
-  return e instanceof Error ? e.message : 'Gagal mencari transaksi'
+  return errorText(e, 'Gagal mencari transaksi')
 }
 
 export const CROSS_OFFLINE_SEARCH = 'Butuh internet'

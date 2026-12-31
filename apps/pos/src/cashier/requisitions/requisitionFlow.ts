@@ -1,4 +1,4 @@
-import { ApiError, SESSION_RENEWED_MESSAGE } from '@mandalika/api'
+import { ApiError, errorText, SESSION_RENEWED_MESSAGE } from '@mandalika/api'
 import type { Api, ListRequisitionsParams, ListResult, RequestOptions, StockRequisition, StockRequisitionInput } from '@mandalika/api'
 
 // Permintaan Barang is online-only: every call goes straight through api.* and is never queued
@@ -18,6 +18,8 @@ export const STALE_MESSAGE = 'Status permintaan sudah berubah. Menampilkan data 
 export const SESSION_RENEWING_MESSAGE = 'Sesi sedang diperbarui. Coba lagi.'
 export const UNAUTHORIZED_MESSAGE = 'Sesi habis. Masuk lagi, lalu simpan ulang; isian tidak hilang.'
 export const KEY_CONFLICT_MESSAGE = 'Permintaan ini berubah saat dikirim. Simpan lagi.'
+/** A write answered by something other than the server: it may have arrived. The same key is sent again. */
+export const UNKNOWN_OUTCOME_MESSAGE = 'Belum pasti apakah berhasil. Coba lagi; tidak akan tercatat dua kali.'
 
 /**
  * `invalid` means ONLY a JSON 400/422 domain refusal from the server: the keyed claim rolled back, so nothing was
@@ -62,8 +64,10 @@ export function mapFailure(e: unknown, op: Op): { kind: FlowKind; message: strin
   // Fresh tokens refused again (rights changed twice in a row): not a sign-out, just retry.
   if (e.status === 401 && e.message === SESSION_RENEWED_MESSAGE) return { kind: 'retry', message: SESSION_RENEWING_MESSAGE }
   if (e.status === 401) return { kind: 'unauthorized', message: UNAUTHORIZED_MESSAGE }
-  if ((e.status === 400 || e.status === 422) && isDomainRefusal(e.body)) return { kind: 'invalid', message: e.message }
-  return { kind: 'unconfirmed', message: e.message }
+  if ((e.status === 400 || e.status === 422) && isDomainRefusal(e.body)) return { kind: 'invalid', message: errorText(e, RETRY_MESSAGE) }
+  // 413 says itself why: the body was too large to be taken.
+  if (op === 'write' && e.status !== 413 && !isDomainRefusal(e.body)) return { kind: 'unconfirmed', message: UNKNOWN_OUTCOME_MESSAGE }
+  return { kind: 'unconfirmed', message: errorText(e, RETRY_MESSAGE) }
 }
 
 /** A parsed JSON error body from the server (`{error: string}`), as opposed to a proxy page or a truncated body. */

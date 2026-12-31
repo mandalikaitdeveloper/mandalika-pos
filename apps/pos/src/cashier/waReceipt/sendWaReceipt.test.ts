@@ -115,3 +115,11 @@ describe('sheet wiring and server texts (source pins)', () => {
     expect(go).toContain(`"${WA_SERVER_PHONE_MISSING}"`)
   })
 })
+
+describe('waErrorMessage words', () => {
+  it('shows an English server or browser text in Indonesian', () => {
+    expect(waErrorMessage(new ApiError(500, 'internal error'))).toBe('Terjadi gangguan di server.')
+    expect(waErrorMessage(new ApiError(503, 'request timed out, retry'))).toContain('Cek dulu apakah perubahan sudah tersimpan')
+    expect(waErrorMessage(new TypeError('boom'))).toBe('Gagal membuat pesan WhatsApp')
+  })
+})
