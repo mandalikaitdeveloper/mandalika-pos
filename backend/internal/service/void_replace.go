@@ -100,6 +100,9 @@ func (s *OrderService) VoidAndReplaceTx(ctx context.Context, tx pgx.Tx, in VoidI
 		return VoidResult{}, err
 	}
 	created, err := s.createOrderTx(ctx, tx, repl)
+	if errors.Is(err, ErrReceiptKeyConflict) {
+		return VoidResult{}, ErrVoidReplacementInvalid // the replacement key already names another sale
+	}
 	if err != nil {
 		return VoidResult{}, err
 	}

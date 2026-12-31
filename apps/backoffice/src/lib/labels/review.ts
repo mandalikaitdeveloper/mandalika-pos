@@ -9,5 +9,6 @@ export const SYNC_REVIEW_REASON = {
   rejected: { label: 'Ditolak server', tone: 'danger' },
   conflict: { label: 'Ditolak server', tone: 'danger' },
   batch_rejected: { label: 'Kiriman ditolak', tone: 'danger' },
+  key_conflict: { label: 'Nomor unik sudah dipakai transaksi lain', tone: 'danger' },
   sale_in_review: { label: 'Penjualan asal refund sedang ditinjau', tone: 'warn' },
 } as const satisfies LabelMap<string>

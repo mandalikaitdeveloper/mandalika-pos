@@ -1,7 +1,10 @@
-// Package syncreview holds the one SQL fragment that answers "is the item of this review entry on the server". It
-// lives in its own tiny leaf package because the head-office list (package read) and the automatic closing of an
-// entry (package write) both need it.
+// Package syncreview holds what the head-office list (package read) and the automatic closing of an entry (package
+// write) share: the one SQL fragment that answers "is the item of this review entry on the server", and what the
+// server holds of a sale. It is its own tiny leaf package because both need them.
 package syncreview
+
+// StoredSale is what the server holds under the key of a sale.
+type StoredSale struct{ Fingerprint, OrderUUID, TotalCents string }
 
 // entryOutlet is the outlet the parked item belongs to: where it was captured, else where it was reported from.
 const entryOutlet = `COALESCE(s.captured_outlet_id, s.outlet_id)`

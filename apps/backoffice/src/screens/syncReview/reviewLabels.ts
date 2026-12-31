@@ -18,10 +18,30 @@ export const REASON_FILTERS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'conflict', label: 'Ditolak server (conflict)' },
   { id: 'batch_rejected', label: REASONS.batch_rejected },
   { id: 'sale_in_review', label: REASONS.sale_in_review },
+  { id: 'key_conflict', label: REASONS.key_conflict },
   { id: 'none', label: 'Gagal berulang (versi lama)' },
 ]
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A sale sent under the number of another stored sale: the server wrote the entry itself and the tablet counts the
+ *  sale as sent, so no tablet report ever follows. */
+export function keptByServer(item: Pick<SyncReviewItem, 'type' | 'reviewCode'>): boolean {
+  return item.type === 'order' && item.reviewCode === 'key_conflict'
+}
+
+/** What the server holds under the entry's key: another version than the entry, the entry itself, or nothing to say. */
+export function serverCopy(item: Pick<SyncReviewItem, 'reviewCode' | 'appliedOnServer' | 'otherVersionOnServer'>): 'other' | 'same' | null {
+  // A used key: what the server holds under it is another version, not this item.
+  if (item.reviewCode === 'key_conflict' || item.otherVersionOnServer) return 'other'
+  return item.appliedOnServer ? 'same' : null
+}
+
+/** What resolving an item does to the tablet, for the confirm dialog. */
+export function resolveEffect(item: Pick<SyncReviewItem, 'type' | 'reviewCode'>): string {
+  const first = keptByServer(item) ? 'Tablet sudah menandai penjualan ini terkirim.' : 'Item akan dihapus dari antrean tablet saat terhubung kembali.'
+  return `${first} Perbaikan transaksi dilakukan terpisah.`
+}
 
 /** An outlet id from the URL; anything else (a stale or pasted link) means "all outlets", not a 400 from the server. */
 export function outletOf(value: string): string {
@@ -204,6 +224,7 @@ export function reviewFreshness(item: SyncReviewItem, current: SyncReviewItem | 
   if (!current) return 'unknown'
   const same = item.outletId === current.outletId && item.capturedOutletId === current.capturedOutletId && item.type === current.type &&
     item.reviewCode === current.reviewCode && item.reviewReason === current.reviewReason && item.appliedOnServer === current.appliedOnServer &&
+    item.otherVersionOnServer === current.otherVersionOnServer &&
     item.ownerUserId === current.ownerUserId && item.resolvedAt === current.resolvedAt && JSON.stringify(item.payload) === JSON.stringify(current.payload)
   return same ? 'same' : 'changed'
 }

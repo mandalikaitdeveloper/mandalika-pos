@@ -45,6 +45,11 @@ func TestCreateOrderErrorMapping(t *testing.T) {
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), service.ErrShiftNotInOutlet.Error()) {
 		t.Fatalf("classified error: %d %s", w.Code, w.Body.String())
 	}
+	w = run(&service.SaleKeyConflict{OrderID: "stored-sale-id", Sent: "x"})
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "kunci idempotensi sudah dipakai untuk operasi lain") ||
+		strings.Contains(w.Body.String(), "stored-sale-id") {
+		t.Fatalf("key with other contents: %d %s", w.Code, w.Body.String())
+	}
 }
 
 // A42: the direct sale route re-runs a deadlock victim as a whole fresh

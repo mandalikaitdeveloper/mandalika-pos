@@ -97,7 +97,7 @@ it at the next flush.
 | `not_found` | no | A referenced record does not exist. |
 | `conflict` | no | Invalid state transition. |
 | `competing_receipt` | no | A transfer was already completed by a different receive, or another count of it waits for approval. |
-| `key_conflict` | no | The idempotency key was reused for another operation. |
+| `key_conflict` | no | The idempotency key was reused for another operation. A paid sale is not answered with it (6.4). |
 | `actor_mismatch` | no | The envelope does not match the caller (A04). |
 | `offline_expired` | no | Captured more than 12 hours after the tablet's last online contact (A05). |
 | `busy` | yes | A lock conflict or the work budget ran out. Nothing applied. |
@@ -125,6 +125,14 @@ Several layers make a retried item produce one effect:
 
 1. **Orders.** Unique `idempotency_key` and `order_uuid` on `orders`, plus `processed_keys` as the
    durable key ledger. A replay returns `duplicate`. The receipt number is a label and can repeat.
+   The ledger also keeps a fingerprint of the sale's contents: goods, gifts, payments, discounts and the quoted total.
+   Number, time, shift and printed receipt are not part of it, and a sale stored without one is not compared. A key or
+   `orderUuid` sent with other contents is answered as follows:
+   - `POST /orders`: 409, nothing stored. The same key from another outlet is refused too.
+   - Sync batch: still `duplicate`, so the paid sale is never refused or parked, after the server wrote the differing
+     sale to Tinjauan Sinkron (`key_conflict`, key `<item key>:<12 hex>`). If that write fails, the item is retried. A
+     sender refused as `actor_mismatch` writes nothing and keeps the refusal.
+   - A review entry closes by itself only when what it stores is the stored sale.
 2. **Keyed writes** (refund, shift open and close, cash flow, customer create). `operation_receipts` stores the claim
    as the first statement of the transaction that applies the effect, with the outcome. A retry of a lost response
    replays the stored outcome. A failed operation rolls back its claim and is never recorded.
@@ -133,7 +141,7 @@ Several layers make a retried item produce one effect:
    that already committed stays accepted even if the cashier lost the permission since.
 4. **Ledger documents.** Stock documents have a deterministic key; a unique `document_id` makes the ERP queue row
    and the ERP's own `Idempotency-Key` agree.
-5. **Redis** may speed lookups up but is never the authority.
+5. **Redis** is not asked about a sale's key: a key alone does not say what was sent.
 
 ## 6.5 Identity: the capture-time envelope (A04)
 

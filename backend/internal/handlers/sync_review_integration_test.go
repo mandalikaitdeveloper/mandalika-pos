@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mandalika/pos-backend/internal/auth"
 	"github.com/mandalika/pos-backend/internal/config"
@@ -81,8 +82,12 @@ func TestSyncReviewPostgres(t *testing.T) {
 	sale := func(key, outlet string) {
 		t.Helper()
 		exec(`WITH o AS (INSERT INTO orders(id,order_uuid,order_number,idempotency_key,outlet_id,cashier_id,cashier_name,subtotal,total,payment_method,status)
-			VALUES(gen_random_uuid(),gen_random_uuid(),$1,$1,$2,$3,'RV',1,1,'cash','completed') RETURNING id)
-			INSERT INTO processed_keys(idempotency_key,order_id) SELECT $1,id FROM o`, key, outlet, cashierA)
+			VALUES(gen_random_uuid(),$4,$1,$1,$2,$3,'RV',1,1,'cash','completed') RETURNING id)
+			INSERT INTO processed_keys(idempotency_key,order_id) SELECT $1,id FROM o`, key, outlet, cashierA, saleUUID(key))
+	}
+	// The parked sale that is the one sale() stores: a stored sale closes an entry only then.
+	salePayload := func(key string) string {
+		return fmt.Sprintf(`{"orderUuid":%q,"quotedTotal":1,"items":[{"productId":"p","variantSize":"s","price":1,"quantity":1,"subtotal":1}]}`, saleUUID(key))
 	}
 	receipt := func(key, opType, outlet string) {
 		t.Helper()
@@ -136,7 +141,11 @@ func TestSyncReviewPostgres(t *testing.T) {
 		return fmt.Sprintf(`{"idempotencyKey":%q,"type":"refund","reviewCode":%q,"reviewReason":"denied","clientCreatedAt":"2026-10-12T03:00:00Z","payload":%s}`, key, code, payload)
 	}
 	typed := func(itemType, key, code string) string {
-		return fmt.Sprintf(`{"idempotencyKey":%q,"type":%q,"reviewCode":%q,"clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`, key, itemType, code)
+		payload := "{}"
+		if itemType == "order" {
+			payload = salePayload(key)
+		}
+		return fmt.Sprintf(`{"idempotencyKey":%q,"type":%q,"reviewCode":%q,"clientCreatedAt":"2026-10-12T03:00:00Z","payload":%s}`, key, itemType, code, payload)
 	}
 	// Escape ':' the way the backoffice's encodeURIComponent does (url.PathEscape leaves ':' alone).
 	resolve := func(token, key, note string) (int, string) {
@@ -447,7 +456,7 @@ func TestSyncReviewPostgres(t *testing.T) {
 		// Stored for the outlet the item was captured at, reported from a tablet now set to another one.
 		const moved = "devA:ok-moved"
 		sale(moved, outletA)
-		got := report(tokB, fmt.Sprintf(`{"idempotencyKey":%q,"type":"order","capturedOutletId":%q,"clientCreatedAt":"2026-10-12T03:00:00Z","payload":{}}`, moved, outletA))
+		got := report(tokB, fmt.Sprintf(`{"idempotencyKey":%q,"type":"order","capturedOutletId":%q,"clientCreatedAt":"2026-10-12T03:00:00Z","payload":%s}`, moved, outletA, salePayload(moved)))
 		if len(got) != 1 {
 			t.Errorf("captured outlet: not closed: %+v", got)
 		}
@@ -503,3 +512,6 @@ func TestSyncReviewPostgres(t *testing.T) {
 		}
 	})
 }
+
+// saleUUID is the order uuid of the stored sale under a key.
+func saleUUID(key string) string { return uuid.NewSHA1(uuid.Nil, []byte(key)).String() }

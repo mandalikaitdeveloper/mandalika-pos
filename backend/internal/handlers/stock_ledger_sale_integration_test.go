@@ -156,9 +156,10 @@ func slSale(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	pT := product(true, 1) // oversell: single line, 1 -> -2
 	slBackfill(t, ctx, pool, ledger.BackfillOptions{RunID: "sls-open-1"})
 	seq0 := stockSeq()
-	o1 := sale("sls-sale-1", payload(
+	first := payload(
 		line(pN, slsSize, 2, false), line(pD, slsSize, 1, false), line(pD, slsSize, 2, false),
-		line(pB, "bundle", 1, true), line(pU, "zz", 1, false)))
+		line(pB, "bundle", 1, true), line(pU, "zz", 1, false))
+	o1 := sale("sls-sale-1", first)
 	if d := stockSeq() - seq0; d != 1 {
 		t.Fatalf("outlet_stock_seq bumped %d times by one sale, want 1", d)
 	}
@@ -221,13 +222,16 @@ func slSale(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	}
 	assertLedgerInvariant(t, ctx, pool)
 
-	// ---- replays add nothing: POST /orders by key, and a replayed sync batch ----
+	// ---- replays add nothing: POST /orders by key (the same sale, or another one under a used key), and a replayed sync batch ----
 	before := slCount(t, ctx, pool, `kind='sale'`)
-	if code, body := do("/orders", payload(line(pN, slsSize, 1, false)), "sls-sale-1"); code != 200 && code != 201 {
+	if code, body := do("/orders", first, "sls-sale-1"); code != 200 && code != 201 {
 		t.Fatalf("replay: %d %s", code, body)
 	}
+	if code, body := do("/orders", payload(line(pN, slsSize, 1, false)), "sls-sale-1"); code != 409 {
+		t.Fatalf("another sale under a used key: %d %s, want 409", code, body)
+	}
 	if after := slCount(t, ctx, pool, `kind='sale'`); after != before {
-		t.Fatalf("a replayed POST /orders wrote %d sale movements", after-before)
+		t.Fatalf("a repeated POST /orders wrote %d sale movements", after-before)
 	}
 	pY := product(true, 5)
 	slBackfill(t, ctx, pool, ledger.BackfillOptions{RunID: "sls-open-2"})

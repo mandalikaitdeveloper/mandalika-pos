@@ -75,7 +75,7 @@ func TestReplayCarriesRefundState(t *testing.T) {
 	lk := &fakeLookup{applied: map[string]string{"k": "order-1"}, refundState: map[string]string{"k": "partial"}}
 	e := &Engine{Lookup: lk}
 	r, replayed := e.replay(context.Background(), Caller{OutletID: "X"}, BatchItem{Type: "refund", IdempotencyKey: "k", Payload: json.RawMessage(`{}`)},
-		ItemResult{IdempotencyKey: "k"}, func(error) ItemResult { return ItemResult{} })
+		ItemResult{IdempotencyKey: "k"}, true, func(error) ItemResult { return ItemResult{} })
 	if !replayed || r.RefundState != "partial" || r.OrderID != "order-1" {
 		t.Fatalf("%+v replayed=%v", r, replayed)
 	}

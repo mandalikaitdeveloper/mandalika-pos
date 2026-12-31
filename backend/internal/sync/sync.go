@@ -38,7 +38,12 @@ type Engine struct {
 	WorkBudget time.Duration
 	// testProcess and testVersion replace processOne and Version (tests only).
 	testProcess func(context.Context, Caller, BatchItem) ItemResult
-	testVersion func(context.Context, string) (VersionInfo, error)
+	// testReplacement replaces Orders.CreateReplacementOrder (tests only).
+	testReplacement func(context.Context, service.CreateOrderInput, bool, string) (service.CreateOrderResult, error)
+	// RecordDifferentSale stores the head-office entry for a sale sent under the key of another
+	// stored sale. Nil = recordDifferentSale.
+	RecordDifferentSale func(context.Context, write.DifferentSale) error
+	testVersion         func(context.Context, string) (VersionInfo, error)
 	// Now is injectable for tests; nil = time.Now.
 	Now func() time.Time
 	// Lookup is injectable for tests; nil = queries on Pool.
@@ -261,9 +266,17 @@ func (e *Engine) keyedOutcome(ctx context.Context, c Caller, it BatchItem, effec
 
 // replay is the already-applied probe shared by the attribution and offline-cap
 // refusals: an item whose key already landed returns the first attempt's result. A
-// failed probe is a retryable error, never a refusal.
-func (e *Engine) replay(ctx context.Context, c Caller, it BatchItem, r ItemResult, fail func(error) ItemResult) (ItemResult, bool) {
+// failed probe is a retryable error, never a refusal. A sale with other contents than the stored one
+// is kept for head office only for a proven sender; else the refusal stands (nothing is written).
+func (e *Engine) replay(ctx context.Context, c Caller, it BatchItem, r ItemResult, proven bool, fail func(error) ItemResult) (ItemResult, bool) {
 	out, applied, aerr := e.alreadyApplied(ctx, c, it)
+	var conflict *service.SaleKeyConflict
+	if errors.As(aerr, &conflict) {
+		if !proven {
+			return r, false
+		}
+		return e.keepDifferentSale(ctx, c, it, r, conflict, fail), true
+	}
 	if aerr != nil {
 		return fail(aerr), true
 	}
@@ -326,7 +339,7 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 	c, err := e.attribute(ctx, c, it)
 	if err != nil {
 		if code, _ := apperr.CodeOf(err); code == apperr.ActorMismatch {
-			if res, replayed := e.replay(ctx, c, it, r, fail); replayed {
+			if res, replayed := e.replay(ctx, c, it, r, false, fail); replayed {
 				return res
 			}
 		}
@@ -339,7 +352,7 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 	env := decodeEnvelope(it)
 	if refuse, warn := capVerdict(it.Type, env, e.now(), e.ContactKey); refuse {
 		err := apperr.New(apperr.OfflineExpired, offlineExpiredMessage)
-		if res, replayed := e.replay(ctx, c, it, r, fail); replayed {
+		if res, replayed := e.replay(ctx, c, it, r, true, fail); replayed {
 			return res
 		}
 		return fail(err)
@@ -374,6 +387,10 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 			in.ShiftID, in.PendingShiftOpenKey = c.EnvelopeShiftID, c.PendingShiftOpenKey
 		}
 		res, err := createOrder(ctx, in)
+		var conflict *service.SaleKeyConflict
+		if errors.As(err, &conflict) {
+			return e.keepDifferentSale(ctx, c, it, r, conflict, fail)
+		}
 		if err != nil {
 			return fail(err)
 		}
@@ -521,7 +538,7 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 		// Replay first: a receipt that already landed under this key returns ok before any
 		// grant or authority check, so it keeps replaying after the grant expired, the PIN
 		// was re-set or the approver was demoted.
-		if res, replayed := e.replay(ctx, c, it, r, fail); replayed {
+		if res, replayed := e.replay(ctx, c, it, r, true, fail); replayed {
 			if res.Status == "ok" {
 				e.fillTransfer(ctx, &res)
 			}

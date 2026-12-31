@@ -3994,6 +3994,9 @@ components:
         resolvedByName: { type: string, nullable: true }
         resolutionNote: { type: string, nullable: true }
         appliedOnServer: { type: boolean }
+        otherVersionOnServer:
+          type: boolean
+          description: The server holds a sale under this key that is not the one in the entry's payload (other contents, or they cannot be compared). Absent means no.
     SyncReviewItemListResponse:
       type: object
       required: [data, meta, openCount]
@@ -7800,6 +7803,11 @@ paths:
               schema: { $ref: '#/components/schemas/OrderResponse' }
         '400': { description: invalid order }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Idempotency-Key or orderUuid already used for a sale with other contents (nothing stored), or a lock conflict (retry with the same key)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '422':
           description: discount or tender rejected (online only; cash shortfall or invalid discount)
           content:
