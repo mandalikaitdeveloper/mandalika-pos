@@ -27,6 +27,8 @@ interface ModalProps {
   padded?: boolean
   /** Ask before closing a dialog whose inputs changed (default true). Off for send-only dialogs. */
   confirmDiscard?: boolean
+  /** While true the ×, the backdrop and Escape do nothing: a write is running and closing would lose its form. */
+  busy?: boolean
   children: ReactNode
 }
 
@@ -48,6 +50,7 @@ function ModalBody({
   size = 'md',
   padded = true,
   confirmDiscard = true,
+  busy = false,
   children,
 }: Omit<ModalProps, 'open'>) {
   const dirty = useRef(false)
@@ -55,18 +58,16 @@ function ModalBody({
   const root = useRef<HTMLDivElement>(null)
   const [confirming, setConfirming] = useState(false)
 
-  // Escape only reaches the top overlay, so a SlideOver or ConfirmDialog opened over this modal keeps it open.
-  const layer = useOverlayLayer(true, () => {
-    if (dirty.current) setConfirming(true)
-    else onClose()
-  })
-  // Focus goes in on open, Tab wraps inside, and focus returns to the opener on close.
-  useFocusTrap(true, root, undefined, layer)
-
   const requestClose = () => {
+    if (busy) return
     if (dirty.current) setConfirming(true)
     else onClose()
   }
+  // Escape only reaches the top overlay, so a SlideOver or ConfirmDialog opened over this modal keeps it open.
+  const layer = useOverlayLayer(true, requestClose)
+  // Focus goes in on open, Tab wraps inside, and focus returns to the opener on close.
+  useFocusTrap(true, root, undefined, layer)
+
   const discard = () => {
     dirty.current = false
     setConfirming(false)
@@ -108,7 +109,8 @@ function ModalBody({
             </div>
             <button type="button"
               onClick={requestClose}
-              className="p-2 hover:bg-paper-1 rounded-xl flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong"
+              disabled={busy}
+              className="p-2 hover:bg-paper-1 rounded-xl flex-shrink-0 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-strong"
               aria-label="Tutup"
               title="Tutup"
             >

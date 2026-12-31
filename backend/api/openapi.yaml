@@ -201,6 +201,27 @@ components:
         data: { type: array, items: { $ref: '#/components/schemas/ErpOutboxItem' } }
         meta: { $ref: '#/components/schemas/Meta' }
         counts: { $ref: '#/components/schemas/ErpOutboxCounts' }
+        waiting: { $ref: '#/components/schemas/ErpOutboxWaiting' }
+    ErpOutboxWaiting:
+      type: object
+      description: How the documents that are not at the ERP yet (pending, held, sending) are doing.
+      required: [overdue, keyRefused, relay]
+      properties:
+        oldestAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Creation of the oldest waiting document that was never delivered; null when there is none.
+        overdue: { type: boolean, description: The oldest one has waited for more than 1 hour. }
+        keyRefused: { type: boolean, description: The ERP refuses the server's key or its rights (401 or 403). }
+        lateCount:
+          type: integer
+          description: Pending and sending documents, never delivered before, that wait for more than 1 hour. Absent counts as 0.
+        relay:
+          type: string
+          enum: ['on', 'off', invalid]
+          x-enum-varnames: [ErpOutboxWaitingRelayOn, ErpOutboxWaitingRelayOff, ErpOutboxWaitingRelayInvalid]
+          description: Whether this server sends to the ERP; invalid means its ERP settings are wrong.
     # --- end ERP outbox ---
     ErpCatalogPullResource:
       type: object
@@ -2488,13 +2509,14 @@ components:
         code: { type: string }
         lastSeenAt: { type: string, format: date-time }
         quiet: { type: boolean, description: No contact for more than 15 minutes. }
+        queueCount: { type: integer, nullable: true, description: Data not sent yet at the last report; absent when not known. }
     CountReadiness:
       type: object
       required: [tablets, waitingReviewSales]
       properties:
         tablets:
           type: array
-          description: "Tablets with a contact in the last 30 days. A recent contact does not show that a tablet has sent everything."
+          description: "Tablets with a contact in the last 30 days. Neither a recent contact nor the reported queue proves that a tablet has sent everything."
           items: { $ref: '#/components/schemas/CountReadinessTablet' }
         waitingReviewSales: { type: integer, description: Sales of the outlet still open in the sync review. }
         waitingReceipts:
@@ -3251,6 +3273,19 @@ components:
         latestIsPilot: { type: boolean, description: "True when the tablet is behind a latestVersion that is not open for every tablet: only the pilot outlet can get it. Absent otherwise." }
         active: { type: boolean }
         lastUserName: { type: string, nullable: true }
+        attention:
+          type: string
+          nullable: true
+          enum: [silent, queue]
+          x-enum-varnames: [PosDeviceAttentionSilent, PosDeviceAttentionQueue]
+          description: >
+            Why someone should look at this tablet, a hint and never proof. silent: no contact for 3 hours while the
+            outlet's shift is open. queue: it last reported data that had waited for 1 hour or more.
+        attentionCounted:
+          type: boolean
+          description: "True when the tablet belongs in the number of tablets to look at: it has attention, its outlet is active and its last contact is less than 30 days old. Absent otherwise."
+        queueCount: { type: integer, nullable: true, description: Data not sent yet at the last report; null when not known. }
+        queueOldestAt: { type: string, format: date-time, nullable: true, description: Since when the oldest of it waits. }
     PosDeviceRelease:
       type: object
       required: [nativeVersionCode, version]
@@ -7246,12 +7281,16 @@ paths:
       parameters:
         - { name: kind, in: query, required: true, schema: { type: string, enum: [outlet, warehouse] } }
         - { name: id, in: query, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/WriteIdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/IngredientGoodsReceiptInput' }
-      responses: { '201': { description: created } }
+      responses:
+        '201': { description: created }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: "Idempotency-Key reused with a different request, or a conflicting state" }
   /api/v1/inventory/ingredient-adjust:
     post:
       operationId: adjustIngredientLocationStock
@@ -9152,6 +9191,19 @@ paths:
           required: false
           description: APK versionCode the tablet runs; recorded on its device row. Invalid values are ignored, never refused.
           schema: { type: integer, minimum: 1, maximum: 2147483647 }
+        - name: queueCount
+          in: query
+          required: false
+          description: >
+            Data the tablet has not sent yet; recorded on its device row. A whole number from 0 to 100000, or the word
+            unknown when the tablet cannot read its queue (the saved report is then cleared). Invalid values are
+            ignored, never refused.
+          schema: { type: string, maxLength: 16 }
+        - name: queueAgeSec
+          in: query
+          required: false
+          description: Seconds the oldest unsent item has waited, sent when queueCount is above 0. Invalid values are ignored, never refused.
+          schema: { type: integer, minimum: 0, maximum: 31622400 }
       responses:
         '200':
           description: version

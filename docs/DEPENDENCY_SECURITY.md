@@ -253,6 +253,15 @@ or later within the parent range, requires a single es-toolkit entry in pnpm-loc
 the override, resolves every es-toolkit path recharts' built files import, checks the
 behaviour of those functions and loads recharts.
 
+## js-yaml consumer regression
+
+The overrides pin js-yaml 4.3.3 for its two build-time consumers, `@eslint/eslintrc@3.3.5` and
+`@redocly/openapi-core@1.34.14`, fixing GHSA-2xrw-5p2q-h55j (CVE-2026-162278, high; affected
+>=4.0.0 <4.3.3), published on 2026-12-30: a key that names the same text many times grew far
+beyond the document. 4.3.3 is the last 4.x release; both consumers use the 4.x interface, so 5.x is
+not taken. Neither app ships js-yaml. Canonical quality runs scripts/ci/jsyaml-consumer-test.cjs
+after installation; the case `sequence-key` holds that the key stays smaller than its document.
+
 ## glob and minimatch consumer regression
 
 The overrides pin glob 14.0.6 (under `rimraf@6.1.3`, reached through @capacitor/cli) and minimatch

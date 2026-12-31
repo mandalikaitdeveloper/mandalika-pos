@@ -123,4 +123,24 @@ describe('TabletPosSection', () => {
     expect(html).not.toContain('Simpan')
     expect(html).not.toMatch(/<(input|textarea|select)\b/)
   })
+
+  it('warns above the table and names the reason in the row, with the same columns and muted cells', () => {
+    m.list = list([
+      dev({ attention: 'queue', attentionCounted: true, queueCount: 3, lastSeenAt: new Date().toISOString() }),
+      dev({ deviceId: 'd2', code: 'OLD', active: false, attention: 'silent', appVersion: null, lastUserName: null }),
+    ])
+    const html = renderToStaticMarkup(<TabletPosSection />)
+    expect(html).toContain('1 tablet perlu dicek. Tablet ini mungkin masih menyimpan data yang belum terkirim.')
+    expect(html.indexOf('1 tablet perlu dicek')).toBeLessThan(html.indexOf('<table'))
+    expect(html).toContain('3 data belum terkirim')
+    expect(html).toContain('Shift masih terbuka di server')
+    expect(html.match(/data-inactive="true"/g)).toHaveLength(7)
+    expect(html.match(/<th\b/g)).toHaveLength(7)
+  })
+
+  it('has no warning with an answer that carries none of the newer fields', () => {
+    const html = renderToStaticMarkup(<TabletPosSection />)
+    expect(html).not.toContain('perlu dicek')
+    expect(html).not.toContain('belum terkirim')
+  })
 })

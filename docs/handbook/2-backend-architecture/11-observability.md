@@ -65,6 +65,8 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 | Question | Where to look |
 |---|---|
 | Are ERP documents flowing? | Backoffice "Integrasi ERP" (admin): counts by status, dead-letter view, "Kirim sekarang", per-document "Kirim ulang". SQL: `SELECT status, count(*) FROM erp_outbox GROUP BY status;` |
+| Is something waiting to reach the ERP? | The badge and the notice on "Integrasi ERP": held documents, documents older than 1 hour, a refused key, sending off or misconfigured (`docs/runbooks/erp-relay.md`) |
+| Does a tablet still hold unsent data? | "Pengaturan > Tablet POS": the badge, the marked rows and "Data belum terkirim" (the tablet's last report; a hint, never proof) |
 | Did the last catalog pull work? | `GET /admin/erp/sync-runs`; tables `erp_sync_runs`, `integration_watermarks` |
 | Which items did tablets give up on? | Sync review items (permission `resolve_sync_review`); table `sync_review_items` |
 | Who signed in, from where and with which app version? | "Riwayat Login" (permission `view_login_history`) |
@@ -87,6 +89,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 - No alert rules, uptime checks or dashboards are recorded in the repo; Sentry alert rules and project settings are not
   verified. Cloud Scheduler job state, Cloud Run min instances and the Supabase backup configuration are not recorded
   either. Ask the System Analyst for the current values.
+- The waiting badges (11.4) send nothing: someone has to open the Backoffice.
 - The daily backup has two e-mail alerts, created by `ops/backup/setup.sh` (a failed run; no good run for 26 hours):
   `docs/runbooks/backup.md`. They exist only after that set-up.
 - The Backoffice polls all order pages every 12 seconds (listed under known gaps in `HANDOFF.md`); keep that in mind when

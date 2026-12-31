@@ -104,7 +104,8 @@ export type ListGoodsReceiptsParams = Query<'listGoodsReceipts'>
 export type GoodsReceiptListItem = S['GoodsReceiptListItem']
 /** outletId and kind narrow the Persetujuan Stok list; pendingCount ignores them. */
 export type ApprovalListFilter = Pick<Query<'listInventoryApprovals'>, 'outletId' | 'kind'>
-export interface ErpOutboxList { items: ErpOutboxItem[]; meta: Meta; counts: ErpOutboxCounts }
+/** waiting is absent from a server that does not report it yet. */
+export interface ErpOutboxList { items: ErpOutboxItem[]; meta: Meta; counts: ErpOutboxCounts; waiting?: S['ErpOutboxWaiting'] }
 export type CustomRole = S['CustomRole']
 export type ReportSummary = S['ReportSummary']
 export type DashboardAggregate = S['DashboardAggregate']
@@ -520,7 +521,7 @@ export interface Api {
 
   // points ledger (SP-CRM-7)
   listPointTransactions: (customerId: string, page?: number, limit?: number) => Promise<ListResult<PointTransaction>>
-  adjustPoints: (customerId: string, input: AdjustPointsInput) => Promise<{ balanceAfter: number }>
+  adjustPoints: (customerId: string, input: AdjustPointsInput, idempotencyKey: string) => Promise<{ balanceAfter: number }>
   listRewardGrants: (customerId: string) => Promise<RewardGrant[]>
   loyaltyPreview: (
     customerId: string,
@@ -775,7 +776,7 @@ export interface Api {
   updateIngredientCategory: (id: string, input: IngredientCategoryInput) => Promise<void>
   deleteIngredientCategory: (id: string) => Promise<void>
   getIngredientLocationStock: (kind: 'outlet' | 'warehouse', id: string) => Promise<IngredientStockRow[]>
-  createIngredientLocationGoodsReceipt: (loc: { kind: 'outlet' | 'warehouse'; id: string }, input: IngredientGoodsReceiptInput) => Promise<void>
+  createIngredientLocationGoodsReceipt: (loc: { kind: 'outlet' | 'warehouse'; id: string }, input: IngredientGoodsReceiptInput, idempotencyKey: string) => Promise<void>
   adjustIngredientLocationStock: (loc: { kind: 'outlet' | 'warehouse'; id: string }, input: IngredientAdjustInput) => Promise<void>
   listIngredientTransfers: (opts?: { status?: string; from?: string; to?: string; locKind?: 'outlet' | 'warehouse'; locId?: string; page?: number; limit?: number }) => Promise<ListResult<IngredientTransfer>>
   getIngredientTransfer: (id: string) => Promise<IngredientTransfer>
@@ -1200,8 +1201,8 @@ export function createClient(opts: ClientOptions): Api {
 
     listPointTransactions: (customerId, page = 1, limit = 25) =>
       list<PointTransaction>(`${API}/customers/${customerId}/points`, { page, limit }),
-    adjustPoints: (customerId, input) =>
-      data<{ balanceAfter: number }>('POST', `${API}/customers/${customerId}/points/adjust`, input),
+    adjustPoints: (customerId, input, idempotencyKey) =>
+      data<{ balanceAfter: number }>('POST', `${API}/customers/${customerId}/points/adjust`, input, idemRequired(idempotencyKey)),
     listRewardGrants: (customerId) =>
       data<RewardGrant[]>('GET', `${API}/customers/${customerId}/reward-grants`),
     listReceiveApprovers: () => data<ReceiveApprover[]>('GET', `${API}/sync/receive-approvers`),
@@ -1307,7 +1308,7 @@ export function createClient(opts: ClientOptions): Api {
         Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== null),
       ) as Record<string, string | number>
       const r = await request<S['ErpOutboxListResponse']>('GET', `${API}/admin/erp/outbox` + qs(defined))
-      return { items: r.data, meta: r.meta, counts: r.counts }
+      return { items: r.data, meta: r.meta, counts: r.counts, waiting: r.waiting }
     },
     getErpOutbox: (id) => data<ErpOutboxDetail>('GET', `${API}/admin/erp/outbox/${id}`),
     retryErpOutbox: (id) => data<ErpOutboxItem>('POST', `${API}/admin/erp/outbox/${id}/retry`),
@@ -1524,8 +1525,8 @@ export function createClient(opts: ClientOptions): Api {
     },
     getIngredientLocationStock: (kind, id) =>
       data<IngredientStockRow[]>('GET', `${API}/inventory/ingredient-location-stock${qs({ kind, id })}`),
-    createIngredientLocationGoodsReceipt: async (loc, input) => {
-      await request('POST', `${API}/inventory/ingredient-goods-receipt?kind=${loc.kind}&id=${loc.id}`, input)
+    createIngredientLocationGoodsReceipt: async (loc, input, idempotencyKey) => {
+      await request('POST', `${API}/inventory/ingredient-goods-receipt?kind=${loc.kind}&id=${loc.id}`, input, idemRequired(idempotencyKey))
     },
     adjustIngredientLocationStock: async (loc, input) => {
       await request('POST', `${API}/inventory/ingredient-adjust?kind=${loc.kind}&id=${loc.id}`, input)

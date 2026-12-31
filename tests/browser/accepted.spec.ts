@@ -339,15 +339,15 @@ test('BO-ROUTE-BACK Pelanggan list filters and page are URL state, opening a cus
   await evidence(info, result)
 })
 
-test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and its search and page size are URL state that survive a reload, the edit slide-over asks one question for Escape, the x, Batal and browser Back on unsaved work, a refused save and a refused delete stay visible, and delete asks first', async ({ page }, info) => {
+test('BO-CUSTOMERS-LIST Pelanggan is a captioned table over the server page and its search and page size are URL state that survive a reload, the edit slide-over asks one question for Escape, the x, Batal and browser Back on unsaved work, a refused save and a refused delete stay visible, and delete asks first, and a points correction with an unknown answer is sent again with the same key', async ({ page }, info) => {
   const result = await customersListFlow(page as ScenarioPage)
-  expect(result).toHaveLength(6)
+  expect(result).toHaveLength(7)
   await evidence(info, result)
 })
 
-test('BO-BAHAN-DAFTAR Bahan Daftar sends the category as a server parameter so the filter covers every page (60 matching rows over three pages, later pages keep it), the category is URL state that survives a reload, and delete blocks a used ingredient with its variants listed and keeps a refusal reason in the dialog', async ({ page }, info) => {
+test('BO-BAHAN-DAFTAR Bahan Daftar sends the category as a server parameter so the filter covers every page (60 matching rows over three pages, later pages keep it), the category is URL state that survives a reload, and delete blocks a used ingredient with its variants listed and keeps a refusal reason in the dialog, and a raw material receipt with an unknown answer is sent again with the same key', async ({ page }, info) => {
   const result = await bahanDaftarFlow(page as ScenarioPage)
-  expect(result).toHaveLength(4)
+  expect(result).toHaveLength(5)
   await evidence(info, result)
 })
 
@@ -421,7 +421,7 @@ test('BO-DASHBOARD-AGGREGATE Ringkasan reads one server aggregate per poll inste
 
 test('BO-D3C-APPROVALS-ERP Persetujuan Stok filters are URL state that leave the badge alone, and the ERP relay run and retry ask first and call the server once', async ({ page }, info) => {
   const result = await approvalsErpFlow(page as ScenarioPage)
-  expect(result).toHaveLength(9)
+  expect(result).toHaveLength(10)
   await evidence(info, result)
 })
 

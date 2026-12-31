@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,6 +57,9 @@ func TestWriteErrClassification(t *testing.T) {
 		{"undefined table", 400, pg("42P01", ""), 500, "internal error"},
 		{"deadline", 400, fmt.Errorf("x: %w", context.DeadlineExceeded), 500, "internal error"},
 		{"canceled", 500, context.Canceled, 500, "internal error"},
+		// A connection that ends while the database answers: the write may have been saved, so never a 400.
+		{"connection cut at commit", 400, fmt.Errorf("commit tx: %w", io.ErrUnexpectedEOF), 500, "internal error"},
+		{"connection closed", 400, fmt.Errorf("commit tx: %w", io.EOF), 500, "internal error"},
 		{"no rows", 500, pgx.ErrNoRows, 404, "not found"},
 		{"read not found", 500, fmt.Errorf("a: %w", read.ErrNotFound), 404, "not found"},
 		{"write not found", 400, write.ErrNotFound, 404, "not found"},

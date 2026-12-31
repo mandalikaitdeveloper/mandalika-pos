@@ -31,7 +31,7 @@ POS write never waits on the ERP.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/v1/sync/version` | Returns the outlet's content `version`, a `dataManifest`, the stock counter `stockSeq`, and a signed online-contact token when the request carries a `deviceId`. Also touches the device record. |
+| `GET /api/v1/sync/version` | Returns the outlet's content `version`, a `dataManifest`, the stock counter `stockSeq`, and a signed online-contact token when the request carries a `deviceId`. Also touches the device record, with the app version and the unsent data the tablet reports. |
 | `GET /api/v1/sync/pull` | Returns the full reference snapshot for the active outlet. |
 | `POST /api/v1/sync/batch` | Flushes outbox items. Up to 200 items and 8 MiB per request (413 above). Current clients send chunks of 25. |
 | `POST /api/v1/sync/review-items` | A tablet reports items it gave up on, so head office can review them. |
@@ -43,6 +43,13 @@ POS write never waits on the ERP.
 
 ## 6.2 Version and pull
 
+- The tablet adds `queueCount` (items still to be sent, parked ones excluded; 0 is sent too) and, above 0,
+  `queueAgeSec` (how long the oldest has waited, on the tablet's own clock). It sends `queueCount=unknown` when its
+  stored queue could not be read and nothing else waits; the saved report is then cleared. Other invalid values are
+  ignored and the poll is never refused. When a send empties a queue that was reported, the tablet polls once more.
+- The server writes the device row at most every 5 minutes per instance, and at once when the version or the queue
+  state (unknown, empty, some, older than 1 hour) changes. A change of the count alone waits. The limit is kept per
+  instance, so with several instances a value can be up to 5 minutes old.
 - The **content version** lives in `content_versions` (one row per outlet). Every Backoffice write to reference data
   bumps it (chapter 4.5). Version and the stock counter are read in one statement so a caller never sees a version
   from one moment and a counter from another.

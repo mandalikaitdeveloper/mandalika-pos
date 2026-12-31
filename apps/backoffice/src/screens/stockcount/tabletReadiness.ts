@@ -2,8 +2,10 @@ import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import { ApiError, type CountReadiness } from '@mandalika/api'
 
-/** Always last: a recent contact does not show that a tablet has sent everything. */
+/** One of the two is always last: neither a recent contact nor the reported queue proves that a tablet has sent everything. */
 export const READINESS_REMINDER = 'Server tidak bisa melihat antrean tablet. Cek di setiap tablet bahwa semua transaksi sudah terkirim.'
+/** Only when every listed tablet is in contact and has reported its queue. */
+export const READINESS_REPORTED = 'Laporan antrean bisa terlambat beberapa menit. Cek di setiap tablet bahwa semua transaksi sudah terkirim.'
 export const READINESS_FAILED = 'Status tablet gagal dimuat. Cek antrean di setiap tablet.'
 /** The check is only advice and Mulai, Selesai and Ajukan wait for it, so it gives up early. */
 export const READINESS_TIMEOUT_MS = 5000
@@ -31,6 +33,13 @@ export function readinessLines(r: CountReadiness | null | undefined): string[] {
     const names = quiet.map((t) => `${t.code} terakhir ${lastSeen(t.lastSeenAt)}`).join(', ')
     lines.push(`${quiet.length} tablet belum terhubung lebih dari 15 menit (${names}) dan mungkin masih menyimpan penjualan.`)
   }
+  for (const t of r.tablets) {
+    if (!t.queueCount) continue
+    lines.push(t.quiet
+      ? `Tablet ${t.code} menyimpan ${t.queueCount} data yang belum terkirim saat terakhir terhubung.`
+      : `Tablet ${t.code} masih menyimpan ${t.queueCount} data yang belum terkirim.`)
+  }
+  const reported = r.tablets.length > 0 && r.tablets.every((t) => !t.quiet && typeof t.queueCount === 'number')
   if (r.waitingReviewSales > 0) lines.push(`${r.waitingReviewSales} penjualan masih menunggu di Tinjauan Sinkron.`)
-  return [...lines, ...waitingLines(r.waitingReceipts), READINESS_REMINDER]
+  return [...lines, ...waitingLines(r.waitingReceipts), reported ? READINESS_REPORTED : READINESS_REMINDER]
 }

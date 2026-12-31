@@ -7,6 +7,7 @@ import { BO_SHOT_VIEWPORTS, captureShot } from './shots'
 const OUTLET = '00000000-0000-4000-8f6b-0000000000a1'
 const CAT_OIL = '00000000-0000-4000-8f6b-0000000000c1'
 const CAT_BOTTLE = '00000000-0000-4000-8f6b-0000000000c2'
+const WAREHOUSE = '00000000-0000-4000-8f6b-0000000000d1'
 const user = { id: 'synthetic-admin', displayName: 'MV Admin', role: 'admin', outletId: null, permissions: [] }
 const check = (ok: boolean, msg: string) => { if (!ok) throw new Error(msg) }
 const ingId = (n: number) => `00000000-0000-4000-8f6b-${String(n).padStart(12, '0')}`
@@ -22,6 +23,8 @@ const settings = {
 
 interface MockIngredient { id: string; name: string; unit: string; sku: string; categoryId: string; categoryName: string; isActive: boolean; createdAt: string }
 interface Call { method: string; path: string; query: Record<string, string> }
+interface Receipt { key: string; body: string }
+interface State { all: MockIngredient[]; calls: Call[]; failDelete: boolean; receipts: Receipt[]; answer: Promise<void> }
 
 // Minyak 001..060 in the oil category, Botol 061..090 in the bottle category, interleaved by id so a page of the unfiltered list
 // holds both kinds (a client-side category filter over one page would then drop rows that exist on other pages).
@@ -34,7 +37,7 @@ const makeIngredients = (): MockIngredient[] =>
     }
   })
 
-async function mockApi(page: ScenarioPage, state: { all: MockIngredient[]; calls: Call[]; failDelete: boolean }) {
+async function mockApi(page: ScenarioPage, state: State) {
   await page.unrouteAll({ behavior: 'wait' })
   await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
     const req = route.request()
@@ -53,6 +56,18 @@ async function mockApi(page: ScenarioPage, state: { all: MockIngredient[]; calls
       const pageNo = Number(query.page) || 1
       const limit = Number(query.limit) || 50
       return json({ data: rows.slice((pageNo - 1) * limit, pageNo * limit), meta: { total: rows.length, page: pageNo, limit } })
+    }
+    if (path === '/warehouses') return json({ data: [{ id: WAREHOUSE, name: 'MV Gudang', isActive: true }] })
+    if (path === '/inventory/ingredient-goods-receipt' && method === 'POST') {
+      state.receipts.push({ key: req.headers()['idempotency-key'] ?? '', body: req.postData() ?? '' })
+      // The first answer waits for the scenario and is then lost on the way back, the second is refused before the key is
+      // looked at; every later send succeeds.
+      if (state.receipts.length === 1) {
+        await state.answer
+        return json({ error: 'layanan tidak tersedia' }, 503)
+      }
+      if (state.receipts.length === 2) return json({ error: 'rate limit exceeded' }, 429)
+      return json({ data: { id: ingId(999) } }, 201)
     }
     const usage = path.match(/^\/ingredients\/(.+)\/usage$/)
     if (usage) {
@@ -74,7 +89,8 @@ const hashOf = (page: ScenarioPage) => page.evaluate(() => location.hash)
 
 export const bahanDaftarFlow = async (page: ScenarioPage) => {
   const results: object[] = []
-  const state = { all: makeIngredients(), calls: [] as Call[], failDelete: true }
+  let answer = () => {}
+  const state: State = { all: makeIngredients(), calls: [], failDelete: true, receipts: [], answer: new Promise<void>((resolve) => { answer = resolve }) }
   await mockApi(page, state)
   await openBackoffice(page)
   await navItem(page, 'dashboard').waitFor()
@@ -139,5 +155,54 @@ export const bahanDaftarFlow = async (page: ScenarioPage) => {
   await dialog.waitFor({ state: 'detached' })
   await table.getByText('Minyak 002', { exact: true }).waitFor({ state: 'detached' })
   results.push({ step: 'delete-confirm-usage-and-refusal' })
+
+  // (e) a raw material receipt: nothing closes the dialog while it is being sent; after a lost answer the x, Batal and
+  // browser Back ask, also after a refusal that says nothing about the first send; saving again sends the same request,
+  // and the next receipt gets a new key, once however fast it is clicked
+  await deepLink(page, '#/inventori/bahan/stok-masuk')
+  const form = page.getByRole('dialog', { name: 'Stok Masuk Bahan' })
+  const submit = form.getByRole('button', { name: 'Catat Stok Masuk' })
+  const x = form.getByRole('button', { name: 'Tutup' }).last()
+  const fill = async () => {
+    await page.getByRole('button', { name: 'Stok Masuk Baru' }).click()
+    await form.locator('select').first().selectOption(`warehouse:${WAREHOUSE}`)
+    await form.locator('select').nth(1).selectOption(ingId(1))
+    await form.getByLabel('Qty', { exact: true }).fill('5')
+  }
+  await fill()
+  await submit.click()
+  await form.getByRole('button', { name: 'Menyimpan...' }).waitFor()
+  check(await x.isDisabled(), 'the x is off while the receipt is sent')
+  check(await form.getByRole('button', { name: 'Batal' }).isDisabled(), 'Batal is off while the receipt is sent')
+  await form.getByRole('button', { name: 'Tutup' }).first().click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Escape')
+  check((await dialog.count()) === 0 && (await form.count()) === 1, 'the backdrop and Escape do nothing while the receipt is sent')
+  answer()
+  await form.getByRole('alert').filter({ hasText: 'tekan simpan lagi' }).waitFor()
+  await submit.click()
+  await form.getByRole('alert').filter({ hasText: /rate limit exceeded.*tekan simpan lagi/ }).waitFor()
+  for (const [how, button] of [['x', x], ['Batal', form.getByRole('button', { name: 'Batal' })]] as const) {
+    await button.click()
+    await dialog.getByText('Buang perubahan?').waitFor()
+    await dialog.getByRole('button', { name: 'Lanjut Edit' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    check((await form.getByLabel('Qty', { exact: true }).inputValue()) === '5', `${how}: Lanjut Edit keeps the entry`)
+  }
+  const formHash = await hashOf(page)
+  await page.evaluate(() => history.back())
+  await dialog.getByRole('button', { name: 'Lanjut edit' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  check((await hashOf(page)) === formHash && (await form.count()) === 1, 'browser Back asks before the entry is left')
+  await submit.click()
+  await form.waitFor({ state: 'detached' })
+  const [lost, ...retries] = state.receipts
+  check(retries.length === 2 && lost.key !== '' && retries.every((r) => r.key === lost.key && r.body === lost.body), `every retry is the same request: ${JSON.stringify(state.receipts)}`)
+  await fill()
+  // two clicks in one tick, before the button can turn itself off
+  await submit.evaluate((button: HTMLElement) => { button.click(); button.click() })
+  await form.waitFor({ state: 'detached' })
+  check(state.receipts.length === 4 && state.receipts[3].key !== '' && state.receipts[3].key !== lost.key, `one send for a new receipt, with its own key: ${JSON.stringify(state.receipts)}`)
+  check((await dialog.count()) === 0, 'a saved receipt closes without a question')
+  results.push({ step: 'goods-in-retry-same-key' })
   return results
 }

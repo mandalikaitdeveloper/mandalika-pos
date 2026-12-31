@@ -78,7 +78,7 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
       if (failTabletRefresh) return route.fulfill({ status: 503, json: { error: 'Koneksi terputus' } })
       return route.fulfill({ json: { data: {
         summary: { activeCount: 1, upToDateCount: 0, releases: [{ nativeVersionCode: 14, version: '2.30.0' }] },
-        devices: [{ ...tablet, deviceId: 'd1', code: 'AA', active: true },
+        devices: [{ ...tablet, deviceId: 'd1', code: 'AA', active: true, attention: 'queue', attentionCounted: true, queueCount: 3 },
           ...(withdrawnTablet ? [{ ...tablet, deviceId: 'd3', code: 'CC', active: true, appVersion: '99.0.0', latestVersion: null, latestIsPilot: undefined }] : []),
           { ...tablet, deviceId: 'd2', code: 'BB', active: false }],
       } } })
@@ -126,6 +126,20 @@ export const settingsGuardFlow = async (page: ScenarioPage) => {
   check(locationWrites.length === 3 && !('leadTimeDays' in locationWrites[2]) && puts.length === 0, 'status preserves lead time and never saves global settings')
   await clickTab(page, 'tabletPos')
   const viewport = page.viewportSize()!
+  const warning = page.getByText('1 tablet perlu dicek. Tablet ini mungkin masih menyimpan data yang belum terkirim.')
+  await warning.waitFor()
+  await page.getByLabel('1 tablet perlu dicek', { exact: true }).waitFor({ state: 'attached' })
+  await page.getByRole('tab', { name: /^Tablet POS \(1\)/ }).waitFor()
+  if (process.env.A34C_RUN_DIR) {
+    await warning.scrollIntoViewIfNeeded()
+    await captureShot(page, 'tablet-perlu-dicek', ['bo-1024', 'bo-desktop'])
+  }
+  await page.getByRole('table', { name: 'Tablet POS' }).getByRole('button', { name: /Terminal AA/ }).click()
+  await panel.getByText('Data belum terkirim').scrollIntoViewIfNeeded()
+  check((await panel.innerText()).includes('jangan hapus aplikasinya'), 'the detail says what to do with a tablet that holds data')
+  if (process.env.A34C_RUN_DIR) await captureShot(page, 'tablet-detail-antrean', ['bo-1024', 'bo-desktop'])
+  await button('Tutup detail').click()
+  await panel.waitFor({ state: 'detached' })
   await page.setViewportSize({ width: 390, height: 844 })
   await button('Status · Semua (2)').click()
   await button('Tertinggal (1)').click()

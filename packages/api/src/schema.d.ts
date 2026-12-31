@@ -4304,6 +4304,26 @@ export interface components {
             data: components["schemas"]["ErpOutboxItem"][];
             meta: components["schemas"]["Meta"];
             counts: components["schemas"]["ErpOutboxCounts"];
+            waiting?: components["schemas"]["ErpOutboxWaiting"];
+        };
+        /** @description How the documents that are not at the ERP yet (pending, held, sending) are doing. */
+        ErpOutboxWaiting: {
+            /**
+             * Format: date-time
+             * @description Creation of the oldest waiting document that was never delivered; null when there is none.
+             */
+            oldestAt?: string | null;
+            /** @description The oldest one has waited for more than 1 hour. */
+            overdue: boolean;
+            /** @description The ERP refuses the server's key or its rights (401 or 403). */
+            keyRefused: boolean;
+            /** @description Pending and sending documents, never delivered before, that wait for more than 1 hour. Absent counts as 0. */
+            lateCount?: number;
+            /**
+             * @description Whether this server sends to the ERP; invalid means its ERP settings are wrong.
+             * @enum {string}
+             */
+            relay: "on" | "off" | "invalid";
         };
         ErpCatalogPullResource: {
             /** @enum {string} */
@@ -6613,9 +6633,11 @@ export interface components {
             lastSeenAt: string;
             /** @description No contact for more than 15 minutes. */
             quiet: boolean;
+            /** @description Data not sent yet at the last report; absent when not known. */
+            queueCount?: number | null;
         };
         CountReadiness: {
-            /** @description Tablets with a contact in the last 30 days. A recent contact does not show that a tablet has sent everything. */
+            /** @description Tablets with a contact in the last 30 days. Neither a recent contact nor the reported queue proves that a tablet has sent everything. */
             tablets: components["schemas"]["CountReadinessTablet"][];
             /** @description Sales of the outlet still open in the sync review. */
             waitingReviewSales: number;
@@ -7335,6 +7357,20 @@ export interface components {
             latestIsPilot?: boolean;
             active: boolean;
             lastUserName: string | null;
+            /**
+             * @description Why someone should look at this tablet, a hint and never proof. silent: no contact for 3 hours while the outlet's shift is open. queue: it last reported data that had waited for 1 hour or more.
+             * @enum {string|null}
+             */
+            attention?: "silent" | "queue" | null;
+            /** @description True when the tablet belongs in the number of tablets to look at: it has attention, its outlet is active and its last contact is less than 30 days old. Absent otherwise. */
+            attentionCounted?: boolean;
+            /** @description Data not sent yet at the last report; null when not known. */
+            queueCount?: number | null;
+            /**
+             * Format: date-time
+             * @description Since when the oldest of it waits.
+             */
+            queueOldestAt?: string | null;
         };
         PosDeviceRelease: {
             nativeVersionCode: number;
@@ -13068,7 +13104,10 @@ export interface operations {
                 kind: "outlet" | "warehouse";
                 id: string;
             };
-            header?: never;
+            header?: {
+                /** @description Optional. One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. */
+                "Idempotency-Key"?: components["parameters"]["WriteIdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13080,6 +13119,14 @@ export interface operations {
         responses: {
             /** @description created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Idempotency-Key reused with a different request, or a conflicting state */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16404,6 +16451,10 @@ export interface operations {
                 appVersion?: string;
                 /** @description APK versionCode the tablet runs; recorded on its device row. Invalid values are ignored, never refused. */
                 nativeVersionCode?: number;
+                /** @description Data the tablet has not sent yet; recorded on its device row. A whole number from 0 to 100000, or the word unknown when the tablet cannot read its queue (the saved report is then cleared). Invalid values are ignored, never refused. */
+                queueCount?: string;
+                /** @description Seconds the oldest unsent item has waited, sent when queueCount is above 0. Invalid values are ignored, never refused. */
+                queueAgeSec?: number;
             };
             header?: {
                 /** @description Active outlet override (admin only, or must match token outlet). */

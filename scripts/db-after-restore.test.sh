@@ -21,7 +21,7 @@ backup "$(url src)" "$WORK/copy"
 new_db restored
 restore "$(url restored restorer)" "$(newest_dump "$WORK/copy")"
 check "(a restored database)" worked
-for copy in late triggered; do new_db $copy restored; done
+for copy in late triggered old; do new_db $copy restored; done
 text_of restored "$WORK/restored.txt"
 unchanged() { text_of restored "$WORK/now.txt"; cmp -s "$WORK/restored.txt" "$WORK/now.txt" || { diff "$WORK/restored.txt" "$WORK/now.txt" | head -n 6; return 1; }; }
 
@@ -41,7 +41,9 @@ higher_than_the_lost_one() { # <database> : every counter is past what a databas
 after restored --apply
 check "with --apply it works" worked
 check "stock and content counters of every outlet move past any earlier value" higher_than_the_lost_one restored
-check "order numbers move up by 1000000, transfer numbers by 10000 and stay within five digits" is "$(sql restored "SELECT nextval('order_no_seq') || ' ' || nextval('transfer_no_seq') || ' ' || nextval('ingredient_transfer_no_seq')")" "1001234 10055 10066"
+check "order numbers move up by 1000000, transfer numbers by 100000" is "$(sql restored "SELECT nextval('order_no_seq') || ' ' || nextval('transfer_no_seq') || ' ' || nextval('ingredient_transfer_no_seq')")" "1001234 100055 100066"
+check "a new transfer gets its number in full" is "$(sql restored "INSERT INTO transfers (source_outlet_id, dest_outlet_id)
+  SELECT a.id, b.id FROM outlets a, outlets b WHERE a.code = 'ONE' AND b.code = 'TWO' RETURNING transfer_no")" TRF-100056
 check "a document counter that the backup has moves up by 10000" is "$(sql restored "SELECT next_seq FROM doc_sequences WHERE kind = 'SJ' AND year = $year")" 10500
 check "an older year stays as it was" is "$(sql restored "SELECT next_seq FROM doc_sequences WHERE kind = 'PB' AND year = 2020")" 3
 for kind in $KINDS; do
@@ -55,6 +57,13 @@ check "the next tablet code lies far above the highest one in the backup" is "$(
 after restored --apply
 check "a second run works" worked
 check "a second run moves the counters up again" is "$(sql restored "SELECT next_seq FROM doc_sequences WHERE kind = 'SJ' AND year = $year") $(sql restored "$highest")" "20500 EZ"
+
+# A copy from before transfer numbers could grow: its numbers are cut to five digits, so they move by less.
+sql old "ALTER TABLE transfers ALTER COLUMN transfer_no SET DEFAULT ('TRF-' || lpad(nextval('transfer_no_seq')::text, 5, '0'));
+  ALTER TABLE ingredient_transfers ALTER COLUMN transfer_no SET DEFAULT ('ITRF-' || lpad(nextval('ingredient_transfer_no_seq')::text, 5, '0'))"
+after old --apply
+check "a copy with five-digit transfer numbers: the script works" worked
+check "a copy with five-digit transfer numbers: they move up by 10000" is "$(sql old "SELECT nextval('order_no_seq') || ' ' || nextval('transfer_no_seq') || ' ' || nextval('ingredient_transfer_no_seq')")" "1001234 10055 10066"
 
 sql late "UPDATE pos_devices SET code = 'ZC'; DELETE FROM doc_sequences"
 after late --apply
