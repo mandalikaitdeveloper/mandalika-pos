@@ -267,6 +267,19 @@ func TestLargeSaleKeepsItsContents(t *testing.T) {
 			t.Errorf("%s: %v", name, m)
 		}
 	}
+	// Every compared field survives the second cut: the cut sale is still recognised as the stored one.
+	full := strings.Replace(differentPayload, `{`, `{"notes":"`+long+`","replacesOrderId":"0b8f4e2a-1111-4c2b-9a9e-000000000002",`+
+		`"tenders":[{"method":"cash","amount":60000},{"method":"qris","amount":40000}],"discountType":"fixed","discountValue":5,`+
+		`"surchargeType":"fixed","surchargeValue":7,"promotionId":"a","promotionIds":["b"],"discountCode":"C","discountCodes":["D"],"pointsRedeemed":3,`, 1)
+	for name, sale := range map[string]string{
+		"lists":         full,
+		"single fields": strings.Replace(strings.Replace(full, `"promotionIds":["b"],`, ``, 1), `"discountCodes":["D"],`, ``, 1),
+	} {
+		cut := ReviewPayload(json.RawMessage(sale))
+		if len(cut) > write.MaxReviewPayloadBytes || !SameSale(cut, syncreview.StoredSale{Fingerprint: orderFingerprint(json.RawMessage(sale))}) {
+			t.Errorf("%s: a cut sale is not the stored one: %.300s", name, cut)
+		}
+	}
 	small := string(ReviewPayload(json.RawMessage(`{"receiptSnapshot":{"n":1},"pin":"1"}`)))
 	if small != `{"receiptSnapshot":{"n":1}}` {
 		t.Errorf("small payload: %s", small)
