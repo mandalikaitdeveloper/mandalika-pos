@@ -33,7 +33,7 @@ flowchart TD
     BRW["Browser POS, staging project"] -->|"HTTPS with JWT"| BE
     BO["Backoffice in the browser, Cloudflare Pages"] -->|"HTTPS with JWT"| BE
     TAB -->|"public OTA check"| BE
-    BE["Cloud Run: Go backend, mandalika-pos or mandalika-pos-staging. Inside: chi router, middleware, handlers, service, read, write, db. Migrations, then refresh-token, login-event and error-log sweeps at boot"]
+    BE["Cloud Run: Go backend, mandalika-pos or mandalika-pos-staging. Inside: chi router, middleware, handlers, service, read, write, db. Migrations, then refresh-token, login-event, change-log and error-log clean-ups at boot"]
     BE -->|"SQL, own database per environment"| PG["Supabase Postgres"]
     BE -->|"cache, counters, rights mirror"| RD["Upstash Redis"]
     BE -->|"errors"| SEN["Sentry"]
@@ -67,8 +67,9 @@ Both environments call the same ERP host (the staging ERP) with the same key. Se
 
 1. **Offline first.** A tablet records every sale, refund, shift and cash movement in a local outbox and flushes it
    later. The server must accept the same item any number of times and produce one effect (chapter 6).
-2. **Server is authoritative.** Prices, promotions, stock, totals and refund limits are recomputed on the server.
-   The client's numbers are claims, kept for audit (for example `claimed_amount` on refunds).
+2. **Server is authoritative.** It applies promotions and points, calculates totals and refund limits and keeps the
+   stock. The item prices of a sale stay as captured; a price that is not in the price list marks the sale and never
+   refuses it. Other numbers of the client are claims, kept for audit (for example `claimed_amount` on refunds).
 3. **One door for stock.** Every stock change is recorded through `internal/ledger`, which writes the append-only
    `stock_movements` rows and the ERP queue rows in the same database transaction as the caller's stock update.
 4. **Additive schema, forward-only migrations.** A new revision can start while the old one still serves traffic.

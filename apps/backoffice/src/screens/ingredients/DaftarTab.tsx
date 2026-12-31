@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { fetchAllPages, type Ingredient, type IngredientCategory, type ListResult } from '@mandalika/api'
 import { Edit2, FlaskConical, Trash2 } from 'lucide-react'
 import { api } from '../../api'
@@ -6,6 +6,8 @@ import { usePolledQuery } from '../../hooks/usePolledQuery'
 import { ImportExportMenu } from '../../ui/ImportExportMenu'
 import { exportToCSV, exportToXLSX } from '../../lib/csvUtils'
 import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 import { DataTable, type Column } from '../../ui/DataTable'
 import { IconButton } from '../../ui/IconButton'
 import { Badge } from '../../ui/Badge'
@@ -77,15 +79,15 @@ export default function DaftarTab() {
   const total = q.data?.meta?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
-  // Fetch categories for the filter dropdown
-  useEffect(() => {
-    let alive = true
-    api
-      .listIngredientCategories()
-      .then((cats) => { if (alive) setCategories(cats) })
-      .catch((e: unknown) => { if (alive) setCategoriesErr(e instanceof Error ? e.message : 'coba lagi.') })
-    return () => { alive = false }
-  }, [])
+  // Categories for the filter dropdown: on opening, after an import and on "Coba lagi".
+  const loadCategories = useCallback(
+    () => api.listIngredientCategories().then(
+      (cats) => { setCategories(cats); setCategoriesErr(null) },
+      (e: unknown) => setCategoriesErr(errorText(e, 'Gagal memuat data.')),
+    ),
+    [],
+  )
+  useEffect(() => { void loadCategories() }, [loadCategories])
 
   const openAdd = () => {
     setEditing(null)
@@ -104,9 +106,7 @@ export default function DaftarTab() {
   const handleCategoryChange = (value: string) => setState({ kategori: value, hal: 1 })
 
   const refetchAfterImport = () => {
-    void Promise.all([q.refetch(), api.listIngredientCategories().then(setCategories)]).catch((e: unknown) =>
-      setCategoriesErr(e instanceof Error ? e.message : 'coba lagi.'),
-    )
+    void Promise.all([q.refetch(), loadCategories()])
   }
 
   const columns: Column<Ingredient>[] = [
@@ -158,14 +158,20 @@ export default function DaftarTab() {
           label="Kategori"
           value={categoryFilter}
           onChange={handleCategoryChange}
-          options={[{ value: '', label: 'Semua kategori' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
+          options={[
+            { value: '', label: 'Semua kategori' },
+            ...categories.map((c) => ({ value: c.id, label: c.name })),
+            // The category in the address keeps its own option while the list does not hold it.
+            ...(categoryFilter && !categories.some((c) => c.id === categoryFilter) ? [{ value: categoryFilter, label: 'Kategori terpilih' }] : []),
+          ]}
         />
       </FilterBar>
 
       {categoriesErr && (
-        <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
-          Daftar kategori gagal dimuat: {categoriesErr}
-        </p>
+        <MessageStrip tone="error">
+          Daftar kategori gagal dimuat: {categoriesErr}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void loadCategories()}>Coba lagi</Button>
+        </MessageStrip>
       )}
 
       <DataTable

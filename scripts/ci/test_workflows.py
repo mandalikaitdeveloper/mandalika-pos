@@ -153,6 +153,31 @@ class Workflows(unittest.TestCase):
                 # The Android build calls each gate.
                 self.assertIn("  workflow_call:", on)
 
+    def test_style_report_is_not_a_gate(self):
+        script = (ROOT / "scripts/lib/require-green-ci.sh").read_text(encoding="utf-8")
+        required = re.search(r'^REQUIRED_CI_WORKFLOWS="([^"]*)"$', script, re.M).group(1).split()
+        self.assertNotIn("style-report.yml", required)
+        self.assertEqual(events("style-report.yml"), ["pull_request"])
+        self.assertEqual(list(jobs("style-report.yml")), ["style-report"])
+        report = "\n".join(code(WORKFLOWS["style-report.yml"]))
+        self.assertIn("    runs-on: ubuntu-latest", report)
+        self.assertIn("pnpm install --frozen-lockfile --ignore-scripts", report)
+        # Findings end up in the summary, never in the result of the run.
+        self.assertIn("|| code=$?", report)
+        self.assertEqual(re.findall(r"\bexit\b.*", report), ["exit 0"])
+        # Only a run that did not finish has no count: 1 means it finished with errors.
+        self.assertIn('if [ "$code" -gt 1 ] || [ ! -s eslint.json ]; then', report)
+        self.assertIn("${sum('errorCount')} errors and ${sum('warningCount')} warnings", report)
+        # quality.yml runs quality:ci, which runs quality.
+        scripts = (ROOT / "package.json").read_text(encoding="utf-8")
+        for name in ("quality", "quality:ci"):
+            with self.subTest(script=name):
+                gate_script = re.search(rf'"{name}": "([^"]*)"', scripts).group(1)
+                self.assertNotRegex(gate_script, r"eslint|pnpm lint")
+        for check in RELEASE_GATES:
+            with self.subTest(gate=check):
+                self.assertNotRegex("\n".join(code(WORKFLOWS[check + ".yml"])), r"eslint|pnpm lint")
+
     def test_android_build_waits_for_the_release_gates(self):
         script = (ROOT / "scripts/lib/require-green-ci.sh").read_text(encoding="utf-8")
         required = re.search(r'^REQUIRED_CI_WORKFLOWS="([^"]*)"$', script, re.M).group(1).split()

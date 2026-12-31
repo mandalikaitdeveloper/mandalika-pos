@@ -11,7 +11,8 @@ negative evidence run 38234410046); `release-manifest.json` binds APK sha256 to 
 OTA + backend: `scripts/lib/require-green-ci.sh` (22 tests) gates `ota-release.sh` and `deploy-backend.sh`/`promote-backend.sh`;
 artifacts built from a clean export of the tested SHA; OTA rows store `commit_sha` (mig 0050); Cloud Run revisions labelled
 commit-sha/deploy-tag, promote re-verifies (live: 00100-wul; refused untagged `ota10`). Capacitor loggingBehavior fixed to
-'debug' (was 'production' = always logs) in APK 1.9. Still open: branch protection (GitHub Pro), backoffice deploy ungated by
+'debug' (was 'production' = always logs) in APK 1.9. Branch protection: the repository is public
+since December 2026, so rulesets are available; current state in `HANDOFF.md`. Still open: backoffice deploy ungated by
 owner choice, A38 dependency blockers. A34 parent: Partial → mostly implemented, owner-dependent items remain.
 
 ## A29 subset — sync error contract (2026-10-10)
@@ -946,8 +947,8 @@ original audit paragraph plus the refined A04/A14 contracts, not just test IDs.
 | A13 | P0 | S3 | FIXED 2026-10-10 (`21e7426`,`7fa5541`; rev 00082-yig): row lock + guarded transitions + atomic send decrement; PG gate TR fails on old code | T10 |
 | A14 | P1 | S3 | Source-confirmed open; runtime unverified; clarified design / owner decisions pending | T11a–T11n; I01–I23 (including original T11 replay) |
 | A15 | P1 | S2 | Needs current behavioral revalidation; source matches audit | T12 |
-| A16 | P1 | S3 | Needs current behavioral revalidation; source matches audit | T13 |
-| A17 | P1 | S3 | Needs current behavioral revalidation; source matches audit | T12 |
+| A16 | P1 | S3 | Closed by the owner on 2026-11-24: stock documents stay online only | T13 |
+| A17 | P1 | S3 | Closed on 2026-11-24 | T12 |
 | A18 | P1 | S4 | Needs current behavioral revalidation; source matches audit | T14,T15 |
 | A19 | P1 | S4 | Needs current behavioral revalidation; source matches audit | T15,T16,T17 |
 | A20 | P1 | S5 | Needs current behavioral revalidation; source matches audit | T18 |
@@ -955,7 +956,7 @@ original audit paragraph plus the refined A04/A14 contracts, not just test IDs.
 | A22 | P1 | S5 | Needs current behavioral revalidation; source matches audit | T20 |
 | A23 | P1 | A23 promotion parity and qualification | Open; mapper/LP05/fulfillment/semantic validation scoped accepted; E24 target/browser scoped accepted; native residual | T21 |
 | A24 | P1 | A24 guest-sale containment (S0e) | Locally verified; scoped accepted E24; parent/attachment/release open | T22 |
-| A25 | P1 | S5 | Needs current behavioral revalidation; source matches audit | T22 |
+| A25 | P1 | S5 | Closed on 2026-11-24: a refund lowers lifetime spend by the computed refund amount | T22 |
 | A26 | P1 | A26-pagination-completeness | Open; E26 scoped ChatGPT acceptance; remaining inventory/qualification | T23 |
 | A27 | P1 | A27-summary-double-subtraction | Mostly: refund-date basis (gross minus refunds on refund business day) built and merged locally 2026-10-19 (mig 0060), since released: release 8 live 2026-10-20, rev `00118-gup`; Dashboard net (T7) pending owner answer; see docs/plans/2026-10-19-a27-refund-date-basis.md see docs/audits/2026-10-20-pre-reaudit-status.md (2026-10-20). | T24 |
 | A28 | P1 | S1 | Mostly: per-outlet timezone + stored business date (shift opening date) built and merged locally 2026-10-19 (mig 0059, gate BD), since released: release 8 live 2026-10-20, rev `00118-gup`; no return deadline by owner policy; see docs/plans/2026-10-19-a28-outlet-timezone.md see docs/audits/2026-10-20-pre-reaudit-status.md (2026-10-20). | T24 |

@@ -2,8 +2,7 @@
 
 **In short:** you test on staging. Production is off limits. Staging is a full second copy of the system
 (own server, own database, own Redis, own bucket) with one important exception: it shares the same ERP, and
-the same ERP key, as production. Staging data is a copy of production test data, with customer phone
-numbers unmasked.
+the same ERP key, as production. Staging data is a copy of production test data (customers: 2.3).
 
 ## 2.1 The three environments
 
@@ -62,7 +61,8 @@ Staging was filled with a copy of the production `public` schema and then neutra
 At copy time the data was small: 15 orders, 212 products, 3 shifts and 28 outlets (the copy counts recorded
 in `HANDOFF.md`, 2026-12-21). Expect to create your own data.
 
-**Personal data.** The copy holds customer names and phone numbers, **unmasked**, by owner decision. So:
+**Personal data.** Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered. Names and email addresses
+of employees stay in every copy, because they sign in with them. So:
 
 - never export customer lists off staging (no Pelanggan CSV export, no screenshots of the full list);
 - blur customer names and phone numbers in every screenshot and bug report;
@@ -112,9 +112,7 @@ Rules that follow:
 - **The browser POS skips the native journal and printing.** The durable outbox journal, native printing and
   the OTA updater exist only in the Android app. Anything about durability after a crash, printing or
   updates needs the staging APK.
-- **As of 2026-12-21 the staging OTA bundle is not published, and no test tablet has the staging APK.**
-  Cases that need them are marked BLOCKED in chapter 5. The SA builds the staging APK on request
-  (chapter 4).
+- Cases about durability, printing and updates need the staging app on a tablet (chapter 4.5).
 - Staging scales to zero. The first request after idle can be slow (a cold start). A first request that
   fails right after a long idle period may also be a stale pooled database connection (not verified on
   the current database). Retry once before filing a bug, and say in the report that you retried.

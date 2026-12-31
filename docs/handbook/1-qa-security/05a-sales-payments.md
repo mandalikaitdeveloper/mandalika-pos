@@ -9,8 +9,8 @@ sales and payments (this file), 5.2 refunds and voids, 5.3 offline sync, 5.4 sto
 
 - **Run on staging.** Use the staging browser POS for sale logic, and the staging APK for anything that
   needs offline durability, printing or updates.
-- **BLOCKED** means the case needs the staging APK on a tablet or the staging OTA bundle. As of 2026-12-21
-  neither exists. Do not report a BLOCKED case as passed or failed.
+- A case marked **needs the staging app** cannot be run in the browser POS, because it has no native journal,
+  printing or updates. Ask the SA for a tablet. Without one, record the case as Blocked.
 - "Ask the SA" means the step needs admin access or a change you may not make yourself.
 - Use made-up customers. Do not use real names or phone numbers from the copied data.
 - Amounts are Indonesian rupiah, whole numbers in practice. The payment tolerance is Rp1.
@@ -29,9 +29,9 @@ Common preconditions for all POS cases:
 
 ### What the system does
 
-- An online sale is `POST /orders` (`backend/internal/service/order.go`). The server re-prices the cart, applies
-  promotions, judges the payment, writes the order, its lines, its payment lines (`order_tenders`), the stock
-  movements and the ERP outbox row in one transaction.
+- An online sale is `POST /orders` (`backend/internal/service/order.go`). The server keeps the item prices the
+  tablet captured, applies promotions, calculates the total, judges the payment, and writes the order, its lines,
+  its payment lines (`order_tenders`), the stock movements and the ERP outbox row in one transaction.
 - An offline sale is queued in the tablet outbox and arrives through `POST /sync/batch`
   (`backend/internal/sync/`). The server judges it the same way, but never refuses a short payment: it
   accepts and flags it.
@@ -147,7 +147,8 @@ gift that cannot be proven.
 2. Combine a code with an automatic promotion that is allowed to stack, and with one that is not.
 
 Expected: valid codes apply once; invalid ones show a clear message and change nothing; combinations follow
-the promotion's stacking rule. "Laporan" > "Kode Diskon" counts the redemption.
+the promotion's stacking rule. "Laporan" > "Kode Diskon" counts the redemption. A personal code belongs to one
+customer record. After two records were merged, the kept customer gets a new code by hand.
 
 **QA-SALE-11: customer, points and loyalty**
 
@@ -180,9 +181,11 @@ history; a correction back to the first customer lists the gift again.
 Points (server side). "Nilai 1 poin" is rupiah per point, at least
 Rp1. Before a sale uses points the server can confirm and reserve them (`POST /api/v1/sync/point-holds`): it holds at
 most the balance minus the points debt minus what other sales hold, for 30 minutes; after that other sales may hold
-the points, and the hold still confirms its own sale. A paid sale from a tablet is stored with its points and its
-total as sent. Without a matching confirmation it is marked `points_unconfirmed`; points the balance does not cover
-become points debt and the sale is marked `points_debt`.
+the points, and the hold still confirms its own sale. The points a paid tablet sale used are never cut to the
+customer's balance; the server uses no more of them than its own total needs, and none when loyalty is off or the
+customer was deleted. The server calculates the total, with the points at the value of the confirmation, or at
+today's value without one. Without a matching confirmation the sale is marked `points_unconfirmed`; points the balance
+does not cover become points debt and the sale is marked `points_debt`.
 
 In the Backoffice, "Pelanggan" > "Loyalitas" shows the field "Nilai 1 poin (Rp)" with its limits (Rp 1 to Rp 100.000)
 and an example that follows what is typed; while points are on, a value outside the limits cannot be saved, and a

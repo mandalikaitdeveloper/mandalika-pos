@@ -11,6 +11,7 @@ In short: a UI change is checked at four levels: unit tests and types (fast, loc
 | Backend and Postgres | `backend.yml`, `postgres.yml` | Go tests and database checks (Part 2) |
 | Dependency security | `dependency-security.yml` | Dependency policy and known-vulnerability checks |
 | React Doctor | `react-doctor.yml` | Advisory scan on pull requests only. Lists new issues in the summary of the run and writes no comment. Not a blocking gate |
+| Style report | `style-report.yml` | ESLint on pull requests, as a report only. Look at the lines you changed; older findings are not your job |
 
 Quality and the other gates run on pushes to `main`, `staging` and `gate/**` branches, and on every pull request. Android release builds call the same gates first.
 
@@ -49,10 +50,10 @@ How it is built:
 | API | Intercepted synthetic responses at `127.0.0.1:59999`. No real server, no real login, no provider credentials. An unhandled API request fails the test |
 | Network | Every other HTTP(S) request and WebSocket is aborted and fails the test, even if the app swallows the error |
 | Isolation | Every browser context starts empty. Tokens are fake. Service workers are off |
-| Scenarios | `tests/browser/*-scenarios.ts` (46 files: `pos-*`, `backoffice-*` and others) and `accepted.spec.ts`. Shared helpers are in `fixture.ts` |
+| Scenarios | `tests/browser/*-scenarios.ts` (47 files: `pos-*`, `backoffice-*` and others) and `accepted.spec.ts`. Shared helpers are in `fixture.ts` |
 | Registry | `tests/browser/required-scenarios.json` lists the required test ids. The gate rejects missing, duplicate and unregistered ids, skipped tests, expected failures and any failure. Retries are zero and the first failure stops the run |
 | Evidence | JSON and JUnit output and a short record of commands and network. A failed run may keep synthetic traces and screenshots. Output goes to a new folder per run |
-| Limits | Time-boxed: 45 s startup per app, 120 s per test, 15 minutes for the suite |
+| Limits | Time-boxed: 45 s startup per app, 120 s per test, 30 minutes for the suite |
 
 What the browser gate cannot show: the Android journal and its durability, Bluetooth printing, real provider behaviour, real database concurrency, and the real tablet's screen. Backend and database behaviour have their own gates.
 
@@ -100,7 +101,7 @@ Do these in addition for the matching change:
 | OTA behaviour | Two staging OTA versions in a row, with a cart open (chapter 5) |
 | Backoffice | The staging preview site, signed in with a least-role staging account, at the four widths |
 
-Staging holds a copy of production test data with phone numbers unmasked. Never export customer lists off staging. Blur names and phone numbers in screenshots. Use made-up customers for new data. Anything with a security angle is reported privately to the SA, never in a public issue. Part 1 explains the rules.
+Staging holds a copy of production test data. Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered. Never export customer lists off staging. Blur names and phone numbers in screenshots. Use made-up customers for new data. Anything with a security angle is reported privately to the SA, never in a public issue. Part 1 explains the rules.
 
 ## 12.6 react-doctor
 

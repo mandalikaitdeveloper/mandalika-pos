@@ -9,7 +9,7 @@ python3 -B scripts/ci/postgres_gate.py --output artifacts/postgres/result.json
 
 The default runner requires a working Docker engine and Go. It pulls
 `postgres:18.3` (official image pinned by content digest `IMAGE_DIGEST`, pulled by digest from the first mirror in `IMAGE_MIRRORS` that serves it — `mirror.gcr.io`, then AWS ECR Public — so quota errors or hung pulls fall through and no mirror can substitute different bytes), records the resolved image ID/digest, and creates each container
-using that immutable ID. Eight fixtures run sequentially, one fresh tmpfs cluster
+using that immutable ID. The fixtures run sequentially, one fresh tmpfs cluster
 per named Go integration test. Ports 26439–26521 (73 fixtures) (below the Linux ephemeral range 32768–60999, so outgoing client sockets never take them as local ports; the workflow also reserves the block via ip_local_reserved_ports) must be unused. Only
 `127.0.0.1` is published. Each fixture has its own generated synthetic password,
 exact database/user, and explicit unique PGDATA. There is no `.env`, live DSN,
@@ -44,7 +44,7 @@ python -B scripts/ci/postgres_gate.py --runtime native --pg-bin 'C:\Program File
 ```
 
 `--no-race` is a declared local concession for environments without CGO/C compiler.
-The hosted workflow never sets it. The native adapter exercises the same six tests,
+The hosted workflow never sets it. The native adapter exercises the same tests,
 identity/empty-schema checks, event parser and cleanup decision; local native
 success does not establish Docker/Ubuntu/race success. Do not run fixtures concurrently
 on the same host because their fixed guarded ports intentionally collide.
@@ -61,9 +61,9 @@ for `gcloud` run in `quality.yml`; none of them reaches Google.
 Android build/signing needs JS/TS quality, this database workflow, the existing
 backend gen/vet/fmt/build/race workflow, the synthetic Chromium browser gate and
 the dependency-security check at the caller commit (see `tests/browser/README.md`). No signing secrets
-are forwarded to quality jobs. Hosted execution, branch protection and business
-concurrency scenarios remain separate qualifications: the six current fixtures
-exercise sequential transactions/replays, not A13/A42 overlapping operations.
+are forwarded to quality jobs. Hosted execution and branch protection remain
+separate qualifications. Some fixtures run overlapping operations, for example
+concurrent actions on one transfer; they do not cover every concurrency scenario.
 
 # CI runners: GitHub-hosted on the public origin; self-hosted GCP VM only for the private mirror
 
@@ -92,7 +92,7 @@ release gate nothing. Giving PRs their own VM/pool is the follow-up if PR feedba
 **Fall back** with `gh variable delete CI_RUNS_ON -R <owner/repo>`. Without the variable the weekly
 `dependency-security` run also starts on the mirror, on GitHub-hosted runners and its private minutes.
 Branches cut before this change still say
-`runs-on: ubuntu-latest`: rebase them onto `main`. `react-doctor.yml` and the signing `build` job in
+`runs-on: ubuntu-latest`: rebase them onto `main`. `react-doctor.yml`, `style-report.yml` and the signing `build` job in
 `android-release.yml` always use GitHub-hosted runners. On the private mirror, the repo setting "Run workflows from fork pull
 requests" must stay off (it is the real control for fork PRs; the workflow expression is not, as a fork can edit it). That
 setting does not exist for public repos: on the public origin any fork PR runs its own edited workflow (first-time

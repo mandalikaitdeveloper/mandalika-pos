@@ -163,5 +163,6 @@ export function useSettingsDraft() {
     fail,
     loaded: state.loaded,
     loadError: q.error,
+    reload: q.refetch,
   }
 }

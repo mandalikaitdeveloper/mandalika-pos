@@ -4,6 +4,8 @@ import { Ban, ChevronDown, ChevronRight } from 'lucide-react'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { BRAND } from '../../lib/brand'
 import { buildExportName, exportToCSV } from '../../lib/csvUtils'
 import { VOID_REASONS, voidReasonLabel } from '../../lib/labels/void'
@@ -134,7 +136,12 @@ export function VoidReportTab({ dateFrom, dateTo, today, outletId, methods }: Pr
           </label>
         )}
       />
-      {isAdmin && users.error && <p role="alert" className="text-sm text-danger">Daftar pengguna gagal dimuat.</p>}
+      {isAdmin && users.error && (
+        <MessageStrip tone="error">
+          Daftar pengguna gagal dimuat. {users.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void users.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {error ? <p role="alert" data-testid="range-error" className="text-sm text-danger">{error}</p> : (
         <VoidResults key={JSON.stringify([dateFrom, dateTo, outletId, reason, voider, afterClose])}
           filters={{ dateFrom, dateTo, outletId: outletId || undefined, reasonCode: reason || undefined,

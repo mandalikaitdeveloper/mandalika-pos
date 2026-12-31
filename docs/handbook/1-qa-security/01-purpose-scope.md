@@ -62,10 +62,10 @@ These are owner decisions (2026-12-21):
    security detail. Anything with a security angle goes only to the SA, privately (chapter 7).
 5. The SA creates one staging Backoffice account per person, with the least role the tests need, and hands
    the password over privately (chapter 3).
-6. Staging holds a copy of production test data with customer phone numbers unmasked. Never export customer
-   lists off staging. Blur names and phone numbers in screenshots and bug reports. Make up new customers.
-7. There are no PINs, no dark theme, and no permission gate on manual discount. These are owner decisions;
-   a missing gate is not a bug.
+6. Staging holds a copy of production test data. Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered.
+   Never export customer lists off staging. Blur names and phone numbers in screenshots and bug reports. Make up new customers.
+7. No new PINs. One exists: a second person approves a transfer receipt on the tablet with a PIN. There is no
+   dark theme and no permission gate on manual discount. These are owner decisions; a missing gate is not a bug.
 
 ## 1.5 How the test cases are written
 
@@ -78,10 +78,9 @@ Chapter 5 gives every critical flow in the same shape:
 - **Negative and edge cases.**
 - **Offline, sync and ERP side effects** to verify.
 
-A case marked **BLOCKED** cannot be run yet. As of 2026-12-21 the staging OTA bundle has not been
-published and no test tablet has the staging app installed. Cases that need the native app are blocked
-until the SA confirms both are in place. The browser POS can run many sale cases, but it skips the native
-journal and printing, so it cannot prove offline durability (see chapter 2).
+A case marked **needs the staging app** cannot be run in the browser POS, because it has no native journal,
+printing or updates. Ask the SA for a tablet. Without one, record the case as Blocked. The browser POS can run
+many sale cases, but it cannot prove offline durability (see chapter 2).
 
 ## 1.6 Terms
 

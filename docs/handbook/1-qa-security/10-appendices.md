@@ -7,7 +7,7 @@ the links you will need.
 
 | Rule | Why |
 |---|---|
-| Use made-up customers: a fake name and an obviously fake phone number | Staging holds real-looking customers with unmasked phones |
+| Use made-up customers: a fake name and an obviously fake phone number | Staging holds customer-shaped data (chapter 2.3) |
 | Prefix your own records with a marker such as `QA-<yyyymmdd>` in names and notes | The backend developer and the SA can find and clean them |
 | Never export customer lists, and never keep a copy of the staging database | Personal data |
 | Blur names and phone numbers in screenshots and recordings | Personal data |
@@ -24,14 +24,14 @@ the links you will need.
 Copy this table into your own sheet. One row per case; fill in the date, result (Pass, Fail, Blocked, N/A),
 the build and the issue link (or "private").
 
-| Group | IDs | Count | Blocked today (no staging APK or OTA) |
+| Group | IDs | Count | Needs the staging app on a tablet |
 |---|---|---|---|
-| Sales and payments | QA-SALE-01 to QA-SALE-17 | 17 | none (browser POS is enough for most) |
+| Sales and payments | QA-SALE-01 to QA-SALE-17, with 14b | 18 | none (browser POS is enough for most) |
 | Refunds | QA-REF-01 to QA-REF-11 | 11 | QA-REF-06 |
-| Voids | QA-VOID-01 to QA-VOID-06 | 6 | none |
-| Offline and sync | QA-SYNC-01 to QA-SYNC-11 | 11 | QA-SYNC-01, 02, 03, 04, 06, 07 |
-| Stock | QA-STK-01 to QA-STK-14 | 14 | QA-STK-09 |
-| ERP | QA-ERP-01 to QA-ERP-09 | 9 | QA-ERP-05 needs the SA to arrange a refusal |
+| Voids | QA-VOID-01 to QA-VOID-06, with 02b | 7 | none |
+| Offline and sync | QA-SYNC-01 to QA-SYNC-12, with 04b and 04c | 14 | QA-SYNC-01, 02, 03, 04, 06, 07, 12 |
+| Stock | QA-STK-01 to QA-STK-14, with 08b | 15 | QA-STK-09 |
+| ERP | QA-ERP-01 to QA-ERP-09 | 9 | none |
 | Auth and permissions | QA-AUTH-01 to QA-AUTH-15 | 15 | QA-AUTH-06 |
 | OTA | QA-OTA-01 to QA-OTA-08 | 8 | all |
 | APK | QA-APK-01 to QA-APK-09 | 9 | all except QA-APK-06 and QA-APK-08 on a built APK |
@@ -84,6 +84,4 @@ Items this part could not verify. Each needs a quick answer so a later revision 
 1. Whether a budget alert exists on the GCP project, and the quotas of the free Supabase and Redis plans.
 2. Whether copied "delivered" outbox rows keep production document ids, and whether resending one reaches the ERP.
 3. Which staging outlets the ERP knows (BSD, LWB, MKS at the time of the joint test).
-4. Whether the `pinstep` transfer-receive approval step is still in use, given the "no PINs" rule.
-5. Who triggers an admin pull or relay on staging for QA, and the notice period.
-6. When the staging OTA bundle and the staging APK on a test tablet will be ready.
+4. Who triggers an admin pull or relay on staging for QA, and the notice period.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { unitCostError } from '../../lib/inputRules'
 import type { Ingredient, Outlet, Warehouse } from '@mandalika/api'
 import { api } from '../../api'
@@ -11,6 +11,8 @@ import { useStockWriteGuard } from '../warehouses/useStockWriteGuard'
 import { Button } from '../../ui/Button'
 import { Input, Field, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 import { useConfirm } from '../../ui/ConfirmDialog'
 
 interface GoodsInItem {
@@ -52,6 +54,7 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
   const [items, setItems] = useState<GoodsInItem[]>(() => [makeRow()])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
   // One key for this open, never rotated: a retry (or a double click) of an attempt that may already have been
   // applied meets the server's claim and cannot add the stock twice. A new open mounts a new form and a new key.
   const [key] = useState(newIdempotencyKey)
@@ -63,7 +66,8 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
     supplier !== '' || note !== '' || items.some((it) => it.ingredientId !== '' || it.qty !== '' || it.unitCost !== '')
   useStockWriteGuard(busy, dirty || unclear)
 
-  useEffect(() => {
+  // Its own error: a refused save and a list that did not load are told apart, and typed rows stay.
+  const loadPickers = useCallback(() => {
     const tasks: Promise<unknown>[] = [
       loadAllIngredients((page, limit) => api.listIngredients({ page, limit })).then((r) => setIngredients(r.filter((i) => i.isActive))),
     ]
@@ -73,10 +77,12 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
         api.listWarehouses().then((whs) => setWarehouses(whs.filter((w) => w.isActive))),
       )
     }
-    Promise.all(tasks)
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Gagal memuat data.'))
+    return Promise.all(tasks)
+      .then(() => setLoadErr(null))
+      .catch((e: unknown) => setLoadErr(errorText(e, 'Gagal memuat data.')))
       .finally(() => setLoading(false))
   }, [propLocation])
+  useEffect(() => { void loadPickers() }, [loadPickers])
 
   // All location options encoded as "kind:id"
   const locationOptions = [
@@ -197,6 +203,12 @@ export function IngredientGoodsInModal({ onClose, onDone, location: propLocation
         <p className="text-sm text-gray-400">Memuat...</p>
       ) : (
         <div className="space-y-4">
+          {loadErr && (
+            <MessageStrip tone="error">
+              Data pilihan gagal dimuat. {loadErr}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void loadPickers()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           {/* Location picker (shown only when not pre-selected) */}
           {!propLocation && (
             <Field label="Lokasi *">

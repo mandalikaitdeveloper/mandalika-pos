@@ -9,6 +9,7 @@ import { Card } from '../../ui/Card'
 import { SaveBar, type SaveBarStatus } from '../../ui/SaveBar'
 import { useToast } from '../../ui/Toast'
 import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { OutletGroupsList } from './OutletGroupsCard'
 import { PriceGroupDialog } from './PriceGroupDialog'
@@ -260,7 +261,13 @@ export function BundleSettingsPanel() {
         readOnly={readOnly}
         onMove={onMove}
       />
-      {cq.data ? <BundleAromaList catalog={cq.data.data} /> : <p className="text-sm text-ink-500">{cq.error ? 'Daftar bundle gagal dimuat.' : 'Memuat daftar bundle…'}</p>}
+      {cq.error && (
+        <MessageStrip tone="error">
+          Daftar bundle gagal dimuat. {cq.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void cq.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+      {cq.data ? <BundleAromaList catalog={cq.data.data} /> : !cq.error && <p className="text-sm text-ink-500">Memuat daftar bundle…</p>}
       {dialog && <PriceGroupDialog group={dialog.group} onSubmit={submitGroup} onClose={() => setDialog(null)} />}
       <ConfirmDialog
         open={removing !== null}

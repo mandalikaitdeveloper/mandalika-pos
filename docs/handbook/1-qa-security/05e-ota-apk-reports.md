@@ -4,8 +4,8 @@
 Both paths have gates and rollback rules that protect the offline queue. Reports must agree with each other
 and with stock; each report has its own rule for refunds and for the business day.
 
-All OTA and APK cases are **BLOCKED** until the SA publishes a staging OTA bundle and installs the staging
-APK on a test tablet (neither was done as of 2026-12-21).
+All OTA and APK cases need the staging app on a test tablet. The staging builds and updates are listed in
+`docs/RELEASES.md`.
 
 ## 5.10 OTA updates (self-hosted Capgo)
 
@@ -54,7 +54,7 @@ APK on a test tablet (neither was done as of 2026-12-21).
 
 ### Test cases
 
-**QA-OTA-01: publish gate refusals** (BLOCKED; the SA runs, you witness)
+**QA-OTA-01: publish gate refusals** (the SA runs, you witness)
 
 1. Ask the SA to try each refusal and show the output: a dirty tree, an unpushed commit, a commit whose CI is
    not green, a commit not on `staging`, a version that was already released, and (production target only) a
@@ -141,7 +141,7 @@ Expected: no unacknowledged journal change.
 
 - The APK is built by `.github/workflows/android-release.yml` (manual dispatch only). Inputs: server address,
   app environment (`production` or `staging`), staging Backoffice address, release type (`test` or
-  `production`). The build waits for the quality, database, backend and browser workflows.
+  `production`). The build waits for the quality, database, backend, browser and dependency workflows.
 - Guards: `app_env` must match the server address (staging needs the staging server, production the live
   one); a production app is never built from the `staging` branch. `release_type=production` runs
   `scripts/ci/release_debug_gate_cli.mjs`, which fails on any debug setting. `test` keeps debug settings.
@@ -236,9 +236,9 @@ Reports are read endpoints scoped to the caller's outlets. The rules that matter
 - **Business day:** a sale belongs to the day of its shift's opening date in the outlet's time zone (WIB,
   WITA or WIT). Report date filters use it.
 - **Net sales in "Ringkasan":** refunds come off on the **refund** day.
-- **"Jam Ramai" and "Bandingkan Periode":** a refund comes off the sale's own hour, so their totals equal the
-  summary of the sale period (owner decision 2026-12-03). "Item terjual" and "Per produk" take refunded
-  units off the sale's own period.
+- **"Bandingkan Periode":** net sales follow the refund day, like "Ringkasan" (owner decision 2026-12-03).
+  "Item terjual" and "Per produk" take refunded units off the sale's own period.
+- **"Jam Ramai":** a refund comes off the sale's own hour, so its total can differ from "Ringkasan".
 - **"Pencapaian Mingguan"** (weekly achievement; bottle targets vs bottles sold per outlet): refunds on the
   refund day at the selling outlet; voids are not counted, and neither are free bottles:
   gifts at Rp 0 (promotion, spin wheel, loyalty) and units whose whole price a promotion or code took off. When part
@@ -271,9 +271,10 @@ Expected: all agree, allowing the documented basis differences. Any other differ
 **QA-RPT-02: refund basis**
 
 1. Refund yesterday's sale today. Compare "Ringkasan" for both days, "Refund", "Jam Ramai" and "Bandingkan
-   Periode" for yesterday.
+   Periode" for yesterday and today.
 
-Expected: "Ringkasan" shows the drop today; "Jam Ramai" and "Bandingkan Periode" show it in yesterday's hour.
+Expected: "Ringkasan" and "Bandingkan Periode" show the drop in net sales today; "Jam Ramai" shows it in
+yesterday's hour.
 
 **QA-RPT-03: completeness**
 

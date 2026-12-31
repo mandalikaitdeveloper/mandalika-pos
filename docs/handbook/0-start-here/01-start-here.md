@@ -106,7 +106,7 @@ In short: three environments. Production and staging are real servers; local is 
 | Git branch | `main` | `staging` | any branch |
 | ERP | the shared staging ERP, same key as staging; pull and relay ON | the same staging ERP and the same key as production, relay ON | none (stub available: `backend/cmd/erpstub`) |
 | Who may write | SA's go-ahead for every change | SA's go-ahead for deploys and database writes; QA and Security run tests through the app, within the private supplement (below) | you |
-| Data | test data (pre-launch) | a copy of production's test data, phone numbers not masked | made-up seed data |
+| Data | test data (pre-launch) | a copy of production's test data, with invented customers (the copy of 21 December 2026: as entered) | made-up seed data |
 
 The server addresses are in `docs/runbooks/staging.md` (staging) and `RUNBOOK.md` (production).
 
@@ -116,7 +116,7 @@ Staging rules:
 
 - **Staging-first.** Server, database and POS changes are merged into `staging`, deployed and tested there before `main`. Backoffice-only fixes and docs may go straight to `main` with the SA's OK. After such a change, `main` is merged back into `staging`.
 - **Test on staging only.** Load and security tests on staging follow the private supplement (ask the SA); agree them with the SA first. The ERP's own host is another team's system: do not aim anything at it directly.
-- **Staging holds customer-shaped data.** Phone numbers are not masked. Never export customer lists off staging. Blur names and phone numbers in screenshots and bug reports. Use made-up customers for new test data.
+- **Staging holds customer-shaped data.** Copies made from now on carry invented customers (`Pelanggan Uji …`, phone `0840…`). The copy of 21 December 2026 holds test data as it was entered. Never export customer lists off staging. Blur names and phone numbers in screenshots and bug reports. Use made-up customers for new test data.
 - Staging pages show a `STAGING · ` title prefix and a STAGING label. If you do not see them, you are not on staging.
 
 ## 5. Getting access
@@ -125,7 +125,7 @@ In short: ask the SA. Nothing in this handbook contains a credential, and none s
 
 1. **GitHub.** The repository `mandalikaitdeveloper/mandalika-pos` is public. Anyone can read it. Team members get write access as collaborators. Admin work (settings, rulesets, secrets, collaborators) is done signed in as the company account, by the SA.
 2. **Staging Backoffice account.** The SA creates one account per person, with the least role your tests need, and hands the password over privately (not in chat groups, tickets, issues or this repository). Ask for a different role when a test needs it.
-3. **Staging tablet and APK.** A test tablet runs the staging app "Mandalika POS Staging". Ask the SA for the APK and a test outlet to bind it to. (As of 2026-12-21 the staging app was built but not yet installed on a tablet.)
+3. **Staging tablet and APK.** A test tablet runs the staging app "Mandalika POS Staging". Ask the SA for the APK and a test outlet to bind it to.
 4. **Local stack.** Follow `ONBOARDING.md` and [Part 2](../2-backend-architecture/02-repo-and-local-dev.md) to run the backend, Backoffice and POS on your laptop; read the ONBOARDING caveats in section 7 first. Use test accounts on localhost only.
 5. **The private supplement.** A small set of security and design-rule notes is kept privately in the team Drive folder. The SA shares it with the team. Do not re-share it outside the team.
 
@@ -153,7 +153,7 @@ In short: the repo is public, so keep secrets and weakness detail out of it. Pro
 - Never auto-merge duplicate customers.
 - Never weaken a stock, sync or refund guard to make a test pass. Fix the cause.
 - Never re-add the chi `RealIP` middleware. Client IP comes only from `backend/internal/clientip/`.
-- No PINs anywhere, no dark theme, and no permission gate on manual discount. These are owner decisions.
+- No new PINs, no dark theme, and no permission gate on manual discount. These are owner decisions. One PIN exists: a second person approves a transfer receipt on the tablet.
 
 **Reviews.** Any change to the sync engine, stock or inventory, the offline outbox, optimistic updates, generated types, auth, payments or client-IP trust needs a review by someone else, even a one-line change.
 

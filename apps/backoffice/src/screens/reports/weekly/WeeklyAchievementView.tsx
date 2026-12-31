@@ -131,7 +131,12 @@ export function WeeklyAchievementView(p: WeeklyViewProps) {
     <div className="space-y-5">
       <PageHeader title="Pencapaian Mingguan" meta={report && matrix ? headerMeta(state.month, matrix, report.outlets, p.thisMonth) : undefined} actions={actions} />
       <Filters p={p} />
-      {p.error && report && <MessageStrip tone="error">Gagal memuat data. Data sebelumnya ditampilkan. {p.error}</MessageStrip>}
+      {p.error && report && (
+        <MessageStrip tone="error">
+          Gagal memuat data. Data sebelumnya ditampilkan. {p.error}{' '}
+          <Button variant="secondary" size="sm" onClick={p.onRetry}>Coba lagi</Button>
+        </MessageStrip>
+      )}
       {p.error && !report && (
         <p role="alert" className="text-sm font-bold text-danger">
           Gagal memuat data. {p.error} <button type="button" className="underline" onClick={p.onRetry}>Coba lagi</button>

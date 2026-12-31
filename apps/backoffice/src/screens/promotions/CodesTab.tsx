@@ -8,6 +8,7 @@ import { countLabel } from '../../lib/countLabel'
 import { useLastKnown } from '../../lib/useLastKnown'
 import { buildExportName, exportToCSV, exportToXLSX } from '../../lib/csvUtils'
 import { Button } from '../../ui/Button'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { ExportButton, type ExportFormat } from '../../ui/ExportButton'
 import { PageHeader } from '../../ui/PageHeader'
 import { Pagination } from '../../ui/Pagination'
@@ -174,6 +175,13 @@ export function CodesTab({ tabs }: CodesTabProps) {
 
       <PromoListFilters kind="codes" state={state} activeCount={list.activeCount} onChange={list.setFilter} onReset={list.reset} />
 
+      {promos.error && (
+        <MessageStrip tone="error">
+          Daftar promosi gagal dimuat. {promos.error}{' '}
+          <Button variant="secondary" size="sm" onClick={() => void promos.refetch()}>Coba lagi</Button>
+        </MessageStrip>
+      )}
+
       <CodesTable
         rows={list.rows}
         promotions={promotions}
@@ -212,6 +220,8 @@ export function CodesTab({ tabs }: CodesTabProps) {
         form={batchForm}
         setForm={setBatchForm}
         promotions={promotions}
+        promotionsError={promos.error}
+        onRetryPromotions={() => void promos.refetch()}
         onGenerate={() => void generateBatch()}
         onClose={closeBatch}
       />

@@ -23,7 +23,7 @@ const tagsOf = (html: string, name: string) => html.match(new RegExp(`<${name}[^
 function editor(catalogueLocked: boolean, imageErr: string | null = null) {
   const categories: Category[] = [{ id: 'c', name: 'Floral' }]
   return renderToStaticMarkup(
-    <ProductFormSlideOver catalogueLocked={catalogueLocked} onClose={noop} editing load="ready" loadError={null} dirty={false} busy={false} err={null} imageErr={imageErr} errors={[]} onSave={noop}
+    <ProductFormSlideOver catalogueLocked={catalogueLocked} onClose={noop} editing load="ready" loadError={null} onRetryLoad={noop} dirty={false} busy={false} err={null} imageErr={imageErr} errors={[]} onSave={noop}
       form={form} setForm={noop} categories={categories} uploading={false} onImage={noop} removeImage={noop} makeMainImage={noop}
       recipesEnabled={false} recipeVariantIds={new Set()} onUpdVariant={noop} onAddVariant={noop} onRemoveVariant={noop}
       setRecipeFor={noop} ocfgLoading={false} ocfgOutlets={[{ id: 'o1', name: 'BSD' }]} ocGet={() => ({ price: null, available: true })} ocSet={noop}

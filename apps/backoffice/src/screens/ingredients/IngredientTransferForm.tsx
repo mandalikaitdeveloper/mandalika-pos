@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Ingredient, Outlet, Warehouse, IngredientTransferCreateInput } from '@mandalika/api'
 import { Save } from 'lucide-react'
 import { api } from '../../api'
@@ -8,6 +8,8 @@ import { loadAllIngredients } from '../../lib/loadAll'
 import { Button } from '../../ui/Button'
 import { Field, Textarea, fieldClass } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { MessageStrip } from '../../ui/MessageStrip'
+import { errorText } from '@mandalika/api'
 
 interface FormItem {
   rowId: number
@@ -49,9 +51,11 @@ export function IngredientTransferForm({ onClose, onCreated }: IngredientTransfe
   const [items, setItems] = useState<FormItem[]>(() => [makeRow()])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
 
-  useEffect(() => {
-    Promise.all([
+  // Its own error: a refused save and a list that did not load are told apart, and typed rows stay.
+  const loadPickers = useCallback(() => {
+    return Promise.all([
       api.listOutlets(),
       api.listWarehouses(),
       loadAllIngredients((page, limit) => api.listIngredients({ page, limit })).then((r) => r.filter((i) => i.isActive)),
@@ -60,10 +64,12 @@ export function IngredientTransferForm({ onClose, onCreated }: IngredientTransfe
         setOutlets(outs)
         setWarehouses(whs.filter((w) => w.isActive))
         setIngredients(ings)
+        setLoadErr(null)
       })
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Gagal memuat data.'))
+      .catch((e: unknown) => setLoadErr(errorText(e, 'Gagal memuat data.')))
       .finally(() => setLoading(false))
   }, [])
+  useEffect(() => { void loadPickers() }, [loadPickers])
 
   // Options as "kind:id" so a single <select> spans both warehouses + outlets.
   const options = useMemo(
@@ -159,6 +165,12 @@ export function IngredientTransferForm({ onClose, onCreated }: IngredientTransfe
         <p className="text-sm text-gray-400">Memuat...</p>
       ) : (
         <div className="space-y-4">
+          {loadErr && (
+            <MessageStrip tone="error">
+              Data pilihan gagal dimuat. {loadErr}{' '}
+              <Button variant="secondary" size="sm" onClick={() => void loadPickers()}>Coba lagi</Button>
+            </MessageStrip>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <Field label="Sumber *" hint={access.wide ? undefined : SOURCE_LIMIT_HINT}>
               <select

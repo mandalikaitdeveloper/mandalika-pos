@@ -15,6 +15,7 @@ import { wrapMoney } from '../../ui/wrapMoney'
 import { BRAND } from '../../lib/brand'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
+import { MessageStrip } from '../../ui/MessageStrip'
 import { Badge } from '../../ui/Badge'
 import { orderIconClasses, orderStatusLabel, orderStatusTone } from '../../lib/orderStatus'
 import { IconButton } from '../../ui/IconButton'
@@ -65,14 +66,17 @@ export function DetailHeader({ customer: c, onEdit, onDelete }: DetailHeaderProp
 
 interface ProfileCardProps {
   customer: Customer
-  allTags: TagType[]
+  /** Undefined until the list has loaded. */
+  allTags: TagType[] | undefined
+  tagsError: string | null
+  onRetryTags: () => void
   cTags: TagType[]
   tagBusy: boolean
   toggleTag: (tagId: string) => void
   onManageTags: () => void
 }
 
-export function ProfileCard({ customer: c, allTags, cTags, tagBusy, toggleTag, onManageTags }: ProfileCardProps) {
+export function ProfileCard({ customer: c, allTags, tagsError, onRetryTags, cTags, tagBusy, toggleTag, onManageTags }: ProfileCardProps) {
   return (
     <Card className="min-w-0 text-sm">
       <h2 className="border-b border-paper-2 px-5 py-4 text-base font-semibold">Profil</h2>
@@ -92,6 +96,12 @@ export function ProfileCard({ customer: c, allTags, cTags, tagBusy, toggleTag, o
           <h3 className="font-semibold">Tag pelanggan</h3>
           <Button size="sm" variant="ghost" onClick={onManageTags}>Kelola tag</Button>
         </div>
+        {tagsError && (
+          <MessageStrip tone="error" className="mb-2">
+            Daftar tag gagal dimuat. {tagsError}{' '}
+            <Button variant="secondary" size="sm" onClick={onRetryTags}>Coba lagi</Button>
+          </MessageStrip>
+        )}
         <div className="flex flex-wrap gap-2">
           {cTags.map(t => (
             <span key={t.id} className="inline-flex min-h-9 items-center gap-1 rounded-md border border-paper-2 bg-paper-1 pl-2.5 pr-1 font-medium">
@@ -102,13 +112,13 @@ export function ProfileCard({ customer: c, allTags, cTags, tagBusy, toggleTag, o
               </button>
             </span>
           ))}
-          {allTags.filter(t => !cTags.some(ct => ct.id === t.id)).map(t => (
+          {(allTags ?? []).filter(t => !cTags.some(ct => ct.id === t.id)).map(t => (
             <button key={t.id} type="button" disabled={tagBusy} onClick={() => toggleTag(t.id)} aria-label={`Tambahkan ${t.name}`}
               className="inline-flex min-h-9 items-center gap-1 rounded-md border border-dashed border-brand-strong px-2.5 text-brand-strong disabled:opacity-50">
               <Plus size={14} aria-hidden />{t.name}
             </button>
           ))}
-          {allTags.length === 0 && !cTags.length && <p className="text-ink-700">Belum ada tag.</p>}
+          {allTags?.length === 0 && !cTags.length && <p className="text-ink-700">Belum ada tag.</p>}
         </div>
       </section>
     </Card>
@@ -149,17 +159,16 @@ export function PurchaseHistoryCard({ orders, total, footer, error, onRetry, loa
   return (
     <Card className="overflow-clip">
       <div className="px-5 py-3 border-b border-paper-2 flex items-center gap-2">
-        <h2 className="text-base font-semibold">Riwayat Pembelian{!loading && !error && ' (' + formatCount(total) + ')'}</h2>
+        <h2 className="text-base font-semibold">Riwayat Pembelian{!loading && (!error || orders.length > 0) && ' (' + formatCount(total) + ')'}</h2>
       </div>
-      {error ? (
+      {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-danger">
           Riwayat pembelian gagal dimuat.
           <Button variant="secondary" onClick={onRetry}>Coba lagi</Button>
         </div>
-      ) : loading ? (
-        <TableSkeleton />
-      ) : orders.length === 0 ? (
-        <EmptyState icon={<ShoppingBag />} title="Belum ada transaksi" />
+      )}
+      {orders.length === 0 ? (
+        error ? null : loading ? <TableSkeleton /> : <EmptyState icon={<ShoppingBag />} title="Belum ada transaksi" />
       ) : (
         <div className="divide-y divide-paper-1">
           {orders.map((o) => (

@@ -20,7 +20,15 @@ export interface EditorProps<T> {
   stale?: boolean
 }
 
-type Props = ((EditorProps<Outlet> & { kind: 'outlet'; companyLead: number }) |
+type OutletProps = EditorProps<Outlet> & {
+  kind: 'outlet'
+  /** The company's lead time in days; null while the settings are not known. */
+  companyLead: number | null
+  companyLeadError?: string | null
+  onRetryCompanyLead?: () => void
+}
+
+type Props = (OutletProps |
   (EditorProps<Warehouse> & { kind: 'gudang' })) & {
   submit: (form: OutletFormValues) => Promise<void>
 }
@@ -152,9 +160,15 @@ export function LocationEditor(props: Props) {
                 {OUTLET_TIMEZONES.map(z => <option key={z.value} value={z.value}>{z.label} ({z.value})</option>)}
               </Select>
               <Input ref={daysInput} label="Lead time (hari)" inputMode="numeric" value={form.leadTimeDays}
-                error={daysError} placeholder={String(props.companyLead)}
-                hint={'Waktu pengiriman untuk saran stok. Kosongkan untuk mengikuti perusahaan (' + props.companyLead + ' hari).'}
+                error={daysError} placeholder={props.companyLead == null ? undefined : String(props.companyLead)}
+                hint={'Waktu pengiriman untuk saran stok. Kosongkan untuk mengikuti perusahaan' + (props.companyLead == null ? '.' : ' (' + props.companyLead + ' hari).')}
                 onChange={e => setForm({ ...form, leadTimeDays: e.target.value })} />
+              {props.companyLeadError && (
+                <MessageStrip tone="error">
+                  Lead time perusahaan gagal dimuat. {props.companyLeadError}{' '}
+                  <Button variant="secondary" size="sm" onClick={props.onRetryCompanyLead}>Coba lagi</Button>
+                </MessageStrip>
+              )}
             </section>
           )}
           <section className="space-y-4">

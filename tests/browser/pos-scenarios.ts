@@ -286,7 +286,7 @@ export const posRecap = async (page: ScenarioPage) =>{
   if(activeData.orders.length!==401||activeData.flows.length!==401||historyData.length!==251||selectedData.orders.length!==401||selectedData.flows.length!==401)throw new Error('cache incomplete');
   page.__a26pos.fail='/api/v1/cash-flows';
   await page.getByText('Historical 60',{exact:true}).first().click();
-  await page.getByText('Data belum diperbarui — menampilkan snapshot lengkap terakhir',{exact:true}).waitFor();
+  await page.getByText('Data belum diperbarui. Menampilkan data lengkap terakhir.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Rekapan',exact:true}).last().click();
   await page.getByText(/^Angka sementara: data server terakhir/).waitFor();
   const failedCache=await page.evaluate(()=>localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('poscache.')&&k.endsWith('.rekap:current'))??''));

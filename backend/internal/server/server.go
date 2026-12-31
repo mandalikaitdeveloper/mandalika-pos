@@ -92,7 +92,7 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 	r.Use(mw.RateLimit(c, "api", cfg.RateLimitRPS*60, time.Minute))
 	// Global request-body cap (1 MiB) with a documented exception table.
 	r.Use(mw.BodyLimit(bodyLimitFor))
-	// Server-side context deadline (15 s default, 28 s for long routes, exempt imports);
+	// Server-side context deadline (25 s default, 28 s for long routes, exempt imports);
 	// documented per path in deadlineExceptions.
 	r.Use(mw.Deadline(deadlineFor))
 	// JSON responses (sync pull included) are gzipped for clients that accept it; OTA and auth are

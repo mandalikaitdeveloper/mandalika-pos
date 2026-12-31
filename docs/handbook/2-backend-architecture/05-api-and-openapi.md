@@ -9,10 +9,10 @@ a permission guard, and sometimes three CI lists.
 
 | Item | Value |
 |---|---|
-| File | `backend/api/openapi.yaml` (OpenAPI 3.1.0, `info.version` 0.2.0, about 10,000 lines) |
-| Paths | 232 path entries (230 under `/api/v1`, plus `/healthz` and `/livez`) |
-| Router | 289 route registrations in `server.go` (more than the spec because methods share paths and some routes are not in the spec) |
-| Go generator | `backend/cmd/codegen`, config `backend/api/oapi-codegen.yaml`, output `backend/internal/api/api.gen.go` (about 51,000 lines, committed) |
+| File | `backend/api/openapi.yaml` (OpenAPI 3.1.0, `info.version` 0.2.0) |
+| Paths | 234 path entries (232 under `/api/v1`, plus `/healthz` and `/livez`) |
+| Router | 303 route registrations in `server.go` (more than the spec because methods share paths and some routes are not in the spec) |
+| Go generator | `backend/cmd/codegen`, config `backend/api/oapi-codegen.yaml`, output `backend/internal/api/api.gen.go` (committed) |
 | TypeScript generator | `openapi-typescript` through `corepack pnpm --filter @mandalika/api gen`, output `packages/api/src/schema.d.ts` (committed) |
 | Hand-written TS | `packages/api/src/client.ts`, `index.ts`, `pagination.ts`; domain types in `packages/types` |
 | ERP contract | `backend/api/erp/openapi.v1.json` and `openapi.v1.as30.json` (ERP's file, 3.0 down-conversion), generates `internal/integration/erp/erpapi` through `make gen-erp` |
@@ -41,7 +41,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 
 | Group (path prefix) | Routes | Guard |
 |---|---|---|
-| `/inventory/*` (stock, ledger, approvals, store returns, stock I/O, min/max) | 47 | Mostly `manage_inventory`; outlet-side reads and requests use `request_stock`; `count-readiness` needs `manage_stock_count` (with `warehouseId` also `manage_inventory`) |
+| `/inventory/*` (stock, ledger, approvals, store returns, stock I/O, min/max) | 50 | Mostly `manage_inventory`; outlet-side reads and requests use `request_stock`; `count-readiness` needs `manage_stock_count` (with `warehouseId` also `manage_inventory`) |
 | `/customers/*`, `/tags`, `/segments` | 28 | Customer reader (admin, or `manage_customers` for non-cashiers); cashiers use only `/sync/customers/lookup`. `DELETE /customers/{id}` is admin-only |
 | `/products/*`, `/categories`, `/bundles`, `/price-groups` | about 25 | `manage_products` plus `RequireCatalogueWide` for shared catalogue; bundle prices admin only |
 | `/sync/*`, `/pos/*`, `/sync-review-items` | about 15 | Any authenticated role (tablet), review items need `resolve_sync_review` |
@@ -52,7 +52,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 | `/users`, `/custom-roles`, `/admin/*`, `/change-log` | about 20 | Admin only |
 | `/auth/*` | 5 | Login, refresh and logout are public: login is in the strict `auth` bucket, refresh and logout share the `session` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
 | `/account/password` | 1 | Any signed-in role changes their own password; it shares the sign-in's limits |
-| `/ota/*`, `/internal/erp/*`, `/r/*`, health | 9 | See chapter 3 |
+| `/ota/*`, `/internal/erp/*`, `/r/*`, health | 13 | See chapter 3 |
 
 Counts come from grouping `server.go` registrations by first path segment; the "about" rows are approximate.
 

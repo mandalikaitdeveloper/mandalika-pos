@@ -2,8 +2,8 @@
 
 In short: the backend reports health on three unauthenticated endpoints, writes one structured JSON log line per
 request plus named warning keys, sends panics to Sentry and to the `error_logs` table, and exposes the ERP queue and
-sync review queue in the Backoffice. There is no alerting configuration in the repo (not verified elsewhere), so
-someone must look.
+sync review queue in the Backoffice. Apart from the two e-mail alerts that the set-up of the daily backup job creates
+(11.6), there is no alerting configuration in the repo (not verified elsewhere), so someone must look.
 
 ## 11.1 Health endpoints
 
@@ -42,7 +42,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
 | `access_token_revoked` | A token older than the user's rights version was refused (expected after a role change) |
 | `auth_version_unavailable` | The rights version could not be read; clients get 503 |
 | `perm_version_publish_failed`, `refresh_mirror_failed`, `admin_password_reset_marker_failed`, `admin_password_reset_key_delete_failed` | Best-effort Redis writes failed; matters before a rollback (chapter 12) |
-| `refresh_reuse_detected`, `refresh_remint` | A refresh token was replayed far after rotation, or just after (a lost response) |
+| `refresh_reuse_detected`, `refresh_remint` | `refresh_remint`: the token replaced last came again (a lost answer, a second tab) and got the same new session. `refresh_reuse_detected`: an older token, or one of an ended session, came and was refused; the refusal does not end a session that is still live |
 | `client_ip_fallback` | The forwarded header was missing or malformed and the TCP peer was used; a warning, except for a missing header |
 | `refresh_sweep`, `login_events_purge`, `error_log_sweep`, `change_log_purge`, `change_log_forget` | Boot-time clean-ups and how many rows they removed or emptied |
 | `sync batch item failed` | A sanitised item failure with its raw error |
@@ -57,7 +57,7 @@ gcloud run services logs read mandalika-pos-staging --region asia-southeast2 --p
   (credentials, customer phone, email, name and address, bearer tokens, URL secrets). Rows live **60 days**: a sweep
   deletes old rows in batches of 1000 (at most 20 batches, advisory-locked so one instance sweeps) at boot and at most
   hourly after that, and the read endpoint hides older rows anyway.
-- **Who can read them.** Only the admin role (`GET /error-logs`); the Backoffice "Log Error" tab shows for admin only.
+- **Who can read them.** Only the admin role (`GET /error-logs`); the Backoffice screen "Log Kesalahan" shows for admin only.
 - Private supplement (ask the SA): error-log rows written before redaction existed.
 
 ## 11.4 Operational views in the Backoffice and database

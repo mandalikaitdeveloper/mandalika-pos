@@ -74,7 +74,7 @@ Build (by the SA, because the build workflow is a manual dispatch from origin):
 gh workflow run android-release.yml --ref staging -f app_env=staging -f api_url=<staging server address>
 ```
 
-The workflow needs the quality, database, backend and browser gates to pass first. It produces an APK and a
+The workflow needs the quality, database, backend, browser and dependency gates to pass first. It produces an APK and a
 `release-manifest.json` (commit, run id, release type, app environment, application ID, server address,
 version, APK checksum). Check the manifest says `staging`.
 
@@ -85,7 +85,7 @@ version, APK checksum). Check the manifest says `staging`.
    items are pending: the queue lives in the app's storage.
 3. Confirm the session and queue survive, sign in, and sell one test sale.
 
-Install the staging app on the test tablet before you start. As of 2026-12-21 this has not been done yet.
+Install the staging app on the test tablet before you start.
 
 ## 4.6 Inspecting the app on the tablet (read only)
 

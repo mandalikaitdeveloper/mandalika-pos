@@ -53,7 +53,7 @@ Run these from the repository root.
 | `corepack pnpm install` | Install all workspace dependencies |
 | `corepack pnpm dev:pos` | Start the POS dev server on port 5173 |
 | `corepack pnpm dev:backoffice` | Start the Backoffice dev server on port 5174 |
-| `corepack pnpm lint` | ESLint over the repo (typescript-eslint, react-hooks, react-refresh) |
+| `corepack pnpm lint` | ESLint over the repo (typescript-eslint, react-hooks, react-refresh). Not part of `quality`; CI shows it as a report (chapter 12) |
 | `corepack pnpm build` | Build every package that has a build script |
 | `corepack pnpm quality` | The full JS/TS gate: dependency consumer tests, the build-guard tests, unit tests, type checks (including test code and browser tests), builds and the API drift check |
 | `corepack pnpm quality:ci` | What CI runs: vendor check, frozen install, then `quality` |
