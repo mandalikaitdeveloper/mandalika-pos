@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mandalika/pos-backend/internal/db"
 )
@@ -112,7 +115,12 @@ func TestTableRightsPostgres(t *testing.T) {
 			REVOKE ALL ON FUNCTION provider_f() FROM PUBLIC;
 			ALTER DEFAULT PRIVILEGES FOR ROLE wr_app IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
 			ALTER DEFAULT PRIVILEGES FOR ROLE wr_app IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
-			ALTER DEFAULT PRIVILEGES FOR ROLE wr_app IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role`)
+			ALTER DEFAULT PRIVILEGES FOR ROLE wr_app IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+			ALTER DEFAULT PRIVILEGES FOR ROLE wr_app GRANT ALL ON TABLES TO anon, authenticated;
+			ALTER DEFAULT PRIVILEGES FOR ROLE wr_app GRANT ALL ON SEQUENCES TO anon, authenticated;
+			CREATE TABLE ext_t (id int); ALTER TABLE ext_t OWNER TO wr_app; ALTER EXTENSION pg_trgm ADD TABLE ext_t;
+			GRANT SELECT ON ext_t TO anon;
+			CREATE FOREIGN DATA WRAPPER wr_fdw; CREATE SERVER wr_srv FOREIGN DATA WRAPPER wr_fdw; GRANT USAGE ON FOREIGN SERVER wr_srv TO wr_app`)
 		migrate := func() {
 			t.Helper()
 			if err := (&db.DB{Pool: app}).Migrate(context.Background()); err != nil {
@@ -131,8 +139,12 @@ func TestTableRightsPostgres(t *testing.T) {
 			}
 		}
 		migrate()
+		// Kinds of relation that no migration has made yet.
+		run(t, app, `CREATE VIEW old_v AS SELECT id FROM customers; CREATE MATERIALIZED VIEW old_m AS SELECT id FROM customers;
+			CREATE TABLE old_p (id int) PARTITION BY RANGE (id); CREATE FOREIGN TABLE old_f (id int) SERVER wr_srv`)
 		before := strings.Join(list(t, app, openRights), "\n")
-		for _, want := range []string{"anon customers", "authenticated orders", "anon order_no_seq", "anon normalize_phone(text)", "public normalize_phone(text)"} {
+		for _, want := range []string{"anon customers", "authenticated orders", "anon order_no_seq", "anon normalize_phone(text)", "public normalize_phone(text)",
+			"anon old_v", "anon old_m", "anon old_p", "anon old_f"} {
 			if !strings.Contains(before, want) {
 				t.Fatalf("the database is not open before the migration (%q missing), so the test proves nothing", want)
 			}
@@ -142,6 +154,9 @@ func TestTableRightsPostgres(t *testing.T) {
 		run(t, app, `DELETE FROM schema_migrations WHERE name >= '`+tableRightsMigration+`'`)
 		migrate()
 		none(t, app, "after this migration and all later ones")
+		if len(list(t, app, `SELECT 'x' WHERE has_table_privilege('anon','ext_t','SELECT')`)) != 1 {
+			t.Error("a table of an extension was changed")
+		}
 
 		run(t, app, later)
 		none(t, app, "objects of a later migration")
@@ -173,5 +188,22 @@ func TestTableRightsPostgres(t *testing.T) {
 		run(t, app, `GRANT ALL ON customers, orders TO anon, authenticated; GRANT ALL ON FUNCTION normalize_phone(text) TO PUBLIC, anon`)
 		run(t, app, string(file))
 		none(t, app, "after running the file again on an open copy")
+
+		// Another open transaction changes the rights of a table: the migration gives up and the next start tries again.
+		busy, err := app.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = busy.Rollback(ctx) }()
+		if _, err := busy.Exec(ctx, `GRANT SELECT ON customers TO wr_provider`); err != nil {
+			t.Fatal(err)
+		}
+		run(t, app, `DELETE FROM schema_migrations WHERE name='`+tableRightsMigration+`'`)
+		waiting, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		var pgErr *pgconn.PgError
+		if err := (&db.DB{Pool: app}).Migrate(waiting); !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+			t.Errorf("behind another change of the same table: %v, want lock timeout (55P03)", err)
+		}
 	})
 }
