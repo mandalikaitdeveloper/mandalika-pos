@@ -53,6 +53,9 @@ func TestWeeklyAchievementPostgres(t *testing.T) {
 		sub    string // subtotal; "" = 10000 per unit
 		reward bool   // free-reward flag: reward_promotion_id set
 		bundle int    // bundle_group, 0 = none
+		free   *int   // free_quantity; nil = not known
+		gift   *bool  // sold_as_gift; nil = not known
+		net    string // net_amount; "" = the subtotal, "null" = none
 	}
 	seq := 0
 	// A 'refunded' order is inserted completed and flipped by refund(): flipping it first would make the
@@ -84,22 +87,32 @@ func TestWeeklyAchievementPostgres(t *testing.T) {
 			if l.bundle > 0 {
 				group, role = l.bundle, []string{"large", "atomizer", "vial"}[i%3]
 			}
-			exec(`INSERT INTO order_items(id,order_id,product_id,product_name,variant_size,price,quantity,subtotal,line_no,net_amount,reward_promotion_id,bundle_group,bundle_role)
-			      VALUES($1,$2,$3,'WA Parfum',$4,10000,$5,$6::numeric,$7,$6::numeric,$8,$9,$10)`,
-				ids[i], oid, "00000000-0000-4000-8f34-000000000001", l.size, l.qty, sub, i+1, reward, group, role)
+			var net any = sub
+			switch l.net {
+			case "":
+			case "null":
+				net = nil
+			default:
+				net = l.net
+			}
+			exec(`INSERT INTO order_items(id,order_id,product_id,product_name,variant_size,price,quantity,subtotal,line_no,net_amount,reward_promotion_id,bundle_group,bundle_role,free_quantity,sold_as_gift)
+			      VALUES($1,$2,$3,'WA Parfum',$4,10000,$5,$6::numeric,$7,$11::numeric,$8,$9,$10,$12,$13)`,
+				ids[i], oid, "00000000-0000-4000-8f34-000000000001", l.size, l.qty, sub, i+1, reward, group, role, net, l.free, l.gift)
 		}
 		return oid, ids
 	}
 	// refund records one refund of the given lines/quantities on a refund business day, filed at
 	// refundOutlet (the returning outlet on a cross-outlet return).
 	refundSeq := 0
+	orderSeq := map[string]int{} // order_refunds.seq counts per order
 	refund := func(oid, refundOutlet, day string, itemIDs []string, qty []int) {
 		t.Helper()
 		refundSeq++
+		orderSeq[oid]++
 		rid := fmt.Sprintf("00000000-0000-4000-8f35-%012d", refundSeq)
 		exec(`INSERT INTO order_refunds(id,order_id,outlet_id,seq,scope,amount,computed_amount,payment_method,reason,ledger_document_key,refunded_at,refund_business_date)
-		      VALUES($1,$2,$3,1,'partial',1,1,'cash','wa',$4,($5||'T05:00:00Z')::timestamptz,$5::date)`,
-			rid, oid, refundOutlet, fmt.Sprintf("wa-key-%d", refundSeq), day)
+		      VALUES($1,$2,$3,$6,'partial',1,1,'cash','wa',$4,($5||'T05:00:00Z')::timestamptz,$5::date)`,
+			rid, oid, refundOutlet, fmt.Sprintf("wa-key-%d", refundSeq), day, orderSeq[oid])
 		for i, id := range itemIDs {
 			exec(`INSERT INTO order_refund_items(refund_id,order_item_id,quantity,amount,restocked) VALUES($1,$2,$3,1,false)`, rid, id, qty[i])
 		}
@@ -455,6 +468,138 @@ func TestWeeklyAchievementPostgres(t *testing.T) {
 				t.Fatalf("%s: %d %s", name, code, body)
 			}
 		}
+	})
+
+	// Lines with a stored number of free units. one, none and both are free_quantity values.
+	none, one, two := 0, 1, 2
+	yes, no := true, false
+
+	t.Run("free_units_left_out", func(t *testing.T) {
+		reset()
+		sale(outA, "2026-10-01", "completed", line{size: ext120, qty: 3, free: &one})
+		// A gift line next to a paid bottle, with its number and from before the number: once, never twice.
+		sale(outA, "2026-10-02", "completed", line{size: ext120, qty: 1}, line{size: ext120, qty: 1, sub: "0", reward: true, free: &one})
+		sale(outA, "2026-10-03", "completed", line{size: ext120, qty: 1}, line{size: ext120, qty: 1, sub: "0", reward: true})
+		// The stored number wins over the old rule.
+		sale(outA, "2026-10-04", "completed", line{size: ext120, qty: 1}, line{size: ext120, qty: 1, sub: "0", reward: true, free: &none})
+		// Not known: a Rp0 line known to be a gift is left out, one with a price is not.
+		sale(outA, "2026-10-05", "completed", line{size: ext120, qty: 1}, line{size: ext120, qty: 1, sub: "0", gift: &yes})
+		sale(outA, "2026-10-06", "completed", line{size: ext120, qty: 1}, line{size: ext120, qty: 1, sub: "0", gift: &no},
+			line{size: ext120, qty: 1, sub: "5000", gift: &yes})
+		wantBottles("free units", bottlesOf(outA, oct), map[string]int{
+			"2026-10-01": 2, "2026-10-02": 1, "2026-10-03": 1, "2026-10-04": 2, "2026-10-05": 1, "2026-10-06": 3,
+		})
+	})
+
+	t.Run("free_only_day_is_not_listed", func(t *testing.T) {
+		reset()
+		const outD = "00000000-0000-4000-8f30-000000000004"
+		exec(`INSERT INTO outlets(id,name,is_active) VALUES($1,'WA D Tutup',false)`, outD)
+		t.Cleanup(func() {
+			exec(`DELETE FROM orders`)
+			exec(`DELETE FROM outlets WHERE id=$1`, outD)
+		})
+		sale(outA, "2026-10-01", "completed", line{size: ext120, qty: 2, free: &two}, line{size: unknown, qty: 1, sub: "0", free: &one})
+		sale(outD, "2026-10-02", "completed", line{size: ext120, qty: 1, free: &one})
+		v := report(true, nil, oct)
+		wantBottles("free only", outletOf(v, outA).Bottles, map[string]int{})
+		for _, o := range v.Outlets {
+			if o.OutletId == outD {
+				t.Fatalf("an inactive outlet with only free bottles is listed: %+v", o)
+			}
+		}
+		if want := []string{unknown}; !reflect.DeepEqual(v.UnclassifiedSizes, want) {
+			t.Fatalf("unclassified=%v want %v", v.UnclassifiedSizes, want)
+		}
+	})
+
+	t.Run("paid_bottles_come_back_first", func(t *testing.T) {
+		reset()
+		oid, items := sale(outA, "2026-10-01", "partially_refunded", line{size: ext120, qty: 3, free: &one})
+		for _, day := range []string{"2026-10-05", "2026-10-06", "2026-10-07"} {
+			refund(oid, outA, day, items, []int{1})
+		}
+		wantBottles("one by one", bottlesOf(outA, oct), map[string]int{"2026-10-01": 2, "2026-10-05": -1, "2026-10-06": -1})
+	})
+
+	// One of two equal lines is free. Whichever comes back first takes the paid bottle off.
+	t.Run("free_line_of_its_own", func(t *testing.T) {
+		for _, order := range [][2]int{{0, 1}, {1, 0}} {
+			reset()
+			oid, items := sale(outA, "2026-10-01", "partially_refunded",
+				line{size: ext120, qty: 1, free: &one}, line{size: ext110, qty: 1, free: &none})
+			refund(oid, outA, "2026-10-05", items[order[0]:order[0]+1], []int{1})
+			refund(oid, outA, "2026-10-06", items[order[1]:order[1]+1], []int{1})
+			wantBottles(fmt.Sprint("order ", order), bottlesOf(outA, oct), map[string]int{"2026-10-01": 1, "2026-10-05": -1})
+		}
+	})
+
+	t.Run("earlier_return_of_another_month_counts", func(t *testing.T) {
+		reset()
+		oid, items := sale(outA, "2026-09-20", "partially_refunded", line{size: ext120, qty: 2, free: &one})
+		refund(oid, outA, "2026-09-30", items, []int{1})
+		refund(oid, outA, "2026-10-02", items, []int{1})
+		wantBottles("October", bottlesOf(outA, oct), map[string]int{})
+		wantBottles("September", bottlesOf(outA, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)), map[string]int{"2026-09-20": 1, "2026-09-30": -1})
+	})
+
+	t.Run("gift_returned_alone_takes_nothing_off", func(t *testing.T) {
+		reset()
+		oid, items := sale(outA, "2026-10-01", "partially_refunded",
+			line{size: ext120, qty: 1, free: &none}, line{size: ext120, qty: 1, sub: "0", gift: &yes, free: &one})
+		refund(oid, outA, "2026-10-05", items[1:], []int{1})
+		refund(oid, outA, "2026-10-06", items[:1], []int{1})
+		wantBottles("gift first", bottlesOf(outA, oct), map[string]int{"2026-10-01": 1, "2026-10-06": -1})
+	})
+
+	// A line that a 100 percent promotion made free gives no money back: like a gift line.
+	t.Run("free_line_at_a_price_takes_nothing_off", func(t *testing.T) {
+		reset()
+		oid, items := sale(outA, "2026-10-01", "partially_refunded",
+			line{size: ext120, qty: 1, free: &one, net: "0"}, line{size: ext110, qty: 1, free: &none})
+		refund(oid, outA, "2026-10-05", items[:1], []int{1})
+		wantBottles("free one back", bottlesOf(outA, oct), map[string]int{"2026-10-01": 1})
+		refund(oid, outA, "2026-10-06", items[1:], []int{1})
+		wantBottles("paid one back", bottlesOf(outA, oct), map[string]int{"2026-10-01": 1, "2026-10-06": -1})
+	})
+
+	// A priced line without a stored number is an ordinary return, whatever its net amount says.
+	t.Run("return_of_a_line_without_the_number", func(t *testing.T) {
+		reset()
+		for i, net := range []string{"null", "0"} {
+			day := fmt.Sprintf("2026-10-0%d", i+1)
+			oid, items := sale(outA, day, "partially_refunded", line{size: ext120, qty: 2, net: net})
+			refund(oid, outA, fmt.Sprintf("2026-10-1%d", i+1), items, []int{1})
+		}
+		wantBottles("not known", bottlesOf(outA, oct), map[string]int{
+			"2026-10-01": 2, "2026-10-02": 2, "2026-10-11": -1, "2026-10-12": -1,
+		})
+	})
+
+	t.Run("sizes_that_are_no_bottle_stay_out_of_a_return", func(t *testing.T) {
+		reset()
+		// A free vial next to a paid bottle.
+		a, aItems := sale(outA, "2026-10-01", "refunded", line{size: vial, qty: 1, sub: "0", gift: &yes, free: &one}, line{size: ext120, qty: 1, free: &none})
+		refund(a, outA, "2026-10-05", aItems, []int{1, 1})
+		// A paid vial returned first does not use up the paid bottle.
+		b, bItems := sale(outA, "2026-10-02", "partially_refunded",
+			line{size: ext120, qty: 2, free: &one}, line{size: vial, qty: 1, free: &none})
+		refund(b, outA, "2026-10-06", bItems[1:], []int{1})
+		refund(b, outA, "2026-10-07", bItems[:1], []int{1})
+		refund(b, outA, "2026-10-08", bItems[:1], []int{1})
+		wantBottles("vials", bottlesOf(outA, oct), map[string]int{
+			"2026-10-01": 1, "2026-10-02": 1, "2026-10-05": -1, "2026-10-07": -1,
+		})
+	})
+
+	t.Run("earlier_return_at_another_outlet_counts", func(t *testing.T) {
+		reset()
+		oid, items := sale(outA, "2026-10-01", "partially_refunded", line{size: ext120, qty: 2, free: &one})
+		refund(oid, outB, "2026-10-05", items, []int{1})
+		refund(oid, outA, "2026-10-06", items, []int{1})
+		v := report(true, nil, oct)
+		wantBottles("A", outletOf(v, outA).Bottles, map[string]int{"2026-10-01": 1, "2026-10-05": -1})
+		wantBottles("B", outletOf(v, outB).Bottles, map[string]int{})
 	})
 
 	t.Run("bottle_targets", func(t *testing.T) { runBottleTargets(t, pool, outA, outB, outC, cashier) })

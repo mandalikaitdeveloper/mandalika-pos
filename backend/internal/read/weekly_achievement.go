@@ -30,9 +30,14 @@ func firstSaleDate(outlet string) string {
 // whose bottle_sizes row says counts_as_bottle. A sale counts on orders.business_date (completed,
 // partially_refunded and refunded; cancelled never); a refund counts on its own
 // refund_business_date, charged to the SALE's outlet (o.outlet_id, never r.outlet_id: on a
-// cross-outlet return r.outlet_id is the returning outlet). A free reward line (reward_promotion_id
-// set and subtotal 0) never counts, sold or refunded; a discounted reward line does. A bundle needs
-// no rule of its own: its atomizer and vial sizes are not bottles. Only days with a movement appear.
+// cross-outlet return r.outlet_id is the returning outlet). A bundle needs no rule of its own: its
+// atomizer and vial sizes are not bottles. Only days with a movement appear.
+//
+// Units the customer got for free (order_items.free_quantity) never count. NULL = not known; the
+// report then leaves out only Rp0 lines known to be gifts (sold_as_gift or reward_promotion_id).
+// A return takes the paid bottles of its sale off first, counted over every earlier refund of the
+// sale, so the choice of the returned line does not matter. A Rp0 gift line, and a line that is free
+// in whole and has a net amount of 0, gives no money back and its return takes nothing off.
 //
 // Outlets: the active ones in scope plus inactive ones with bottles in the month, by name. startDate
 // is the outlet's first non-cancelled business day ever, today is business_date_at(outlet, now())
@@ -46,7 +51,11 @@ func (r *Repo) WeeklyAchievement(ctx context.Context, all bool, outletIDs []stri
 		ids[i] = strings.ToLower(id)
 	}
 	const counted = `o.status IN ('completed','partially_refunded','refunded')`
-	const notFree = `NOT (it.reward_promotion_id IS NOT NULL AND it.subtotal = 0)` // refunds only: sold applies it on lines
+	// Units of a line the customer got for free. One expression, so a line never uses both rules.
+	const freeUnits = `COALESCE(it.free_quantity, CASE WHEN it.subtotal = 0 AND (it.sold_as_gift OR it.reward_promotion_id IS NOT NULL) THEN it.quantity ELSE 0 END)`
+	// A line whose return takes nothing off. The second COALESCE keeps it true or false for a line
+	// without a stored number or net amount.
+	const nothingBack = `((it.subtotal = 0 AND ` + freeUnits + ` > 0) OR COALESCE(it.free_quantity = it.quantity AND it.net_amount = 0, false))`
 	sql := fmt.Sprintf(`
 WITH sc AS (
   SELECT ou.id, ou.name, ou.is_active, business_date_at(ou.id, now()) AS today
@@ -55,23 +64,22 @@ WITH sc AS (
 ),
 lines AS (
   -- The month's sale lines, scanned once: sold and the unclassified-size list both come from here.
-  SELECT o.outlet_id, o.business_date AS day, it.variant_size AS size,
-         (it.reward_promotion_id IS NOT NULL AND it.subtotal = 0) AS is_free, SUM(it.quantity) AS n
+  SELECT o.outlet_id, o.business_date AS day, it.variant_size AS size, SUM(it.quantity - %[2]s) AS n
   FROM orders o
   JOIN order_items it ON it.order_id = o.id
   WHERE o.outlet_id IN (SELECT id FROM sc)
     AND o.business_date >= $3::date AND o.business_date < $4::date
     AND %[1]s
-  GROUP BY 1, 2, 3, 4
+  GROUP BY 1, 2, 3
 ),
 sold AS (
   SELECT l.outlet_id, l.day, SUM(l.n) AS n
   FROM lines l JOIN bottle_sizes bs ON bs.size = l.size AND bs.counts_as_bottle
-  WHERE NOT l.is_free
-  GROUP BY 1, 2
+  GROUP BY 1, 2 HAVING SUM(l.n) <> 0
 ),
-ret AS (
-  SELECT o.outlet_id, r.refund_business_date AS day, SUM(ri.quantity) AS n
+back AS (
+  -- The bottles that came back, per refund of the month.
+  SELECT o.outlet_id, r.refund_business_date AS day, r.order_id, r.seq, SUM(ri.quantity) AS n
   FROM order_refunds r
   JOIN orders o ON o.id = r.order_id
   JOIN order_refund_items ri ON ri.refund_id = r.id
@@ -79,8 +87,26 @@ ret AS (
   JOIN bottle_sizes bs ON bs.size = it.variant_size AND bs.counts_as_bottle
   WHERE o.outlet_id IN (SELECT id FROM sc)
     AND r.refund_business_date >= $3::date AND r.refund_business_date < $4::date
-    AND %[1]s AND %[2]s
-  GROUP BY 1, 2
+    AND %[1]s AND NOT %[3]s
+  GROUP BY 1, 2, 3, 4
+),
+ret AS (
+  -- The paid bottles of a sale go back first. "earlier" also covers refunds of other months.
+  SELECT b.outlet_id, b.day, SUM(LEAST(earlier.n + b.n, paid.n) - LEAST(earlier.n, paid.n)) AS n
+  FROM back b
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(SUM(it.quantity - %[2]s), 0) AS n
+    FROM order_items it
+    JOIN bottle_sizes bs ON bs.size = it.variant_size AND bs.counts_as_bottle
+    WHERE it.order_id = b.order_id) paid
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(SUM(ri.quantity), 0) AS n
+    FROM order_refunds r
+    JOIN order_refund_items ri ON ri.refund_id = r.id
+    JOIN order_items it ON it.id = ri.order_item_id
+    JOIN bottle_sizes bs ON bs.size = it.variant_size AND bs.counts_as_bottle
+    WHERE r.order_id = b.order_id AND r.seq < b.seq AND NOT %[3]s) earlier
+  GROUP BY 1, 2 HAVING SUM(LEAST(earlier.n + b.n, paid.n) - LEAST(earlier.n, paid.n)) <> 0
 ),
 net AS (
   SELECT COALESCE(s.outlet_id, t.outlet_id) AS outlet_id, COALESCE(s.day, t.day) AS day,
@@ -94,7 +120,7 @@ SELECT json_build_object(
   'month', to_char($3::date, 'YYYY-MM'),
   'outlets', (SELECT COALESCE(json_agg(json_build_object(
       'outletId', sh.id, 'outletName', sh.name,
-      'startDate', %[3]s,
+      'startDate', %[4]s,
       'today', to_char(sh.today, 'YYYY-MM-DD'),
       'todayClosed', EXISTS (SELECT 1 FROM shifts s WHERE s.outlet_id = sh.id AND s.business_date = sh.today AND s.status = 'closed')
                  AND NOT EXISTS (SELECT 1 FROM shifts s WHERE s.outlet_id = sh.id AND s.business_date = sh.today AND s.status = 'open'),
@@ -108,7 +134,7 @@ SELECT json_build_object(
        WHERE p.sellable AND p.is_active AND v.is_active
       UNION
       SELECT l.size FROM lines l
-    ) x(size) WHERE NOT EXISTS (SELECT 1 FROM bottle_sizes bs WHERE bs.size = x.size)))`, counted, notFree, firstSaleDate("sh"))
+    ) x(size) WHERE NOT EXISTS (SELECT 1 FROM bottle_sizes bs WHERE bs.size = x.size)))`, counted, freeUnits, nothingBack, firstSaleDate("sh"))
 	// JIT off (jitOffSQL): the planner costs this over the JIT threshold, and compiling cost more than it
 	// saved on the 1M-order load copy (all outlets 1.4-1.7 s with JIT, 0.94-1.03 s without).
 	raw, err := rawJSONBatch(ctx, r.Pool, jitOffSQL, sql,
