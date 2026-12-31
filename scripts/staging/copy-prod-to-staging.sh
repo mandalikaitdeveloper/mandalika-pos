@@ -4,7 +4,7 @@
 #
 #   copy-prod-to-staging.sh inspect              read-only on production: version, size, extensions
 #   copy-prod-to-staging.sh dump <file>          read-only on production: pg_dump of schema public
-#   TRGM_SCHEMA=<s> CRYPTO_SCHEMA=<s> copy-prod-to-staging.sh restore <file>   WRITES staging: extensions, then the dump (single transaction)
+#   TRGM_SCHEMA=<s> CRYPTO_SCHEMA=<s> copy-prod-to-staging.sh restore <file>   WRITES staging: extensions, then the dump with invented customers (single transaction)
 #   copy-prod-to-staging.sh neutralise           WRITES staging: neutralise.sql, then read-back
 #   copy-prod-to-staging.sh reset-admin          WRITES staging: admin password = SEED_ADMIN_PASSWORD_STAGING
 #   copy-prod-to-staging.sh counts <prod|staging> order/product/shift/user counts, to compare after a restore
@@ -27,6 +27,11 @@ GCP_PROJECT=mandalika-pos
 secret() { gcloud secrets versions access latest --project "$GCP_PROJECT" --secret="$1"; }
 PSQL=(psql -X)   # -X: never run the operator's ~/.psqlrc
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1" >&2; exit 1; }; }
+# mask.sql changes columns that arrive with this migration, so an older production cannot be copied.
+MASK_NEEDS=0121_order_customer_warning.sql
+TOO_OLD="refused: production is older than migration 0121, so its customers cannot be replaced; release production first."
+# read_migrations <dump> <work folder>: the dump's own list of migrations, as a file to search.
+read_migrations() { pg_restore --data-only -t schema_migrations -f "$2/migrations" "$1"; }
 
 load_urls() {
   PROD_URL="$(secret DATABASE_URL_SUPABASE)"
@@ -54,7 +59,7 @@ case "$cmd" in
       -c "SELECT extname||' in '||extnamespace::regnamespace FROM pg_extension ORDER BY 1;"
     ;;
   dump)
-    need pg_dump; load_urls
+    need pg_dump; need pg_restore; load_urls
     out="${2:?usage: dump <file>}"
     mkdir -p "$(dirname "$out")"
     out="$(cd "$(dirname "$out")" && pwd -P)/$(basename "$out")"
@@ -64,6 +69,10 @@ case "$cmd" in
     trap 'rm -f "$out"' ERR
     echo "dumping schema public from $(dsn_label "$PROD_URL") (read only; not during a production release)"
     pg_dump --no-owner --no-acl -Fc --schema=public --lock-wait-timeout=10s -f "$out" "$PROD_URL"
+    # Said now, while staging is still filled. restore asks again.
+    work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+    read_migrations "$out" "$work"
+    grep -q "^$MASK_NEEDS" "$work/migrations" || { rm -f "$out"; echo "$TOO_OLD The dump was deleted." >&2; exit 1; }
     trap - ERR
     echo "dump written: $out ($(wc -c <"$out") bytes). Delete it after the restore."
     ;;
@@ -77,6 +86,15 @@ case "$cmd" in
     trgm="${TRGM_SCHEMA:?set TRGM_SCHEMA to the schema production keeps pg_trgm in (see inspect)}"
     crypto="${CRYPTO_SCHEMA:?set CRYPTO_SCHEMA to the schema production keeps pgcrypto in (see inspect)}"
     [[ "$trgm" =~ ^[a-z_][a-z0-9_]*$ && "$crypto" =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "TRGM_SCHEMA and CRYPTO_SCHEMA must be plain schema names" >&2; exit 1; }
+    # The work folder holds readable customers for a moment.
+    umask 077
+    work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; trap 'exit 130' INT TERM HUP
+    # Refusals, all before the first write.
+    case "$(pg_restore --help)" in *--restrict-key*) ;; *) echo "refused: the text to load does not start in psql's protected mode (\\restrict), so a command hidden in a backup could run on this computer. Use the PostgreSQL programs 17.6 or newer" >&2; exit 1 ;; esac
+    read_migrations "$dump" "$work"
+    grep -q "^$MASK_NEEDS" "$work/migrations" || { echo "$TOO_OLD Nothing was changed." >&2; exit 1; }
+    filled="$("${PSQL[@]}" "$STAGING_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_class c WHERE c.relnamespace = to_regnamespace('public') AND c.relkind IN ('r', 'p') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')" | tr -d '\r')"
+    [ "$filled" = 0 ] || { echo "refused: staging's schema public already holds tables, so empty it first (docs/runbooks/staging.md, \"Refresh the data\"); if you have just emptied it, a server start filled it again: close the staging pages and empty it once more. Nothing was changed." >&2; exit 1; }
     "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q \
       -c "CREATE SCHEMA IF NOT EXISTS $crypto" \
       -c "CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA $crypto" \
@@ -86,15 +104,22 @@ case "$cmd" in
     # everything that the restore then creates.
     "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q --single-transaction \
       -f "$ROOT/backend/internal/db/migrations/0132_table_rights.sql"
-    list="$(mktemp)"; trap 'rm -f "$list"' EXIT
+    # One transaction: rows, then mask.sql, then indexes, keys and triggers. Nobody can read the copy before the
+    # customers in it are replaced, and if anything fails, the load is undone as a whole.
     # Supabase already has schema public: drop its CREATE SCHEMA entry from the restore list.
-    pg_restore -l "$dump" | grep -v -e ' SCHEMA - public ' -e ' COMMENT - SCHEMA public ' >"$list"
-    pg_restore --no-owner --no-acl --single-transaction --exit-on-error -L "$list" -d "$STAGING_URL" "$dump"
-    # Marker: only a database filled by this restore has it; neutralise and reset-admin refuse without it.
-    "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q \
+    pg_restore -l "$dump" | grep -v -e ' SCHEMA - public ' -e ' COMMENT - SCHEMA public ' >"$work/list"
+    for section in pre-data data post-data; do   # files, not a pipe: a pipe that breaks off would load half a copy
+      pg_restore --no-owner --no-acl --section="$section" -L "$work/list" -f "$work/$section.sql" "$dump"
+    done
+    # Marker: only a database filled by this restore has it; mask.sql, neutralise and reset-admin refuse without it.
+    "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q --single-transaction \
+      -f "$work/pre-data.sql" -f "$work/data.sql" \
       -c "CREATE TABLE public._staging_copy (restored_at timestamptz NOT NULL DEFAULT now())" \
-      -c "INSERT INTO public._staging_copy DEFAULT VALUES" -c "ANALYZE"
-    echo "restore ok; run: counts staging, then neutralise"
+      -c "INSERT INTO public._staging_copy DEFAULT VALUES" \
+      -f "$HERE/mask.sql" -f "$work/post-data.sql" >/dev/null
+    # VACUUM also clears the row versions that mask.sql replaced.
+    "${PSQL[@]}" "$STAGING_URL" -v ON_ERROR_STOP=1 -q -c "SET client_min_messages = error" -c "VACUUM (ANALYZE)"
+    echo "restore ok, its customers are invented ones; run: counts staging, then neutralise"
     ;;
   neutralise)
     need psql; load_target

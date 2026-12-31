@@ -41,11 +41,16 @@ EOF
 cat >"$STUBS/psql" <<'EOF'
 #!/usr/bin/env bash
 echo "psql $*" >>"$CALLS"
-case "$*" in *_table_rights.sql*) exit "${RIGHTS_RC:-0}" ;; esac
+case "$*" in *_table_rights.sql*) exit "${RIGHTS_RC:-0}" ;; *"count(*) FROM pg_class"*) echo 0 ;; esac
 EOF
 cat >"$STUBS/pg_restore" <<'EOF'
 #!/usr/bin/env bash
-if [ "$1" = -l ]; then echo "1; 0 0 TABLE public orders postgres"; else echo "pg_restore $*" >>"$CALLS"; fi
+case "$1" in
+  -l) echo "1; 0 0 TABLE public orders postgres" ;;
+  --help) echo "  --restrict-key=RESTRICT_KEY" ;;
+  --data-only) echo 0121_order_customer_warning.sql >"$5" ;;   # --data-only -t schema_migrations -f <file> <dump>
+  *) echo "pg_restore $*" >>"$CALLS" ;;
+esac
 EOF
 chmod +x "$STUBS/gcloud" "$STUBS/psql" "$STUBS/pg_restore"
 : >"$STUBS/dump"
@@ -63,12 +68,12 @@ restore 0; rc=$?
 ok "restore runs through with stubbed tools" [ "$rc" -eq 0 ]
 extensions=$(line 'CREATE EXTENSION')
 rights=$(line 'ON_ERROR_STOP=1 .*--single-transaction .*/0132_table_rights\.sql')
-load=$(line '^pg_restore ')
+load=$(line 'mask\.sql')                    # the one transaction that loads the copy
 ok "restore sets the rights after the extensions" [ "${extensions:-99}" -lt "${rights:-0}" ]
 ok "restore sets the rights before the load" [ "${rights:-99}" -lt "${load:-0}" ]
 restore 3; rc=$?
 ok "restore stops when the rights cannot be set" [ "$rc" -eq 3 ]
-ok "restore loads nothing then" [ -z "$(line '^pg_restore ')" ]
+ok "restore loads nothing then" [ -z "$(line 'mask\.sql')" ]
 
 [ "$FAILS" -eq 0 ] || { echo "$FAILS failure(s)"; exit 1; }
 echo "all passed"
