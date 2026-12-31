@@ -20,7 +20,7 @@ tracked `.env.example` exists, so you write `backend/.env` yourself (steps below
 | `backend/api/erp/` | Snapshots of the ERP's own OpenAPI file (used to generate the ERP client) |
 | `scripts/` | Release, staging, CI and smoke scripts |
 | `scripts/ci/` | CI gate runners, security scans, dependency policy |
-| `.github/workflows/` | Seven workflows (chapter 10) |
+| `.github/workflows/` | Nine workflows (chapter 10) |
 | `docs/runbooks`, `docs/plans`, `docs/integration`, `docs/qa`, `docs/audits` | Operator guides, plans, ERP contracts, QA notes, audit status |
 | `loadtest/` | Local-only load-test harness (refuses any host except localhost) |
 | `tests/browser` | Chromium scenarios run by the browser gate |

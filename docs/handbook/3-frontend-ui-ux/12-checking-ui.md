@@ -11,6 +11,7 @@ In short: a UI change is checked at four levels: unit tests and types (fast, loc
 | Backend and Postgres | `backend.yml`, `postgres.yml` | Go tests and database checks (Part 2) |
 | Dependency security | `dependency-security.yml` | Dependency policy and known-vulnerability checks |
 | React Doctor | `react-doctor.yml` | Advisory scan on pull requests only. Lists new issues in the summary of the run and writes no comment. Not a blocking gate |
+| Style report | `style-report.yml` | ESLint on pull requests, as a report only. Look at the lines you changed; older findings are not your job |
 
 Quality and the other gates run on pushes to `main`, `staging` and `gate/**` branches, and on every pull request. Android release builds call the same gates first.
 

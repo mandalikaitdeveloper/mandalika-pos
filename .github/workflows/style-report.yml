@@ -1,0 +1,71 @@
+name: Style report
+
+# ESLint as a report. It blocks nothing: no release script asks for it, and findings leave the run green.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: style-report-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  style-report:
+    # Never on the shared self-hosted VM.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Enable repository pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+      - name: Vendor check and frozen install without package scripts
+        run: |
+          python3 scripts/ci/dependency_vendor.py
+          corepack pnpm install --frozen-lockfile --ignore-scripts
+      - name: ESLint, as a report
+        run: |
+          code=0
+          corepack pnpm exec eslint . --format json --output-file eslint.json || code=$?
+          # 0 and 1: ESLint finished (1 = it found errors). Anything else: it did not.
+          if [ "$code" -gt 1 ] || [ ! -s eslint.json ]; then
+            {
+              echo '## Style report (ESLint)'
+              echo
+              echo "ESLint did not finish (code $code), so there is no count. The reason is in the log of this step."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node - <<'REPORT'
+          const fs = require('node:fs')
+          const results = JSON.parse(fs.readFileSync('eslint.json', 'utf8'))
+          const sum = (key) => results.reduce((total, file) => total + file[key], 0)
+          const rules = new Map()
+          for (const file of results) {
+            for (const m of file.messages) {
+              const rule = m.ruleId ?? 'file could not be read'
+              rules.set(rule, (rules.get(rule) ?? 0) + 1)
+              console.log(`${file.filePath}:${m.line} ${rule} ${m.message}`)
+            }
+          }
+          const files = results.filter((file) => file.messages.length > 0).length
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Style report (ESLint)',
+            '',
+            `${sum('errorCount')} errors and ${sum('warningCount')} warnings in ${files} files.`,
+            '',
+            'This report blocks nothing: no release and no merge asks for it. Every finding with its line is in the log of this step.',
+            '',
+            '| Rule | Findings |',
+            '|---|---|',
+            ...[...rules].sort((a, b) => b[1] - a[1]).map(([rule, count]) => `| ${rule} | ${count} |`),
+            '',
+          ].join('\n'))
+          REPORT

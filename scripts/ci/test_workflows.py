@@ -153,6 +153,21 @@ class Workflows(unittest.TestCase):
                 # The Android build calls each gate.
                 self.assertIn("  workflow_call:", on)
 
+    def test_style_report_is_not_a_gate(self):
+        script = (ROOT / "scripts/lib/require-green-ci.sh").read_text(encoding="utf-8")
+        required = re.search(r'^REQUIRED_CI_WORKFLOWS="([^"]*)"$', script, re.M).group(1).split()
+        self.assertNotIn("style-report.yml", required)
+        self.assertEqual(events("style-report.yml"), ["pull_request"])
+        self.assertEqual(list(jobs("style-report.yml")), ["style-report"])
+        # Findings end up in the summary, never in the result of the run.
+        self.assertIn("|| code=$?", "\n".join(code(WORKFLOWS["style-report.yml"])))
+        scripts = (ROOT / "package.json").read_text(encoding="utf-8")
+        gate_script = re.search(r'"quality": "([^"]*)"', scripts).group(1)
+        self.assertNotRegex(gate_script, r"eslint|pnpm lint")
+        for check in RELEASE_GATES:
+            with self.subTest(gate=check):
+                self.assertNotRegex("\n".join(code(WORKFLOWS[check + ".yml"])), r"eslint|pnpm lint")
+
     def test_android_build_waits_for_the_release_gates(self):
         script = (ROOT / "scripts/lib/require-green-ci.sh").read_text(encoding="utf-8")
         required = re.search(r'^REQUIRED_CI_WORKFLOWS="([^"]*)"$', script, re.M).group(1).split()

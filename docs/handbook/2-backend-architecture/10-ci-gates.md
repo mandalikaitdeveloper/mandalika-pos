@@ -18,6 +18,7 @@ All files are in `.github/workflows/`.
 | `browser.yml` | Mandatory Chromium browser gate | Same as quality | Vendor verification, frozen install, Chromium install, `typecheck:browser`, required synthetic Chromium scenarios (`browser:ci`) |
 | `dependency-security.yml` | dependency-security | Same as quality, plus weekly (Monday 08:17 WIB, default branch) | Pinned parsers and Go scanners, a policy check with dated exceptions, full baseline and PR delta, evidence upload |
 | `react-doctor.yml` | React Doctor | Pull requests only | Advisory scan for React issues; not blocking |
+| `style-report.yml` | Style report | Pull requests only | ESLint over the repository as a report: totals and a count per rule in the summary of the run, every finding in the log. Findings never make it red; no release or merge asks for it |
 | `android-release.yml` | Android Release APK | Manual dispatch only | Reuses the gates at the caller commit, builds and signs the APK (chapter 9.6) |
 
 ### The release gate versus the other checks
