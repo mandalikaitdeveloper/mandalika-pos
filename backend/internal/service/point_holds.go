@@ -95,11 +95,9 @@ func holdPointsTx(ctx context.Context, tx pgx.Tx, in PointHoldInput) (PointHoldR
 	if math.Abs(rate-in.RedemptionRate) > 0.00005 { // the column keeps four decimals
 		return PointHoldResult{Reason: PointHoldRateChanged}, nil
 	}
-	var others int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(points),0)::int FROM loyalty_point_holds
-		WHERE customer_id=$1 AND order_uuid<>$2 AND used_at IS NULL AND expires_at>now()`,
-		customerID, in.OrderUUID).Scan(&others); err != nil {
-		return PointHoldResult{}, fmt.Errorf("load held points: %w", err)
+	others, err := heldByOtherSales(ctx, tx, customerID, in.OrderUUID)
+	if err != nil {
+		return PointHoldResult{}, err
 	}
 	if available := max(balance-debt-others, 0); in.Points > available {
 		return PointHoldResult{Reason: PointHoldNotEnough, Available: available},
@@ -122,6 +120,18 @@ func holdPointsTx(ctx context.Context, tx pgx.Tx, in PointHoldInput) (PointHoldR
 	return PointHoldResult{Held: true}, nil
 }
 
+// heldByOtherSales is the points of a customer that sales other than this one hold now. The caller
+// holds the customer lock.
+func heldByOtherSales(ctx context.Context, tx pgx.Tx, customerID, orderUUID string) (int, error) {
+	var points int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(points),0)::int FROM loyalty_point_holds
+		WHERE customer_id=$1 AND order_uuid IS DISTINCT FROM $2 AND used_at IS NULL AND expires_at>now()`,
+		customerID, nullUUID(orderUUID)).Scan(&points); err != nil {
+		return 0, fmt.Errorf("load held points: %w", err)
+	}
+	return points, nil
+}
+
 // releasePointHold frees a hold's points for other sales. The row stays, for its own sale.
 func releasePointHold(ctx context.Context, tx pgx.Tx, orderUUID, outletID string) error {
 	if _, err := tx.Exec(ctx, `UPDATE loyalty_point_holds SET expires_at=now()
@@ -133,10 +143,10 @@ func releasePointHold(ctx context.Context, tx pgx.Tx, orderUUID, outletID string
 
 // takePointHold marks the hold of a sale as used and gives what it confirmed. An expired or released
 // hold still counts.
-func takePointHold(ctx context.Context, tx pgx.Tx, orderUUID, customerID string) (points int, rate float64, found bool, err error) {
+func takePointHold(ctx context.Context, tx pgx.Tx, orderUUID, customerID, outletID string) (points int, rate float64, found bool, err error) {
 	err = tx.QueryRow(ctx, `UPDATE loyalty_point_holds SET used_at=now()
-		WHERE order_uuid=$1 AND customer_id=$2 RETURNING points, redemption_rate::float8`,
-		orderUUID, customerID).Scan(&points, &rate)
+		WHERE order_uuid=$1 AND customer_id=$2 AND outlet_id=$3 RETURNING points, redemption_rate::float8`,
+		orderUUID, customerID, outletID).Scan(&points, &rate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, 0, false, nil
 	}

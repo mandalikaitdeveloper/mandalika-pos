@@ -71,7 +71,7 @@ func (h *Handlers) HoldPoints(w http.ResponseWriter, r *http.Request) {
 		in.ReleaseOrderUUID = *body.ReleaseOrderUuid
 	}
 	if body.RedemptionRate != nil {
-		in.RedemptionRate = float64(*body.RedemptionRate)
+		in.RedemptionRate = *body.RedemptionRate
 	}
 	if !isUUID(in.OrderUUID) || in.Points < 0 || int64(in.Points) > math.MaxInt32 ||
 		(in.Points > 0 && !isUUID(in.CustomerID)) || (in.ReleaseOrderUUID != "" && !isUUID(in.ReleaseOrderUUID)) {

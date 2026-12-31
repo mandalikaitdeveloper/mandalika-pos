@@ -5350,7 +5350,10 @@ export interface components {
             customerId?: string;
             /** @description 0 releases the hold of this sale. */
             points: number;
-            /** @description The point value the tablet prices with. A different one on the server refuses the hold. */
+            /**
+             * Format: double
+             * @description The point value the tablet prices with. A different one on the server refuses the hold.
+             */
             redemptionRate?: number;
             /** @description The uuid the same cart had before; its hold is released. */
             releaseOrderUuid?: string;

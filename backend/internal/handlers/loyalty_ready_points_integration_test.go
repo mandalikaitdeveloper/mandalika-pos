@@ -2,8 +2,12 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ type lyWorld struct {
 	pool                  *pgxpool.Pool
 	wr                    *write.Repo
 	svc                   *service.OrderService
+	h                     *Handlers
 	outlet, east, cashier string
 	paid, size            string
 	exec                  func(string, ...any)
@@ -412,6 +417,95 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 			WHERE customer_id=$1 AND type='refund'`, clears), "true")
 	})
 
+	// Only a hold that covers the sale gives it its point value; otherwise today's value counts.
+	t.Run("hold_too_small_after_a_new_value", func(t *testing.T) {
+		settings(0)
+		defer settings(0)
+		p := spend(customer(300, 0), 1, 200)
+		eq(t, "hold", hold(t, holdBody(p["orderUuid"].(string), p["customerId"].(string), 100)), held)
+		w.exec(`UPDATE loyalty_settings SET redemption_rate=200 WHERE id=1`)
+		p["amountPaid"] = 10000
+		eq(t, "sale", stored(w.synced(t, p)), "points_unconfirmed|10000|200|0")
+	})
+
+	t.Run("hold_of_another_customer_or_outlet", func(t *testing.T) {
+		settings(0)
+		p := spend(customer(300, 0), 1, 200)
+		mustHold(t, p)
+		p["customerId"] = customer(300, 0)
+		eq(t, "another customer", stored(w.synced(t, p)), "points_unconfirmed|30000|200|0")
+		eq(t, "another customer: hold", used(p), "open")
+
+		p = spend(customer(300, 0), 1, 200)
+		mustHold(t, p)
+		w.exec(`UPDATE loyalty_point_holds SET outlet_id=$2 WHERE order_uuid=$1`, p["orderUuid"], w.east)
+		eq(t, "another outlet", stored(w.synced(t, p)), "points_unconfirmed|30000|200|0")
+		eq(t, "another outlet: hold", used(p), "open")
+	})
+
+	t.Run("same_sale_asks_again", func(t *testing.T) {
+		settings(0)
+		defer settings(0)
+		uuid, first, second := w.newID(), customer(300, 0), customer(300, 0)
+		eq(t, "first", hold(t, holdBody(uuid, first, 100)), held)
+		w.exec(`UPDATE loyalty_point_holds SET expires_at=now() - interval '1 minute' WHERE order_uuid=$1`, uuid)
+		w.exec(`UPDATE loyalty_settings SET redemption_rate=200 WHERE id=1`)
+		body := holdBody(uuid, second, 150)
+		body["redemptionRate"] = 200
+		eq(t, "again", hold(t, body), held)
+		eq(t, "the hold", w.str(`SELECT concat_ws('|', (customer_id::text=$2)::text, points::text, redemption_rate::float8::text,
+			(expires_at > now() + interval '20 minutes')::text) FROM loyalty_point_holds WHERE order_uuid=$1`, uuid, second), "true|150|200|true")
+	})
+
+	t.Run("value_with_decimals", func(t *testing.T) {
+		defer settings(0)
+		for _, rate := range []float64{5000.1, 12345.67} {
+			w.exec(`UPDATE loyalty_settings SET enabled=true, redemption_rate=$1 WHERE id=1`, rate)
+			body := holdBody(w.newID(), customer(300, 0), 2)
+			body["redemptionRate"] = rate
+			eq(t, fmt.Sprintf("value %v", rate), hold(t, body), held)
+		}
+	})
+
+	// The direct route leaves the points other sales hold to them.
+	t.Run("direct_sale_beside_a_hold", func(t *testing.T) {
+		settings(0)
+		cust := customer(300, 0)
+		waiting := spend(cust, 1, 200)
+		mustHold(t, waiting)
+		p := spend(cust, 1, 300)
+		p["amountPaid"] = 50000 // the direct route refuses cash below the total it arrives at
+		eq(t, "direct sale", stored(w.online(t, p)), "-|40000|100|0")
+		eq(t, "the held sale", stored(w.synced(t, waiting)), "-|30000|200|0")
+		eq(t, "customer", balance(cust), "0/0")
+
+		own := spend(customer(300, 0), 1, 300)
+		mustHold(t, own)
+		eq(t, "a direct sale with its own hold", stored(w.online(t, own)), "-|20000|300|0")
+	})
+
+	t.Run("debt_beyond_the_range", func(t *testing.T) {
+		settings(0)
+		cust, uuid := customer(0, math.MaxInt32-100), w.newID()
+		_, _, _, err := w.svc.CreateOrder(w.ctx, service.CreateOrderInput{
+			IdempotencyKey: uuid, OrderUUID: uuid, OutletID: w.outlet, CashierID: w.cashier, CashierName: "LY",
+			CustomerID: cust, PointsRedeemed: 200, Offline: true, PaymentMethod: "cash", AmountPaid: 30000,
+			Items: []service.OrderItem{{ProductID: w.paid, ProductName: "LY", VariantSize: w.size, Price: 50000, Quantity: 1, Subtotal: 50000}},
+		})
+		if !errors.Is(err, service.ErrSaleInput) || !strings.Contains(err.Error(), "pointsDebt") {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	t.Run("hold_without_an_active_outlet", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		body := fmt.Sprintf(`{"orderUuid":%q,"points":0}`, w.newID())
+		w.h.HoldPoints(rec, httptest.NewRequest(http.MethodPost, "/sync/point-holds", strings.NewReader(body)))
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("hold: %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
 	t.Run("merged_customers", func(t *testing.T) {
 		settings(0)
 		keeper, dup := customer(0, 0), customer(300, 0)
@@ -523,6 +617,100 @@ func loyaltyReadyPoints(t *testing.T, w lyWorld) {
 			history(cust, repl, 100)
 		})
 	}
+
+	// The tablet's correction of a sale of the own open shift may change the amounts, and is paid when it
+	// arrives: a points debt does not lower its points.
+	t.Run("correction_with_editable_amounts", func(t *testing.T) {
+		settings(0)
+		defer settings(0)
+		correct := func(t *testing.T, cust string, bottles, points int) string {
+			t.Helper()
+			p := spend(cust, 1, 0)
+			p["shiftId"] = shift
+			id := w.synced(t, p)
+			repl := spend(cust, bottles, points)
+			item := w.batchItem(repl)
+			item["type"] = "void"
+			item["envelope"].(map[string]any)["shiftId"] = shift
+			item["payload"] = map[string]any{"orderId": id, "reasonCode": "salah_barang", "mode": "replace",
+				"deviceId": repl["deviceId"], "orderUuid": w.newID(), "replacement": repl}
+			w.send(t, item)
+			return replacementOf(id)
+		}
+		tender := func(id string) string {
+			t.Helper()
+			return w.str(`SELECT COALESCE(tender_warning_reason,'-') FROM orders WHERE id=$1`, id)
+		}
+
+		cust := customer(500, 200)
+		repl := correct(t, cust, 2, 500)
+		eq(t, "with a debt", stored(repl), "-|50000|500|0")
+		eq(t, "with a debt: tender", tender(repl), "-")
+		eq(t, "with a debt: customer", balance(cust), "0/200")
+
+		// More than the balance is lowered to it.
+		cust = customer(300, 0)
+		repl = correct(t, cust, 2, 500)
+		eq(t, "beyond the balance", stored(repl), "points_shortfall (diminta 500, dipakai 300)|70000|300|0")
+		eq(t, "beyond the balance: customer", balance(cust), "0/0")
+
+		// It is paid at today's point value, not at the value of the sale it replaces.
+		p := spend(customer(300, 0), 1, 200)
+		p["shiftId"] = shift
+		id := w.synced(t, p)
+		w.exec(`UPDATE loyalty_settings SET redemption_rate=200 WHERE id=1`)
+		repl2 := map[string]any{}
+		for k, v := range p {
+			repl2[k] = v
+		}
+		repl2["orderUuid"], repl2["amountPaid"] = w.newID(), 10000
+		item := w.batchItem(repl2)
+		item["type"] = "void"
+		item["envelope"].(map[string]any)["shiftId"] = shift
+		item["payload"] = map[string]any{"orderId": id, "reasonCode": "salah_barang", "mode": "replace",
+			"deviceId": repl2["deviceId"], "orderUuid": w.newID(), "replacement": repl2}
+		w.send(t, item)
+		eq(t, "today's value", stored(replacementOf(id)), "-|10000|200|0")
+	})
+
+	// A replacement that no longer needs the debt is not marked for it.
+	t.Run("debt_mark_of_a_correction", func(t *testing.T) {
+		settings(0)
+		cust := customer(300, 0)
+		p := spend(cust, 2, 500)
+		p["shiftId"] = shift
+		id := w.synced(t, p)
+		eq(t, "history", w.str(`SELECT (reason LIKE '%(kurang 200 poin, menjadi utang poin)')::text FROM point_transactions
+			WHERE order_id=$1 AND type='redeem'`, id), "true")
+		repl := spend(cust, 2, 100)
+		item := w.batchItem(repl)
+		item["type"] = "void"
+		item["envelope"].(map[string]any)["shiftId"] = shift
+		item["payload"] = map[string]any{"orderId": id, "reasonCode": "salah_barang", "mode": "replace",
+			"deviceId": repl["deviceId"], "orderUuid": w.newID(), "replacement": repl}
+		w.send(t, item)
+		eq(t, "marks", w.str(`SELECT (COALESCE(discount_warning_reason,'') LIKE '%points_debt%')::text FROM orders WHERE id=$1`,
+			replacementOf(id)), "false")
+		eq(t, "customer", balance(cust), "400/200")
+	})
+
+	// A correction with locked amounts uses the points at the value the replaced sale gave them.
+	t.Run("correction_after_a_new_value", func(t *testing.T) {
+		defer settings(0)
+		for _, rate := range []int{200, 400} {
+			settings(0)
+			cust := customer(300, 0)
+			p := spend(cust, 1, 300)
+			mustHold(t, p)
+			id := w.synced(t, p)
+			w.exec(`UPDATE loyalty_settings SET redemption_rate=$1 WHERE id=1`, rate)
+			repl := w.voidSale(t, id, "replace", nil)
+			eq(t, fmt.Sprintf("value %d", rate), stored(repl), "-|20000|300|0")
+			eq(t, fmt.Sprintf("value %d: customer", rate), balance(cust), "0/0")
+			// And again, from a replacement, which has no hold.
+			eq(t, fmt.Sprintf("value %d, twice", rate), stored(w.voidSale(t, repl, "replace", nil)), "-|20000|300|0")
+		}
+	})
 
 	t.Run("correction_to_another_customer", func(t *testing.T) {
 		settings(0)

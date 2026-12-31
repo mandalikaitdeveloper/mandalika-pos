@@ -681,16 +681,31 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		debtSettled = min(pointsDebt, finalEarned)
 	}
 	// A tablet sale is paid when it arrives: its points and its total stay as captured. A hold the server
-	// gave for this sale confirms them, at the point value it was given at.
+	// gave for this sale that covers its points confirms them, at the point value it was given at.
 	captured := in.Offline && in.ReplacesOrderID == ""
 	confirmed := false
 	if captured && in.PointsRedeemed > 0 && hasLoyaltyCustomer {
-		held, heldRate, found, e := takePointHold(ctx, tx, in.OrderUUID, in.CustomerID)
+		held, heldRate, found, e := takePointHold(ctx, tx, in.OrderUUID, in.CustomerID, in.OutletID)
 		if e != nil {
 			return "", false, false, e
 		}
-		if found {
-			redemptionRate, confirmed = heldRate, held >= in.PointsRedeemed
+		if found && held >= in.PointsRedeemed {
+			redemptionRate, confirmed = heldRate, true
+		}
+	}
+	// What the replaced sale was marked for and what its points were worth, when they are used again.
+	replacedMarks := ""
+	if in.pointsReuse > 0 {
+		var points int
+		var amount float64
+		if e := tx.QueryRow(ctx, `SELECT COALESCE(discount_warning_reason,''), points_redeemed,
+			COALESCE(points_redemption_amount,0)::float8 FROM orders WHERE id=$1`,
+			in.ReplacesOrderID).Scan(&replacedMarks, &points, &amount); e != nil {
+			return "", false, false, fmt.Errorf("load replaced sale points: %w", e)
+		}
+		// A correction with locked amounts uses them at that value, so the same sale uses the same points.
+		if in.CorrectionTarget != nil && points > 0 && amount > 0 {
+			redemptionRate = amount / float64(points)
 		}
 	}
 	pointsRedeemed := 0
@@ -705,6 +720,18 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 		// the customer can use, never exceeds the reusable points unless that is higher, and the
 		// balance never goes below 0 (cap <= balance + earn).
 		available := max(balanceBefore-pointsDebt, 0, min(in.pointsReuse, balanceBefore+finalEarned))
+		switch {
+		case in.ReplacesOrderID == "" && !in.Offline:
+			// A direct sale leaves the points other sales hold to them.
+			others, e := heldByOtherSales(ctx, tx, in.CustomerID, in.OrderUUID)
+			if e != nil {
+				return "", false, false, e
+			}
+			available = max(balanceBefore-pointsDebt-others, 0)
+		case in.ReplacesOrderID != "" && in.Offline && in.CorrectionTarget == nil:
+			// A tablet's correction with editable amounts is paid when it arrives: a debt does not lower it.
+			available = max(balanceBefore, min(in.pointsReuse, balanceBefore+finalEarned))
+		}
 		if !captured && pointsRedeemed > available {
 			// Use what is there: the replacement redeems the available points, never refuses (a paid
 			// replacement must not park over points). In a locked replacement the shortfall lands in
@@ -734,16 +761,11 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	if short > 0 {
 		pointMarks = append(pointMarks, PointsMarkDebt)
 	}
-	// A replacement that spends the same customer's points again keeps the mark of the debt they made.
-	if in.pointsReuse > 0 && pointsRedeemed > 0 {
-		var replaced string
-		if e := tx.QueryRow(ctx, `SELECT COALESCE(discount_warning_reason,'') FROM orders WHERE id=$1`,
-			in.ReplacesOrderID).Scan(&replaced); e != nil {
-			return "", false, false, fmt.Errorf("load replaced sale marks: %w", e)
-		}
-		if contains(strings.Split(replaced, ","), PointsMarkDebt) {
-			pointMarks = append(pointMarks, PointsMarkDebt)
-		}
+	// A replacement that spends the same customer's points again keeps the mark of the debt they made,
+	// as long as it uses more than the balance minus the debt.
+	if short == 0 && pointsRedeemed > max(balanceBefore-pointsDebt, 0) &&
+		contains(strings.Split(replacedMarks, ","), PointsMarkDebt) {
+		pointMarks = append(pointMarks, PointsMarkDebt)
 	}
 	// Audit of a clamped void replacement: the requested and used points go on the order's warning
 	// (its reason shows as the Orders tooltip) and on the redeem ledger row's reason, so it survives

@@ -69,7 +69,7 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 	eng := syncpkg.New(pool, rd, svc, wr)
 	eng.ContactKey = syncpkg.DeriveContactKey(key)
 	h := New(rd, nil, auth.NewStore(pool), wr, svc, eng, nil)
-	tok, err := auth.IssueAccess(key, time.Hour, cashier, "cashier", outlet, []string{"create_order", "void_any"})
+	tok, err := auth.IssueAccess(key, time.Hour, cashier, "cashier", outlet, []string{"create_order", "void_any", "void_own_shift"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestLoyaltyReadyPostgres(t *testing.T) {
 	t.Run("points", func(t *testing.T) {
 		loyaltyReadyPoints(t, lyWorld{ctx: ctx, pool: pool, wr: wr, svc: svc, outlet: outlet, east: east, cashier: cashier,
 			paid: paid, size: size, exec: exec, str: str, call: call, newID: newID, sale: sale, batchItem: batchItem, send: send,
-			synced: synced, online: online, voidSale: voidSale})
+			synced: synced, online: online, voidSale: voidSale, h: h})
 	})
 
 	for _, route := range []struct {
