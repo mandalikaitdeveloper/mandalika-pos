@@ -28,7 +28,7 @@ An outbox item (`packages/sync/src/outbox.ts`) has:
 | `envelope` | Who, where and when the operation was captured (user, outlet, terminal, time). Stamped at capture time, never derived later |
 | `attempts`, `retryableFailures`, `lastError` | Retry bookkeeping |
 | `reviewCode`, `reviewReason` | Why an item is parked for human review |
-| `ackedOrderId` | The server id of an acknowledged order or refund |
+| `ackedOrderId` | The server id of an acknowledged order, refund or cash entry |
 
 Rules that come from this model:
 
@@ -47,6 +47,9 @@ Rules that come from this model:
 | Pull | `resync()` downloads the reference bundle when the server's version is newer than the stored one. A background scheduler (`AutoPullScheduler`) picks the moment: a random wait of 5 to 15 seconds after a change is noticed, never later than 2 minutes, at most one pull a minute, at most 20 a rolling hour. It waits until the app is idle (no cart, no checkout) |
 | Review check-in | Every 5 minutes (new items within 30 seconds) the engine reports parked items to the server so head office sees them |
 | Optimistic stock | Local counts are adjusted for queued sales and refunds so the next sale sees the effect, then retired when the server acknowledges (`pendingStockDeltas`, `pendingCredits`, `settlingDebits`) |
+
+The shift recap matches the cash entries it sent against the server's list by that id: they are kept beside the
+journal for 30 days, at most 500 (`sentCashFlows.ts`), and nothing depends on them to send an entry.
 
 At start, before anything is sent, the receipt number counter is raised to the highest number in the outbox and the
 receipt archive (`raiseOrderSeqs`), so a stop right after a sale cannot give a number twice. A sale the journal

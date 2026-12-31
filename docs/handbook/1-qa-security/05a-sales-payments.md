@@ -166,14 +166,29 @@ Expected: the sale completes. Guest sales are allowed.
 
 **QA-SALE-13: shift lifecycle and cash**
 
-1. Open a shift with a counted opening cash. Make one cash sale and one non-cash sale. Use "Kas masuk/keluar"
-   to add and take out cash with a reason.
-2. Close the shift with a counted amount that differs from the expected amount.
+1. Open a shift with a counted opening cash (for example Rp100.000). Make two cash sales and one non-cash sale.
+   Use "Kas masuk/keluar" to add and take out cash with a reason. Cancel ("Batalkan") one of the cash sales before
+   the closing and give the money back.
+2. In "Rekap Shift", count all the money in the drawer, the opening cash included, and enter it under "Uang di
+   laci". Enter the non-cash amount. Type a drawer amount that differs from the expected one. Press "Tutup Shift".
 
-Expected: the shift recap shows expected cash = opening + cash sales + cash in - cash out - cash refunds,
-the counted amount, and the difference. "Laporan" > "Shift" lists the shift with the same numbers. A shift
-cannot be closed twice. A second device cannot open a second shift for the same cashier and outlet while one
-is open (it is refused or the existing shift is reused; record which).
+Expected: there is one field for all cash, and it cannot be left empty. With blind count on, no cash sales, expected
+amount or difference shows before every field is filled. Then the row shows "Kas awal", "Penjualan tunai", "Kas
+masuk", "Kas keluar", "Refund tunai" and "Seharusnya di laci" = opening + cash sales + cash in - cash out - cash
+refunds; the cancelled sale is in none of them. "Laporan" > "Shift" lists the shift with the same numbers under
+"Laci kas saat tutup". A shift cannot be closed twice. A second device cannot open a second shift for the same
+cashier and outlet while one is open (it is refused or the existing shift is reused; record which). Tablets before
+this version compare sales only, and "Laporan" > "Shift" shows no drawer breakdown for their shifts.
+
+**Money rules of the drawer**
+
+1. A refund made in the Backoffice with money handed out by the cashier: record it as "Kas Keluar".
+2. A cancelled sale of the shift that is still open: give the money back and record nothing. The app already takes
+   the sale out.
+3. A cancelled or replaced sale of a closed shift: record "Kas Keluar" or "Kas Masuk" only for money that really
+   moves today. "Buat pengganti" always has the amount already received, so usually nothing moves.
+4. A cash entry cannot be changed. Record the opposite entry with the reason "koreksi", for example "Kas Masuk"
+   45.000 after 50.000 instead of 5.000.
 
 **QA-SALE-14: no shift, no sale**
 
@@ -189,13 +204,21 @@ without a shift (older app versions) are in no shift recap; the Backoffice lists
 **QA-SALE-14b: "Buka shift otomatis"**
 
 1. Switch the setting on. Start the app, or sign in, while no shift is open and the tablet is online.
-2. Close the shift and wait a minute. Repeat with the closing done offline, then reconnect.
+2. Press "Batal", wait, then add a product to the cart.
+3. Type the opening cash and press "Buka".
+4. Two tablets at one outlet: leave the window open on the first, open a shift on the second, then press "Buka" on
+   the first.
+5. Close the shift and wait a minute. Repeat with the closing done offline, then reconnect.
 
-Expected: step 1 opens one shift with "Kas Awal" Rp0 (record starting money as "Kas masuk"). Step 2: the app
-never opens a shift after a closing. The automatic opening has one chance per app start or sign-in. It is
-used up when a shift is already showing, the setting is off, a closing is saved, a shift is opened by hand,
-or a sale, refund, void or cash entry is saved under a shown shift. It waits only for the settings, the
-server's first answer and a connection.
+Expected: step 1 shows the window "Buka Shift Baru" once and opens nothing by itself. "Buka" is off while "Kas
+Awal" is empty; 0 is an answer. While another window or panel is open, the question waits until it is closed. Step 2:
+no shift is open, the window does not return by itself, and the next sale asks again. Step 3 opens one shift with
+that "Kas Awal". Step 4: the first tablet says "Shift sudah dibuka di perangkat lain. Kas awal Rp …", shows that
+shift and queues nothing. Step 5: the window never comes after a closing. It has one chance per app start or
+sign-in, used up also when a shift is already showing, the setting is off, a closing is saved, a shift is opened by
+hand, or a sale, refund, void or cash entry is saved under a shown shift. A shift that was opened with 0 shows "Kas
+awal Rp 0. …" in "Rekap Shift": money already in the drawer is recorded as "Kas Masuk". Tablets before this version
+still open the shift silently with Rp0.
 
 **QA-SALE-15: double submit and idempotency**
 
