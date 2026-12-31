@@ -17,6 +17,8 @@ import { TabGuardUnavailableNotice } from './TabGuardUnavailableNotice'
 import { sweepOrderHistoryCache } from './lib/offlineCache'
 import { dropLegacyPinLockout } from './lib/legacyPinLockout'
 import { installKeyboardInset } from './keyboardInset'
+import { getKV } from '@mandalika/sync'
+import { applyStoredDeletions } from './cashier/forgetDeletedCustomers'
 
 // Kaca materials (packages/ui-tokens/materials.css). One constant picks the chrome material for the whole app:
 // 'static' = glass tint without blur (default), 'glass' = real blur, 'solid' = opaque. Falling back is a one-line
@@ -79,6 +81,8 @@ async function boot(): Promise<void> {
   installGlobalErrorHandler()
   // A30: drop history-cache keys older builds wrote per typed search term, and bound the rest.
   sweepOrderHistoryCache()
+  // Deleted customers (the list of the last pull) and expired held orders leave the storage.
+  applyStoredDeletions(getKV())
   // A08: the receive-PIN lockout is server-side now; drop the old local copy.
   dropLegacyPinLockout()
 

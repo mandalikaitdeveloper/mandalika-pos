@@ -46,7 +46,8 @@ export function useHeldOrders({ outletId, state, dispatch, getEnv, ensureShift, 
   }
 
   const restore = (order: HeldOrder): void => {
-    const plan = planHeldRestore(order, getEnv())
+    // The stored copy wins over the one on screen: its customer may have been taken out since.
+    const plan = planHeldRestore(store.list().find((o) => o.id === order.id) ?? order, getEnv())
     for (const action of plan.actions) dispatch(action)
     // Items that could not come back (a size the catalog no longer sells) keep the held order, so nothing is lost for good.
     if (plan.lossless) store.remove(order.id)
@@ -72,5 +73,5 @@ export function useHeldOrders({ outletId, state, dispatch, getEnv, ensureShift, 
   }
 
   const suggestedName = defaultHeldName(state.selectedCustomer?.name, new Date())
-  return { open, setOpen, held, hasCart, canSave, suggestedName, save, resume, remove }
+  return { open, setOpen, held, hasCart, canSave, suggestedName, save, resume, remove, refresh }
 }

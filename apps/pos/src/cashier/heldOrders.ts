@@ -123,7 +123,15 @@ export function heldCustomerRecord(c: HeldCustomer, heldAt: number): Customer {
   return { ...c, totalSpent: 0, visitCount: 0, createdAt: new Date(heldAt).toISOString() } as Customer
 }
 
-export const heldOrdersKey = (outletId: string): string => `mandalika.pos.heldOrders.${outletId || 'unbound'}`
+/** The order without its customer: a name that only repeated the customer's becomes "Pesanan HH:MM". */
+export function withoutHeldCustomer(order: HeldOrder): HeldOrder {
+  const { reusePoints: _points, ...rest } = order // points belong to that customer
+  const name = order.customer && order.name.trim() === order.customer.name.trim() ? defaultHeldName(null, new Date(order.heldAt)) : order.name
+  return { ...rest, name, customer: null }
+}
+
+export const HELD_ORDERS_KEY_PREFIX = 'mandalika.pos.heldOrders.'
+export const heldOrdersKey = (outletId: string): string => `${HELD_ORDERS_KEY_PREFIX}${outletId || 'unbound'}`
 
 export const HELD_ORDERS_WRITE_MESSAGE = 'Pesanan tidak bisa disimpan di tablet ini. Keranjang tidak diubah.'
 
@@ -159,6 +167,24 @@ export class HeldOrdersStore {
 
   remove(id: string): void {
     writeJSON(this.kv, this.key, this.list().filter((o) => o.id !== id))
+  }
+
+  /** Takes expired orders out of the storage and deleted customers out of the others. Writes only on a change. */
+  tidy(deletedIds: readonly string[] = []): void {
+    const raw = readJSON<unknown>(this.kv, this.key, [])
+    if (!Array.isArray(raw)) return
+    const cutoff = this.now() - HELD_ORDERS_TTL_MS
+    const gone = new Set(deletedIds)
+    let changed = false
+    const kept = raw.flatMap((o: unknown) => {
+      if (!isHeldOrder(o)) return [o] // not ours to judge (another version may have written it)
+      const expired = o.heldAt < cutoff
+      const forget = !!o.customer && gone.has(o.customer.id)
+      changed ||= expired || forget
+      if (expired) return []
+      return [forget ? withoutHeldCustomer(o) : o]
+    })
+    if (changed) writeJSON(this.kv, this.key, kept)
   }
 }
 

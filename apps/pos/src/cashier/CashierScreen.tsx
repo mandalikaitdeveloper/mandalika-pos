@@ -45,6 +45,7 @@ import { chipRewards, localHistoryFor, planOne, planRepeat, recentCustomers, rew
 import { useLoyaltyRewards } from '../hooks/useLoyaltyRewards'
 import { useCustomerProfile } from '../hooks/useCustomerProfile'
 import { awaitingSearch, finderHits, getKnownCustomers, lookupFailureMessage, newCustomerProblem, prefillFromSearch } from './customerFinder'
+import { forgetDeletedCustomers, withoutDeleted } from './forgetDeletedCustomers'
 import { AdjustmentDrawer } from './AdjustmentDrawer'
 import { MenuDrawer } from './MenuDrawer'
 import { ReceiveTransferPanel } from './receive/ReceiveTransferPanel'
@@ -376,11 +377,12 @@ export default function CashierScreen() {
   }, [appliedLayout])
   // A30: offered customers are exactly those matching the typed phone: online hits, customers
   // created this session, and the tablet memory (so a known customer still sells offline).
+  const deletedCustomerIds = snapshot.deletedCustomerIds
   const customers: Customer[] = finderHits(
     state.customerSearch,
     searchPhone ? getKnownCustomers().findByPhone(state.customerSearch) : [],
-    lookupResults,
-    localCustomers,
+    withoutDeleted(lookupResults, deletedCustomerIds),
+    withoutDeleted(localCustomers, deletedCustomerIds),
   )
   const salesmen = salesPickList(snapshot, state.selectedSalesman)
   const promotions = snapshot.promotions ?? []
@@ -498,6 +500,15 @@ export default function CashierScreen() {
     getEnv: () => ({ products: displayProducts, promotions, discountCodes, bundleCatalog, ctx: { now: new Date(), outletId: authStore.outletId ?? '', timezone: outletTimezone } }),
   })
   const { open: heldOpen, setOpen: setHeldOpen } = heldOrders
+
+  // Customers deleted at head office leave this tablet: the list changes with each applied pull. The selected
+  // customer and the sale in progress stay as they are.
+  useEffect(() => {
+    forgetDeletedCustomers(deletedCustomerIds)
+    heldOrders.refresh()
+    setProfileCustomer((p) => (p && deletedCustomerIds?.includes(p.id) ? null : p))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per list, not every render
+  }, [deletedCustomerIds])
 
   // Void phase 3: the Batalkan sheet and its "perbaiki" / "pengganti" carts. The gate is UI-only (the server decides).
   /** Sales with a queued, parked or acknowledged void here: never offered a refund. */
