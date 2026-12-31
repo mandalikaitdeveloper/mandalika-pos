@@ -320,6 +320,9 @@ export interface ClientOptions {
   /** Called with the new tokens after a silent refresh so the app can
    *  persist them (access in memory, refresh in secure storage). */
   onTokens?: (d: AuthData) => void
+  /** The words shown for a failed request. When set, a failure leaves the client as a new ApiError with this
+   *  message and the original text in `serverMessage`. `isWrite` is false for a GET and for a `readOnly` call. */
+  describeError?: (e: ApiError, isWrite: boolean) => string
 }
 
 /** How a request failed. `http` = the server answered with an error status;
@@ -329,6 +332,9 @@ export interface ClientOptions {
 export type ApiErrorKind = 'http' | 'network' | 'timeout' | 'invalid_response'
 
 export class ApiError extends Error {
+  /** The text before `describeError` replaced it; absent on an error that was not translated. */
+  serverMessage?: string
+
   constructor(
     /** HTTP status, or 0 when no response was received (network / timeout). */
     public status: number,
@@ -394,6 +400,8 @@ export interface RequestOptions {
   headers?: Record<string, string>
   /** The browser finishes the request although the page that sent it closes or reloads. */
   keepalive?: boolean
+  /** A POST that changes nothing (a preview): its failures read like those of a GET. */
+  readOnly?: boolean
 }
 
 export interface ListResult<T> {
@@ -434,8 +442,8 @@ export function resolveTimeoutMs(method: string, path: string, requested?: numbe
 }
 
 /** A timed-out write may still have landed, so it must not claim failure. */
-function timeoutMessage(method: string): string {
-  return method === 'GET'
+function timeoutMessage(isWrite: boolean): string {
+  return !isWrite
     ? 'Server tidak menjawab tepat waktu, coba lagi'
     : 'Server tidak menjawab tepat waktu. Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.'
 }
@@ -932,9 +940,30 @@ export function createClient(opts: ClientOptions): Api {
     return execute<T>(method, path, body, reqOpts, false)
   }
 
+  /** A failure as it leaves the client. Always a new object: one refresh error is shared by all waiting requests. */
+  const described = (e: unknown, method: string, reqOpts: RequestOptions | undefined): unknown => {
+    if (!opts.describeError || !(e instanceof ApiError)) return e
+    const message = opts.describeError(e, method !== 'GET' && !reqOpts?.readOnly)
+    const out = new ApiError(e.status, message, e.kind, e.body, e.retryAfterMs)
+    out.serverMessage = e.message
+    return out
+  }
+
   /** The one request core: auth, outlet header, timeout, one silent refresh, typed errors.
    *  `csv` only changes the Accept header and how a 2xx body is read (verbatim text, content-type checked). */
-  async function execute<T>(
+  function execute<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    reqOpts: RequestOptions | undefined,
+    csv: boolean,
+  ): Promise<T> {
+    return attempt<T>(method, path, body, reqOpts, csv).catch((e: unknown) => {
+      throw described(e, method, reqOpts)
+    })
+  }
+
+  async function attempt<T>(
     method: string,
     path: string,
     body: unknown,
@@ -962,7 +991,7 @@ export function createClient(opts: ClientOptions): Api {
     // fetch rejects with a TypeError when there is no answer, and with an
     // AbortError when we aborted: type both so callers never string-match.
     const transportError = (e: unknown): ApiError => {
-      if (timedOut) return new ApiError(0, timeoutMessage(method), 'timeout')
+      if (timedOut) return new ApiError(0, timeoutMessage(method !== 'GET' && !reqOpts?.readOnly), 'timeout')
       return new ApiError(0, e instanceof Error ? e.message : 'network error', 'network')
     }
 
@@ -1055,7 +1084,9 @@ export function createClient(opts: ClientOptions): Api {
     body?: unknown,
     reqOpts?: RequestOptions,
   ): Promise<T> => {
-    const r = await request<{ data: T }>(method, path, body, reqOpts)
+    const r = await request<{ data: T } | null>(method, path, body, reqOpts)
+    // A 200 with an empty body is no answer we can use.
+    if (!r) throw described(new ApiError(200, 'respons server tidak valid (200)', 'invalid_response'), method, reqOpts)
     return r.data
   }
   const list = async <T>(
@@ -1286,7 +1317,7 @@ export function createClient(opts: ClientOptions): Api {
     setBottleSize: (input) => data<BottleSize[]>('PUT', `${API}/bottle-sizes`, input),
     getReceiptPageSettings: () => request<ReceiptPageSettings>('GET', `${API}/settings/receipt-page`),
     updateReceiptPageSettings: (text, version) => request<ReceiptPageSettings>('PUT', `${API}/settings/receipt-page`, { text, version }),
-    previewReceiptPage: (text, rated) => request<S['ReceiptPagePreview']>('POST', `${API}/settings/receipt-page/preview`, { text, rated }),
+    previewReceiptPage: (text, rated) => request<S['ReceiptPagePreview']>('POST', `${API}/settings/receipt-page/preview`, { text, rated }, { readOnly: true }),
     listSalesRatings: (p) =>
       list<SalesRating>(
         `${API}/reports/sales-ratings`,
@@ -1351,7 +1382,8 @@ export function createClient(opts: ClientOptions): Api {
       data<StockCount>('POST', `${API}/stock-counts/${id}/reject`, input, idemRequired(idempotencyKey)),
     exportStockCount: (id) => requestCsv(`${API}/stock-counts/${id}/export`),
     importStockCount: (id, input, idempotencyKey) =>
-      data<StockCountImportReport>('POST', `${API}/stock-counts/${id}/import`, input, idem(idempotencyKey)),
+      data<StockCountImportReport>('POST', `${API}/stock-counts/${id}/import`, input,
+        { ...idem(idempotencyKey), readOnly: input.dryRun === true }),
 
     listWarehouses: () => data<Warehouse[]>('GET', `${API}/warehouses`),
     createWarehouse: (input) => data<{ id: string }>('POST', `${API}/warehouses`, input),
@@ -1644,7 +1676,7 @@ export function createClient(opts: ClientOptions): Api {
 
     importCsv: (kind, input, idempotencyKey) =>
       data<ImportReport>('POST', `${API}/${kind}/import`, input,
-        idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined),
+        { ...idem(idempotencyKey), readOnly: input.dryRun === true }),
 
     getRecipeVariantIds: (productId) =>
       // This endpoint returns the bare object `{variantIds:[...]}` (no `{data}` envelope),

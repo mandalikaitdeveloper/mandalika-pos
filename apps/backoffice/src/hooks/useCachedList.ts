@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { errorText } from '@mandalika/api'
 import type { ScopedCache } from '../lib/scopedCache'
 import { useOptionalOutlet } from '../outlet'
 
@@ -49,7 +50,7 @@ export function useCachedList<T>(
           setFailure(null)
           setSettled(scope)
         },
-        (e: unknown) => alive && setFailure({ scope, message: e instanceof Error ? e.message : 'load failed' }),
+        (e: unknown) => alive && setFailure({ scope, message: errorText(e, 'Gagal memuat data.') }),
       )
     }
     load()
@@ -68,7 +69,7 @@ export function useCachedList<T>(
       setFailure(null)
       setSettled(scope)
     } catch (e: unknown) {
-      setFailure({ scope, message: e instanceof Error ? e.message : 'load failed' })
+      setFailure({ scope, message: errorText(e, 'Gagal memuat data.') })
     }
   }, [cache, scope])
 

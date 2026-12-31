@@ -51,9 +51,9 @@ export function chooserGroups(tabs: readonly RouteTab[], search = ''): ChooserGr
   })).filter((g) => g.tabs.length > 0)
 }
 
-/** The chooser link text: Stok Minus carries its open count ("Stok Minus (3)"). */
-export const chooserLabel = (tab: RouteTab, oversellOpen: number): string =>
-  tab.key === 'oversell' && oversellOpen > 0 ? `${tab.label} (${oversellOpen})` : tab.label
+/** The chooser link text: Stok Minus carries its open count ("Stok Minus (3)"), or "?" when it could not be loaded. */
+export const chooserLabel = (tab: RouteTab, oversellOpen: number | null): string =>
+  tab.key === 'oversell' && oversellOpen !== 0 ? `${tab.label} (${oversellOpen ?? '?'})` : tab.label
 
 const day = (value: string): Date | null => {
   const d = parse(value, 'yyyy-MM-dd', new Date(0))

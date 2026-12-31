@@ -1,4 +1,5 @@
 import type { ImportKind, ImportReport, ImportSummary } from '@mandalika/api'
+import { NO_ANSWER_TEXT, isUnanswered } from '../screens/warehouses/stockWrite'
 
 /** Pure state machine of the CSV import dialog (A39). The server owns validation; this only
  *  tracks which step the user is on and what the next call may carry. */
@@ -142,4 +143,10 @@ export const KIND_TITLE: Record<ImportKind, string> = {
   customers: 'Impor Pelanggan',
   products: 'Impor Produk',
   ingredients: 'Impor Bahan',
+}
+
+/** The message after a failed apply. Pressing again is the right step: the same key is sent. */
+export function applyFailedMessage(e: unknown): string {
+  const reason = e instanceof Error ? e.message : 'Terjadi kesalahan tak terduga.'
+  return `${isUnanswered(e) ? NO_ANSWER_TEXT : reason} Coba lagi; kunci yang sama dipakai ulang sehingga tidak ada data ganda.`
 }

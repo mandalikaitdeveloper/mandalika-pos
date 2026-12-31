@@ -38,10 +38,11 @@ export async function withCountScope<T>(
 
 const NOT_FOUND_TEXT = 'Opname tidak ditemukan. Muat ulang halaman; bila masih gagal, pilih outlet opname ini di bagian atas lalu coba lagi.'
 
-/** A raw "not found" from the server becomes a sentence the user can act on; any other message passes through. */
+/** A raw "not found" from the server (kept in `serverMessage` once the client has translated it) becomes a sentence the user can act on; any other message passes through. */
 export function countErrorMessage(e: unknown, fallback: string): string {
   if (!(e instanceof Error) || !e.message.trim()) return fallback
-  return /^not found$/i.test(e.message.trim()) ? NOT_FOUND_TEXT : e.message
+  const raw = (e as { serverMessage?: string }).serverMessage ?? e.message
+  return /^not found$/i.test(raw.trim()) ? NOT_FOUND_TEXT : e.message
 }
 
 /** Newest first. The server already sends this order; sorting here keeps it when a page is merged or refreshed. */

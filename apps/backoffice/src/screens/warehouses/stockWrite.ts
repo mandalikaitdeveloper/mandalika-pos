@@ -30,10 +30,19 @@ export function stillUnclear(was: boolean, e: unknown, refusals: readonly number
   return was && !isKeyConflict(e) && !(e instanceof ApiError && refusals.includes(e.status))
 }
 
+/** A write that got no answer in time starts with this; the form adds only its own hint on what to do next. */
+export const NO_ANSWER_TEXT = 'Tidak ada jawaban dari server.'
+
+/** No answer at all, or the server's own deadline: the usual text would already say what to do next. */
+export function isUnanswered(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 0 || (e.serverMessage ?? e.message) === 'request timed out, retry')
+}
+
 /** Message for a failed stock write. A key conflict is never retried: the first attempt may have been applied. */
 export function stockWriteError(e: unknown, fallback: string, unclear = isAmbiguousFailure(e)): string {
   if (isKeyConflict(e)) return KEY_CONFLICT_MESSAGE
-  const text = e instanceof Error && e.message ? e.message : fallback
+  const own = e instanceof Error && e.message ? e.message : fallback
+  const text = unclear && isUnanswered(e) ? NO_ANSWER_TEXT : own
   return unclear ? `${text}.${AMBIGUOUS_HINT}`.replace(/\.\./g, '.') : text
 }
 

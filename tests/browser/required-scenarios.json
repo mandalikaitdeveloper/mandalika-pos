@@ -248,6 +248,18 @@
       "source": "apps/backoffice/tests/polling-harness.tsx"
     },
     {
+      "id": "HOOK-14",
+      "finding": "A31",
+      "description": "15 slow poll tries again sooner after a passing failure",
+      "source": "apps/backoffice/tests/polling-harness.tsx"
+    },
+    {
+      "id": "HOOK-15",
+      "finding": "A31",
+      "description": "16 without the option a failure waits for the interval",
+      "source": "apps/backoffice/tests/polling-harness.tsx"
+    },
+    {
       "id": "BO-REVIEW-RESOLVE",
       "finding": "review-resolve",
       "description": "Sidebar badge, open list, detail, raw key and reason code only behind Detail teknis, resolve with trimmed note and escaped key, badge clears",

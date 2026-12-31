@@ -496,6 +496,14 @@ for (const [id, description] of [
   [
     "HOOK-13",
     "14 old interval after cleanup cannot start"
+  ],
+  [
+    "HOOK-14",
+    "15 slow poll tries again sooner after a passing failure"
+  ],
+  [
+    "HOOK-15",
+    "16 without the option a failure waits for the interval"
   ]
 ] as const) {
   test(`${id} ${description}`, async ({ page }, info) => {
