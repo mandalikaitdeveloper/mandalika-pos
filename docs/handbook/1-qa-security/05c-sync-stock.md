@@ -255,7 +255,8 @@ Expected: both sync in order. A missing parent is retried, not sent to review.
   against the frozen or baseline quantity, so later sales are not overwritten (A14). Saving a line whose stock moved
   since the count started asks when the shelf was counted (before or after the movement, or count again); a scanner
   file asks once for all moved lines and can skip them. The question only covers stock that moved after the count was
-  started, so the shelf is counted after "Mulai", never before. A sale sold before its line was counted and stored after it
+  started, so the shelf is counted after "Mulai", never before; the time it names for a transfer receipt is when the
+  goods were first counted in, not when they were booked. A sale sold before its line was counted and stored after it
   is marked "perlu dihitung ulang": the count shows it, and a person who counts stock either starts a recount of the
   marked lines or closes the mark with a reason. A refund or void made on a tablet before the line was counted and stored
   after it marks the line the same way, one mark per returned item. So does a transfer receipt booked after its goods were
