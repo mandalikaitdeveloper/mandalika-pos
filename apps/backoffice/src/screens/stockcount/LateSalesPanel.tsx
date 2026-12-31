@@ -8,7 +8,7 @@ import { Button } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { countErrorMessage, withCountScope } from './countScope'
 import {
-  MAX_CLOSE, lateAdvice, lateGroup, lateSaleLabel, lateSaleRows, lateSaleStatus, openLateSaleLines, type LateSaleRow,
+  MAX_CLOSE, closeConsequence, lateAdvice, lateGroup, lateSaleLabel, lateSaleRows, lateSaleStatus, openLateSaleLines, type LateSaleRow,
 } from './lateSales'
 
 interface LateSalesPanelProps {
@@ -34,7 +34,6 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
   const onlySales = rows.every((r) => lateGroup(r.sale) === 'sale')
   const title = onlySales ? 'Penjualan masuk terlambat' : 'Masuk terlambat'
   const advice = lateAdvice(rows.filter((r) => !r.sale.resolution).map((r) => r.sale))
-  const closingOthers = rows.some((r) => lateGroup(r.sale) !== 'sale' && closing?.closes?.includes(r.sale.movementId))
 
   const recount = async () => {
     setBusy(true)
@@ -122,7 +121,7 @@ export function LateSalesPanel({ count, onRecounted, onClosed }: LateSalesPanelP
         key={closing?.sale.movementId ?? 'none'}
         open={!!closing}
         title={`Tutup tanda ${closing?.productName ?? ''} ${closing?.sale.variantSize ?? ''}?`}
-        consequence={`${closing?.closes?.length ?? 0} ${closingOthers ? 'catatan' : 'penjualan'} di baris ini ditandai selesai. Stok tidak berubah; lakukan bila stok sudah benar.`}
+        consequence={closeConsequence(rows.map((r) => r.sale), closing?.closes ?? [])}
         confirmLabel="Tutup tanda"
         input={{ label: 'Alasan', required: true, multiline: true, maxLength: 500 }}
         busy={busy}

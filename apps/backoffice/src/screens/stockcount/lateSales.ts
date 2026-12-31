@@ -54,6 +54,12 @@ export function lateAdvice(open: StockCountLateSale[]): string | null {
   return groups.size === 1 ? LATE_TEXT[only] : `Data ini terjadi ${LATE_AFTER} tidak tepat. ${LATE_ACTION}`
 }
 
+/** What closing the marks of a line says; "penjualan" only when every one of them is a sale. */
+export function closeConsequence(sales: StockCountLateSale[], closes: string[]): string {
+  const others = sales.some((s) => lateGroup(s) !== 'sale' && closes.includes(s.movementId))
+  return `${closes.length} ${others ? 'catatan' : 'penjualan'} di baris ini ditandai selesai. Stok tidak berubah; lakukan bila stok sudah benar.`
+}
+
 export interface LateSaleRow {
   sale: StockCountLateSale
   productName: string

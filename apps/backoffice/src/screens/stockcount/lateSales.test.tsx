@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { StockCount, StockCountLateSale } from '@mandalika/api'
-import { canCountStock, lateSaleRows, lateSaleStatus, openLateSaleLines } from './lateSales'
+import { canCountStock, closeConsequence, lateSaleRows, lateSaleStatus, openLateSaleLines } from './lateSales'
 import { LateSalesPanel } from './LateSalesPanel'
 
 const sale = (n: number, over: Partial<StockCountLateSale> = {}): StockCountLateSale => ({
@@ -90,6 +90,22 @@ describe('late sales of a count', () => {
     expect(html).toContain('stoknya mungkin tidak tepat')
     expect(html).not.toContain('dua kali')
     expect(html).toContain('>TRX-1<')
+  })
+
+  it('takes the advice from the open marks only', () => {
+    const html = panel(count([sale(6, { kind: 'refund', resolvedAt: closed.resolvedAt, resolution: 'recounted' }), sale(1)]))
+    expect(html).toContain('terpotong dua kali')
+    expect(html).not.toContain('stoknya mungkin tidak tepat')
+  })
+
+  it.each([
+    ['refund', sale(6, { kind: 'refund' })],
+    ['void', sale(6, { kind: 'void' })],
+    ['delivery', sale(6, { transferId: 't1' })],
+  ])('does not call a %s a sale when its mark is closed', (_, other) => {
+    const sales = [sale(1), other]
+    expect(closeConsequence(sales, ['m1', 'm6'])).toMatch(/^2 catatan di baris ini/)
+    expect(closeConsequence(sales, ['m1'])).toMatch(/^1 penjualan di baris ini/)
   })
 
   it('words a sale the same whether the server names its kind or not', () => {
