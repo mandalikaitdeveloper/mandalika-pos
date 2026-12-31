@@ -336,6 +336,9 @@ export default function CashierScreen() {
 
   const snapshot = engine.getSnapshot()
   const inbound = engine.getInboundTransfers()
+  // A receipt still on its way to the server: its transfer is not offered again.
+  const queuedReceives = engine.queuedReceives()
+  const waitingReceipt = (transferId: string) => queuedReceives.some((r) => r.transferId === transferId && !r.parked)
   const products = (snapshot.products ?? []).filter((p) => p.isActive)
   const pendingStockDeltas = engine.pendingStockDeltas()
   const displayProducts = useMemo(
@@ -1376,6 +1379,12 @@ export default function CashierScreen() {
   // A08: only called after the server minted a grant; the queued receive carries its id, never a PIN.
   const handleReceiveApproved = async (approvalGrantId: string) => {
     if (!pendingReceive) return
+    if (waitingReceipt(pendingReceive.transferId)) {
+      setPendingReceive(null)
+      setShowReceive(false)
+      showToast('Penerimaan transfer ini sudah menunggu dikirim.', 'warn')
+      return
+    }
     const outcome = await receiveGate.current.run(() => engine.enqueueTransferReceive({
       orderUuid: pendingReceive.orderUuid,
       transferId: pendingReceive.transferId,
@@ -1866,7 +1875,7 @@ export default function CashierScreen() {
         onOpenTransferHistory={() => setShowTransferHistory(true)}
         canRequestStock={canRequestStock(user)}
         onRequisitions={() => setShowRequisitions(true)}
-        inboundCount={inbound.length}
+        inboundCount={inbound.filter((t) => !waitingReceipt(t.id)).length}
       />
 
       <OrderHistoryPanel
@@ -1924,6 +1933,7 @@ export default function CashierScreen() {
       {showReceive && (
         <ReceiveTransferPanel
           transfers={inbound}
+          queued={queuedReceives}
           completedTransfers={completedTransfers}
           online={offlineData.isOnline}
           connection={offlineData.connection}

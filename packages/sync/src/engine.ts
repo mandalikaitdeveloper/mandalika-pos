@@ -453,6 +453,8 @@ export class SyncEngine {
   private autoPullGate: (() => boolean) | null = null
   /** On between start() and stop(), and never in flushOnly (A04 mismatch) mode. */
   private autoPullActive = false
+  /** Counts the transfers taken off the cached inbound list by an accepted receipt (see pollInbound). */
+  private inboundDrops = 0
   /** Highest server version the scheduler has been armed for (a higher one restarts the jitter). */
   private autoPullSeenVersion = 0
   private pulledAt: number | null = null
@@ -1458,6 +1460,16 @@ export class SyncEngine {
       })
   }
 
+  /** Transfer receipts not yet acknowledged (queued, retrying or parked for review), so the POS does not offer the
+   *  same transfer again. Read-only. */
+  queuedReceives(): { transferId: string; parked: boolean }[] {
+    const parked = new Set(this.outbox.deadLettered().map((i) => i.idempotencyKey))
+    return this.outbox
+      .all()
+      .filter((i) => i.type === 'transfer_receive' && i.status !== 'acked')
+      .map((i) => ({ transferId: String(i.payload.transferId ?? ''), parked: parked.has(i.idempotencyKey) }))
+  }
+
   /** Unacknowledged voids (queued, retrying or parked for review), oldest first. A parked void is NOT settled: the
    *  cashier may already have handed over a replacement. Read-only; the payload stays as captured. */
   queuedVoids(): QueuedVoid[] {
@@ -2138,6 +2150,7 @@ export class SyncEngine {
     const ackedPartialRefunds: PartialRefundEntry[] = []
     const ackedVoidSaleIds: string[] = []
     const ackedReplacementIds: string[] = []
+    const receivedTransferIds = new Set<string>()
     const ackedOrders: { key: string; outletId?: string; lines: DebitLine[]; seq?: number; seqOutlet?: string }[] = []
     // A15 phase B: a sale's seq is trusted only while every seq rule is on, the batch carried a counter, and the
     // outlet in effect is the one the request was sent for (never in flush-only mode).
@@ -2196,6 +2209,10 @@ export class SyncEngine {
           }
           // The void moved stock (restock, and the replacement's debit): one follow-up pull refreshes it, mode none included.
           needsFollowUp = true
+        }
+        if (type === 'transfer_receive') {
+          const id = this.outbox.all().find((i) => i.idempotencyKey === res.idempotencyKey)?.payload.transferId
+          if (typeof id === 'string') receivedTransferIds.add(id)
         }
         this.pending.stampAck(res.idempotencyKey, data.version ?? 0)
         if (type === 'order') {
@@ -2282,7 +2299,11 @@ export class SyncEngine {
       console.error(`[sync] settling-debit write failed; keeping ${held.size} acked order(s) queued`, err)
       toSettle = updates.filter((u) => !(u.op === 'ack' && held.has(u.key)))
     }
+    // Before the receipt leaves the queue: from then on only the cached list could still offer its transfer.
+    if (receivedTransferIds.size > 0) this.dropInbound(receivedTransferIds)
     await this.outbox.settle(toSettle)
+    // The server's list is the last word (a refused difference comes back). Never in flush-only mode.
+    if (receivedTransferIds.size > 0 && this.autoPullActive) void this.pollInbound()
     this.recomputeCredited()
     // The memory is the only copy once the acked row is pruned: durable first, and if it failed keep
     // the rows (the next engine start or batch folds them again).
@@ -2360,10 +2381,12 @@ export class SyncEngine {
    *  (offline-tolerant). Does NOT raise the wall or block sales. */
   async pollInbound(): Promise<void> {
     if (!ONLINE() || this.hold.active(Date.now())) return
+    const askedAt = this.inboundDrops
     try {
       const r = await this.api.request<{ data: Transfer[] }>('GET', '/api/v1/sync/inbound-transfers')
       this.setReachable(true)
-      writeJSON(this.kv, INBOUND_KEY, r.data ?? [])
+      // An answer asked before a receipt was accepted may still hold its transfer.
+      if (askedAt === this.inboundDrops) writeJSON(this.kv, INBOUND_KEY, r.data ?? [])
     } catch (err) {
       this.noteServerHold(err)
       if (answeredByServer(err)) {
@@ -2373,6 +2396,11 @@ export class SyncEngine {
         this.setReachable(false) // keep the cached list
       }
     }
+  }
+
+  private dropInbound(transferIds: ReadonlySet<string>): void {
+    this.inboundDrops++
+    writeJSON(this.kv, INBOUND_KEY, this.getInboundTransfers().filter((t) => !transferIds.has(t.id)))
   }
 
   /** Last-cached inbound in-transit transfers for this outlet (offline-tolerant). */

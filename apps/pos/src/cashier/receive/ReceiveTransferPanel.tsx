@@ -26,6 +26,14 @@ interface ConfirmItem {
 }
 
 const EMPTY_TRANSFERS: Transfer[] = []
+const EMPTY_QUEUED: NonNullable<Props['queued']> = []
+
+/** Where the tablet's own receipt of a transfer stands: one still on its way counts before one held for review. */
+function receiptState(queued: NonNullable<Props['queued']>, transferId: string): 'waiting' | 'parked' | null {
+  const mine = queued.filter((q) => q.transferId === transferId)
+  if (mine.length === 0) return null
+  return mine.some((q) => !q.parked) ? 'waiting' : 'parked'
+}
 
 /** What the cashier has entered for one transfer. Kept by the panel, so leaving the form does not lose the count. */
 export interface ReceiveDraft {
@@ -46,6 +54,8 @@ interface Props {
   online: boolean
   connection: ConnectionState
   transfers: Transfer[]
+  /** Receipts this tablet holds that the server has not taken yet (engine.queuedReceives()). */
+  queued?: { transferId: string; parked: boolean }[]
   /** Recently-completed transfers eligible for tanda terima reprint. */
   completedTransfers?: Transfer[]
   onClose: () => void
@@ -67,6 +77,7 @@ export function ReceiveTransferPanel({
   online,
   connection,
   transfers,
+  queued = EMPTY_QUEUED,
   completedTransfers = EMPTY_TRANSFERS,
   onClose,
   onConfirm,
@@ -80,6 +91,7 @@ export function ReceiveTransferPanel({
     return (
       <InboundList
         notice={notice}
+        queued={queued}
         transfers={transfers}
         completedTransfers={completedTransfers}
         onClose={onClose}
@@ -107,6 +119,7 @@ export function ReceiveTransferPanel({
 
 interface InboundListProps {
   notice: string | null
+  queued: NonNullable<Props['queued']>
   transfers: Transfer[]
   completedTransfers: Transfer[]
   onClose: () => void
@@ -114,7 +127,7 @@ interface InboundListProps {
   onReprintTandaTerima?: (transfer: Transfer) => void
 }
 
-function InboundList({ notice, transfers, completedTransfers, onClose, onSelect, onReprintTandaTerima }: InboundListProps) {
+function InboundList({ notice, queued, transfers, completedTransfers, onClose, onSelect, onReprintTandaTerima }: InboundListProps) {
   // Only show completed transfers that have a tanda terima number to reprint.
   const reprints = completedTransfers.filter(
     (t) => t.status === 'completed' && t.tandaTerimaNo,
@@ -132,25 +145,43 @@ function InboundList({ notice, transfers, completedTransfers, onClose, onSelect,
                 Tidak ada transfer masuk.
               </p>
             ) : (
-              transfers.map((t) => (
-                <button type="button"
-                  key={t.id}
-                  onClick={() => onSelect(t)}
-                  className="press surface-card w-full min-h-11 text-left px-4 py-3 rounded-control"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-sm text-ink-900">
-                        {t.transferNo}
-                      </p>
-                      <p className="text-[11px] text-ink-700 mt-0.5 truncate">
-                        Dari {t.source.name ?? t.source.id} · {t.items.length} item
-                      </p>
-                    </div>
-                    <span className="text-ink-500 flex-shrink-0 text-lg leading-none">›</span>
+              transfers.map((t) => {
+                const state = receiptState(queued, t.id)
+                const facts = (
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm text-ink-900">
+                      {t.transferNo}
+                    </p>
+                    <p className="text-[11px] text-ink-700 mt-0.5 truncate">
+                      Dari {t.source.name ?? t.source.id} · {t.items.length} item
+                    </p>
                   </div>
-                </button>
-              ))
+                )
+                if (state === 'waiting') {
+                  return (
+                    <div key={t.id} className="surface-card w-full px-4 py-3 rounded-control">
+                      <div className="flex items-center justify-between gap-2">
+                        {facts}
+                        <StatusBadge tone="warn" label="Menunggu dikirim" className="flex-shrink-0" />
+                      </div>
+                      <p className="text-xs text-ink-700 mt-1">Sudah dihitung di tablet ini. Terkirim otomatis saat ada internet.</p>
+                    </div>
+                  )
+                }
+                return (
+                  <button type="button"
+                    key={t.id}
+                    onClick={() => onSelect(t)}
+                    className="press surface-card w-full min-h-11 text-left px-4 py-3 rounded-control"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {facts}
+                      {state === 'parked' && <StatusBadge tone="danger" label="Perlu ditinjau" className="flex-shrink-0" />}
+                      <span className="text-ink-500 flex-shrink-0 text-lg leading-none">›</span>
+                    </div>
+                  </button>
+                )
+              })
             )}
           </div>
 

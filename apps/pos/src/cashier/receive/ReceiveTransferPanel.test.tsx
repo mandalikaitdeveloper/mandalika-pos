@@ -55,7 +55,41 @@ describe('the receiving form stays open for the approval', () => {
 
   it('closes with the approval window once the receipt is stored', () => {
     const approved = screen.slice(screen.indexOf('const handleReceiveApproved'), screen.indexOf('// Apply font size'))
-    expect(approved.indexOf('throw outcome.error')).toBeLessThan(approved.indexOf('setShowReceive(false)'))
+    expect(approved.indexOf('throw outcome.error')).toBeLessThan(approved.lastIndexOf('setShowReceive(false)'))
     expect(approved).toContain('setPendingReceive(null)')
+  })
+})
+
+describe('a transfer whose receipt is on the tablet', () => {
+  const list = (queued: { transferId: string; parked: boolean }[]) => renderToStaticMarkup(createElement(ReceiveTransferPanel, {
+    transfers: [transfer], queued, online: true, connection: 'online', onClose: vi.fn(), onConfirm: vi.fn(),
+  }))
+  const row = /<button(?:(?!<\/button>).)*TRF-2026-00001/
+
+  it('cannot be opened again while the receipt waits to be sent', () => {
+    const out = list([{ transferId: 't1', parked: false }])
+    expect(out).toContain('Menunggu dikirim')
+    expect(out).toContain('Sudah dihitung di tablet ini. Terkirim otomatis saat ada internet.')
+    expect(out).not.toMatch(row)
+  })
+
+  it('can be received again when the receipt is held for review', () => {
+    const out = list([{ transferId: 't1', parked: true }])
+    expect(out).toContain('Perlu ditinjau')
+    expect(out).toMatch(row)
+  })
+
+  it('counts a live receipt before a held one', () => {
+    const out = list([{ transferId: 't1', parked: true }, { transferId: 't1', parked: false }])
+    expect(out).toContain('Menunggu dikirim')
+    expect(out).not.toMatch(row)
+  })
+
+  it('is left out of the menu count and refused a second receipt by the screen', () => {
+    const screen = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'CashierScreen.tsx'), 'utf8')
+    expect(screen).toContain('inboundCount={inbound.filter((t) => !waitingReceipt(t.id)).length}')
+    const approved = screen.slice(screen.indexOf('const handleReceiveApproved'), screen.indexOf('// Apply font size'))
+    expect(approved.indexOf('waitingReceipt(pendingReceive.transferId)')).toBeGreaterThan(-1)
+    expect(approved.indexOf('waitingReceipt(pendingReceive.transferId)')).toBeLessThan(approved.indexOf('engine.enqueueTransferReceive'))
   })
 })
