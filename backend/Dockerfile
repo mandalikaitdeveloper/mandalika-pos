@@ -15,5 +15,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/server /server
 EXPOSE 8080
+# The container has 512 MiB. The Go runtime does not look that up; with this limit it frees used
+# memory in time. Change both numbers together (a test compares them with the password checks).
+ENV GOMEMLIMIT=380MiB
 USER nonroot:nonroot
 ENTRYPOINT ["/server"]
