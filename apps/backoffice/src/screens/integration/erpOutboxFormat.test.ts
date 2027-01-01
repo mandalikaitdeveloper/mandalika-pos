@@ -127,6 +127,12 @@ describe('humanReason', () => {
     const lost = 'ERP response could not be stored'
     expect(humanReason({ status: 'held', holdReason: lost, lastError: lost, lastHttpStatus: 422 })).toBe('Outlet belum dikenal atau belum diatur di ERP')
   })
+  it('blames the ERP location only for a 422 whose message is the hold reason itself', () => {
+    const unknown = 'Ditahan, sebabnya ada di Detail teknis'
+    const held = { status: 'held' as const, holdReason: 'sebab baru' }
+    expect(humanReason({ ...held, lastError: 'an older refusal', lastHttpStatus: 422 })).toBe(unknown)
+    expect(humanReason({ ...held, lastError: 'sebab baru', lastHttpStatus: null })).toBe(unknown)
+  })
   it('puts a held document in plain words, never the raw reason', () => {
     expect(humanReason({ ...base, holdReason: 'unmapped sku X-1' })).toBe('Ditahan, sebabnya ada di Detail teknis')
     expect(humanReason({ ...base, holdReason: 'void_erp_pending' })).toMatch(/^Menunggu integrasi pembatalan ke ERP/)
