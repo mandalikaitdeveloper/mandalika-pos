@@ -141,13 +141,14 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	}
 
 	stockA := func(t *testing.T) string {
-		return str(t, `SELECT COALESCE((SELECT stock FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2),0)::text`, outA, prod)
+		return str(t, `SELECT COALESCE((SELECT stock FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2 AND variant_size='M'),0)::text`, outA, prod)
 	}
 	// state is what a held or refused receipt must leave alone.
 	state := func(t *testing.T, id string) string {
 		return str(t, `SELECT concat_ws('|', status, received_at IS NOT NULL,
-			(SELECT string_agg(coalesce(received_qty::text,'-'), ',') FROM transfer_items WHERE transfer_id=t.id),
-			(SELECT string_agg(outlet_id::text||'='||stock, ',' ORDER BY outlet_id) FROM outlet_variant_stock),
+			(SELECT string_agg(coalesce(received_qty::text,'-'), ',' ORDER BY product_id, variant_size, id) FROM transfer_items
+				WHERE transfer_id=t.id),
+			(SELECT string_agg(outlet_id::text||'='||stock, ',' ORDER BY outlet_id, product_id, variant_size) FROM outlet_variant_stock),
 			(SELECT count(*) FROM stock_movements)) FROM transfers t WHERE id=$1`, id)
 	}
 	pendingID := func(t *testing.T, id string) string {
@@ -241,6 +242,55 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			t.Fatalf("want ok without a transfer, got %+v", r)
 		}
 	}
+
+	t.Run("a product that stores a size twice shows one line", func(t *testing.T) {
+		const twice = "00000000-0000-4000-8f00-0000000000d2"
+		exec(t, `INSERT INTO products(id,name) VALUES($1,'TRR twice')`, twice)
+		exec(t, `INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,'M',100000,0,'TRR3'),($1,'M',100000,0,'TRR4')`, twice)
+		exec(t, `INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'M',10)`, outB, twice)
+		id, err := wr.CreateTransfer(ctx, creator, write.TransferCreate{
+			Source: write.TransferLoc{Kind: "outlet", ID: outB}, Dest: write.TransferLoc{Kind: "outlet", ID: outA},
+			Items: []write.TransferItemInput{{ProductID: twice, VariantSize: "M", Qty: 3}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.SendTransferBy(ctx, id, sender); err != nil {
+			t.Fatal(err)
+		}
+		type line struct {
+			ProductID   string `json:"productId"`
+			VariantSize string `json:"variantSize"`
+			SentQty     int    `json:"sentQty"`
+		}
+		type shown struct {
+			ID    string `json:"id"`
+			Items []line `json:"items"`
+		}
+		var one struct {
+			Data shown `json:"data"`
+		}
+		var inbound struct {
+			Data []shown `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(want(t, 200, asCounter, "GET", "/transfers/"+id, nil)), &one); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(want(t, 200, asCashier, "GET", "/sync/inbound-transfers", nil)), &inbound); err != nil {
+			t.Fatal(err)
+		}
+		if len(one.Data.Items) != 1 || len(inbound.Data) != 1 || inbound.Data[0].ID != id || len(inbound.Data[0].Items) != 1 {
+			t.Fatalf("detail %+v, inbound %+v", one.Data, inbound.Data)
+		}
+		got := []map[string]any{}
+		for _, l := range one.Data.Items {
+			got = append(got, map[string]any{"productId": l.ProductID, "variantSize": l.VariantSize, "receivedQty": l.SentQty})
+		}
+		want(t, 200, asCounter, "POST", "/transfers/"+id+"/receive", map[string]any{"items": got})
+		if stock := str(t, `SELECT stock::text FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2`, outA, twice); stock != "3" {
+			t.Fatalf("stock %s, want 3", stock)
+		}
+	})
 
 	t.Run("approval off completes a difference at once", func(t *testing.T) {
 		approvalOn(t, false)

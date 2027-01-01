@@ -54,12 +54,13 @@ const transferObj = `json_build_object(
      WHERE rr.transfer_id = t.id AND rr.status = 'pending_approval' AND t.status = 'in_transit'),
   'items', COALESCE((SELECT json_agg(json_build_object(
      'productId', ti.product_id, 'productName', p.name,
-     'variantSize', ti.variant_size, 'sku', v.sku,
+     'variantSize', ti.variant_size,
+     'sku', (SELECT v.sku FROM product_variants v
+              WHERE v.product_id = ti.product_id AND v.size = ti.variant_size ORDER BY v.id LIMIT 1),
      'sentQty', ti.sent_qty, 'receivedQty', ti.received_qty,
      'difference', ti.difference) ORDER BY p.name, ti.variant_size)
      FROM transfer_items ti
      JOIN products p ON p.id = ti.product_id
-     LEFT JOIN product_variants v ON v.product_id = ti.product_id AND v.size = ti.variant_size
      WHERE ti.transfer_id = t.id), '[]'::json))`
 
 // transferFrom resolves both polymorphic endpoints' names. `do2`/`dw` aliases
