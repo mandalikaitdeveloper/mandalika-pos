@@ -119,7 +119,7 @@ func qualifyContractConsumers(t *testing.T, ctx context.Context, pool *pgxpool.P
 		name, path string
 		expected   int
 		malformed  int // admin status for the malformed "{" body (A43: 400 before any lookup)
-	}{{"stock", "/stock/" + missing, 404, 400}, {"recipe", "/recipe/" + missing + "/" + missing, 400, 400}, {"sign-unconfigured", "/sign", 503, 400}} {
+	}{{"stock", "/stock/" + missing, 404, 400}, {"recipe", "/recipe/" + missing + "/" + missing, 400, 400}, {"sign-without-fields", "/sign", 400, 400}} {
 		t.Run("KC06-"+route.name, func(t *testing.T) {
 			for _, body := range []string{"", " \n", "{}", "null", "{"} {
 				before := snapshot()

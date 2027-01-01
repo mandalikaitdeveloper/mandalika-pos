@@ -1,4 +1,4 @@
-// Checks the two finished web builds (`build:ci`): the header files and the Backoffice page.
+// Checks the two finished web builds (`build:ci`): the header files and the two pages.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -32,17 +32,19 @@ export function checkPagesBuild(root, env = {}) {
     }
   }
 
-  const index = join(backoffice, 'index.html')
-  if (!existsSync(index)) {
-    problems.push('the Backoffice build has no index.html')
-  } else {
+  for (const [app, dist] of [['Backoffice', 'apps/backoffice/dist'], ['POS', 'apps/pos/dist']]) {
+    const index = join(root, dist, 'index.html')
+    if (!existsSync(index)) {
+      problems.push(`the ${app} build has no index.html`)
+      continue
+    }
     const html = readFileSync(index, 'utf8')
     for (const [tag] of html.matchAll(/<script\b[^>]*>/gi)) {
       const src = /\ssrc\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1]
-      if (!src) problems.push('the Backoffice index.html has an inline script')
-      else if (/^(https?:)?\/\//i.test(src)) problems.push(`the Backoffice index.html loads an outside script: ${src}`)
+      if (!src) problems.push(`the ${app} index.html has an inline script`)
+      else if (/^(https?:)?\/\//i.test(src)) problems.push(`the ${app} index.html loads an outside script: ${src}`)
     }
-    if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(html)) problems.push('the Backoffice index.html has an event attribute')
+    if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(html)) problems.push(`the ${app} index.html has an event attribute`)
   }
 
   if (env.CF_PAGES !== '1' && existsSync(join(root, 'apps/pos/dist/_headers'))) {

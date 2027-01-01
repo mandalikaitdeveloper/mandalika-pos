@@ -25,7 +25,12 @@ const erpItem = (id: string, ref: string) => ({
   part: 1, partCount: 1, status: 'dead', attempts: 5, nextAttemptAt: now, lastHttpStatus: 503, lastError: 'ERP down (uji)', holdReason: null,
   createdAt: now, updatedAt: now, deliveredAt: null,
 })
-const ERP_ITEMS = [erpItem(ERP_ROW, 'ADJ-9'), erpItem(ERP_ROW_2, 'ADJ-8')]
+// ADJ-8 waits for a product link: the table says so in words, the server's text stays behind Detail teknis.
+const HELD_ROW = {
+  ...erpItem(ERP_ROW_2, 'ADJ-8'), status: 'held', attempts: 0, lastHttpStatus: null, lastError: null,
+  holdReason: 'varian belum dipetakan ke ERP: 00000000-0000-4000-8d3c-000000000999 30ml',
+}
+const ERP_ITEMS = [erpItem(ERP_ROW, 'ADJ-9'), HELD_ROW]
 
 interface Calls {
   approvalLists: URLSearchParams[]
@@ -197,6 +202,16 @@ async function erpPart(page: ScenarioPage, calls: Calls, results: object[], setR
   if (process.env.A34C_RUN_DIR) await captureShot(page, 'b4b-erp', BO_SHOT_VIEWPORTS)
   check((await page.locator('main').innerText()).includes('D3 Outlet A'), 'the location shows its name')
   check(!(await page.locator('main').innerText()).includes('ERP_'), 'no setting names in the visible page')
+  const table = await page.locator('main').innerText()
+  check(table.includes('Produk belum terhubung ke ERP') && !table.includes('varian belum dipetakan'), 'a held row says why in plain words')
+  await page.getByRole('button', { name: 'ADJ-8' }).click()
+  const heldDetail = page.getByRole('dialog', { name: 'Detail dokumen' })
+  await heldDetail.getByText('Produk belum terhubung ke ERP').waitFor()
+  check(!(await heldDetail.innerText()).includes('varian belum dipetakan'), 'the server text is collapsed')
+  await heldDetail.locator('summary').click()
+  await heldDetail.getByText(HELD_ROW.holdReason).waitFor()
+  await heldDetail.getByRole('button', { name: 'Tutup detail' }).click()
+  await heldDetail.waitFor({ state: 'detached' })
 
   // What waits: the badge, the notice, the line about the oldest one and the button to the waiting list
   await page.getByLabel('ERP menolak kunci akses. Dokumen ERP: 2 gagal, 2 ditahan, 3 menunggu').waitFor({ state: 'attached' })

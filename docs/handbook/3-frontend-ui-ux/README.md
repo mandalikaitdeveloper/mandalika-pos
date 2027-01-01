@@ -4,8 +4,8 @@
 |---|---|
 | No. Dokumen | FRM-IT-03 |
 | Judul | Dokumentasi Sistem — Mandalika POS — Part 3: Frontend & UI/UX |
-| Rev. | 21 |
-| Tanggal Efektif | 2027-01-01 |
+| Rev. | 22 |
+| Tanggal Efektif | 2027-01-02 |
 | Disusun oleh | System Analyst, IT Dev |
 | Disetujui oleh | |
 | Klasifikasi | Internal (public repo); a private supplement holds security and design-rule detail |

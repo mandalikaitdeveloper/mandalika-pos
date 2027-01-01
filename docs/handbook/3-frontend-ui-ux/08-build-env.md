@@ -145,16 +145,16 @@ Cloudflare Pages takes the response headers of a site from the file `_headers` i
 | Site | When the file is written | What it holds |
 |---|---|---|
 | Backoffice | Every build | Frame, content type, referrer, permissions and HTTPS headers, `no-cache` for the start page, and a content policy |
-| Browser POS | Only when `CF_PAGES` is `1` (a Cloudflare Pages build) | Frame, content type, referrer, permissions and HTTPS headers. The camera stays allowed for the barcode scanner |
+| Browser POS | Only when `CF_PAGES` is `1` (a Cloudflare Pages build) | Frame, content type, referrer, permissions and HTTPS headers, and a content policy. The camera stays allowed for the barcode scanner |
 | POS in the APK and in an OTA update | Never | |
 
-The content policy names the server of the build, taken from the same `VITE_API_URL` as the bundle, so the live and the staging Backoffice each allow their own server only. **A new outside host (pictures, fonts, scripts, requests) must be added to `pages_headers.mjs` first.** `build:ci` runs `scripts/ci/pages_headers_check.mjs` over both finished builds: the Backoffice file exists and names the server its bundle uses, its `index.html` has no inline or outside script, and a normal POS bundle has no `_headers`. The tests are `scripts/ci/pages_headers.test.mjs`.
+The content policy names the server of the build, taken from the same `VITE_API_URL` as the bundle, so the live and the staging site each allow their own server only. **A new outside host (pictures, fonts, scripts, requests) must be added to `pages_headers.mjs` first.** `build:ci` runs `scripts/ci/pages_headers_check.mjs` over both finished builds: the Backoffice file exists and names the server its bundle uses, the `index.html` of both apps has no inline script, outside script or event attribute, and a normal POS bundle has no `_headers`. The tests are `scripts/ci/pages_headers.test.mjs`.
 
-The policy is sent as `Content-Security-Policy-Report-Only`: the browser blocks nothing and reports what falls outside. The reports are in Log Kesalahan, Jenis "Di luar aturan browser": once per directive and host, at most ten per page load, sent after sign-in, and without paths of other sites or filters of the page address.
+The policy is sent as `Content-Security-Policy-Report-Only`: the browser blocks nothing and reports what falls outside. The Backoffice's reports are in Log Kesalahan, Jenis "Di luar aturan browser": once per directive and host, at most ten per page load, sent after sign-in, and without paths of other sites or filters of the page address. The reports of the browser POS stay in that browser's console and are not in Log Kesalahan. The browser scenario `POS-POLICY` proves in Chromium that a sale reports nothing.
 
 ### Watching, then enforcing
 
-Making the browser block is a separate, later release with its own approval from the owner.
+Making the browser block is a separate, later release with its own approval from the owner. `POLICY_HEADER` covers both the Backoffice and the browser POS, so walk both before that release (on the browser POS: a sale, Riwayat and the recap, with the console open).
 
 1. After the release to staging, check the headers with `curl -sI`, then run `new Image().src = 'https://example.com/x.png'` in the console of the signed-in Backoffice. One row must appear in Log Kesalahan; without this check, an empty log proves nothing.
 2. Still on staging, open every menu item and use the charts, the CSV and Excel export and import, the picture uploads, "Ambil logo brand", the receipt preview (look at it), PNG, PDF and share of both surat jalan panels, and the print sheet. Repeat the main path in Firefox and Safari if available.

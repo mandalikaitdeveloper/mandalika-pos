@@ -44,6 +44,7 @@ import { posAutoPromo, spinWheelAutoOpen } from './pos-autopromo-scenarios'
 import { posGlassBand, posGlassPromoLines } from './pos-glass-scenarios'
 import { posQaCHeaderTabs } from './pos-qac-scenarios'
 import { posCashInputTypedPasted } from './pos-cashinput-scenarios'
+import { posPolicy } from './pos-policy-scenarios'
 import { posHistoryTimes, boOrderTimes } from './order-times-scenarios'
 import { posSplitTender, posSplitOffline, posSplitRefund, posSplitOff, posSplitDraft, posBayarOverflow } from './pos-split-scenarios'
 
@@ -89,6 +90,12 @@ for (const [id, run, count] of [
   const result = await run(p)
   expect(result).toHaveLength(count)
   await evidence(info, result)
+})
+
+test('POS-POLICY the browser register reports nothing outside its content policy during a sale, and a deliberate breach is reported', async ({ page }, info) => {
+  const p = page as ScenarioPage
+  await setupPos(p)
+  await evidence(info, await posPolicy(p))
 })
 
 test('POS-CUSTOMER-CREATE new customer and registered sale retain their link', async ({ page }, info) => {
