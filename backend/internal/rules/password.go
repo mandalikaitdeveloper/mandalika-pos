@@ -23,8 +23,10 @@ const (
 	argonSaltLen = 16
 )
 
-// maxParallelHashes bounds the memory of password checks: each one needs argonMemory (64 MiB).
-const maxParallelHashes = 4
+// maxParallelHashes bounds the memory of password checks: each one needs argonMemory (64 MiB), and as
+// much again can wait for the garbage collector (see GOMEMLIMIT in the Dockerfile). The server has one
+// processor, so more checks at once would not finish sooner.
+const maxParallelHashes = 2
 
 var hashSlots = make(chan struct{}, maxParallelHashes)
 

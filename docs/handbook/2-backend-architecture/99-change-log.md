@@ -37,6 +37,7 @@
 | 31 | 2027-01-01 | Checked against the code before the release: chapters 1 to 13, names and counts by script, rules by sample. Counts, packages and settings tables, clean-ups at start, the stale-document list, the style report (10). | IT Dev |
 | 32 | 2027-01-01 | When the tablet asks for, renews and releases a point hold (6.7). | IT Dev |
 | 33 | 2027-01-01 | A production tablet update names the app file the tablets run (9.4). | IT Dev |
+| 34 | 2027-01-02 | Memory of the server (8.1), tests of the journal guard in `quality.yml` (10.1), the PIN for receiving transfers stays (13.3). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

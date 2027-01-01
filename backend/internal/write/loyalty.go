@@ -2,16 +2,19 @@ package write
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mandalika/pos-backend/internal/apperr"
 	"github.com/mandalika/pos-backend/internal/changelog"
+	"github.com/mandalika/pos-backend/internal/rules"
 )
 
 // LoyaltyCondition is the backoffice create/update input for a loyalty_conditions
 // row (id/createdAt/appliedCount are server-owned and not part of the input).
-// type + reward_type are enforced by DB CHECK constraints; trigger is free text
-// (the engine simply ignores an unknown trigger).
+// type + reward_type are enforced by DB CHECK constraints, name + trigger by valid.
 type LoyaltyCondition struct {
 	Name                 string   `json:"name"`
 	Type                 string   `json:"type"`
@@ -27,7 +30,27 @@ type LoyaltyCondition struct {
 	IsActive             bool     `json:"isActive"`
 }
 
+var (
+	errLoyaltyNameRequired   = apperr.New(apperr.Rejected, "Nama aturan wajib diisi.")
+	errLoyaltyTriggerUnknown = apperr.New(apperr.Rejected, "Pemicu aturan tidak dikenal.")
+)
+
+// valid refuses a rule without a name and one with a trigger the engine does not know: such a rule
+// would be stored and never do anything.
+func (c LoyaltyCondition) valid() error {
+	if strings.TrimSpace(c.Name) == "" {
+		return errLoyaltyNameRequired
+	}
+	if !slices.Contains(rules.LoyaltyTriggers, c.Trigger) {
+		return errLoyaltyTriggerUnknown
+	}
+	return nil
+}
+
 func (r *Repo) CreateLoyaltyCondition(ctx context.Context, c LoyaltyCondition) (string, error) {
+	if err := c.valid(); err != nil {
+		return "", err
+	}
 	var id string
 	err := r.tx(ctx, "loyaltyConditions", func(t pgx.Tx) error {
 		rpid, _ := jsonb(c.RewardProductIDs)
@@ -49,6 +72,9 @@ func (r *Repo) CreateLoyaltyCondition(ctx context.Context, c LoyaltyCondition) (
 }
 
 func (r *Repo) UpdateLoyaltyCondition(ctx context.Context, id string, c LoyaltyCondition) error {
+	if err := c.valid(); err != nil {
+		return err
+	}
 	return r.tx(ctx, "loyaltyConditions", func(t pgx.Tx) error {
 		rpid, _ := jsonb(c.RewardProductIDs)
 		apid, _ := jsonb(c.ApplicableProductIDs)

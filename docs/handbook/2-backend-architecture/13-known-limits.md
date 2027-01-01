@@ -35,7 +35,7 @@ could not verify. It also lists stale repo documents so they can be fixed.
 | Public Cloud Run address | Ingress is direct to `run.app` with `TRUSTED_PROXY_HOPS=1`. Adding a load balancer or custom domain requires hops 2 in the same change that closes direct ingress |
 | Secrets in shell | Git Bash rewrites `--env KEY=/path` values; gcloud logs arguments unless file logging is off |
 | Public repo | The repo is public. Never put attack-surface detail, customer data or credentials in issues, PRs or commits |
-| Receive PIN step-up | The transfer-receive approval step-up (A08) still exists in code. The owner rule is "no new PINs"; confirm with the System Analyst before touching it or adding any PIN |
+| Receive PIN step-up | The approval step when a tablet receives a transfer (A08) stays: decision of the System Analyst, 2027-01-01. One person per outlet gets a PIN. It is the only exception to "no PINs"; confirm with the System Analyst before touching it or adding any other |
 
 Private supplement (ask the SA): access, dependency and security debt.
 

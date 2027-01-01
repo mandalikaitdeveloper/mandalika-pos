@@ -198,7 +198,7 @@ func (g *clGate) eachSettingUnderItsOwnName(t *testing.T) {
 }
 
 func clRule(name string) string {
-	return `{"name":"` + name + `","type":"always_on","trigger":"x","rewardType":"set_points","rewardValue":5,"isActive":true}`
+	return `{"name":"` + name + `","type":"always_on","trigger":"double_date","rewardType":"set_points","rewardValue":5,"isActive":true}`
 }
 
 func (g *clGate) loyaltyAndOutlets(t *testing.T) {

@@ -33,6 +33,13 @@ environments currently hold test data, because the product is pre-launch.
 `TRUSTED_PROXY_HOPS=1`, a small `DB_MAX_CONNS` (3 at setup). The full production variable list is not recorded in the
 repo; read it with `gcloud run services describe` when needed, with the System Analyst's OK.
 
+### Memory of the server
+
+Both services run with 512 MiB. The image sets `GOMEMLIMIT` (`backend/Dockerfile`), because the Go runtime does not look
+up the size of its container. The memory of the service, `GOMEMLIMIT` and the number of password checks at once
+(`internal/rules/password.go`) belong together: change them in one step. `TestPasswordChecksFitTheServersMemory`
+compares the last two.
+
 ### What this means for testing
 
 - Production's ERP key reads the secret named `ERP_STAGING_API_KEY`, so **production and staging both write to the

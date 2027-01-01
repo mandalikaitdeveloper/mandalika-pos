@@ -2,6 +2,9 @@ package rules
 
 import (
 	"errors"
+	"os"
+	"regexp"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -52,10 +55,31 @@ func TestPasswordChecksWaitForAFreeSlot(t *testing.T) {
 	}
 }
 
-func TestPasswordSlotsBoundTheMemory(t *testing.T) {
+// The server's container has 512 MiB. Every running check holds argonMemory, and as much again may
+// wait for the garbage collector, which keeps to a limit only when it knows one: GOMEMLIMIT, set in
+// the Dockerfile.
+func TestPasswordChecksFitTheServersMemory(t *testing.T) {
+	const containerMiB, serverItselfMiB = 512, 100
+	dockerfile, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^ENV GOMEMLIMIT=(\d+)MiB\r?$`).FindSubmatch(dockerfile)
+	if m == nil {
+		t.Fatal("the Dockerfile sets no GOMEMLIMIT: the program does not know how much memory it has")
+	}
+	limitMiB, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A quarter stays free for what the limit does not count (stacks, the binary, network buffers).
+	if limitMiB > containerMiB*3/4 {
+		t.Errorf("GOMEMLIMIT = %d MiB, want at most three quarters of the container's %d MiB", limitMiB, containerMiB)
+	}
 	// argonMemory is in KiB.
-	if got := cap(hashSlots) * argonMemory; got > 256*1024 {
-		t.Errorf("password checks may hold %d KiB at once, want at most 256 MiB", got)
+	if checksMiB := 2 * cap(hashSlots) * argonMemory / 1024; checksMiB+serverItselfMiB > limitMiB {
+		t.Errorf("password checks can take %d MiB (running and not yet cleaned up) and the server %d MiB, more than GOMEMLIMIT = %d MiB",
+			checksMiB, serverItselfMiB, limitMiB)
 	}
 }
 

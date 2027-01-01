@@ -80,6 +80,11 @@ func SameYearlyDay(date, on time.Time) bool {
 	return on.Month() == month && on.Day() == dayOfMonth
 }
 
+// LoyaltyTriggers are the triggers a rule can have; matches knows exactly these.
+var LoyaltyTriggers = []string{
+	"first_registration", "birthday", "anniversary", "double_date", "member_day", "product_purchase", "spending_threshold",
+}
+
 // YearlyGiftTriggers are the triggers whose product gift a customer gets once per calendar year.
 var YearlyGiftTriggers = []string{"birthday", "anniversary"}
 
