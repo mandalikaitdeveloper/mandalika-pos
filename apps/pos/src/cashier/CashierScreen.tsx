@@ -433,6 +433,8 @@ export default function CashierScreen() {
   // success view draws the queued receipt: ORDER_SUCCESS drops the void draft a correction's pricing comes from.
   const checkoutRows = state.isCheckoutOpen ? quoteTotalRows(state.cart, derived, { showSubtotal: true, showDiscount: true, showTax: settings.taxEnabled }, voidPay.correction) : []
   const receiptRows = state.isSuccessOpen && lastReceipt.current ? receiptTotalRows(lastReceipt.current, settings.receipt) : []
+  // For the same reason the cart behind the success view keeps the total that was paid.
+  const cartDerived = state.isSuccessOpen && lastReceipt.current ? { ...derived, total: lastReceipt.current.total } : derived
   const parked = useParkedBanner(engine, offlineData.review, derived.totalCartItems === 0)
 
   // Cart panel hides when empty; if the mobile cart tab was active when the
@@ -1724,7 +1726,7 @@ export default function CashierScreen() {
         {cartShown && (
           <div className={`${CART_WIDTH} flex-shrink-0 flex-col sm:flex pb-20 sm:pb-0 sm:-mt-[var(--cashier-top-h,3.5rem)] sm:pt-[max(var(--sat,env(safe-area-inset-top)),0px)] ${state.activeTab === 'products' ? 'hidden sm:flex' : 'flex'}`}>
             <Cart
-              cart={state.cart} giveaway={giveaway} derived={derived} settings={settings}
+              cart={state.cart} giveaway={giveaway} derived={cartDerived} settings={settings}
               customerSlot={customerChip}
               pendingSync={offlineData.pendingCount > 0}
               products={displayProducts} categories={categories}

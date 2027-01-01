@@ -219,6 +219,8 @@ export const posLoyalty = async (page: ScenarioPage) => {
   const text = (await body()).replace(/\s+/g, ' ')
   assert(JSON.stringify(item.payload).includes('"pointsRedeemed":100'), 'the correction is queued with the points')
   assert(text.includes('TOTAL Rp 90.000'), 'the success view keeps the total of the correction')
+  const behind = ((await page.locator('#cart-total').first().textContent()) ?? '').replace(/\s+/g, ' ')
+  assert(behind === 'Total Rp 90.000', 'the cart behind the success view keeps it too: ' + behind)
   assert(server.holds.length === holdsBefore, 'a correction asks for no hold')
   out.push('correction')
 

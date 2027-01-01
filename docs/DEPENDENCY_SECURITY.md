@@ -264,13 +264,14 @@ after installation; the case `sequence-key` holds that the key stays smaller tha
 
 ## glob and minimatch consumer regression
 
-The overrides pin glob 14.0.6 (under `rimraf@6.1.3`, reached through @capacitor/cli) and minimatch
-11.0.10 (every minimatch consumer), both build tools, fixing GHSA-c859-jr93-m5j4,
-GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c. Each is the
-first release with all of its fixes. Newer releases were not taken: minimatch 11.0.22 and later
-need brace-expansion `^5.1.6`, above the 5.0.12 pin, and newer glob 14 releases fix no further
-advisory. An override key names the version range a consumer asks for, so it must still overlap
-that range: glob 14.0.6 asks for minimatch `^11.0.5`, so the key is `minimatch@11.0.7`. A key that
-no longer overlaps leaves a second minimatch copy. Canonical quality runs
-scripts/ci/brace-consumer-test.cjs after installation; it requires a single minimatch, glob and
-brace-expansion entry in pnpm-lock.yaml and selects files through rimraf's glob.
+The overrides pin glob 14.0.9 (under `rimraf@6.1.3`, reached through @capacitor/cli) and minimatch
+11.0.25 (every minimatch consumer), both build tools, fixing GHSA-c859-jr93-m5j4,
+GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c and, since
+2027-01-01, GHSA-49wm-jrhm-7jr8, GHSA-2mvf-44v5-7m6v, GHSA-p9q2-3w37-w9wr, GHSA-c2rc-mfgr-7g6v and
+GHSA-69rp-mmxg-f33g. Each is the first release with all of its fixes; glob 14.0.9 is also the last
+14.x release. minimatch 11.0.25 asks for brace-expansion `^5.1.6` and `@isaacs/nonrecursive-glob-match`
+`^1.1.13`; both are pinned to the lowest version it accepts. An override key names the version range
+a consumer asks for, so it must still overlap that range: glob 14.0.9 asks for minimatch `^11.0.8`,
+so the key is `minimatch@11.0.10`. A key that no longer overlaps leaves a second minimatch copy.
+Canonical quality runs scripts/ci/brace-consumer-test.cjs after installation; it requires a single
+minimatch, glob and brace-expansion entry in pnpm-lock.yaml and selects files through rimraf's glob.
