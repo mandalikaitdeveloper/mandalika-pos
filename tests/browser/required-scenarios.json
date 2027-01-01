@@ -8,6 +8,12 @@
       "source": "scripts/a24-browser/qualify-backoffice.js"
     },
     {
+      "id": "POS-POLICY",
+      "finding": "browser-policy",
+      "description": "The register page served with its report-only content policy: one cash sale reports nothing and a deliberate blob picture reports img-src. The products have no picture, so the allowed picture host is held by the exact-text test in scripts/ci/pages_headers.test.mjs only",
+      "source": "tests/browser/pos-policy-scenarios.ts"
+    },
+    {
       "id": "BO-PAGES-CSV",
       "finding": "A26",
       "description": "51/201/1000 dashboard/order/product/CSV/shift completeness, server-side filters and summary totals; a later-page failure is asserted at export time (no partial CSV)",
