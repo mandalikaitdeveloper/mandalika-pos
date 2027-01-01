@@ -1,11 +1,8 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
-	"log/slog"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +26,8 @@ func TestUploadPermitFollowsTheFolder(t *testing.T) {
 		return tok
 	}
 	type answer struct {
-		Data map[string]json.RawMessage `json:"data"`
+		Data  map[string]json.RawMessage `json:"data"`
+		Error string                     `json:"error"`
 	}
 	sign := func(tok, body string) (int, answer) {
 		t.Helper()
@@ -37,6 +35,21 @@ func TestUploadPermitFollowsTheFolder(t *testing.T) {
 		var out answer
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return rec.Code, out
+	}
+	// A permit always names one new picture, so it always carries the five signed fields.
+	wantPermit := func(what string, code int, got answer, folder string) {
+		t.Helper()
+		var fields map[string]string
+		_ = json.Unmarshal(got.Data["fields"], &fields)
+		if code != http.StatusOK || string(got.Data["folder"]) != `"`+folder+`"` || len(fields) != 5 {
+			t.Errorf("%s = %d %s %v, want 200 for %s with five fields", what, code, got.Data["folder"], fields, folder)
+			return
+		}
+		for _, k := range []string{"allowed_formats", "folder", "overwrite", "public_id", "timestamp"} {
+			if fields[k] == "" {
+				t.Errorf("%s: field %s missing from %v", what, k, fields)
+			}
+		}
 	}
 
 	folders := map[string]string{
@@ -47,19 +60,17 @@ func TestUploadPermitFollowsTheFolder(t *testing.T) {
 	}
 	admin, none := token("admin"), token("manager")
 	for folder, needed := range folders {
-		body := `{"folder":"` + folder + `"}`
+		body := `{"folder":"` + folder + `","forwardsFields":true}`
 		for _, held := range folders {
-			want := http.StatusForbidden
+			code, got := sign(token("manager", held), body)
 			if held == needed {
-				want = http.StatusOK
-			}
-			if code, _ := sign(token("manager", held), body); code != want {
-				t.Errorf("%s with %s = %d, want %d", folder, held, code, want)
+				wantPermit(folder+" with "+held, code, got, folder)
+			} else if code != http.StatusForbidden {
+				t.Errorf("%s with %s = %d, want 403", folder, held, code)
 			}
 		}
-		if code, _ := sign(admin, body); code != http.StatusOK {
-			t.Errorf("%s as admin = %d, want 200", folder, code)
-		}
+		code, got := sign(admin, body)
+		wantPermit(folder+" as admin", code, got, folder)
 		if code, _ := sign(none, body); code != http.StatusForbidden {
 			t.Errorf("%s without a permission = %d, want 403", folder, code)
 		}
@@ -71,46 +82,55 @@ func TestUploadPermitFollowsTheFolder(t *testing.T) {
 	if code, _ := sign(admin, `{`); code != http.StatusBadRequest {
 		t.Errorf("broken body = %d, want 400", code)
 	}
-	if code, _ := sign(admin, `{"folder":"mandalika-pos/other"}`); code != http.StatusBadRequest {
-		t.Errorf("unknown folder = %d, want 400", code)
+	if code, got := sign(admin, `{"folder":"mandalika-pos/other","forwardsFields":true}`); code != http.StatusBadRequest || got.Error != "unknown upload folder" {
+		t.Errorf("unknown folder = %d %q, want 400 unknown upload folder", code, got.Error)
 	}
 
-	// The log tells which pages still ask for a permit without the fields.
-	var logged bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	const withoutFields = "upload permit without fields"
+	for _, body := range []string{`{"forwardsFields":true}`, `{"folder":"","forwardsFields":true}`} {
+		code, got := sign(token("manager", "manage_products"), body)
+		wantPermit(body, code, got, "mandalika-pos/products")
+	}
+}
 
-	var code int
-	var got answer
-	for _, body := range []string{`{}`, `{"folder":""}`} {
-		logged.Reset()
-		code, got = sign(token("manager", "manage_products"), body)
-		if code != http.StatusOK || string(got.Data["folder"]) != `"mandalika-pos/products"` {
-			t.Errorf("%s = %d %s, want 200 for the products folder", body, code, got.Data["folder"])
+// A page that does not say it forwards every signed field gets no permit.
+func TestUploadPermitNeedsTheFieldsFlag(t *testing.T) {
+	router, _ := newRouteHarnessCfg(t, func(c *config.Config) {
+		c.CloudinaryName, c.CloudinaryKey, c.CloudinarySecret = "demo", "key", "secret"
+	})
+	admin, err := auth.IssueAccessCov(routeHarnessSecret, time.Hour, adminUID, "admin", "", nil, 0, coverage.Coverage{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := auth.IssueAccessCov(routeHarnessSecret, time.Hour, adminUID, "manager", "", []string{"manage_products"}, 0, coverage.Coverage{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const reload = "Muat ulang halaman Backoffice, lalu unggah gambar lagi."
+	for _, body := range []string{"", `{}`, `{"folder":"mandalika-pos/settings"}`, `{"forwardsFields":false}`, `{"forwardsFields":null}`} {
+		rec := send(router, http.MethodPost, "/api/v1/uploads/sign", admin, body)
+		var out struct {
+			Data  json.RawMessage `json:"data"`
+			Error string          `json:"error"`
 		}
-		if _, ok := got.Data["fields"]; ok {
-			t.Errorf("answer without forwardsFields lists fields: %s", got.Data["fields"])
-		}
-		if n := strings.Count(logged.String(), withoutFields); n != 1 || !strings.Contains(logged.String(), "folder=mandalika-pos/products") {
-			t.Errorf("%s logged %d lines, want one with the folder: %s", body, n, logged.String())
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		if rec.Code != http.StatusBadRequest || out.Error != reload || string(out.Data) != "null" {
+			t.Errorf("%q = %d %s, want 400 with %q and no permit", body, rec.Code, rec.Body.String(), reload)
 		}
 	}
+	// The right to the folder is asked for first.
+	if rec := send(router, http.MethodPost, "/api/v1/uploads/sign", other, `{"folder":"mandalika-pos/settings"}`); rec.Code != http.StatusForbidden {
+		t.Errorf("without the folder's right and without the flag = %d, want 403", rec.Code)
+	}
+}
 
-	logged.Reset()
-	code, got = sign(admin, `{"folder":"mandalika-pos/settings","forwardsFields":true}`)
-	if strings.Contains(logged.String(), withoutFields) {
-		t.Errorf("permit with fields is logged as without: %s", logged.String())
+// Without the picture service's account there is no permit, and the answer says so.
+func TestUploadPermitWithoutPictureService(t *testing.T) {
+	router, _ := newRouteHarnessCfg(t, nil)
+	admin, err := auth.IssueAccessCov(routeHarnessSecret, time.Hour, adminUID, "admin", "", nil, 0, coverage.Coverage{All: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	var fields map[string]string
-	_ = json.Unmarshal(got.Data["fields"], &fields)
-	if code != http.StatusOK || len(fields) != 5 {
-		t.Fatalf("forwardsFields = %d %v, want 200 with five fields", code, fields)
-	}
-	for _, k := range []string{"allowed_formats", "folder", "overwrite", "public_id", "timestamp"} {
-		if fields[k] == "" {
-			t.Errorf("field %s missing from %v", k, fields)
-		}
+	if rec := send(router, http.MethodPost, "/api/v1/uploads/sign", admin, `{"forwardsFields":true}`); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("no picture service = %d %s, want 503", rec.Code, rec.Body.String())
 	}
 }

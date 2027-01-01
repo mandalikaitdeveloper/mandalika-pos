@@ -53,43 +53,40 @@ type Signature struct {
 	APIKey    string `json:"apiKey"`
 	CloudName string `json:"cloudName"`
 	Folder    string `json:"folder,omitempty"`
-	// Fields is every signed form field, for a page that forwards them all.
+	// Fields is every signed form field; the page sends all of them with the file.
 	Fields map[string]string `json:"fields,omitempty"`
 }
 
 // Sign produces a Cloudinary upload signature for one of the folders in use.
-// With onePicture the permit also names a new picture that it cannot overwrite
-// and limits the formats; the caller must then send every entry of Fields.
-// Without it only folder and timestamp are signed.
-func (s *Signer) Sign(folder string, onePicture bool) (Signature, error) {
+// A permit names a new picture that it cannot overwrite and limits the formats,
+// so the caller must send every entry of Fields with the file.
+func (s *Signer) Sign(folder string) (Signature, error) {
 	if s.APISecret == "" || s.APIKey == "" || s.CloudName == "" {
 		return Signature{}, fmt.Errorf("cloudinary not configured")
 	}
 	if _, ok := PermissionFor(folder); !ok {
 		return Signature{}, errors.New("unknown upload folder")
 	}
-	ts := time.Now().Unix()
-	fields := map[string]string{"folder": folder, "timestamp": strconv.FormatInt(ts, 10)}
-	if onePicture {
-		id, err := uuid.NewRandom()
-		if err != nil {
-			return Signature{}, err
-		}
-		fields["public_id"] = id.String()
-		fields["overwrite"] = "false"
-		fields["allowed_formats"] = allowedFormats
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return Signature{}, err
 	}
-	sig := Signature{
+	ts := time.Now().Unix()
+	fields := map[string]string{
+		"folder":          folder,
+		"timestamp":       strconv.FormatInt(ts, 10),
+		"public_id":       id.String(),
+		"overwrite":       "false",
+		"allowed_formats": allowedFormats,
+	}
+	return Signature{
 		Timestamp: ts,
 		Signature: signFields(fields, s.APISecret),
 		APIKey:    s.APIKey,
 		CloudName: s.CloudName,
 		Folder:    folder,
-	}
-	if onePicture {
-		sig.Fields = fields
-	}
-	return sig, nil
+		Fields:    fields,
+	}, nil
 }
 
 // signFields = hex(sha1( sorted "k=v&..." of the fields + secret )). An "&"
