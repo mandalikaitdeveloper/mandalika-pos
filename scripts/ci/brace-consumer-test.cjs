@@ -17,7 +17,8 @@ const rootRequire = createRequire(path.join(root, 'package.json'));
 // The old --baseline before mode was removed with the 1.x/2.x/10.x lines it compared.
 // 2026-12-02: the single line moved 11.0.4 -> 11.0.7 (GHSA-cf2h-pxjq-68xw).
 // 2026-12-25: 11.0.7 -> 11.0.10 and glob 14.0.2 -> 14.0.6 (GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, GHSA-3924-r96c-gp9w, GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c).
-const versions = { '11.0.10': '5.0.12' };
+// 2027-01-01: 11.0.10 -> 11.0.25 with the brace-expansion it asks for (5.0.12 -> 5.1.6), and glob 14.0.6 -> 14.0.9 (GHSA-49wm-jrhm-7jr8, GHSA-2mvf-44v5-7m6v, GHSA-p9q2-3w37-w9wr, GHSA-c2rc-mfgr-7g6v).
+const versions = { '11.0.25': '5.1.6' };
 const modern = v => Number(v.split('.')[0]) >= 10; // named-export API, CJS + ESM
 const limits = { timeoutMs: 5000, heapMiB: 96, stackKiB: 512, outputBytes: 65536, fixtureBytes: 65536 };
 const kinds = ['benign', 'matching', 'count-budget', 'length-budget', 'intermediate-budget', 'repeated-literal'];
@@ -73,7 +74,7 @@ async function worker(name, dir) {
     assert.equal(bytesUnder(dir), before, 'selection cannot mutate fixtures');
     detail = { selected, bytesBefore: before, bytesAfter: bytesUnder(dir) };
   } else if (name === 'esm') {
-    const c = consumer('11.0.10');
+    const c = consumer('11.0.25');
     const module = await import(pathToFileURL(path.resolve(path.dirname(c.file), c.parent.exports['.'].import.default)).href);
     const brace = await import(pathToFileURL(path.resolve(path.dirname(c.braceFile), c.brace.exports['.'].import.default)).href);
     assert.deepEqual(module.braceExpand('{a,b}'), ['a', 'b']);
@@ -140,12 +141,13 @@ if (option('--worker')) {
   // Only the reviewed minimatch and glob versions may be in the lockfile.
   assert.deepEqual(Object.keys(lock.packages).filter(k => k.startsWith('minimatch@')).sort(),
     Object.keys(versions).map(v => `minimatch@${v}`).sort());
-  assert.deepEqual(Object.keys(lock.packages).filter(k => k.startsWith('glob@')).sort(), ['glob@14.0.6']);
+  assert.deepEqual(Object.keys(lock.packages).filter(k => k.startsWith('glob@')).sort(), ['glob@14.0.9']);
   // A current lockfile installs even when one of these overrides is changed or dropped, so they are listed here.
   const overrides = rootRequire('./package.json').pnpm.overrides;
   assert.deepEqual(Object.fromEntries(Object.entries(overrides).filter(([k]) => k.startsWith('minimatch@'))), {
-    'minimatch@3.1.5': '11.0.10', 'minimatch@5.1.9': '11.0.10', 'minimatch@10.2.5': '11.0.10',
-    'minimatch@11.0.7': '11.0.10', 'minimatch@11.0.10>brace-expansion': '5.0.12',
+    'minimatch@3.1.5': '11.0.25', 'minimatch@5.1.9': '11.0.25', 'minimatch@10.2.5': '11.0.25',
+    'minimatch@11.0.10': '11.0.25', 'minimatch@11.0.25>brace-expansion': '5.1.6',
+    'minimatch@11.0.25>@isaacs/nonrecursive-glob-match': '1.1.13',
   });
   const results = [];
   for (const name of cases) {
