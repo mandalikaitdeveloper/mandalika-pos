@@ -49,6 +49,8 @@ jobs:
         run: bash scripts/lib/require-green-ci.test.sh
       - name: Tablet update publishing tests (gcloud and curl stubbed)
         run: bash scripts/lib/ota-publish.test.sh
+      - name: Journal guard tests (a small repository of their own)
+        run: bash scripts/lib/ota-journal-guard.test.sh
       - name: Cloud Run target helper tests (gcloud stubbed)
         run: bash scripts/lib/cloudrun.test.sh
       - name: Runtime account check tests (made-up answers, Google is not asked)
