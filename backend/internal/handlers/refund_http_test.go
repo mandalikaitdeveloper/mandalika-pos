@@ -27,7 +27,7 @@ func TestRefundHTTPError(t *testing.T) {
 		{"order id invalid", service.ErrRefundOrderInvalid, http.StatusBadRequest, service.ErrRefundOrderInvalid.Error()},
 		{"already refunded", service.ErrAlreadyRefunded, http.StatusConflict, service.ErrAlreadyRefunded.Error()},
 		{"not refundable", service.ErrOrderNotRefundable, http.StatusConflict, service.ErrOrderNotRefundable.Error()},
-		{"order missing", service.ErrOrderClosed, http.StatusConflict, service.ErrOrderClosed.Error()},
+		{"order missing", service.ErrRefundOrderNotFound, http.StatusConflict, service.ErrRefundOrderNotFound.Error()},
 		{"busy", write.ErrBusy, http.StatusConflict, write.ErrBusy.Error()},
 		{"forbidden", apperr.New(apperr.Forbidden, "tidak diizinkan"), http.StatusForbidden, "tidak diizinkan"},
 		{"raw database error", rawPg, http.StatusInternalServerError, ""},

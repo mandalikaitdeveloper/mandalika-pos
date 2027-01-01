@@ -2375,6 +2375,8 @@ components:
         status: { type: string, enum: [open, closed] }
         openedAt: { type: string, format: date-time }
         closedAt: { type: string, format: date-time, nullable: true }
+        closedBy: { type: string, nullable: true, description: 'User id of the person who closed the shift. Null while open and when not known.' }
+        closedByName: { type: string, nullable: true, description: 'Name of that person at the closing. Null while open and when not known; never the opener.' }
         startingCash: { type: number, format: double }
         startingCashWarning: { type: boolean, description: 'True when the shift was opened through the offline sync with a negative startingCash (accepted as sent, flagged for review). Absent/false otherwise.' }
         closingCash: { type: number, format: double, nullable: true }
@@ -9220,6 +9222,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShiftResponse' }
+        '400': { description: 'invalid body', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'a cancellation on another tablet waits for head office; nothing was applied, retry later', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/error-logs:
     post:
       operationId: createErrorLogs

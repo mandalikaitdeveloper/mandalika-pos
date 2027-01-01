@@ -18,6 +18,11 @@ export const REFUND_SHIFT_HINT = 'Mengikuti shift yang membuat penjualan. Tab Un
 
 export const CORRECTED_TAG = 'dikoreksi setelah ditutup'
 
+export const CLOSER_UNKNOWN = 'Tidak tercatat'
+/** Who closed the shift; null while it is open. Never falls back to the opener. */
+export const closerOf = (s: Shift): string | null =>
+  s.status === 'open' ? null : s.closedByName?.trim() || CLOSER_UNKNOWN
+
 /** "Asli → Setelah koreksi" when a void changed the figure after the shift closed, else the plain amount. */
 export function correctedCell(original: number, corrected?: number): string {
   if (corrected === undefined || corrected === original) return money(original)
@@ -111,7 +116,8 @@ export const SHIFT_VIEWS = [
 ]
 
 export function matchesShift(s: Shift, view: string, cashier: string): boolean {
-  if (!s.cashierName.toLowerCase().includes(cashier.trim().toLowerCase())) return false
+  const q = cashier.trim().toLowerCase()
+  if (!s.cashierName.toLowerCase().includes(q) && !(s.closedByName ?? '').toLowerCase().includes(q)) return false
   switch (view) {
     case 'open': case 'closed': return s.status === view
     case 'corrected': return isCorrected(s)
@@ -163,9 +169,13 @@ export function shiftColumns(outletName: (id: string) => string): Column<Shift>[
       id: 'kasir', header: 'Kasir',
       cell: s => {
         const warning = startingCashBadge(s)
+        const closer = closerOf(s)
         return (
           <span className="block py-2">
             <span className="block font-semibold text-brand-strong">{s.cashierName}</span>
+            {closer && <span className="block text-xs mt-1 text-ink-700">
+              {closer === CLOSER_UNKNOWN ? 'Penutup tidak tercatat' : `Ditutup oleh ${closer}`}
+            </span>}
             <span className="trx-compact text-xs mt-1">{s.outletName || outletName(s.outletId)}</span>
             <span className="trx-compact mt-1 text-ink-500">{shiftPeriod(s)}</span>
             {isCorrected(s) && <span className="block text-xs mt-1 text-warn-strong">{CORRECTED_TAG}</span>}
@@ -272,5 +282,6 @@ export function shiftCsvRow(s: Shift, outletName: (id: string) => string): Recor
     'Selisih Kas': laci(s.drawer?.difference),
     // Net over all methods: differences that cancel out add up to 0 here; the list and the detail panel still show them.
     'Selisih Non-Tunai': laci(rows ? sumDifference(rows) : undefined),
+    'Ditutup Oleh': closerOf(s) ?? '-',
   }
 }
