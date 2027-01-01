@@ -298,6 +298,20 @@ func TestShiftCloserPostgres(t *testing.T) {
 		closer(t, shift, userB, "SCB Budi")
 	})
 
+	t.Run("a blank name and an unusable id are stored as not known", func(t *testing.T) {
+		addUsers()
+		shift := openShift(outlet1)
+		exec(`UPDATE users SET display_name='   ' WHERE id=$1`, userB)
+		closeDirect(tokB, shift, `{"closingCash":0}`)
+		closer(t, shift, userB, "")
+		addUsers()
+		shift = openShift(outlet1)
+		if err := svc.CloseShiftCounted(ctx, outlet1, shift, service.CloseShiftBody{}, "not-a-uuid"); err != nil || status(shift) != "closed" {
+			t.Fatalf("close: %v status=%s", err, status(shift))
+		}
+		closer(t, shift, "", "")
+	})
+
 	const notHere = "Shift tidak ditemukan di outlet ini."
 	refusedClose := func(t *testing.T, tok, shift string) {
 		t.Helper()

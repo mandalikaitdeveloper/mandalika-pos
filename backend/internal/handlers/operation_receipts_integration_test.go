@@ -410,7 +410,7 @@ func TestOperationReceiptsPostgres(t *testing.T) {
 		if r := one(t, tokenA, "shift_close", "or-dev:close-missing", `{"shiftId":"00000000-0000-4000-8a04-000000000001","closingCash":0}`); r.Status != "error" {
 			t.Fatalf("want error, got %+v", r)
 		} else {
-			wantCode(t, r, "conflict", false)
+			wantCode(t, r, "rejected", false)
 		}
 		if receipts(t) != rc {
 			t.Fatal("a failed operation left a receipt")
