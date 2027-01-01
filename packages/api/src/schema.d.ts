@@ -6512,6 +6512,10 @@ export interface components {
             openedAt: string;
             /** Format: date-time */
             closedAt?: string | null;
+            /** @description User id of the person who closed the shift. Null while open and when not known. */
+            closedBy?: string | null;
+            /** @description Name of that person at the closing. Null while open and when not known; never the opener. */
+            closedByName?: string | null;
             /** Format: double */
             startingCash: number;
             /** @description True when the shift was opened through the offline sync with a negative startingCash (accepted as sent, flagged for review). Absent/false otherwise. */
