@@ -123,7 +123,7 @@ outlet only, until an admin opens it.
 
 | # | Check | Expected | Done |
 |---|---|---|---|
-| O1 | Bundle version is higher than the live one; target versionCode noted | yes | |
+| O1 | Bundle version is higher than the live one; the target versionCode is the app file the tablets run (Part 3, 13.3) | yes | |
 | O2 | The staging bundle is tested before the production one is published (the production publish is the SA's leg) | yes | |
 | O3 | Journal-adjacent files changed since the APK's build commit? | if yes, the acknowledgement was given on purpose and the first tablets are watched | |
 | O4 | `/ota/check` offers the new version to the previous version `QA-OTA-02` | yes | |

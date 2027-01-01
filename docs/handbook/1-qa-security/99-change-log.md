@@ -33,6 +33,7 @@
 | 26 | 2027-01-01 | Staging copies carry invented customers (1, 2.3, 7.6, appendices). | IT Dev |
 | 27 | 2027-01-01 | Checked against the code before the release: chapters 1 to 7 and 10, names and counts by script, rules by sample. Sign-in length and renewal, sale prices, refunds of promotions, refunds in "Bandingkan Periode", shared customers, cases that need the staging app, case counts. | IT Dev |
 | 28 | 2027-01-01 | Loyalty on the tablet: points confirmed before the sale, a gift that no longer fits leaves the cart, a gift list that could not be loaded says so (case QA-SALE-11). | IT Dev |
+| 29 | 2027-01-01 | Check O1 of a tablet update: its target is the app file the tablets run (6.6). | IT Dev |
 
 ## Related documents
 

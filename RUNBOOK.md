@@ -290,6 +290,19 @@ and needs an admin account and a server with `OTA_BUCKET` set (production
 `mandalika-pos-ota`, staging `mandalika-pos-ota-staging`). Deploy the server before using
 the script.
 
+**Name the app file the tablets run.** Without `NATIVE_VERSION_CODE` the script takes the
+number in `build.gradle`: the newest app file in the code, not always the one on the tablets
+(Backoffice > Pengaturan > Tablet POS shows it per tablet). While they run an older one, give
+its number and its commit; both stand in `docs/RELEASES.md`. For the production app file of
+2026-11-10:
+
+```bash
+NATIVE_VERSION_CODE=14 APK_BUILD_SHA=cdcfa44e301e999afd1f0e6f6059cdadd07a2d2e make ota-release VERSION=x.y.z
+```
+
+A release for a build that no tablet runs reaches nobody, and the tablets on the older build are
+then listed as "Perlu APK baru". While tablets run two app files, publish once for each.
+
 **Pilot first.** A new release reaches only the tablets of the pilot outlet
 (Backoffice > Pengaturan > Tablet POS > Rilis aplikasi, admin only). After it has run there,
 press "Buka untuk semua". Without a pilot outlet it reaches no tablet until one is chosen or

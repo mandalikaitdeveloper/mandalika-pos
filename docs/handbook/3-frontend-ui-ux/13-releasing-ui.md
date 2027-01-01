@@ -19,7 +19,7 @@ The three routes at a glance:
 | What changed | Route | Staging step | Production step |
 |---|---|---|---|
 | Backoffice screens and styles | Cloudflare Pages (the Backoffice project) | Merge into `staging`: the preview site builds | Push to `main`: the production site builds |
-| POS web layer (TypeScript, CSS, assets in `apps/pos/src`, `packages/*` used by the POS) | OTA bundle | `make ota-release VERSION=x.y.z TARGET=staging` | `make ota-release VERSION=x.y.z` |
+| POS web layer (TypeScript, CSS, assets in `apps/pos/src`, `packages/*` used by the POS) | OTA bundle | `make ota-release VERSION=x.y.z TARGET=staging` | `make ota-release VERSION=x.y.z`, naming the app file the tablets run (13.3) |
 | Native layer (Java, manifest, Gradle, Capacitor plugins and config, journal format) | APK | `android-release.yml` with `app_env=staging` | `android-release.yml` with `app_env=production` |
 
 ## 13.2 Backoffice release
@@ -53,9 +53,19 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
 - The code is merged into `staging` and CI is green on that commit.
 - The change is OTA-safe, and if the server must accept something new, the server is already deployed (staging first).
 - You have the tools: Git, Node 22 and pnpm 9.15.0, Python, the Google Cloud CLI signed in to the right project, and access to the secret `SEED_ADMIN_PASSWORD_STAGING` (staging) or `SEED_ADMIN_PASSWORD` (production). Ask the SA for access. Never copy a secret value anywhere.
-- You know the target APK build: the OTA bundle targets the `versionCode` in `apps/pos/android/app/build.gradle`. Tablets on another APK build will not receive it.
+- You know which APK build the tablets run (Backoffice, Pengaturan, "Tablet POS"). An OTA bundle reaches only the build it was made for. Without a number the script takes the `versionCode` in `apps/pos/android/app/build.gradle`: the newest app file in the code, not always the one on the tablets. See "Tablets on an older app file" below.
 - If journal-adjacent files changed since that APK was built, stop. The script refuses unless `OTA_JOURNAL_CHANGE_ACK=1`. This is the case chapter 3, section 3.8 describes. Prefer an APK and ask the SA.
 - You have the SA's go-ahead.
+
+### Tablets on an older app file
+
+The code can already carry a newer `versionCode` than the tablets, for example while a new app file is only on staging. Then name the build and its commit. Both stand in the row of that app file in [docs/RELEASES.md](../../RELEASES.md). For the production app file of 2026-11-10 (version 2.3):
+
+```bash
+NATIVE_VERSION_CODE=14 APK_BUILD_SHA=cdcfa44e301e999afd1f0e6f6059cdadd07a2d2e make ota-release VERSION=<x.y.z>
+```
+
+Without the two values the release is made for a build that no shop tablet has. Nobody receives it, and the tablet list then shows the tablets on the older build as "Perlu APK baru". While tablets run two app files, publish the update once for each of them.
 
 ### Staging OTA
 
@@ -86,10 +96,10 @@ An OTA ships only the web layer. First decide it is OTA-safe (section 13.5). If 
 4. Choose the release type with the SA. `OTA_RELEASE_TYPE=test` is the default (debug settings allowed). `OTA_RELEASE_TYPE=production` also runs the release debug gate and refuses a bundle that enables debug settings.
 
    ```bash
-   OTA_RELEASE_TYPE=production make ota-release VERSION=<x.y.z>
+   NATIVE_VERSION_CODE=<build> APK_BUILD_SHA=<commit> make ota-release VERSION=<x.y.z>
    ```
 
-   (`TARGET` defaults to production. The script refuses a production target whose server address looks like staging.)
+   (The two values name the app file on the tablets, see above. `TARGET` defaults to production. The script refuses a production target whose server address looks like staging.)
 5. Watch the pilot tablets. A tablet there may need two restarts when an older open release is downloading at the same time. When they run the version without trouble, open it in the Backoffice (Pengaturan, "Tablet POS", "Buka untuk semua"), or withdraw it ("Tarik"). The first update that carries the pilot stage has to be opened for everyone, because no tablet sends its outlet before it has it.
 6. If a bundle fails to start on a tablet, the updater rolls it back after its first launch. The app does not try that version again when the bundle the tablet goes back to is 2.38.0 or later; an older one does, while the release is offered. Withdraw it, fix the code, publish a higher version (roll forward) and, after the pilot, open it. A bundle that has already confirmed is never rolled back automatically, so a later defect needs the same steps or an APK.
 
