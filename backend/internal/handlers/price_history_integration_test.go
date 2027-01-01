@@ -221,6 +221,17 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		Variants: []write.Variant{variant("", "30ml", 50000, "PH-30")}}); err != nil {
 		t.Fatal(err)
 	}
+	// A size that only gets another name ends its price too: the old name has no price any more.
+	added("product form renames a size at the same price", func() {
+		v := str(`SELECT id::text FROM product_variants WHERE sku='PH-30'`)
+		if err := wr.UpdateProduct(ctx, other, write.Product{Name: "PH Kenanga", Brand: "PH", IsActive: true,
+			Variants: []write.Variant{variant(v, "35ml", 50000, "PH-30")}}); err != nil {
+			t.Fatal(err)
+		}
+	}, "30ml|g|50000.00")
+	added("a statement that writes only the size", func() {
+		exec(`UPDATE product_variants SET size='30ml' WHERE sku='PH-30'`)
+	}, "35ml|g|50000.00")
 	exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,'30ml',45000)`, outletC, other)
 	exec(`DELETE FROM outlet_variant_stock WHERE outlet_id=$1`, outletC)
 	added("outlet deleted", func() { exec(`DELETE FROM outlets WHERE id=$1`, outletC) }, "30ml|C|45000.00")
