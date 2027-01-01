@@ -326,6 +326,24 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 	t.Run("a receipt names every line once", func(t *testing.T) {
 		const product = "00000000-0000-4000-8f00-0000000000d3"
 		id := sentTwo(t, product, 5, 3)
+		var shown struct {
+			Data struct {
+				Items []struct {
+					VariantSize string `json:"variantSize"`
+					SKU         string `json:"sku"`
+				} `json:"items"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(want(t, 200, asCounter, "GET", "/transfers/"+id, nil)), &shown); err != nil {
+			t.Fatal(err)
+		}
+		skus := ""
+		for _, i := range shown.Data.Items {
+			skus += i.VariantSize + "=" + i.SKU + " "
+		}
+		if skus != "L="+product+"-L M="+product+"-M " {
+			t.Fatalf("each line shows the SKU of its own size, got %s", skus)
+		}
 		m, l := row(product, "M", 5), row(product, "L", 3)
 		before := state(t, id)
 		for _, c := range []struct {

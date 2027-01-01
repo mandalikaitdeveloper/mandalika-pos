@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/mandalika/pos-backend/internal/apperr"
 )
 
 func TestValidLocKind(t *testing.T) {
@@ -151,8 +153,10 @@ func TestReceivedPerLine(t *testing.T) {
 		{"more entries than duplicate lines", dup,
 			[]TransferReceiveItem{item("M", 1), item("M", 1), item("M", 1)}, errReceiveRepeatedLine},
 	} {
-		if got, err := receivedPerLine(tt.lines, tt.items); !errors.Is(err, tt.want) {
-			t.Errorf("%s: got %v, error %v, want %v", tt.name, got, err, tt.want)
+		// The code decides what a tablet does with the refusal: without one it is sent again and again.
+		got, err := receivedPerLine(tt.lines, tt.items)
+		if code, _ := apperr.CodeOf(err); !errors.Is(err, tt.want) || code != apperr.Rejected {
+			t.Errorf("%s: got %v, error %v (code %q), want %v as rejected", tt.name, got, err, code, tt.want)
 		}
 	}
 	// A count above the receipt limit is refused, also when the entries of a split line add up to it.
