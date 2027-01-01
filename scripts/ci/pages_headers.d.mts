@@ -8,6 +8,7 @@ export interface PagesHeadersPlugin {
 export function apiOrigin(raw?: string): string
 export function backofficePolicy(apiUrl?: string): string
 export function backofficeHeaders(apiUrl?: string): string
-export function browserPosHeaders(): string
+export function browserPosPolicy(apiUrl?: string): string
+export function browserPosHeaders(apiUrl?: string): string
 export function pagesHeaders(text: string): PagesHeadersPlugin
 export function browserPosPlugins(env: Record<string, string | undefined>): PagesHeadersPlugin[]

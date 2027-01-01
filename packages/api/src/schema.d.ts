@@ -8246,7 +8246,7 @@ export interface components {
         UploadSignRequest: {
             /** @description mandalika-pos/products (default), mandalika-pos/settings, mandalika-pos/outlets or mandalika-pos/warehouses. Each needs the permission of the page that saves the picture. */
             folder?: string;
-            /** @description True when the page sends every entry of `fields` with the upload. */
+            /** @description Must be true. It says that the page sends every entry of `fields` with the upload; without it the answer is 400. */
             forwardsFields?: boolean;
         };
         UploadSignature: {
@@ -8256,7 +8256,7 @@ export interface components {
             apiKey: string;
             cloudName: string;
             folder?: string;
-            /** @description Every signed form field, to be sent unchanged with the upload. Only present when the request set forwardsFields. */
+            /** @description Every signed form field, to be sent unchanged with the upload. */
             fields?: {
                 [key: string]: string;
             };
@@ -17170,7 +17170,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadSignResponse"];
                 };
             };
-            /** @description invalid body or unknown folder */
+            /** @description invalid body, unknown folder or forwardsFields not true */
             400: {
                 headers: {
                     [name: string]: unknown;
