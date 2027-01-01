@@ -16566,6 +16566,25 @@ export interface operations {
                     "application/json": components["schemas"]["ShiftResponse"];
                 };
             };
+            /** @description invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description a cancellation on another tablet waits for head office; nothing was applied, retry later */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listErrorLogs: {

@@ -27,8 +27,8 @@ var (
 	ErrAlreadyRefunded      = apperr.New(apperr.Conflict, "Transaksi ini sudah pernah direfund."+refundWarning)
 	ErrOrderNotRefundable   = apperr.New(apperr.Conflict, "Hanya transaksi yang selesai yang dapat direfund."+refundWarning)
 	// ErrRefundOrderNotFound covers an unknown order and one that belongs to another
-	// outlet (indistinguishable on purpose). Unlike ErrOrderClosed, shared with shifts,
-	// it carries the do-not-repay warning.
+	// outlet (indistinguishable on purpose). It carries
+	// the do-not-repay warning.
 	ErrRefundOrderNotFound = apperr.New(apperr.Conflict, "Transaksi tidak ditemukan di outlet ini."+refundWarning)
 	// A41: a refund that names its sale by client orderUuid. Another tablet's sale is
 	// a review item; an id and a uuid that are not the same order are a bad request.

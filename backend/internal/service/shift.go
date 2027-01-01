@@ -23,7 +23,7 @@ const openShiftIndex = "shifts_one_open_per_outlet_idx"
 
 // ErrShiftNotInOutlet is returned when a client-supplied shiftId is malformed,
 // unknown, or belongs to another outlet.
-var ErrShiftNotInOutlet = apperr.New(apperr.Rejected, "shift tidak ditemukan di outlet ini")
+var ErrShiftNotInOutlet = apperr.New(apperr.Rejected, "Shift tidak ditemukan di outlet ini.")
 
 // ValidateShiftOutlet checks a non-empty client shiftId belongs to outletID. The
 // shift need not be open (late sales keep their original, closed shift). An empty
@@ -319,6 +319,9 @@ func (s *OrderService) CloseShiftCapturedTx(ctx context.Context, tx pgx.Tx, outl
 }
 
 func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, closingCash float64, counted map[string]float64, timing closeTiming) error {
+	if outletID == "" {
+		return ErrShiftNotInOutlet // "all outlets" without a choice owns no shift
+	}
 	var countedJSON []byte
 	if len(counted) > 0 {
 		b, err := json.Marshal(counted)
@@ -333,7 +336,7 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		`SELECT status FROM shifts WHERE id=$1 AND outlet_id=$2 FOR UPDATE`,
 		shiftID, outletID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrOrderClosed
+		return ErrShiftNotInOutlet
 	}
 	if err != nil {
 		return err

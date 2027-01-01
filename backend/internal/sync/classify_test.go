@@ -77,7 +77,7 @@ func TestClassifyItemError(t *testing.T) {
 		{"wrapped ErrBusy", fmt.Errorf("receive: %w", write.ErrBusy), apperr.Busy, true, "=err"},
 		{"write.ErrNotFound", write.ErrNotFound, apperr.NotFound, false, "=err"},
 		{"receipt key conflict", service.ErrReceiptKeyConflict, apperr.KeyConflict, false, "=err"},
-		{"order closed", service.ErrOrderClosed, apperr.Conflict, false, "=err"},
+		{"shift not in outlet", service.ErrShiftNotInOutlet, apperr.Rejected, false, "=err"},
 		{"shift open", service.ErrShiftOpen, apperr.Conflict, false, "=err"},
 		{"no items", service.ErrNoItems, apperr.Rejected, false, "=err"},
 		{"decode open shift", shiftErr, apperr.Rejected, false, "=err"},

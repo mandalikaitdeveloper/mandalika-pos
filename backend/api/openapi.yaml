@@ -9221,6 +9221,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShiftResponse' }
+        '400': { description: 'invalid body', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'a cancellation on another tablet waits for head office; nothing was applied, retry later', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/error-logs:
     post:
       operationId: createErrorLogs

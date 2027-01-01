@@ -297,4 +297,56 @@ func TestShiftCloserPostgres(t *testing.T) {
 		exec(`DELETE FROM users WHERE id=$1`, userB)
 		closer(t, shift, userB, "SCB Budi")
 	})
+
+	const notHere = "Shift tidak ditemukan di outlet ini."
+	refusedClose := func(t *testing.T, tok, shift string) {
+		t.Helper()
+		w := request("POST", "/shifts/"+shift+"/close", tok, `{"closingCash":0}`)
+		var out struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 404 || out.Error != notHere {
+			t.Fatalf("close: %d %s", w.Code, w.Body.String())
+		}
+	}
+
+	t.Run("a shift that is not in this outlet", func(t *testing.T) {
+		addUsers()
+		theirs := openShift(outlet2)
+		refusedClose(t, tokA, theirs)
+		refusedClose(t, tokA, newID())
+		refusedClose(t, tokAdmin, theirs) // no outlet chosen
+		if status(theirs) != "open" {
+			t.Fatal("the shift of the other outlet is closed")
+		}
+		closer(t, theirs, "", "")
+		w := request("POST", "/cash-flows", tokA, fmt.Sprintf(`{"shiftId":%q,"type":"in","amount":1000,"description":"scb"}`, theirs))
+		if w.Code != 400 || !strings.Contains(w.Body.String(), notHere) {
+			t.Fatalf("cash entry: %d %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("a queued close of a shift that is not in this outlet goes to review", func(t *testing.T) {
+		addUsers()
+		theirs, key := openShift(outlet2), newKey()
+		receipts := func(key string) string {
+			return str(`SELECT count(*)::text FROM operation_receipts WHERE idempotency_key=$1`, key)
+		}
+		// The envelope names no shift, so the payload's shift reaches the closing itself.
+		for range 2 {
+			r := queued(tokA, key, map[string]any{"shiftId": theirs, "closingCash": 0}, envelope(userA, ""))
+			if r.Status != "error" || r.Code != "rejected" || r.Retryable == nil || *r.Retryable || r.Error != notHere {
+				t.Fatalf("%+v", r)
+			}
+			if got := receipts(key); got != "0" || status(theirs) != "open" {
+				t.Fatalf("receipts=%s status=%s", got, status(theirs))
+			}
+		}
+		closer(t, theirs, "", "")
+		// A close that worked does leave a receipt, so the zero above means something.
+		mine, done := openShift(outlet1), newKey()
+		if r := queued(tokA, done, map[string]any{"shiftId": mine, "closingCash": 0}, envelope(userA, mine)); r.Status != "ok" || receipts(done) != "1" {
+			t.Fatalf("%+v receipts=%s", r, receipts(done))
+		}
+	})
 }

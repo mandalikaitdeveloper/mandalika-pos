@@ -74,6 +74,10 @@ func (h *Handlers) closeShift(w http.ResponseWriter, r *http.Request,
 			httpx.Err(w, http.StatusConflict, safeDomainText(r, http.StatusConflict, err)) // nothing applied; retry once head office resolves the item
 			return
 		}
+		if errors.Is(err, service.ErrShiftNotInOutlet) {
+			httpx.Err(w, http.StatusNotFound, safeDomainText(r, http.StatusNotFound, err))
+			return
+		}
 		writeErr(w, r, http.StatusBadRequest, err)
 		return
 	}
