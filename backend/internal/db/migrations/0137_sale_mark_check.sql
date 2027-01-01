@@ -49,12 +49,13 @@ CREATE TRIGGER trg_outlet_price_changed AFTER UPDATE OF price, variant_size ON o
   WHEN (OLD.price IS DISTINCT FROM NEW.price OR OLD.variant_size IS DISTINCT FROM NEW.variant_size)
   EXECUTE FUNCTION keep_outlet_price();
 
-ALTER TABLE order_items ADD COLUMN mark_reason text, ADD COLUMN gift_list_price numeric(14,2),
-  ADD COLUMN old_price_until timestamptz;
+-- orders before order_items, the order in which a sale writes them: the other way round can deadlock with a sale.
 ALTER TABLE orders ADD COLUMN marks_checked_at timestamptz, ADD COLUMN marks_checked_by uuid,
   ADD COLUMN marks_checked_by_name text, ADD COLUMN marks_check_note text,
   ADD CONSTRAINT orders_marks_check CHECK (marks_checked_at IS NULL
     OR (marks_checked_by IS NOT NULL AND btrim(COALESCE(marks_check_note, '')) <> ''));
+ALTER TABLE order_items ADD COLUMN mark_reason text, ADD COLUMN gift_list_price numeric(14,2),
+  ADD COLUMN old_price_until timestamptz;
 
 CREATE INDEX idx_orders_marks_open ON orders (outlet_id, created_at DESC)
   WHERE (price_warning_reason IS NOT NULL OR gift_warning_reason IS NOT NULL)

@@ -10,6 +10,7 @@ import (
 	"github.com/oapi-codegen/nullable"
 
 	"github.com/mandalika/pos-backend/internal/api"
+	"github.com/mandalika/pos-backend/internal/db"
 	"github.com/mandalika/pos-backend/internal/integration/erp"
 	"github.com/mandalika/pos-backend/internal/write"
 )
@@ -171,6 +172,15 @@ func TestPriceHistoryPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(ctx)
+		// The price ends when it is changed, not when the transaction started.
+		last := str(`SELECT COALESCE(max(id),0)::text FROM price_history`)
+		var started time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp() FROM pg_sleep(0.02)`).Scan(&started); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_sleep(0.02)`); err != nil {
+			t.Fatal(err)
+		}
 		for _, q := range []string{
 			`UPDATE product_variants SET size='65ml', price=140000 WHERE product_id=$1 AND size='60ml'`,
 			`UPDATE outlet_variant_price SET variant_size='65ml', price=96000 WHERE product_id=$1 AND variant_size='60ml'`,
@@ -182,6 +192,8 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
+		erWant(t, "rows that ended before the change", str(`SELECT count(*)::text FROM price_history
+			WHERE id > $1::bigint AND valid_until < $2`, last, started), "0")
 	}, "60ml|g|135000.00", "60ml|A|95000.00", "65ml|A|-")
 	if got := str(`SELECT string_agg(DISTINCT variant_id::text, ',') FROM price_history
 		WHERE product_id=$1 AND outlet_id IS NULL`, productID); got != small {
@@ -236,6 +248,23 @@ func TestPriceHistoryPostgres(t *testing.T) {
 	exec(`DELETE FROM outlet_variant_stock WHERE outlet_id=$1`, outletC)
 	added("outlet deleted", func() { exec(`DELETE FROM outlets WHERE id=$1`, outletC) }, "30ml|C|45000.00")
 
+	// A row is about one variant's general price or one outlet's price, and only an outlet can be without one.
+	for name, values := range map[string]string{
+		"variant and outlet":      `gen_random_uuid(), gen_random_uuid(), 1`,
+		"no variant, no outlet":   `NULL, NULL, 1`,
+		"variant without a price": `gen_random_uuid(), NULL, NULL`,
+	} {
+		_, err := pool.Exec(ctx, `INSERT INTO price_history (product_id, variant_size, variant_id, outlet_id, price)
+			VALUES (gen_random_uuid(), '30ml', `+values+`)`)
+		if err == nil || !strings.Contains(err.Error(), "SQLSTATE 23514") {
+			t.Errorf("%s: err = %v, want a check violation", name, err)
+		}
+	}
+	if got := str(`SELECT pg_get_expr(indpred, indrelid) FROM pg_index
+		WHERE indexrelid='idx_orders_marks_open'::regclass`); !strings.Contains(got, "'cancelled'") {
+		t.Errorf("open marks index holds cancelled sales: %s", got)
+	}
+
 	// The ERP pull adds items at Rp0 and never changes a price. Last: its setup empties the catalogue.
 	e := newErEnv(t, ctx, pool, 0)
 	e.fg("ph30", "PH-ERP-1", "PH Cempaka 30ml", "EDP", 30, "ACTIVE", "")
@@ -289,5 +318,54 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		// The rest of the sale still changes: it can be refunded or cancelled.
 		must(`UPDATE orders SET status='refunded', refunded_at=now() WHERE id=$1`, order)
 		must(`UPDATE orders SET status='cancelled' WHERE id=$1`, order)
+	})
+
+	// The old server keeps selling while the new one migrates. A sale writes the order before its lines.
+	t.Run("the migration waits for a sale that is being saved", func(t *testing.T) {
+		exec := func(q string, args ...any) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, q, args...); err != nil {
+				t.Fatalf("%v: %s", err, q)
+			}
+		}
+		// Back to the schema before 0137.
+		exec(`DROP TABLE price_history;
+			DROP FUNCTION keep_variant_price, keep_outlet_price, forbid_marks_check_change CASCADE;
+			DROP INDEX idx_orders_marks_open, idx_orders_marked;
+			ALTER TABLE order_items DROP COLUMN mark_reason, DROP COLUMN gift_list_price, DROP COLUMN old_price_until;
+			ALTER TABLE orders DROP COLUMN marks_checked_at, DROP COLUMN marks_checked_by,
+				DROP COLUMN marks_checked_by_name, DROP COLUMN marks_check_note;
+			DELETE FROM schema_migrations WHERE name='0137_sale_mark_check.sql'`)
+		const order = "00000000-0000-4000-9e00-000000000042"
+		sale, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sale.Rollback(ctx)
+		if _, err := sale.Exec(ctx, `INSERT INTO orders(id,order_uuid,order_number,idempotency_key,outlet_id,cashier_id,cashier_name,
+			subtotal,total,payment_method,status) VALUES($1,$1,'PH-2','PH-2',$2,$3,'PH',1,1,'cash','completed')`,
+			order, outletA, admin); err != nil {
+			t.Fatal(err)
+		}
+		migrated := make(chan error, 1)
+		go func() { migrated <- (&db.DB{Pool: pool}).Migrate(ctx) }()
+		for deadline := time.Now().Add(4 * time.Second); str(`SELECT count(*)::text FROM pg_locks
+			WHERE NOT granted AND relation='orders'::regclass`) == "0"; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the migration never waited for the sale")
+			}
+		}
+		_, err = sale.Exec(ctx, `INSERT INTO order_items(order_id,product_id,product_name,variant_size,price,quantity,subtotal)
+			VALUES($1,gen_random_uuid(),'PH','30ml',1,1,1)`, order)
+		if err == nil {
+			err = sale.Commit(ctx)
+		}
+		if err != nil {
+			t.Errorf("sale: %v", err)
+			_ = sale.Rollback(ctx)
+		}
+		if err := <-migrated; err != nil {
+			t.Errorf("migration: %v", err)
+		}
 	})
 }
