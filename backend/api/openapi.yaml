@@ -818,7 +818,7 @@ components:
       type: object
       required: [items]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/IngredientTransferReceiveItemInput' } }
+        items: { type: array, description: Every line of the transfer exactly once; 0 for what did not arrive., items: { $ref: '#/components/schemas/IngredientTransferReceiveItemInput' } }
         discrepancyReason: { type: string, nullable: true }
     IngredientTransferCancelInput:
       type: object
@@ -1021,7 +1021,7 @@ components:
       type: object
       required: [items]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/TransferReceiveItemInput' } }
+        items: { type: array, description: Every line of the transfer exactly once; 0 for what did not arrive., items: { $ref: '#/components/schemas/TransferReceiveItemInput' } }
         discrepancyReason: { type: string, nullable: true }
     Category:
       type: object
@@ -7480,7 +7480,9 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/IngredientTransferReceiveInput' }
-      responses: { '200': { description: ok } }
+      responses:
+        '200': { description: ok }
+        '400': { description: 'a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/ingredient-transfers/{id}/cancel:
     post:
       operationId: cancelIngredientTransfer
@@ -7758,6 +7760,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TransferReceiveResponse' }
+        '400': { description: 'a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: a count of this transfer already waits for approval, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/transfers/{id}/receive/approve:

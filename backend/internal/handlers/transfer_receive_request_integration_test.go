@@ -183,6 +183,33 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 		return id
 	}
+	// sentTwo makes a transfer B -> A of m bottles of size M and l of size L.
+	sentTwo := func(t *testing.T, product string, m, l int) string {
+		t.Helper()
+		exec(t, `INSERT INTO products(id,name) VALUES($1,'TRR two sizes') ON CONFLICT (id) DO NOTHING`, product)
+		exec(t, `INSERT INTO product_variants(product_id,size,price,stock,sku)
+			VALUES($1::uuid,'M',100000,0,$1::text||'-M'),($1::uuid,'L',100000,0,$1::text||'-L')`, product)
+		exec(t, `INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'M',1000),($1,$2,'L',1000)`,
+			outB, product)
+		id, err := wr.CreateTransfer(ctx, creator, write.TransferCreate{
+			Source: write.TransferLoc{Kind: "outlet", ID: outB}, Dest: write.TransferLoc{Kind: "outlet", ID: outA},
+			Items: []write.TransferItemInput{{ProductID: product, VariantSize: "M", Qty: m}, {ProductID: product, VariantSize: "L", Qty: l}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.SendTransferBy(ctx, id, sender); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	row := func(product, size string, qty int) map[string]any {
+		return map[string]any{"productId": product, "variantSize": size, "receivedQty": qty}
+	}
+	stockOf := func(t *testing.T, product string) string {
+		return str(t, `SELECT coalesce(string_agg(variant_size||'='||stock, ',' ORDER BY variant_size),'')
+			FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2`, outA, product)
+	}
 	items := func(qty int) []map[string]any {
 		return []map[string]any{{"productId": prod, "variantSize": "M", "receivedQty": qty}}
 	}
@@ -207,10 +234,10 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			t.Fatalf("%s = %d %s, want %d", what, got, out, code)
 		}
 	}
-	mint := func(t *testing.T, id, key string, qty int) map[string]any {
+	mintItems := func(t *testing.T, id, key string, lines []map[string]any, reason string) map[string]any {
 		t.Helper()
 		out := want(t, 201, asCashier, "POST", "/sync/transfer-receive-approvals", map[string]any{
-			"transferId": id, "idempotencyKey": key, "items": items(qty), "discrepancyReason": "selisih",
+			"transferId": id, "idempotencyKey": key, "items": lines, "discrepancyReason": reason,
 			"approverUserId": adminU, "pin": pin, "deviceId": "dev-1"})
 		var v struct {
 			Data struct {
@@ -220,8 +247,12 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &v); err != nil || v.Data.ApprovalGrantID == "" {
 			t.Fatalf("mint: %s %v", out, err)
 		}
-		return map[string]any{"transferId": id, "items": items(qty), "discrepancyReason": "selisih",
+		return map[string]any{"transferId": id, "items": lines, "discrepancyReason": reason,
 			"approverUserId": adminU, "approvalGrantId": v.Data.ApprovalGrantID}
+	}
+	mint := func(t *testing.T, id, key string, qty int) map[string]any {
+		t.Helper()
+		return mintItems(t, id, key, items(qty), "selisih")
 	}
 	batch := func(t *testing.T, key string, payload any) syncpkg.ItemResult {
 		t.Helper()
@@ -292,6 +323,61 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("a receipt names every line once", func(t *testing.T) {
+		const product = "00000000-0000-4000-8f00-0000000000d3"
+		id := sentTwo(t, product, 5, 3)
+		m, l := row(product, "M", 5), row(product, "L", 3)
+		before := state(t, id)
+		for _, c := range []struct {
+			text string
+			body any
+		}{
+			{"Semua baris transfer wajib diisi", map[string]any{"items": []any{m}}},
+			{"bukan bagian dari transfer ini", map[string]any{"items": []any{m, l, row(product, "XL", 1)}}},
+			{"bukan bagian dari transfer ini", map[string]any{"items": []any{m, l, row(prod, "M", 1)}}},
+			{"lebih dari sekali", map[string]any{"items": []any{m, m, l}}},
+			{"Semua baris transfer wajib diisi", map[string]any{"items": []any{}}},
+			{"Semua baris transfer wajib diisi", map[string]any{}},
+		} {
+			out := want(t, 400, asCounter, "POST", "/transfers/"+id+"/receive", c.body)
+			if !strings.Contains(out, c.text) || state(t, id) != before || requests(t, id) != "" {
+				t.Fatalf("%v: %s %s", c.body, out, state(t, id))
+			}
+		}
+		want(t, 200, asCounter, "POST", "/transfers/"+id+"/receive", map[string]any{"items": []any{l, m}})
+		if got := stockOf(t, product); got != "L=3,M=5" {
+			t.Fatal(got)
+		}
+	})
+
+	t.Run("a tablet receipt without a line goes to review", func(t *testing.T) {
+		const product = "00000000-0000-4000-8f00-0000000000d4"
+		id, key := sentTwo(t, product, 5, 3), newKey()
+		one := []map[string]any{row(product, "M", 5)}
+		payload := mintItems(t, id, key, one, "")
+		before := state(t, id)
+		// The same receipt sent again is answered the same way.
+		for range 2 {
+			r := batch(t, key, payload)
+			if r.Status != "error" || r.Code != "rejected" || r.Retryable == nil || *r.Retryable ||
+				!strings.Contains(r.Error, "Semua baris transfer wajib diisi") {
+				t.Fatalf("%+v", r)
+			}
+		}
+		if got := str(t, `SELECT (consumed_at IS NULL)::text FROM transfer_receive_approvals WHERE id=$1`, payload["approvalGrantId"]); got != "true" {
+			t.Fatal("the refusal used up the approval")
+		}
+		if state(t, id) != before || requests(t, id) != "" ||
+			!strings.Contains(want(t, 200, asCashier, "GET", "/sync/inbound-transfers", nil), id) {
+			t.Fatalf("%s %s", state(t, id), requests(t, id))
+		}
+		again := newKey()
+		both := []map[string]any{row(product, "M", 5), row(product, "L", 3)}
+		if r := batch(t, again, mintItems(t, id, again, both, "")); r.Status != "ok" || stockOf(t, product) != "L=3,M=5" {
+			t.Fatalf("%+v %s", r, stockOf(t, product))
+		}
+	})
+
 	t.Run("approval off completes a difference at once", func(t *testing.T) {
 		approvalOn(t, false)
 		id := sent(t, 20)
@@ -348,6 +434,42 @@ func TestTransferReceiveRequestPostgres(t *testing.T) {
 			if strings.Contains(want(t, 200, asApprover, "GET", "/transfers/"+id, nil), `"pendingReceive":{`) {
 				t.Fatal("a decided count still shows as pending")
 			}
+		}
+	})
+
+	t.Run("a waiting count of two sizes is approved", func(t *testing.T) {
+		const product = "00000000-0000-4000-8f00-0000000000d5"
+		id := sentTwo(t, product, 5, 3)
+		want(t, 200, asCounter, "POST", "/transfers/"+id+"/receive", map[string]any{
+			"items": []any{row(product, "M", 4), row(product, "L", 3)}, "discrepancyReason": "selisih"})
+		decided(t, 200, asApprover, id, "approve", pendingID(t, id), "")
+		if got := stockOf(t, product); got != "L=3,M=4" || !strings.HasPrefix(state(t, id), "completed") {
+			t.Fatal(got, state(t, id))
+		}
+	})
+
+	t.Run("an old transfer with two lines of one size is approved", func(t *testing.T) {
+		const product = "00000000-0000-4000-8f00-0000000000d6"
+		exec(t, `INSERT INTO products(id,name) VALUES($1,'TRR two lines')`, product)
+		exec(t, `INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,'M',100000,0,'TRR6')`, product)
+		exec(t, `INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'M',10)`, outB, product)
+		id, err := wr.CreateTransfer(ctx, creator, write.TransferCreate{
+			Source: write.TransferLoc{Kind: "outlet", ID: outB}, Dest: write.TransferLoc{Kind: "outlet", ID: outA},
+			Items: []write.TransferItemInput{{ProductID: product, VariantSize: "M", Qty: 2}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, `INSERT INTO transfer_items(transfer_id,product_id,variant_size,sent_qty) VALUES($1,$2,'M',3)`, id, product)
+		if err := wr.SendTransferBy(ctx, id, sender); err != nil {
+			t.Fatal(err)
+		}
+		// The apps show one number for both lines and send it once for each.
+		want(t, 200, asCounter, "POST", "/transfers/"+id+"/receive", map[string]any{
+			"items": []any{row(product, "M", 2), row(product, "M", 2)}, "discrepancyReason": "selisih"})
+		decided(t, 200, asApprover, id, "approve", pendingID(t, id), "")
+		if got := stockOf(t, product); got != "M=4" || !strings.HasPrefix(state(t, id), "completed") {
+			t.Fatal(got, state(t, id))
 		}
 	})
 

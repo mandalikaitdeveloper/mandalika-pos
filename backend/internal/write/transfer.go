@@ -396,7 +396,8 @@ func (r *Repo) sendTransfer(ctx context.Context, tx pgx.Tx, id, actor string) er
 // ReceiveTransfer credits the dest with the ACTUAL received qty per line, records
 // each line's difference (received - sent), requires a discrepancy reason when
 // any line differs, completes the transfer, and bumps the dest outlet leg if any.
-// The payload is keyed by product+size, not line id: see receivedPerLine.
+// The payload is keyed by product+size, not line id, and names every line once: see
+// receivedPerLine.
 func (r *Repo) ReceiveTransfer(ctx context.Context, id string, rcv TransferReceive, meta ReceiveMeta) error {
 	return retryBusy(ctx, func() error { return r.receiveTransfer(ctx, id, rcv, meta) })
 }
@@ -476,8 +477,8 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 		return e
 	}
 
-	// Resolve one received qty per line; a line not supplied defaults to its
-	// sent qty (received in full, no discrepancy).
+	// Resolve one received qty per line; a payload that does not name every line once is
+	// refused.
 	received, e := receivedPerLine(lines, rcv.Items)
 	if e != nil {
 		return e

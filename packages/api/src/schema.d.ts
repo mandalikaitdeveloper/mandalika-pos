@@ -4907,6 +4907,7 @@ export interface components {
             receivedQty: number;
         };
         IngredientTransferReceiveInput: {
+            /** @description Every line of the transfer exactly once; 0 for what did not arrive. */
             items: components["schemas"]["IngredientTransferReceiveItemInput"][];
             discrepancyReason?: string | null;
         };
@@ -5094,6 +5095,7 @@ export interface components {
             receivedQty: number;
         };
         TransferReceiveInput: {
+            /** @description Every line of the transfer exactly once; 0 for what did not arrive. */
             items: components["schemas"]["TransferReceiveItemInput"][];
             discrepancyReason?: string | null;
         };
@@ -13454,6 +13456,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     cancelIngredientTransfer: {
@@ -13975,6 +13986,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransferReceiveResponse"];
+                };
+            };
+            /** @description a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             404: components["responses"]["NotFound"];

@@ -1,7 +1,9 @@
 package write
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -92,46 +94,74 @@ func TestValidateItemsRefusesDuplicateLines(t *testing.T) {
 }
 
 func TestReceivedPerLine(t *testing.T) {
+	const p, q = "0000000a-0000-4000-8901-00000000000b", "0000000c-0000-4000-8901-00000000000d"
 	ln := func(id, size string, sent int) transferLine {
-		return transferLine{id: id, pid: "p", size: size, sent: sent}
+		return transferLine{id: id, pid: p, size: size, sent: sent}
 	}
 	item := func(size string, qty int) TransferReceiveItem {
-		return TransferReceiveItem{ProductID: "p", VariantSize: size, ReceivedQty: qty}
+		return TransferReceiveItem{ProductID: p, VariantSize: size, ReceivedQty: qty}
+	}
+	of := func(pid, size string, qty int) TransferReceiveItem {
+		return TransferReceiveItem{ProductID: pid, VariantSize: size, ReceivedQty: qty}
 	}
 	dup := []transferLine{ln("a", "M", 2), ln("b", "M", 3)}
 	single := []transferLine{ln("a", "M", 5)}
+	two := []transferLine{ln("a", "M", 5), {id: "b", pid: q, size: "M", sent: 3}}
 	for _, tt := range []struct {
 		name  string
 		lines []transferLine
 		items []TransferReceiveItem
 		want  []int
 	}{
-		{"single line omitted = full", single, nil, []int{5}},
+		{"single line in full", single, []TransferReceiveItem{item("M", 5)}, []int{5}},
 		{"single line short", single, []TransferReceiveItem{item("M", 4)}, []int{4}},
-		{"single line repeated key keeps the last entry", single, []TransferReceiveItem{item("M", 1), item("M", 4)}, []int{4}},
-		{"duplicate lines omitted = full", dup, nil, []int{2, 3}},
+		{"an id in capitals books its own number", two,
+			[]TransferReceiveItem{of(strings.ToUpper(q), "M", 1), of(strings.ToUpper(p), "M", 4)}, []int{4, 1}},
 		{"duplicate lines itemized entries are summed", dup, []TransferReceiveItem{item("M", 2), item("M", 3)}, []int{2, 3}},
 		{"duplicate lines one total fills in order", dup, []TransferReceiveItem{item("M", 4)}, []int{2, 2}},
 		{"duplicate lines surplus lands on the last line", dup, []TransferReceiveItem{item("M", 7)}, []int{2, 5}},
 		{"duplicate lines zero", dup, []TransferReceiveItem{item("M", 0)}, []int{0, 0}},
-		{"other key untouched", []transferLine{ln("a", "M", 2), ln("b", "M", 3), ln("c", "XL", 1)},
-			[]TransferReceiveItem{item("M", 1)}, []int{1, 0, 1}},
+		{"duplicate lines beside another line", []transferLine{ln("a", "M", 2), ln("b", "M", 3), ln("c", "XL", 1)},
+			[]TransferReceiveItem{item("XL", 1), item("M", 1)}, []int{1, 0, 1}},
 	} {
 		got, err := receivedPerLine(tt.lines, tt.items)
 		if err != nil {
-			t.Fatalf("%s: %v", tt.name, err)
+			t.Errorf("%s: %v", tt.name, err)
+			continue
 		}
 		if fmt.Sprint(got) != fmt.Sprint(tt.want) {
 			t.Errorf("%s: got %v want %v", tt.name, got, tt.want)
 		}
 	}
+	for _, tt := range []struct {
+		name  string
+		lines []transferLine
+		items []TransferReceiveItem
+		want  error
+	}{
+		{"no lines at all", single, nil, errReceiveMissingLine},
+		{"no lines for duplicate lines", dup, []TransferReceiveItem{}, errReceiveMissingLine},
+		{"one line of two left out", two, []TransferReceiveItem{item("M", 5)}, errReceiveMissingLine},
+		{"unknown size", single, []TransferReceiveItem{item("M", 5), item("L", 1)}, errReceiveForeignLine},
+		{"unknown product", single, []TransferReceiveItem{item("M", 5), of(q, "M", 1)}, errReceiveForeignLine},
+		{"unreadable id", single, []TransferReceiveItem{of("p", "M", 5)}, errReceiveForeignLine},
+		{"a line twice", single, []TransferReceiveItem{item("M", 1), item("M", 4)}, errReceiveRepeatedLine},
+		{"a line twice, once in capitals", single,
+			[]TransferReceiveItem{item("M", 1), of(strings.ToUpper(p), "M", 4)}, errReceiveRepeatedLine},
+		{"more entries than duplicate lines", dup,
+			[]TransferReceiveItem{item("M", 1), item("M", 1), item("M", 1)}, errReceiveRepeatedLine},
+	} {
+		if got, err := receivedPerLine(tt.lines, tt.items); !errors.Is(err, tt.want) {
+			t.Errorf("%s: got %v, error %v, want %v", tt.name, got, err, tt.want)
+		}
+	}
 	// A count above the receipt limit is refused, also when the entries of a split line add up to it.
 	for _, over := range [][]TransferReceiveItem{
 		{item("M", MaxReceiptQty+1)},
-		{item("M", MaxReceiptQty), item("M", MaxReceiptQty), item("M", MaxReceiptQty)},
+		{item("M", MaxReceiptQty), item("M", MaxReceiptQty)},
 	} {
-		if _, err := receivedPerLine(dup, over); err == nil {
-			t.Fatalf("accepted %v", over)
+		if _, err := receivedPerLine(dup, over); err == nil || !strings.Contains(err.Error(), "tidak boleh lebih dari") {
+			t.Fatalf("%v: %v", over, err)
 		}
 	}
 	if _, err := receivedPerLine(dup, []TransferReceiveItem{item("M", -1)}); err == nil {

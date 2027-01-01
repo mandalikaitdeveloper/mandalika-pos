@@ -184,7 +184,7 @@ func (h *Handlers) SendTransfer(w http.ResponseWriter, r *http.Request) {
 }
 
 // transferReceiveBody is write.TransferReceive with a receivedQty that must be present on
-// every listed line. An absent items list still means "received in full".
+// every listed line. The items name every line of the transfer exactly once.
 type transferReceiveBody struct {
 	Items []struct {
 		write.TransferReceiveItem
