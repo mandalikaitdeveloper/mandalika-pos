@@ -10,11 +10,14 @@ POS app builds (APK) and tablet updates (OTA), newest first.
 - Id: the release id of a tablet update, the workflow run of an APK.
 - The commits of APK 1.9, 2.0 and 2.1 are written as their release manifests say; they are no longer in this
   repository.
+- A tablet update for an app file older than the one in the code needs the number and the commit of that app file: take
+  both from its APK row (RUNBOOK, "Web-layer OTA").
 - Releases older than the rows below are not listed. The Backoffice list (Pengaturan > Tablet POS) shows what the
   server has now; this file is the record over time.
 
 | Date | Kind | Environment | Version | APK build | Commit | SHA-256 | Type | Id |
 |---|---|---|---|---|---|---|---|---|
+| 2027-01-01 | OTA | staging | 2.43.0 | 15 | `a0d4028c296fc3ec44be93077eea46537bc96548` | `47df0422e49b1d57c9d4b41d45c88e17222d5a9b1f31a473399f3d320cc4b974` | test | 91a951f5-2ce4-4f64-a179-ba159e73492e |
 | 2026-12-31 | OTA | staging | 2.42.0 | 15 | `ce15c74b0ba6d0c703e287f4f4429d6410afd813` | `92e3e3b293525dc511c6ada5e20d9ab014b12e55b3154f9b012d39c56c1cdab9` | test | 2a7e8507-6407-411c-92db-0c9bb01b19cd |
 | 2026-12-31 | OTA | staging | 2.41.0 | 15 | `d7751858eb3d98c9b3b5fa13ee87fbfb2250e8f0` | `13e58ace15a7eacaf0764da7509113f1eb4b5e7896515194d8b8ed7b91145067` | test | ba4dfadb-9f95-41e9-9362-9d876110cab9 |
 | 2026-12-31 | OTA | staging | 2.40.0 | 15 | `b29bc3f2b6cea850385369f737712aad50399c2e` | `f6d281d9b22d08c06728d4d2c670d2223eb6728122ac3f5ef206bb2ac0208fb9` | test | 79bd2cb2-afb0-4fa5-9aec-79e0234b0335 |

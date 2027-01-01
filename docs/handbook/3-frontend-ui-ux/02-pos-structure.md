@@ -107,7 +107,7 @@ Differences you must remember:
 | Application id, production | `com.mandalika.pos`, label "Mandalika POS" |
 | Application id, staging | `com.mandalika.pos.staging`, label "Mandalika POS Staging" |
 | Chosen by | The Gradle property `posAppEnv` (`production` or `staging`), set by the APK workflow |
-| Version | `versionCode` and `versionName` in `apps/pos/android/app/build.gradle` (15 and "2.4" at this revision) |
+| Version | `versionCode` and `versionName` in `apps/pos/android/app/build.gradle` (15 and "2.4" at this revision). Tablets can run an older app file: `docs/RELEASES.md` |
 | Native plugins (Java) | `OutboxJournalPlugin` (SQLite journal) and `ClassicPrinterPlugin` (Bluetooth Classic printing), both registered in `MainActivity.java` |
 | Web view | Served from the bundled `dist/` (no `server.url`), so the app never loads a dev server |
 | Text zoom | Pinned to 100 percent in `MainActivity`, so the system font size cannot clip the cart or the Bayar amount |

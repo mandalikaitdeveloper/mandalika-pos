@@ -91,6 +91,7 @@ corepack pnpm quality:ci     # full JS/TS gate: tests, typecheck, builds, OpenAP
 corepack pnpm gen:check      # OpenAPI TypeScript regeneration check
 corepack pnpm browser:ci     # Chromium browser gate
 make ota-release VERSION=x.y.z   # POS OTA bundle (web layer only; native changes need an APK)
+                                 # tablets on an older APK need NATIVE_VERSION_CODE and APK_BUILD_SHA: RUNBOOK "Web-layer OTA"
 ```
 
 Backend targets live in `backend/Makefile`. Any `package.json` change must ship with an

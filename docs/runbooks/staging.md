@@ -67,7 +67,8 @@ Production, backend first. Every commit of a release is tested before `main` mov
    until they finish.
 6. `git push origin <P>:refs/heads/main`. Cloudflare publishes the Backoffice. Nothing else goes to `main` between M
    and P.
-7. Production OTA (`make ota-release`) from T, if the POS changed.
+7. Production OTA from T, if the POS changed: `make ota-release` with `NATIVE_VERSION_CODE` and `APK_BUILD_SHA` of the
+   app file the tablets run (RUNBOOK, "Web-layer OTA").
 8. When the new runs on P are green: `git push origin <P>:refs/heads/staging`. If `staging` moved on, merge through a
    gate branch. Then delete the gate branches.
 

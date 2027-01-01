@@ -165,9 +165,15 @@ scripts/promote-backend.sh <tag>
 7. Publish the Backoffice: `git push origin <P>:refs/heads/main` (Cloudflare builds on that push). Nothing else goes to
    `main` between M and P. Check the live page loads as production, with no STAGING label. The Cloudflare build result is
    seen in the dashboard; the repo does not report it.
-8. Production OTA from T if the POS web layer changed: `make ota-release VERSION=<x.y.z>` (add
-   `OTA_RELEASE_TYPE=production` for a production-grade bundle). It reaches the pilot outlet first; open it after the
-   check and add the row to `docs/RELEASES.md`. Release soak: see 9.1.
+8. Production OTA from T if the POS web layer changed:
+
+```bash
+NATIVE_VERSION_CODE=<build> APK_BUILD_SHA=<commit> make ota-release VERSION=<x.y.z>
+```
+
+   The two values name the app file the tablets run and stand in `docs/RELEASES.md`; the code can already carry a
+   newer number (Part 3, 13.3). `OTA_RELEASE_TYPE=production` also runs the debug gate. The update reaches the pilot
+   outlet first; open it after the check and add the row to `docs/RELEASES.md`. Release soak: see 9.1.
 9. Production APK only for native changes (9.6).
 10. When the new runs on the tip of `main` are green, bring `staging` up to it
     (`git push origin <tip>:refs/heads/staging`; if `staging` moved on, merge through a gate branch). Then delete the
