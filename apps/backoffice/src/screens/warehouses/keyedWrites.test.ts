@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '@mandalika/api'
 
-describe('points correction and raw material receipt (real client)', () => {
+describe('points correction, raw material receipt and new transfer (real client)', () => {
   const ok = (data: unknown, status = 200) => new Response(JSON.stringify({ data }), { status, headers: { 'Content-Type': 'application/json' } })
 
   async function sent(answer: Response, call: (api: ReturnType<typeof createClient>) => Promise<unknown>) {
@@ -36,5 +36,11 @@ describe('points correction and raw material receipt (real client)', () => {
     expect(request).toEqual({
       method: 'POST', path: '/api/v1/inventory/ingredient-goods-receipt?kind=warehouse&id=w1', body: input, key: 'key-2',
     })
+  })
+
+  it('createTransfer sends the Idempotency-Key header', async () => {
+    const input = { source: { kind: 'warehouse' as const, id: 'w1' }, dest: { kind: 'outlet' as const, id: 'o1' }, note: null, items: [{ productId: 'p1', variantSize: '30ml', qty: 2 }] }
+    const request = await sent(ok({ id: 't1' }, 201), (api) => api.createTransfer(input, 'key-3'))
+    expect(request).toEqual({ method: 'POST', path: '/api/v1/transfers', body: input, key: 'key-3' })
   })
 })

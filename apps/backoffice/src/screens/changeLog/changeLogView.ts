@@ -15,7 +15,7 @@ export const NO_DETAIL = 'Tanpa rincian'
 
 const TYPE: Record<string, string> = {
   user: 'Pengguna', role: 'Role', product: 'Produk', outlet_price: 'Harga outlet', bundle_price: 'Harga bundle',
-  promotion: 'Promosi', discount_code: 'Kode diskon', loyalty: 'Loyalitas', settings: 'Pengaturan', outlet: 'Outlet',
+  promotion: 'Promosi', discount_code: 'Kode diskon', loyalty: 'Loyalitas', settings: 'Pengaturan', outlet: 'Outlet', warehouse: 'Gudang',
   receipt_template: 'Template struk', pos_layout: 'Tata letak kasir', customer: 'Pelanggan',
 }
 const ACTION: Record<string, string> = {

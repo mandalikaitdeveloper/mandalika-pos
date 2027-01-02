@@ -60,7 +60,7 @@ describe('shiftCsvRow', () => {
       'Refund dibayar (Tunai)', 'Jumlah Transaksi', 'Tunai', 'Kartu', 'Transfer', 'QRIS',
       'Koreksi Total Penjualan', 'Koreksi Jumlah Transaksi', 'Koreksi Tunai', 'Koreksi Kartu', 'Koreksi Transfer', 'Koreksi QRIS',
       'Metode Lain', 'Penjualan Tunai Laci (sebelum refund)', 'Kas Masuk', 'Kas Keluar', 'Refund Tunai Laci', 'Seharusnya di Laci',
-      'Selisih Kas', 'Selisih Non-Tunai',
+      'Selisih Kas', 'Selisih Non-Tunai', 'Ditutup Oleh',
     ])
   })
 })
@@ -298,5 +298,42 @@ describe('sales per method', () => {
   it('names the shortfall of an older shift Metode lain', () => {
     expect(salesLines(s).map((l) => [l.label, l.amount]).at(-1)).toEqual(['Metode lain', 100000])
     expect(salesLines(closed).map((l) => l.label)).toEqual(['Tunai', 'QRIS', 'Transfer', 'Kartu'])
+  })
+})
+
+describe('who closed the shift', () => {
+  const kasir = (s: Shift) => renderToStaticMarkup(<>{shiftColumns(outletName).find((c) => c.id === 'kasir')!.cell(s)}</>)
+  const by = { ...closed, closedBy: 'u2', closedByName: 'Budi' } as Shift
+
+  it('names the closer under the opener, in the detail and in the CSV', () => {
+    expect(kasir(by)).toContain('Ayu')
+    expect(kasir(by)).toContain('Ditutup oleh Budi')
+    expect(detail(by)).toContain('<dt>Dibuka oleh</dt><dd>Ayu</dd>')
+    expect(detail(by)).toContain('<dt>Ditutup oleh</dt><dd>Budi</dd>')
+    expect(shiftCsvRow(by, outletName)).toMatchObject({ Kasir: 'Ayu', 'Ditutup Oleh': 'Budi' })
+  })
+
+  // Blank, null and missing (an answer of the previous server) all mean not known.
+  it.each([['spaces', '   '], ['null', null], ['missing', undefined]])('never shows the opener for a closer of %s', (_, closedByName) => {
+    const s = { ...closed, closedByName } as Shift
+    expect(kasir(s)).toContain('Penutup tidak tercatat')
+    expect(kasir(s)).not.toContain('Ditutup oleh')
+    expect(detail(s)).toContain('<dt>Ditutup oleh</dt><dd>Tidak tercatat</dd>')
+    expect(shiftCsvRow(s, outletName)['Ditutup Oleh']).toBe('Tidak tercatat')
+  })
+
+  it('says nothing about a closer while the shift is open', () => {
+    expect(kasir(open)).not.toContain('Ditutup oleh')
+    expect(kasir(open)).not.toContain('Penutup tidak tercatat')
+    expect(detail(open)).toContain('<dt>Ditutup oleh</dt><dd>Belum ditutup</dd>')
+    expect(shiftCsvRow(open, outletName)['Ditutup Oleh']).toBe('-')
+  })
+
+  it('is found by opener or closer, and only by a stored name', () => {
+    expect(matchesShift(by, '', ' ayU ')).toBe(true)
+    expect(matchesShift(by, '', 'budi')).toBe(true)
+    expect(matchesShift(by, '', 'Dewi')).toBe(false)
+    expect(matchesShift({ ...closed, closedByName: null } as Shift, '', '')).toBe(true)
+    expect(matchesShift({ ...closed, closedByName: null } as Shift, '', 'tidak tercatat')).toBe(false)
   })
 })

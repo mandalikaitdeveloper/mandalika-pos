@@ -193,7 +193,10 @@ func TestBuildOrderWhereMark(t *testing.T) {
 		"discount": "WHERE 1=1 AND o.discount_warning",
 		"price":    "WHERE 1=1 AND o.price_warning_reason IS NOT NULL",
 		"gift":     "WHERE 1=1 AND o.gift_warning_reason IS NOT NULL",
-		"":         "WHERE 1=1",
+		"open": "WHERE 1=1 AND (o.price_warning_reason IS NOT NULL OR o.gift_warning_reason IS NOT NULL)" +
+			" AND o.marks_checked_at IS NULL AND o.status <> 'cancelled'",
+		"checked": "WHERE 1=1 AND o.marks_checked_at IS NOT NULL AND (o.price_warning_reason IS NOT NULL OR o.gift_warning_reason IS NOT NULL)",
+		"":        "WHERE 1=1",
 	} {
 		where, args := buildOrderWhere(OrderFilter{Scope: Scope{CrossAll: true}, Mark: mark})
 		if where != want || len(args) != 0 {

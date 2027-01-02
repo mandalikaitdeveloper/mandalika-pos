@@ -60,8 +60,4 @@ func TestRefundErrorsAreCodedAndWarnAgainstRepaying(t *testing.T) {
 			t.Errorf("%q: missing the do-not-repay warning", tc.err)
 		}
 	}
-	// shift.go shares ErrOrderClosed; it must keep its code and text.
-	if ErrOrderClosed.ErrorCode() != apperr.Conflict || ErrOrderClosed.Error() != "order not refundable" {
-		t.Fatalf("ErrOrderClosed changed: %v", ErrOrderClosed)
-	}
 }

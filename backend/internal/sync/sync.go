@@ -473,9 +473,14 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 		if err != nil {
 			return fail(err)
 		}
+		// Without an envelope the sender is only whoever is signed in now, so the closer is not known.
+		closedBy := ""
+		if len(it.Envelope) > 0 {
+			closedBy = c.UserID
+		}
 		id, err := e.keyed(ctx, c, it, func(tx pgx.Tx) (string, error) {
 			// Capture time decides whether a close held by a parked void outlived its business day (void policy 1b).
-			return p.ShiftID, e.Orders.CloseShiftCapturedTx(ctx, tx, c.OutletID, p.ShiftID, p, decodeEnvelope(it).CapturedAt, e.now())
+			return p.ShiftID, e.Orders.CloseShiftCapturedTx(ctx, tx, c.OutletID, p.ShiftID, p, decodeEnvelope(it).CapturedAt, e.now(), closedBy)
 		})
 		if err != nil {
 			return fail(err)

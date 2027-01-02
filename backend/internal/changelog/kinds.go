@@ -240,6 +240,16 @@ var Outlet = byID("outlets", Kind{
 		"outlets.price_group_id", "outlets.receipt_template_id", "outlets.pos_layout_id"},
 })
 
+// Warehouse: a warehouse's own data. Its stock has its own history.
+var Warehouse = byID("warehouses", Kind{
+	Type: "warehouse",
+	snapshot: `SELECT w.name, jsonb_build_object(
+		'name', w.name, 'code', w.code, 'address', w.address, 'phone', w.phone, 'logoUrl', w.logo_url,
+		'isActive', w.is_active)
+		FROM warehouses w WHERE w.id = $1`,
+	ignore: []string{"warehouses.id", "warehouses.created_at", "warehouses.erp_slug"},
+})
+
 // ReceiptTemplate: a receipt template. Its content is logged as changed, not block by block.
 var ReceiptTemplate = byID("receipt_templates", Kind{
 	Type: "receipt_template",
@@ -316,6 +326,7 @@ var Columns = map[string][]string{
 		"is_active"},
 	"outlets": {"name", "code", "address", "phone", "logo_url", "is_active", "timezone", "lead_time_days",
 		"price_group_id", "receipt_template_id", "pos_layout_id"},
+	"warehouses":        {"name", "code", "address", "phone", "logo_url", "is_active"},
 	"receipt_templates": {"name", "is_default", "paper_width", "blocks"},
 	"pos_layouts":       {"name", "is_default", "config"},
 	"ota_settings":      {"pilot_outlet_id"},
@@ -330,5 +341,5 @@ func (k Kind) Snapshot() string { return k.snapshot }
 // Kinds lists every kind.
 func Kinds() []Kind {
 	return []Kind{User, Role, Product, OutletPrice, BundlePrice, PriceGroup, Promotion, Code, Settings, Loyalty,
-		LoyaltyCondition, Outlet, ReceiptTemplate, PosLayout, ReceiptTemplateOutlets, PosLayoutOutlets, OtaPilot}
+		LoyaltyCondition, Outlet, Warehouse, ReceiptTemplate, PosLayout, ReceiptTemplateOutlets, PosLayoutOutlets, OtaPilot}
 }

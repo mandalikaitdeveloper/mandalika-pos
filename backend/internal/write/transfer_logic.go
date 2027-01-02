@@ -3,6 +3,8 @@ package write
 import (
 	"fmt"
 
+	"github.com/google/uuid"
+
 	"github.com/mandalika/pos-backend/internal/apperr"
 )
 
@@ -70,15 +72,25 @@ func errReceivedTooLarge() error {
 	return apperr.Wrap(apperr.Rejected, fmt.Errorf("jumlah terima tidak boleh lebih dari %d", MaxReceiptQty))
 }
 
-// receivedPerLine resolves the received qty of every line (same order as lines)
-// from a payload keyed by product+size, not by line id. Create now refuses two
-// lines of the same product+size, but legacy rows can still hold them: for such a
-// key the supplied entries are summed and spread over its lines in order (each
-// capped at its sent qty, the surplus landing on the last line). A key with a
-// single line keeps the last-entry-wins rule; an unsupplied key defaults to sent.
+// The refusals of a receipt that does not name every line of its transfer once.
+var (
+	errReceiveForeignLine  = apperr.New(apperr.Rejected, "Ada baris yang bukan bagian dari transfer ini. Muat ulang transfer ini, lalu hitung lagi.")
+	errReceiveRepeatedLine = apperr.New(apperr.Rejected, "Ada baris yang dikirim lebih dari sekali. Muat ulang transfer ini, lalu hitung lagi.")
+	errReceiveMissingLine  = apperr.New(apperr.Rejected, "Semua baris transfer wajib diisi. Isi 0 untuk barang yang tidak datang.")
+)
+
+// receivedPerLine resolves the received qty of every line (same order as lines) from a
+// payload keyed by product+size, not by line id. The payload names every line exactly once,
+// 0 for what did not arrive. Create refuses two lines of the same product+size, but legacy
+// rows can still hold them: such a key takes one entry up to one per line, and the entries
+// are summed and spread over its lines in order (each capped at its sent qty, the surplus
+// landing on the last line). Product ids are compared as uuids.
 func receivedPerLine(lines []transferLine, items []TransferReceiveItem) ([]int, error) {
-	supplied := map[string]int{}
-	total := map[string]int{}
+	count := map[string]int{}
+	for _, l := range lines {
+		count[l.pid+"|"+l.size]++
+	}
+	named, left := map[string]int{}, map[string]int{}
 	for _, it := range items {
 		if it.ReceivedQty < 0 {
 			return nil, apperr.Wrap(apperr.Rejected, fmt.Errorf("jumlah terima tidak boleh negatif"))
@@ -86,45 +98,33 @@ func receivedPerLine(lines []transferLine, items []TransferReceiveItem) ([]int, 
 		if it.ReceivedQty > MaxReceiptQty {
 			return nil, errReceivedTooLarge()
 		}
-		k := it.ProductID + "|" + it.VariantSize
-		supplied[k] = it.ReceivedQty // last wins (single-line keys)
-		total[k] += it.ReceivedQty   // summed (duplicate-line keys)
-	}
-	count := map[string]int{}
-	for _, l := range lines {
-		count[l.pid+"|"+l.size]++
-	}
-	remaining := map[string]int{}
-	for k, n := range count {
-		if n > 1 {
-			if t, ok := total[k]; ok {
-				remaining[k] = t
-			}
+		pid, e := uuid.Parse(it.ProductID)
+		k := pid.String() + "|" + it.VariantSize
+		if e != nil || count[k] == 0 {
+			return nil, errReceiveForeignLine
 		}
+		if named[k]++; named[k] > count[k] {
+			return nil, errReceiveRepeatedLine
+		}
+		left[k] += it.ReceivedQty
+	}
+	if len(named) < len(count) {
+		return nil, errReceiveMissingLine
 	}
 	seen := map[string]int{}
 	out := make([]int, len(lines))
 	for i, l := range lines {
 		k := l.pid + "|" + l.size
 		seen[k]++
-		if _, ok := supplied[k]; !ok {
-			out[i] = l.sent
-			continue
-		}
-		if count[k] == 1 {
-			out[i] = supplied[k]
-			continue
-		}
-		rem := remaining[k]
-		if rem > MaxReceiptQty {
+		got := left[k]
+		if got > MaxReceiptQty {
 			return nil, errReceivedTooLarge()
 		}
-		got := rem
-		if seen[k] < count[k] && l.sent < rem {
+		if seen[k] < count[k] && l.sent < got {
 			got = l.sent
 		}
 		out[i] = got
-		remaining[k] = rem - got
+		left[k] -= got
 	}
 	return out, nil
 }

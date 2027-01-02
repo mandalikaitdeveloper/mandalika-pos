@@ -117,7 +117,7 @@ func TestShiftDrawerPostgres(t *testing.T) {
 	}
 	closeWith := func(shift string, count float64, counted map[string]float64, drawerMethods []string) {
 		t.Helper()
-		if err := svc.CloseShiftCounted(ctx, outletA, shift, service.CloseShiftBody{ClosingCash: count, CountedByMethod: counted, DrawerMethods: drawerMethods}); err != nil {
+		if err := svc.CloseShiftCounted(ctx, outletA, shift, service.CloseShiftBody{ClosingCash: count, CountedByMethod: counted, DrawerMethods: drawerMethods}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -492,7 +492,7 @@ func TestShiftDrawerPostgres(t *testing.T) {
 			}
 			defer tx.Rollback(context.Background())
 			if err := svc.CloseShiftCapturedTx(ctx, tx, outletA, shift,
-				service.CloseShiftBody{ClosingCash: 100000, DrawerMethods: cash}, time.Time{}, time.Now()); err != nil {
+				service.CloseShiftBody{ClosingCash: 100000, DrawerMethods: cash}, time.Time{}, time.Now(), ""); err != nil {
 				t.Fatal(err)
 			}
 			done := make(chan error, 1)

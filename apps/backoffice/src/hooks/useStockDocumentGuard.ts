@@ -2,7 +2,12 @@ import { useRef } from 'react'
 import { useUnsavedChanges } from '../lib/useUnsavedChanges'
 import { useConfirm } from '../ui/ConfirmDialog'
 
-export function useStockDocumentGuard(document: 'permintaan' | 'retur', dirty: boolean, busy: boolean) {
+export function useStockDocumentGuard(
+  document: 'permintaan' | 'retur' | 'transfer',
+  dirty: boolean,
+  busy: boolean,
+  consequence = `Perubahan pada ${document} ini belum disimpan dan akan hilang.`,
+) {
   const ask = useConfirm()
   const saved = useRef(false)
   useUnsavedChanges(dirty || busy, async () => {
@@ -10,7 +15,7 @@ export function useStockDocumentGuard(document: 'permintaan' | 'retur', dirty: b
     if (busy) return false
     return (await ask({
       title: 'Buang perubahan?',
-      consequence: `Perubahan pada ${document} ini belum disimpan dan akan hilang.`,
+      consequence,
       confirmLabel: 'Buang perubahan',
       cancelLabel: 'Lanjut edit',
       tone: 'danger',

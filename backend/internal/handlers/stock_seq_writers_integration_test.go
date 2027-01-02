@@ -103,6 +103,11 @@ func (f *stFixture) stock(t *testing.T, outlet, pid string) int {
 
 var stN int
 
+// stLine is the receipt of a transfer with one line.
+func stLine(pid string, qty int) []write.TransferReceiveItem {
+	return []write.TransferReceiveItem{{ProductID: pid, VariantSize: stSize, ReceivedQty: qty}}
+}
+
 // product creates a sellable product with one variant and, when stock >= 0, an outlet A stock row.
 func (f *stFixture) product(t *testing.T, stock int) string {
 	t.Helper()
@@ -311,7 +316,7 @@ func (f *stFixture) runWriterCases(t *testing.T) {
 		id := f.draft(t, stOutlet(stOutletA), stOutlet(stOutletB), pid, 5)
 		f.wantDelta(t, "send from outlet", 1, 0, func() { f.must(t, f.repo.SendTransfer(f.ctx, id)) })
 		recv := func() error {
-			return f.repo.ReceiveTransfer(f.ctx, id, write.TransferReceive{}, write.ReceiveMeta{ReceivedVia: "pos", IdempotencyKey: "st-recv-1"})
+			return f.repo.ReceiveTransfer(f.ctx, id, write.TransferReceive{Items: stLine(pid, 5)}, write.ReceiveMeta{ReceivedVia: "pos", IdempotencyKey: "st-recv-1"})
 		}
 		f.wantDelta(t, "receive at outlet", 0, 1, func() { f.must(t, recv()) })
 		f.wantDelta(t, "receive replay by the same key", 0, 0, func() { f.must(t, recv()) })
@@ -327,17 +332,17 @@ func (f *stFixture) runWriterCases(t *testing.T) {
 		w2o := f.draft(t, stWh(stWhA), stOutlet(stOutletB), pid, 4)
 		f.wantDelta(t, "send from warehouse", 0, 0, func() { f.must(t, f.repo.SendTransfer(f.ctx, w2o)) })
 		f.wantDelta(t, "receive at outlet from warehouse", 0, 1, func() {
-			f.must(t, f.repo.ReceiveTransfer(f.ctx, w2o, write.TransferReceive{}, write.ReceiveMeta{ReceivedVia: "backoffice"}))
+			f.must(t, f.repo.ReceiveTransfer(f.ctx, w2o, write.TransferReceive{Items: stLine(pid, 4)}, write.ReceiveMeta{ReceivedVia: "backoffice"}))
 		})
 		o2w := f.draft(t, stOutlet(stOutletA), stWh(stWhB), pid, 2)
 		f.wantDelta(t, "send outlet to warehouse", 1, 0, func() { f.must(t, f.repo.SendTransfer(f.ctx, o2w)) })
 		f.wantDelta(t, "receive at warehouse", 0, 0, func() {
-			f.must(t, f.repo.ReceiveTransfer(f.ctx, o2w, write.TransferReceive{}, write.ReceiveMeta{ReceivedVia: "backoffice"}))
+			f.must(t, f.repo.ReceiveTransfer(f.ctx, o2w, write.TransferReceive{Items: stLine(pid, 2)}, write.ReceiveMeta{ReceivedVia: "backoffice"}))
 		})
 		w2w := f.draft(t, stWh(stWhA), stWh(stWhB), pid, 1)
 		f.wantDelta(t, "warehouse to warehouse", 0, 0, func() {
 			f.must(t, f.repo.SendTransfer(f.ctx, w2w))
-			f.must(t, f.repo.ReceiveTransfer(f.ctx, w2w, write.TransferReceive{}, write.ReceiveMeta{ReceivedVia: "backoffice"}))
+			f.must(t, f.repo.ReceiveTransfer(f.ctx, w2w, write.TransferReceive{Items: stLine(pid, 1)}, write.ReceiveMeta{ReceivedVia: "backoffice"}))
 		})
 		// a refused send (not enough stock) rolls back and consumes nothing
 		big := f.draft(t, stOutlet(stOutletA), stOutlet(stOutletB), pid, 9999)

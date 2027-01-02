@@ -139,13 +139,28 @@ const EMPTY_WORD: Record<ErpStatus, string> = {
 export const emptyTitle = (status: ErpStatus | ''): string =>
   status === '' ? 'Tidak ada dokumen' : `Tidak ada dokumen ${EMPTY_WORD[status]}`
 
+/** The server's own hold texts (shared list: integration/erp/testdata/hold_reasons.json). */
+const HOLD_CAUSES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^varian belum dipetakan ke ERP: /, 'Produk belum terhubung ke ERP'],
+  [/^outlet \S+ belum terhubung ke ERP/, 'Outlet belum terhubung ke ERP'],
+  [/^gudang \S+: ERP belum menerima dokumen gudang/, 'ERP belum menerima dokumen gudang'],
+]
+
+function holdText(i: Pick<ErpOutboxItem, 'holdReason' | 'lastError' | 'lastHttpStatus'>): string {
+  const own = HOLD_CAUSES.find(([text]) => text.test(i.holdReason ?? ''))
+  if (own) return own[1]
+  // The ERP holds a document itself only for its location; its message is then the last error too.
+  if (i.lastHttpStatus === 422 && i.holdReason === i.lastError) return 'Outlet belum dikenal atau belum diatur di ERP'
+  return 'Ditahan, sebabnya ada di Detail teknis'
+}
+
 /**
  * The reason column in plain words. The raw server text (`holdReason`, `lastError`) stays in the detail's
  * "Detail teknis"; a table row never shows an HTTP error body. Null when there is nothing to say.
  */
 export function humanReason(i: Pick<ErpOutboxItem, 'status' | 'holdReason' | 'lastError' | 'lastHttpStatus'>): string | null {
   if (isVoidErpHold(i.holdReason)) return 'Menunggu integrasi pembatalan ke ERP (belum tersedia); akan dikirim otomatis setelah siap'
-  if (i.holdReason) return 'Ditahan, menunggu ditinjau'
+  if (i.holdReason) return holdText(i)
   const http = i.lastHttpStatus
   if (http === 401 || http === 403) return `ERP menolak akses (HTTP ${http}), periksa kredensial`
   if (http === 408 || http === 429) {

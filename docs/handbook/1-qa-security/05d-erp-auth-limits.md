@@ -21,7 +21,7 @@ ERP (`POST /api/integration/v1/stock-documents`). A POS write never waits for th
 | State | Backoffice label | Meaning | What to do |
 |---|---|---|---|
 | `pending` | Menunggu | Due, or waiting for its next try | Nothing |
-| `held` | **Ditahan** | A variant or outlet has no ERP mapping, or the ERP answered 422 about the location only (outlet unknown to the ERP). Re-checked every 5 minutes, no attempt counted | Fix the mapping or the ERP outlet setup; the row then flows |
+| `held` | **Ditahan** | A variant or outlet has no ERP mapping, or the ERP answered 422 about the location only (outlet unknown to the ERP). Re-checked every 5 minutes, no attempt counted. "Alasan" says which: "Produk belum terhubung ke ERP", "Outlet belum terhubung ke ERP", "ERP belum menerima dokumen gudang" or "Outlet belum dikenal atau belum diatur di ERP"; the technical text is in "Detail teknis" | Fix the mapping or the ERP outlet setup; the row then flows |
 | `sending` | Mengirim | Claimed by a run for 60 seconds | Nothing |
 | `delivered` / `replayed` | **Terkirim** / Diulang (the run summary says "Sudah ada di ERP") | The ERP answered `applied` or `replayed` | Nothing |
 | `dead` | **Gagal** | The ERP refused (400, 409, 413, or 422 not about the location) or the attempt limit (10) was reached | Fix the cause, then **"Kirim ulang"** (admin) |
@@ -88,7 +88,7 @@ the sale's tenders negated. Both **Terkirim**. ERP stock for the item returns to
 
 1. Sell a variant that has no ERP mapping (create a new variant in "Produk" with no ERP link).
 
-Expected: the row is **Ditahan**, and the page shows the reason. It stays held (not dead) and does not consume
+Expected: the row is **Ditahan** and "Alasan" says "Produk belum terhubung ke ERP". It stays held (not dead) and does not consume
 attempts. After the SA links the variant (or the pull does), it sends.
 
 **QA-ERP-04: idempotent replay**
@@ -102,7 +102,8 @@ you created after the copy date.
 
 1. Create a document the ERP refuses with 400, 409 or a 422 that is not about the location (ask the SA how
    to arrange one). An outlet code unknown to the ERP is not a dead-letter case: that row is held
-   ("Ditahan") with the ERP's text as the reason.
+   ("Ditahan"); "Alasan" says "Outlet belum dikenal atau belum diatur di ERP", and the ERP's own text is in
+   "Detail teknis".
 
 Expected: the row ends **Gagal** with the ERP's error text, and the badge on "Integrasi ERP" turns red with the
 label "Dokumen ERP: 1 gagal" (held and waiting documents, if any, are named after it: "1 gagal, 2 ditahan, 40

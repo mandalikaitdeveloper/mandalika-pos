@@ -82,7 +82,7 @@ func TestTransferConcurrencyPostgres(t *testing.T) {
 		f.setStock(t, src, p, 10)
 		id := f.draft(t, src, dst, p, 4)
 		f.must(t, f.repo.SendTransfer(f.ctx, id))
-		errs := f.race(t, stockTable(dst), f.receive(id), f.receive(id))
+		errs := f.race(t, stockTable(dst), f.receive(id, p, 4), f.receive(id, p, 4))
 		wantOneSuccess(t, errs)
 		if got := f.stock(t, dst, p); got != 4 {
 			t.Errorf("dest stock %d, want 4 (credited once)", got)
@@ -115,7 +115,7 @@ func TestTransferConcurrencyPostgres(t *testing.T) {
 		f.setStock(t, src, p, 10)
 		id := f.draft(t, src, dst, p, 4)
 		f.must(t, f.repo.SendTransfer(f.ctx, id))
-		errs := f.race(t, stockTable(dst), f.receive(id), f.cancel(id))
+		errs := f.race(t, stockTable(dst), f.receive(id, p, 4), f.cancel(id))
 		wantOneSuccess(t, errs)
 		f.wantConserved(t, 10, p, src, dst, id)
 	})
@@ -154,7 +154,7 @@ func TestTransferConcurrencyPostgres(t *testing.T) {
 		f.must(t, f.repo.SendTransfer(f.ctx, id))
 		// The POS retries a receive with the same key: both calls must report success.
 		rcv := func(ctx context.Context) error {
-			return f.repo.ReceiveTransfer(ctx, id, write.TransferReceive{},
+			return f.repo.ReceiveTransfer(ctx, id, write.TransferReceive{Items: total(4)(p)},
 				write.ReceiveMeta{ReceivedVia: "pos", IdempotencyKey: "tr-idem-key-1"})
 		}
 		errs := f.race(t, stockTable(dst), rcv, rcv)
@@ -298,9 +298,10 @@ func (f *trFixture) cancel(id string) func(context.Context) error {
 	return func(ctx context.Context) error { return f.repo.CancelTransfer(ctx, id) }
 }
 
-func (f *trFixture) receive(id string) func(context.Context) error {
+func (f *trFixture) receive(id, product string, qty int) func(context.Context) error {
 	return func(ctx context.Context) error {
-		return f.repo.ReceiveTransfer(ctx, id, write.TransferReceive{}, write.ReceiveMeta{ReceivedVia: "backoffice"})
+		return f.repo.ReceiveTransfer(ctx, id, write.TransferReceive{Items: total(qty)(product)},
+			write.ReceiveMeta{ReceivedVia: "backoffice"})
 	}
 }
 

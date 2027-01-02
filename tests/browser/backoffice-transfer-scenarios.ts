@@ -159,7 +159,68 @@ export const transferConfirmFlow = async (page: ScenarioPage) => {
   await outletManagersPart(page, results)
   await waitingDifferencePart(page, results)
   await sourceStockFailurePart(page, results)
+  await createRetryPart(page, results)
   return results
+}
+
+// ── A new transfer whose answer is lost is sent again with the same key, and leaving meanwhile says what is known ──
+
+async function createRetryPart(page: ScenarioPage, results: object[]) {
+  const posts: Array<{ key: string | null; body: string | null }> = []
+  await page.unrouteAll({ behavior: 'wait' })
+  await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.includes('/auth/')) return route.fulfill({ json: { data: { access: 'SYNTHETIC-NON-TOKEN', refresh: 'SYNTHETIC-NON-TOKEN', user } } })
+    if (path.endsWith('/outlets')) return route.fulfill({ json: { data: [{ id: OUTLET, name: 'MV Outlet', isActive: true, timezone: 'Asia/Jakarta' }] } })
+    if (path.endsWith('/warehouses')) return route.fulfill({ json: { data: [{ id: 'w1', name: 'Gudang Pusat', isActive: true }] } })
+    if (path.endsWith('/settings/app')) return route.fulfill({ json: { data: settings } })
+    if (path.endsWith('/transfers/location-stock')) {
+      return route.fulfill({ json: { data: [{ productId: 'p1', productName: 'Parfum A', variantSize: '30ml', sku: 'A30', stock: 9 }] } })
+    }
+    if (path.endsWith(`/transfers/${TRANSFER_ID}`) && request.method() === 'GET') return route.fulfill({ json: { data: transfer('draft') } })
+    if (path.endsWith('/transfers') && request.method() === 'POST') {
+      posts.push({ key: request.headers()['idempotency-key'] ?? null, body: request.postData() })
+      // The first send is booked and its answer is lost.
+      if (posts.length === 1) return route.fulfill({ status: 503, json: { error: 'Server sibuk (uji)' } })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return route.fulfill({ status: 201, json: { data: { id: TRANSFER_ID } } })
+    }
+    return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
+  })
+  const fill = async () => {
+    await page.getByRole('heading', { name: 'Transfer Baru' }).waitFor()
+    await page.getByLabel('Sumber', { exact: true }).selectOption('warehouse:w1')
+    await page.getByLabel('Tujuan', { exact: true }).selectOption(`outlet:${OUTLET}`)
+    await page.getByLabel('Qty kirim Parfum A 30ml').fill('2')
+  }
+  const save = page.getByRole('button', { name: 'Simpan Draft', exact: true })
+  await page.evaluate((h) => { location.hash = h }, '#/inventori/transfer/baru')
+  await page.reload()
+  await fill()
+  await save.click()
+  await page.getByRole('alert').filter({ hasText: 'tekan Simpan Draft lagi' }).waitFor()
+
+  const leave = page.getByRole('alertdialog', { name: 'Buang perubahan?' })
+  await page.getByRole('button', { name: 'Kembali ke Transfer' }).click()
+  await leave.waitFor()
+  check((await leave.textContent())?.includes('Hasil simpan belum pasti: draft ini mungkin sudah tersimpan. Periksa daftar Transfer sebelum membuatnya lagi.') === true, 'leaving says the draft may be saved already')
+  await leave.getByRole('button', { name: 'Lanjut edit', exact: true }).click()
+  await leave.waitFor({ state: 'detached' })
+
+  await save.click()
+  await page.getByRole('heading', { name: NUMBER }).waitFor()
+  check((await page.getByRole('alertdialog').count()) === 0, 'a saved draft opens without a question')
+  check(posts.length === 2, `two sends, got ${posts.length}`)
+  check(!!posts[0].key && posts[0].key === posts[1].key && posts[0].body === posts[1].body, 'the second send carries the same key and entries')
+
+  await page.evaluate((h) => { location.hash = h }, '#/inventori/transfer/baru')
+  await fill()
+  await save.dblclick()
+  await page.getByRole('heading', { name: NUMBER }).waitFor()
+  check(posts.length === 3, `a double click sends once, got ${posts.length - 2}`)
+  check(!!posts[2].key && posts[2].key !== posts[0].key, 'a new form has a new key')
+  results.push({ step: 'create-retry-same-key' })
 }
 
 // ── A new transfer whose source stock cannot be read says so, never "no stock", and shows no other source's rows ──

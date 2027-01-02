@@ -44,7 +44,8 @@ import { posAutoPromo, spinWheelAutoOpen } from './pos-autopromo-scenarios'
 import { posGlassBand, posGlassPromoLines } from './pos-glass-scenarios'
 import { posQaCHeaderTabs } from './pos-qac-scenarios'
 import { posCashInputTypedPasted } from './pos-cashinput-scenarios'
-import { posHistoryTimes, boOrderTimes } from './order-times-scenarios'
+import { posPolicy } from './pos-policy-scenarios'
+import { posHistoryTimes, boOrderTimes, boSaleCheck } from './order-times-scenarios'
 import { posSplitTender, posSplitOffline, posSplitRefund, posSplitOff, posSplitDraft, posBayarOverflow } from './pos-split-scenarios'
 
 test('BO-SEMANTIC authoring rejects overlap and preserves valid edit duplicate toggle', async ({ page }, info) => {
@@ -89,6 +90,12 @@ for (const [id, run, count] of [
   const result = await run(p)
   expect(result).toHaveLength(count)
   await evidence(info, result)
+})
+
+test('POS-POLICY the browser register reports nothing outside its content policy during a sale, and a deliberate breach is reported', async ({ page }, info) => {
+  const p = page as ScenarioPage
+  await setupPos(p)
+  await evidence(info, await posPolicy(p))
 })
 
 test('POS-CUSTOMER-CREATE new customer and registered sale retain their link', async ({ page }, info) => {
@@ -305,10 +312,12 @@ test('BO-REFUND-LIST Laporan Refund shows one row per refund with claimed amount
   await evidence(info, result)
 })
 
-test('BO-ORDER-TIMES the order list shows the tablet time as the sale time and a labelled server time only for an offline sale', async ({ page }, info) => {
+test('BO-ORDER-TIMES the order list shows the tablet time as the sale time and a labelled server time only for an offline sale, and the open marked sales are reached from the menu and checked once with a reason, the panel held while the check is sent', async ({ page }, info) => {
   const result = await boOrderTimes(page as ScenarioPage)
   expect(result).toHaveLength(1)
-  await evidence(info, result)
+  const checks = await boSaleCheck(page as ScenarioPage)
+  expect(checks[0]!.posted).toHaveLength(6)
+  await evidence(info, { result, checks })
 })
 
 test('POS-HISTORY-TIMES Riwayat labels the shift-day chips visibly, rows show the real date and time (never Hari ini/Kemarin), and an offline sale shows a labelled server time', async ({ page }, info) => {
@@ -403,9 +412,9 @@ test('BO-SPIN-WHEEL-GRANTS Hadiah Promo filtered by Jenis Spin Wheel sends promo
   await evidence(info, result)
 })
 
-test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once, and a new transfer whose source stock could not be read says so and shows no other source rows', async ({ page }, info) => {
+test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once, and a new transfer whose source stock could not be read says so and shows no other source rows, and a new transfer sent again after an unanswered save carries the same key and opens without a question', async ({ page }, info) => {
   const result = await transferConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(12)
+  expect(result).toHaveLength(13)
   await evidence(info, result)
 })
 

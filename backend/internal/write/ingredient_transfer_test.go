@@ -1,6 +1,10 @@
 package write
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestValidateIngTransfer(t *testing.T) {
 	t.Parallel()
@@ -73,5 +77,35 @@ func TestValidateIngTransfer(t *testing.T) {
 				t.Fatal("want error, got nil")
 			}
 		})
+	}
+}
+
+func TestRequireExactIngLines(t *testing.T) {
+	t.Parallel()
+	const a, b, other = "0000000a-0000-4000-8901-00000000000b", "0000000c-0000-4000-8901-00000000000d", "0000000e-0000-4000-8901-00000000000f"
+	items := func(ids ...string) []IngredientTransferReceiveItem {
+		out := []IngredientTransferReceiveItem{}
+		for _, id := range ids {
+			out = append(out, IngredientTransferReceiveItem{ItemID: id})
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		name  string
+		items []IngredientTransferReceiveItem
+		want  error
+	}{
+		{"every line once", items(b, a), nil},
+		{"an id in capitals", items(strings.ToUpper(a), b), nil},
+		{"no lines at all", nil, errReceiveMissingLine},
+		{"one line left out", items(a), errReceiveMissingLine},
+		{"a line twice", items(a, b, a), errReceiveRepeatedLine},
+		{"a line twice, once in capitals", items(a, strings.ToUpper(a), b), errReceiveRepeatedLine},
+		{"a foreign line", items(a, b, other), errReceiveForeignLine},
+		{"an unreadable id", items(a, b, "x"), errReceiveForeignLine},
+	} {
+		if err := requireExactIngLines([]string{a, b}, tt.items); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
+		}
 	}
 }

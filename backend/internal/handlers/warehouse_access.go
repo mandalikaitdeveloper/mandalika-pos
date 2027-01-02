@@ -30,3 +30,20 @@ func RequireWarehouseListReader() func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// MsgWarehouseManageRefused is the refusal of a change to the warehouses themselves.
+const MsgWarehouseManageRefused = "Hanya admin atau Manajer Semua Outlet yang dapat mengubah data gudang."
+
+// RequireWarehouseManager limits creating, changing and deleting a warehouse to an admin or a
+// "Semua Outlet" manager: every outlet uses the same warehouses. Their stock has its own rules.
+func RequireWarehouseManager() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !auth.CatalogueWide(r.Context()) {
+				httpx.Err(w, http.StatusForbidden, MsgWarehouseManageRefused)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

@@ -53,5 +53,6 @@ it('explains the per-method total only under a single payment method filter', ()
 it('sends the mark filter, and leaves it out when none is chosen', () => {
   const base = { status: '', payment: '', q: '' }
   expect(orderFilterParams(transaksiFilters(range, true, { ...base, mark: 'gift' }))).toEqual({ mark: 'gift' })
+  expect(orderFilterParams(transaksiFilters(range, true, { ...base, mark: 'open' }))).toEqual({ mark: 'open' })
   expect(orderFilterParams(transaksiFilters(range, true, base))).toEqual({})
 })

@@ -14,7 +14,7 @@ vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: () => ({ data: calls++ % 2 === 0 ? outlets : warehouses, error: null, loading: false, refetch: async () => {} }),
 }))
 vi.mock('../../outlet', () => ({ useOutlet: () => ({ refreshOutlets: () => {} }) }))
-const auth = vi.hoisted(() => ({ user: { role: 'admin', permissions: [] as string[], outletIds: ['o2'] } }))
+const auth = vi.hoisted(() => ({ user: { role: 'admin', permissions: [] as string[], outletIds: ['o2'], allOutlets: false } }))
 vi.mock('../../auth', () => ({ useAuth: () => auth }))
 vi.mock('../../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api')>()) }))
 
@@ -56,7 +56,7 @@ describe('Location controls follow write grants and coverage', () => {
   it.each([
     ['manage_settings', false, false],
     ['manage_outlets', true, false],
-    ['manage_inventory', false, true],
+    ['manage_inventory', false, false],
     ['manage_stock_count', false, false],
   ] as const)('limits controls for %s', (grant, editOutlets, editWarehouses) => {
     const user = auth.user
@@ -73,6 +73,23 @@ describe('Location controls follow write grants and coverage', () => {
       for (const label of ['Tambah gudang', 'Edit gudang Gudang Pusat', 'Hapus gudang Gudang Pusat']) {
         expect(html.includes(label)).toBe(editWarehouses)
       }
+    } finally {
+      auth.user = user
+    }
+  })
+
+  it.each([
+    ['with manage_inventory', ['manage_settings', 'manage_inventory'], true],
+    ['without manage_inventory', ['manage_settings'], false],
+  ] as const)('a manager of all outlets %s', (_, permissions, shown) => {
+    const user = auth.user
+    try {
+      auth.user = { ...user, role: 'manager', allOutlets: true, permissions: [...permissions] }
+      const html = renderToStaticMarkup(<LocationsSection />)
+      for (const label of ['Tambah gudang', 'Edit gudang Gudang Pusat', 'Hapus gudang Gudang Pusat']) {
+        expect(html.includes(label)).toBe(shown)
+      }
+      if (!shown) expect(html).toContain('Hanya lihat')
     } finally {
       auth.user = user
     }

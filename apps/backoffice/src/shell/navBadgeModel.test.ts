@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { badgeFor } from './navBadgeModel'
 
 const erp = { dead: 5, held: 0, late: 0, keyRefused: false }
-const counts = { review: 4, approval: 2, oversell: 3, erp, lateSales: 6, tablets: 2 }
+const counts = { review: 4, approval: 2, oversell: 3, saleMarks: 0, erp, lateSales: 6, tablets: 2 }
 const erpBadge = (over: Partial<typeof erp>) => badgeFor('erpOutbox', { ...counts, erp: { ...erp, ...over } })
 
 describe('badgeFor (D-71 colours)', () => {
@@ -37,6 +37,30 @@ describe('badgeFor (D-71 colours)', () => {
     ['settings', 'tablets', 'Jumlah tablet yang perlu dicek belum diketahui'],
   ] as const)('%s: an unknown count gets a neutral badge', (id, key, label) => {
     expect(badgeFor(id, { ...counts, [key]: null })).toEqual({ count: null, tone: 'neutral', label })
+  })
+
+  const reports = (oversell: number | null, saleMarks: number | null) => badgeFor('reports', { ...counts, oversell, saleMarks })
+
+  it('Laporan adds the open marks of sales to the unchecked stock minus and names both', () => {
+    expect(reports(3, 2)).toEqual({ count: 5, tone: 'warn', label: '3 stok minus belum dicek, 2 tanda transaksi belum dicek' })
+    expect(reports(0, 2)).toEqual({ count: 2, tone: 'warn', label: '2 tanda transaksi belum dicek' })
+    expect(reports(0, 0)).toBeNull()
+  })
+
+  it('Laporan keeps the known number and names the unknown one, else it is unknown', () => {
+    expect(reports(3, null)).toEqual({ count: 3, tone: 'warn', label: '3 stok minus belum dicek, jumlah tanda transaksi belum diketahui' })
+    expect(reports(null, 2)).toEqual({ count: 2, tone: 'warn', label: '2 tanda transaksi belum dicek, jumlah stok minus belum diketahui' })
+    expect(reports(0, null)).toEqual({ count: null, tone: 'neutral', label: 'Jumlah tanda transaksi belum diketahui' })
+    expect(reports(null, 0)).toEqual({ count: null, tone: 'neutral', label: 'Jumlah stok minus belum diketahui' })
+    expect(reports(null, null)).toEqual({ count: null, tone: 'neutral', label: 'Jumlah stok minus dan tanda transaksi belum diketahui' })
+  })
+
+  it('the stock minus number alone does not take in the marks', () => {
+    for (const saleMarks of [0, 2, null]) {
+      expect(badgeFor('oversell', { ...counts, saleMarks })).toEqual({ count: 3, tone: 'warn', label: '3 stok minus belum dicek' })
+    }
+    expect(badgeFor('oversell', { ...counts, oversell: 0, saleMarks: 2 })).toBeNull()
+    expect(badgeFor('oversell', { ...counts, oversell: null })).toEqual({ count: null, tone: 'neutral', label: 'Jumlah stok minus belum diketahui' })
   })
 
   it('counts held and late ERP documents too, amber while nothing failed', () => {

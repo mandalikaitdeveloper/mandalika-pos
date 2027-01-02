@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -38,14 +37,15 @@ func (h *Handlers) SignUpload(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusForbidden, "missing permission: "+perm)
 		return
 	}
-	forwards := body.ForwardsFields != nil && *body.ForwardsFields
-	sig, err := h.Signer.Sign(folder, forwards)
+	// The page must send every signed field with the file, so it has to say that it does.
+	if body.ForwardsFields == nil || !*body.ForwardsFields {
+		httpx.Err(w, http.StatusBadRequest, "Muat ulang halaman Backoffice, lalu unggah gambar lagi.")
+		return
+	}
+	sig, err := h.Signer.Sign(folder)
 	if err != nil {
 		writeErr(w, r, http.StatusServiceUnavailable, err)
 		return
-	}
-	if !forwards {
-		slog.Info("upload permit without fields", "folder", folder)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": sig})
 }

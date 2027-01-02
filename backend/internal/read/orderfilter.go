@@ -30,7 +30,8 @@ type OrderFilter struct {
 	CustomerSearch bool
 	ShiftID        string
 	CustomerID     string
-	// Mark keeps the sales with one mark: "discount", "price" or "gift".
+	// Mark keeps the sales with one mark: "discount", "price" or "gift", or with a price or gift mark
+	// that is "open" (still to be checked) or "checked".
 	Mark string
 	// LegacyFrom/LegacyTo keep the POS /orders contract byte-for-byte: a plain
 	// created_at >= from, and created_at < to::date + 1 day (UTC-day semantics).
@@ -51,6 +52,10 @@ type OrderFilter struct {
 	// single-WHERE (legacy) form, 2 = the indexed UNION form. Only the test seam sets it.
 	searchForm int8
 }
+
+// openMarks holds for a sale whose price or gift mark still waits for its check. The list and the number of open
+// ones share it, and it is the predicate of idx_orders_marks_open (migration 0137).
+const openMarks = `(o.price_warning_reason IS NOT NULL OR o.gift_warning_reason IS NOT NULL) AND o.marks_checked_at IS NULL AND o.status <> 'cancelled'`
 
 // splitMethodValue is the order-level sentinel (orders.payment_method) of a sale paid with
 // several methods; tender lines themselves are never `split`.
@@ -138,6 +143,10 @@ func appendOrderWhere(f OrderFilter, args []any, refundRows bool) (string, []any
 		where += " AND o.price_warning_reason IS NOT NULL"
 	case "gift":
 		where += " AND o.gift_warning_reason IS NOT NULL"
+	case "open":
+		where += " AND " + openMarks
+	case "checked":
+		where += " AND o.marks_checked_at IS NOT NULL AND (o.price_warning_reason IS NOT NULL OR o.gift_warning_reason IS NOT NULL)"
 	}
 	if f.PaymentMethod != "" {
 		n := add(f.PaymentMethod)

@@ -12,7 +12,7 @@ async function setup(result: Result, type: 'transfer_receive' | 'order' = 'trans
   const { kv } = controllableKV()
   const onReceiveRejected = vi.fn()
   const request = vi.fn()
-  const engine = new SyncEngine({ request }, { onReceiveRejected }, kv, { actor: null })
+  const engine = new SyncEngine({ request }, { onReceiveRejected, onDeadLetter: vi.fn() }, kv, { actor: null })
   request.mockImplementation(async (_m: string, _p: string, body: { items: { idempotencyKey: string }[] }) => ({
     data: {
       processed: 0, version: 0,
@@ -71,7 +71,12 @@ describe('transfer_receive error codes', () => {
     '%s (non-retryable) goes to review without the cancelled-receipt toast',
     async (code) => {
       const { engine, onReceiveRejected } = await setup({ status: 'error', error: 'x', code, retryable: false })
-      expect(engine.outbox.all()[0]).toMatchObject({ status: 'failed', attempts: MAX_ATTEMPTS, reviewCode: code })
+      expect(engine.outbox.all()[0]).toMatchObject({
+        status: 'failed', attempts: MAX_ATTEMPTS, reviewCode: code,
+        payload: { items: [{ productId: 'p1', variantSize: '10ml', receivedQty: 5 }] },
+      })
+      expect(engine.pending.list()).toEqual([])
+      expect(engine.reviewItems()).toHaveLength(1)
       expect(onReceiveRejected).not.toHaveBeenCalled()
     },
   )

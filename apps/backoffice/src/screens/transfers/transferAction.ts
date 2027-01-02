@@ -1,4 +1,5 @@
 import { ApiError, type Transfer } from '@mandalika/api'
+import { isKeyConflict, isUnanswered, NO_ANSWER_TEXT } from '../warehouses/stockWrite'
 
 /** The two stock-moving actions of a transfer that ask first. */
 export type TransferAction = 'send' | 'cancel'
@@ -81,6 +82,20 @@ export function receiveToast(transferNo: string, waitingApproval: boolean): stri
 export function transferActionError(e: unknown): string {
   if (isIdempotencyConflict(e)) return IDEMPOTENCY_CONFLICT_MESSAGE
   return e instanceof Error && e.message ? e.message : 'Aksi gagal.'
+}
+
+export const CREATE_CONFLICT_MESSAGE =
+  'Draft transfer ini sudah tersimpan dengan isian sebelumnya; perubahan terbaru tidak disimpan. Kembali ke daftar Transfer untuk membukanya.'
+
+/** Appended when it is unknown whether the draft was saved: the same form sends the same key again. */
+export const CREATE_UNCLEAR_HINT = ' Hasil belum pasti: tekan Simpan Draft lagi di halaman ini agar tidak tersimpan dua kali.'
+
+/** Message for a failed Simpan Draft. */
+export function createTransferError(e: unknown, unclear: boolean): string {
+  if (isKeyConflict(e)) return CREATE_CONFLICT_MESSAGE
+  const own = e instanceof Error && e.message ? e.message : 'Gagal membuat transfer.'
+  const text = unclear && isUnanswered(e) ? NO_ANSWER_TEXT : own
+  return unclear ? `${text.replace(/\.+$/, '')}.${CREATE_UNCLEAR_HINT}` : text
 }
 
 /** The location the list is scoped to: the Lokasi filter, else the header outlet (D-84), else everything. */

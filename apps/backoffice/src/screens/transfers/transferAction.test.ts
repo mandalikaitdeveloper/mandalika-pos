@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@mandalika/api'
 import {
+  CREATE_CONFLICT_MESSAGE,
+  CREATE_UNCLEAR_HINT,
+  createTransferError,
   IDEMPOTENCY_CONFLICT_MESSAGE,
   effectiveLocation,
   isIdempotencyConflict,
@@ -81,5 +84,19 @@ describe('transferChangedSince', () => {
     expect(transferChangedSince(opened, transfer('in_transit'))).toBe(true)
     expect(transferChangedSince(opened, { ...transfer('draft'), items: [{ productId: 'p1', productName: 'A', variantSize: '30ml', sentQty: 5 }] })).toBe(true)
     expect(TRANSFER_CHANGED_MESSAGE).not.toBe('')
+  })
+})
+
+describe('createTransferError', () => {
+  it('says to save again while the result is unknown, and only then', () => {
+    expect(createTransferError(new ApiError(503, 'Server sibuk.'), true)).toBe(`Server sibuk.${CREATE_UNCLEAR_HINT}`)
+    expect(createTransferError(new ApiError(0, 'Koneksi habis'), true)).toBe(`Tidak ada jawaban dari server.${CREATE_UNCLEAR_HINT}`)
+    expect(createTransferError(new ApiError(429, 'Terlalu banyak permintaan'), true)).toBe(`Terlalu banyak permintaan.${CREATE_UNCLEAR_HINT}`)
+    expect(createTransferError(new ApiError(400, 'qty harus lebih dari 0'), false)).toBe('qty harus lebih dari 0')
+    expect(createTransferError('x', false)).toBe('Gagal membuat transfer.')
+  })
+  it('names the saved draft when the key was used for other entries', () => {
+    const conflict = new ApiError(409, 'kunci idempotensi sudah dipakai untuk operasi lain')
+    expect(createTransferError(conflict, false)).toBe(CREATE_CONFLICT_MESSAGE)
   })
 })

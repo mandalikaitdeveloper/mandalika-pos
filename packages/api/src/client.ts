@@ -649,6 +649,11 @@ export interface Api {
   voidOrder: (id: string, body: VoidOrderRequest) => Promise<Order>
   /** Mark a void made with mode `later` as tanpa pengganti (needs void_any). 409 when the void already has a replacement or a mark. */
   markVoidNoReplacement: (id: string, note?: string) => Promise<Order>
+  /** Sales whose price or gift mark is not checked yet, in the caller's outlet scope. Admin, or a non-cashier with void_any. */
+  getOpenSaleMarkCount: () => Promise<number>
+  /** Close the price and gift marks of a sale with a reason. 403 for who sold, voided or corrected it; 409 when already
+   *  checked, cancelled or without such a mark. The same person sending the same reason again succeeds. */
+  checkSaleMarks: (id: string, note: string) => Promise<void>
   listShifts: (params?: ListShiftsParams) => Promise<ListResult<Shift>>
   listCashFlows: (params?: ListCashFlowsParams) => Promise<ListResult<CashFlow>>
   listErrorLogs: (params?: Record<string, string | number>) => Promise<ListResult<ErrorLog>>
@@ -775,7 +780,7 @@ export interface Api {
   listTransfers: (opts?: { status?: string; from?: string; to?: string; locKind?: 'outlet' | 'warehouse'; locId?: string; page?: number; limit?: number }) => Promise<ListResult<Transfer>>
   getTransfer: (id: string) => Promise<Transfer>
   getTransferLocationStock: (kind: string, id: string) => Promise<WarehouseStockRow[]>
-  createTransfer: (input: TransferCreateInput) => Promise<{ id: string }>
+  createTransfer: (input: TransferCreateInput, idempotencyKey: string) => Promise<{ id: string }>
   updateTransfer: (id: string, input: TransferCreateInput) => Promise<void>
   sendTransfer: (id: string, idempotencyKey: string) => Promise<void>
   /** waitingApproval: the count differs and waits for a second person, so no stock moved yet. */
@@ -1349,6 +1354,9 @@ export function createClient(opts: ClientOptions): Api {
     getVoidPreview: (id) => data<S['VoidPreview']>('GET', `${API}/orders/${id}/void-preview`),
     voidOrder: (id, body) => data<Order>('POST', `${API}/orders/${id}/void`, body),
     markVoidNoReplacement: (id, note) => data<Order>('POST', `${API}/orders/${id}/void/no-replacement`, note ? { note } : {}),
+    getOpenSaleMarkCount: async () =>
+      (await data<{ openCount: number }>('GET', `${API}/order-marks/open-count`)).openCount,
+    checkSaleMarks: (id, note) => request<void>('POST', `${API}/orders/${id}/marks/check`, { note }),
     listShifts: (params) => list<Shift>(`${API}/shifts`, params),
     // qsMulti drops an undefined filter; qs would send the text "undefined".
     listCashFlows: (params) => request<ListResult<CashFlow>>('GET', `${API}/cash-flows${qsMulti(params ?? {})}`),
@@ -1528,7 +1536,8 @@ export function createClient(opts: ClientOptions): Api {
     getTransfer: (id) => data<Transfer>('GET', `${API}/transfers/${id}`),
     getTransferLocationStock: (kind, id) =>
       data<WarehouseStockRow[]>('GET', `${API}/transfers/location-stock${qs({ kind, id })}`),
-    createTransfer: (input) => data<{ id: string }>('POST', `${API}/transfers`, input),
+    createTransfer: (input, idempotencyKey) =>
+      data<{ id: string }>('POST', `${API}/transfers`, input, idemRequired(idempotencyKey)),
     updateTransfer: async (id, input) => {
       await request('PUT', `${API}/transfers/${id}`, input)
     },
