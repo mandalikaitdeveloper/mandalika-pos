@@ -290,6 +290,11 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		t.Errorf("open marks index holds cancelled sales: %s", got)
 	}
 
+	// Every sale that is judged by an earlier price looks it up by item.
+	if got := str(`SELECT COALESCE(pg_get_indexdef(to_regclass('idx_price_history_item')), '-')`); !strings.Contains(got, "(product_id, variant_size, valid_until)") {
+		t.Errorf("price history index = %s", got)
+	}
+
 	// The ERP pull adds items at Rp0 and never changes a price. Last: its setup empties the catalogue.
 	e := newErEnv(t, ctx, pool, 0)
 	e.fg("ph30", "PH-ERP-1", "PH Cempaka 30ml", "EDP", 30, "ACTIVE", "")
@@ -363,6 +368,23 @@ func TestPriceHistoryPostgres(t *testing.T) {
 			ALTER TABLE orders DROP COLUMN marks_checked_at, DROP COLUMN marks_checked_by,
 				DROP COLUMN marks_checked_by_name, DROP COLUMN marks_check_note;
 			DELETE FROM schema_migrations WHERE name='0137_sale_mark_check.sql'`)
+		// A long read of the sales: the migration gives up soon, as every sale would queue up behind its wait.
+		reader, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Rollback(ctx)
+		if _, err := reader.Exec(ctx, `SELECT count(*) FROM orders`); err != nil {
+			t.Fatal(err)
+		}
+		bounded, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		if err := (&db.DB{Pool: pool}).Migrate(bounded); err == nil || !strings.Contains(err.Error(), "SQLSTATE 55P03") {
+			t.Fatalf("migration next to a long read: err = %v, want a lock timeout", err)
+		}
+		if err := reader.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
 		const order = "00000000-0000-4000-9e00-000000000042"
 		sale, err := pool.Begin(ctx)
 		if err != nil {
