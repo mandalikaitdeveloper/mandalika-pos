@@ -109,7 +109,7 @@ describe('ShiftsTab search by name', () => {
     expect(html).toContain('Ditutup oleh Budi')
     expect(html).toMatch(/Rp.500\.000/)
     expect(csv.rows.map((r) => r['Ditutup Oleh'])).toEqual(['Budi'])
-    expect(html).toContain('Nama pembuka atau penutup')
+    expect(html).toContain('Pembuka atau penutup')
   })
   it('removes it from all three for a third name', () => {
     const html = search('Dewi')

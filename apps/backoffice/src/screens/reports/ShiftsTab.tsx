@@ -60,7 +60,7 @@ export function ShiftsTab(props: ShiftsTabProps) {
           kasir: v.cashier, kondisi: v.view, hal: 1,
         }, { replace: cashier !== v.cashier || v.dateFrom !== dateFrom || v.dateTo !== dateTo })}
         fields={(v, set) => <>
-          <Input label="Cari kasir" type="search" placeholder="Nama pembuka atau penutup" value={v.cashier}
+          <Input label="Cari kasir" type="search" placeholder="Pembuka atau penutup" value={v.cashier}
             onChange={e => set({ ...v, cashier: e.target.value })} />
           <Select label="Kondisi shift" value={v.view} onChange={e => set({ ...v, view: e.target.value })}>
             {SHIFT_VIEWS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
