@@ -2,6 +2,7 @@ import { ApiError, type Api, type Order } from '@mandalika/api'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import { saleTimeOf } from '../screens/orderTimes'
+import { isAmbiguousFailure } from '../screens/warehouses/stockWrite'
 
 /** Words for every reason a sale can be marked with (orders.discount/price/gift warning reasons). */
 const TEXT: Record<string, string> = {
@@ -78,7 +79,8 @@ export function lineDifference(line: Line): number | null {
 
 /** What the marked lines of a sale add up to. Lower, higher and the value of the gifts are never netted. */
 export function saleDifference(order: Order): { lower: number; higher: number; gift: number; unknown: boolean } {
-  // The pieces of one bundle are one price, so they are summed before they count as lower or higher.
+  // The pieces of one bundle are one price, so they are summed before they count as lower or higher. The items of a
+  // group that is no bundle are compared one by one and are not netted.
   const bundles = new Map<number, number>()
   const amounts: number[] = []
   let gift = 0
@@ -87,7 +89,7 @@ export function saleDifference(order: Order): { lower: number; higher: number; g
     const difference = lineDifference(line)
     const group = line.bundleGroup ?? 0
     if (difference !== null) {
-      if (group > 0) bundles.set(group, (bundles.get(group) ?? 0) + difference)
+      if (group > 0 && hasToken(line.markReason, 'bundle_price_differs')) bundles.set(group, (bundles.get(group) ?? 0) + difference)
       else amounts.push(difference)
     }
     if (isMarkedGift(line)) {
@@ -149,16 +151,28 @@ export function oldPriceNote(order: Order, line: Line): string | null {
 /** Sent after a check (or the news that someone else was first), for the number of open marks. */
 export const SALE_MARKS_CHANGED = 'mandalika:sale-marks-changed'
 
-/** Close the price and gift marks of a sale. `conflict`: the sale is no longer open, so it must be loaded again. */
+const CHECK_FIRST = 'Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.'
+
+export type SaleCheckFailure = { ok: false; conflict: boolean; reload: boolean; message: string }
+
+/**
+ * Close the price and gift marks of a sale. `conflict`: the sale is no longer open. `reload`: the sale must be loaded
+ * again, after a conflict and when it is not known whether the check was saved.
+ */
 export async function submitSaleCheck(
   api: Pick<Api, 'checkSaleMarks'>, id: string, note: string,
-): Promise<{ ok: true } | { ok: false; conflict: boolean; message: string }> {
+): Promise<{ ok: true } | SaleCheckFailure> {
   try {
     await api.checkSaleMarks(id, note.trim())
     return { ok: true }
   } catch (e: unknown) {
-    if (e instanceof ApiError && e.status > 0 && e.message) return { ok: false, conflict: e.status === 409, message: e.message }
-    return { ok: false, conflict: false, message: 'Pemeriksaan belum terkirim. Cek koneksi, lalu coba lagi.' }
+    if (e instanceof ApiError && !isAmbiguousFailure(e) && e.message) {
+      return { ok: false, conflict: e.status === 409, reload: e.status === 409, message: e.message }
+    }
+    // The words for a request without an answer already ask to look first; those for a server fault do not.
+    const said = e instanceof ApiError && e.message ? e.message : 'Tidak ada jawaban dari server.'
+    const message = said.includes(CHECK_FIRST) ? said : `${said} ${CHECK_FIRST}`
+    return { ok: false, conflict: false, reload: true, message }
   }
 }
 

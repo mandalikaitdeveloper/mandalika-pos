@@ -18,6 +18,7 @@ import { refundedByLine } from '../refundDisplay'
 import { checkState, firstKeptLines, saleMarkNotes } from '../../lib/saleMarks'
 import { MarkTotals, MarkedLineNotes } from './SaleMarkNotes'
 import { SaleMarkCheck } from './SaleMarkCheck'
+import { useSaleCheck } from './useSaleCheck'
 import { receiptTotalLine } from '../quoteDisplay'
 import { OrderRefundSection } from './OrderRefundSection'
 import { AdminRefundForm } from './AdminRefundForm'
@@ -72,8 +73,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     await Promise.all([onDone(result), result?.completed ? fresh.guard.refresh() : Promise.resolve(null)])
   }
   const [action, setAction] = useState<'receipt' | 'refund' | 'void'>('receipt')
-  // Held here: the reason typed for a check must survive a look at the refund or void form.
-  const [checkNote, setCheckNote] = useState('')
+  const marking = useSaleCheck(row.id, fresh.blocked, () => done({ completed: true }))
   const [leaving, setLeaving] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const time = orderTimeLabels(o)
@@ -90,7 +90,9 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   const refunding = action === 'refund' && refundable
   const voiding = action === 'void' && voidable
   const back = () => setAction('receipt')
-  const unsentNote = check === 'open' && checkNote.trim() !== ''
+  const unsentNote = check === 'open' && marking.note.trim() !== ''
+  // A check on its way cannot be taken back, so the panel stays until the answer is there and nothing else starts.
+  const held = marking.sending
   const title = refunding ? 'Refund transaksi' : voiding ? 'Batalkan transaksi' : 'Detail transaksi'
   const previousTitle = useRef(title)
   // Footer actions disappear when a form opens. Keep focus inside the panel and show its new heading.
@@ -101,13 +103,15 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     heading.current?.scrollIntoView({ block: 'nearest' })
   }, [title])
   return (
-    <SlideOver open docked title={title} onClose={onClose} dirty={refunding || voiding || unsentNote}
+    <SlideOver open docked title={title} onClose={() => { if (!held) onClose() }}
+      dirty={refunding || voiding || (!held && unsentNote)}
       footer={!refunding && !voiding && (
         <div className="trx-actions flex flex-wrap items-center justify-end gap-2">
-          {voidable && canStart && <Button variant="ghost" className="mr-auto text-danger max-sm:w-full" icon={<Ban size={16} />}
+          {held && <p className="w-full text-[13px] text-ink-700">Tombol aktif setelah pemeriksaan selesai dikirim.</p>}
+          {voidable && canStart && <Button variant="ghost" className="mr-auto text-danger max-sm:w-full" icon={<Ban size={16} />} disabled={held}
             onClick={() => setAction('void')}>Batalkan Transaksi</Button>}
-          <Button variant="secondary" className="max-sm:flex-1" onClick={() => unsentNote ? setLeaving(true) : onClose()}>Tutup rincian</Button>
-          {refundable && canStart && <Button variant="primary" className="max-sm:flex-1" icon={<RotateCcw size={16} />}
+          <Button variant="secondary" className="max-sm:flex-1" disabled={held} onClick={() => unsentNote ? setLeaving(true) : onClose()}>Tutup rincian</Button>
+          {refundable && canStart && <Button variant="primary" className="max-sm:flex-1" icon={<RotateCcw size={16} />} disabled={held}
             onClick={() => setAction('refund')}>Proses Refund</Button>}
         </div>
       )}>
@@ -224,7 +228,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
           <OrderRefundSection order={o} methods={methods} />
           <OrderReplacementInfo order={o} />
           <OrderVoidInfo order={o} canVoid={canVoid && canStart} onDone={done} />
-          <SaleMarkCheck order={o} note={checkNote} onNote={setCheckNote} blocked={fresh.blocked} onDone={done} />
+          <SaleMarkCheck order={o} check={marking} blocked={fresh.blocked} />
         </>}
       </div>
       {/* The footer button closes without the panel's own question, so a typed reason is asked about here. */}

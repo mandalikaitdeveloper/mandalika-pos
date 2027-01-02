@@ -154,6 +154,8 @@ describe('the totals of the marks', () => {
     expect(replaced).toContain('Transaksi ini menggantikan transaksi yang bertanda.')
     expect(replaced).toContain(`Lebih rendah dari daftar: ${rp(99000)}`)
     expect(replaced).toContain(`Termasuk penyesuaian koreksi -${rp(99000)}`)
+    // The correction of a sale that replaced no marked one is not part of these amounts.
+    expect(detail(sale([line({ listPrice: 100000 })], { correctionAmount: -99000 }))).not.toContain('Termasuk penyesuaian koreksi')
   })
 
   it('says that an older sale did not record its gift lines', () => {

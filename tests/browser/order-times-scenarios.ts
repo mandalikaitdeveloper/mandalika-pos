@@ -89,3 +89,150 @@ export const boOrderTimes = async (page: ScenarioPage) => {
   await page.getByText(words).waitFor()
   return [{ main, received }]
 }
+
+/** The check of a marked sale on Transaksi: sending, closing while it is sent, and every kind of answer. */
+export const boSaleCheck = async (page: ScenarioPage) => {
+  const marked = (n: number) => ({
+    ...order(n, `INV-M-000${n}`, '2026-01-03T09:00:00+07:00'), outletId: '00000000-0000-4000-8f69-0000000000a1',
+    priceWarningReason: 'list_price_differs', total: 1000, subtotal: 1000, amountPaid: 1000,
+    items: [{ productId: uuid(900), productName: 'Oud', variantSize: '50ml', price: 1000, listPrice: 100000, quantity: 1, subtotal: 1000, lineNo: 0 }],
+  })
+  const stored = [1, 2, 3, 4, 5, 6].map(marked) as Array<ReturnType<typeof marked> & { markCheck?: object }>
+  const gone = new Set<string>() // rows that left the list
+  const unreadable = new Set<string>() // sales that cannot be loaded by id
+  const posted: string[] = []
+  const store = (n: number, checkedByName: string, note: string) => {
+    stored[n - 1]!.markCheck = { checkedAt: '2026-01-04T08:30:00+07:00', checkedByName, note }
+  }
+  let release = () => {}
+  const answer = new Promise<void>((resolve) => { release = resolve })
+
+  await page.unrouteAll({ behavior: 'wait' })
+  await page.route('http://127.0.0.1:59999/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (await hubRoutes(route, path)) return
+    const sent = /\/orders\/([^/]+)\/marks\/check$/.exec(path)
+    if (sent) {
+      const n = stored.findIndex((o) => o.id === sent[1]) + 1
+      const { note } = route.request().postDataJSON() as { note: string }
+      posted.push(`${n}:${note}`)
+      if (n === 1) { await answer; store(1, 'MV Admin', note); gone.add(stored[0]!.id) }
+      if (n === 2) {
+        store(2, 'Rani', 'Sudah dicek lebih dulu')
+        return route.fulfill({ status: 409, json: { error: 'Tanda ini sudah dicek oleh Rani. Muat ulang transaksi untuk melihat alasannya.' } })
+      }
+      if (n === 3) { store(3, 'MV Admin', note); return route.abort('failed') }
+      if (n === 4) return route.abort('failed')
+      if (n === 5) return route.fulfill({ status: 403, json: { error: 'Tanda ini harus dicek orang lain, bukan kasir transaksi ini atau orang yang memperbaikinya.' } })
+      if (n === 6) { gone.add(stored[5]!.id); unreadable.add(stored[5]!.id) }
+      return route.fulfill({ json: { data: {} } })
+    }
+    const one = stored.find((o) => path.endsWith(`/orders/${o.id}`))
+    if (one) {
+      return unreadable.has(one.id) ? route.fulfill({ status: 500, json: { error: 'internal error' } }) : route.fulfill({ json: { data: one } })
+    }
+    const rows = stored.filter((o) => !gone.has(o.id))
+    if (path.endsWith('/orders')) return route.fulfill({ json: { data: rows, meta: { total: rows.length, page: 1, limit: 50 } } })
+    return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
+  })
+  await openBackoffice(page)
+  await openTab(page, 'reports', 'orders')
+  await page.evaluate(() => {
+    const w = window as unknown as { __marks: number }
+    w.__marks = 0
+    window.addEventListener('mandalika:sale-marks-changed', () => { w.__marks += 1 })
+  })
+  const events = (n: number) => page.waitForFunction((want) => (window as unknown as { __marks: number }).__marks === want, n)
+  const onHeading = () => page.waitForFunction(() => document.activeElement?.tagName === 'H3' && document.activeElement.textContent === 'Pemeriksaan')
+  const section = page.getByRole('region', { name: 'Pemeriksaan' })
+  const reason = section.getByRole('textbox')
+  const send = section.getByRole('button', { name: 'Tandai sudah dicek' })
+  const close = page.getByRole('button', { name: 'Tutup rincian' })
+  const question = page.getByText('Buang perubahan?')
+  const open = async (n: number) => {
+    await page.getByText(`INV-M-000${n}`).first().click()
+    await reason.waitFor()
+  }
+
+  // An empty reason is not sent, and a typed one is asked about before the panel closes.
+  await open(1)
+  await send.click()
+  await section.getByText('Alasan wajib diisi.').waitFor()
+  await reason.fill('  Sudah ditanya ke kasir  ')
+  await close.click()
+  await question.waitFor()
+  await page.getByRole('button', { name: 'Lanjut edit' }).click()
+  check(posted.length === 0, `nothing was sent yet: ${posted.join('|')}`)
+
+  // While the check is on its way the panel stays and nothing else starts.
+  await send.click()
+  await page.getByText('Tombol aktif setelah pemeriksaan selesai dikirim.').waitFor()
+  for (const name of ['Tutup rincian', 'Batalkan Transaksi', 'Proses Refund']) {
+    check(await page.getByRole('button', { name }).isDisabled(), `${name} is held during the send`)
+  }
+  await page.getByRole('button', { name: 'Tutup', exact: true }).click()
+  await page.keyboard.press('Escape')
+  check((await question.count()) === 0 && (await section.count()) === 1, 'closing is ignored while the check is sent')
+  release()
+  // The sale left the list; the open panel still shows who checked it and why.
+  await section.getByText('MV Admin').waitFor()
+  await section.getByText('Sudah ditanya ke kasir').waitFor()
+  await onHeading()
+  await events(1)
+  check(posted.join('|') === '1:Sudah ditanya ke kasir', `the trimmed reason was sent once: ${posted.join('|')}`)
+  await close.click()
+  await section.waitFor({ state: 'detached' })
+
+  // Somebody else was first: the message stays beside the check that is now shown.
+  await open(2)
+  await reason.fill('Alasan saya')
+  await send.click()
+  await section.getByRole('alert').getByText('sudah dicek oleh Rani').waitFor()
+  await section.getByText('Sudah dicek lebih dulu').waitFor()
+  await onHeading()
+  await events(2)
+  await close.click()
+
+  // No answer, but the check was stored: the sale is loaded again and nothing says it was not sent.
+  await open(3)
+  await reason.fill('Jawaban hilang')
+  await send.click()
+  await section.getByText('Dicek oleh').waitFor()
+  await events(3)
+  check((await section.getByRole('alert').count()) === 0, 'no error beside a stored check')
+  await close.click()
+
+  // No answer and nothing stored: the person is told to look first, and the reason is still there.
+  await open(4)
+  await reason.fill('Belum sampai')
+  await send.click()
+  await section.getByRole('alert').getByText('Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.').waitFor()
+  await events(4)
+  check((await reason.inputValue()) === 'Belum sampai', 'the reason is kept')
+  await close.click()
+  await question.waitFor()
+  await page.getByRole('button', { name: 'Buang perubahan' }).click()
+
+  // Saved, but the sale cannot be loaded again: the form does not come back.
+  await open(6)
+  await reason.fill('Tersimpan')
+  await send.click()
+  await section.getByText('Pemeriksaan tersimpan.').waitFor()
+  await events(5)
+  check((await reason.count()) === 0 && (await send.count()) === 0, 'no form after a saved check')
+  await close.click()
+  await section.waitFor({ state: 'detached' })
+
+  // A refusal is shown and changes nothing; once the sale is not known to be current the button is held.
+  await open(5)
+  await reason.fill('Dari yang memperbaiki')
+  await send.click()
+  await section.getByRole('alert').getByText('harus dicek orang lain').waitFor()
+  await onHeading()
+  await events(5)
+  gone.add(stored[4]!.id)
+  unreadable.add(stored[4]!.id)
+  await page.getByText('Tombol aktif setelah data terbaru transaksi ini dimuat.').waitFor({ timeout: 30_000 })
+  check(await send.isDisabled(), 'nothing is sent from a copy that is not known to be current')
+  return [{ posted }]
+}

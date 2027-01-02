@@ -71,11 +71,18 @@ describe('difference of a marked sale', () => {
   })
 
   it('sums the pieces of one bundle first, because they are one price', () => {
+    const piece = (patch: Partial<Line>) => line({ markReason: 'bundle_price_differs', ...patch })
     expect(saleDifference(sale([
-      line({ bundleGroup: 1, listPrice: 60000, subtotal: 50000 }),
-      line({ bundleGroup: 1, listPrice: 40000, subtotal: 45000 }),
-      line({ bundleGroup: 2, listPrice: 30000, subtotal: 40000 }),
+      piece({ bundleGroup: 1, listPrice: 60000, subtotal: 50000 }),
+      piece({ bundleGroup: 1, listPrice: 40000, subtotal: 45000 }),
+      piece({ bundleGroup: 2, listPrice: 30000, subtotal: 40000 }),
     ]))).toEqual({ lower: 5000, higher: 10000, gift: 0, unknown: false })
+  })
+
+  it('does not net the items of a group that is no bundle, which are compared one by one', () => {
+    const item = (subtotal: number) => line({ markReason: 'list_price_differs', bundleGroup: 1, listPrice: 100000, subtotal })
+    expect(saleDifference(sale([item(50000), item(130000)], { discountWarningReason: 'bundle_invalid' })))
+      .toEqual({ lower: 50000, higher: 30000, gift: 0, unknown: false })
   })
 
   it('counts the correction amount only when the sale replaced a marked one', () => {
@@ -133,13 +140,22 @@ describe('note on an earlier price', () => {
     expect(oldPriceNote(soldAt(-1, 'createdAt'), older)).toBe(`${head} Menurut jam tablet, barang dijual sebelum harga berubah.`)
   })
 
+  it('goes by the time on the tablet, not by the time the server received an offline sale', () => {
+    const order = sale([older], {
+      clientCreatedAt: new Date(until.getTime() - 60_000).toISOString(),
+      createdAt: new Date(until.getTime() + 2 * hours12).toISOString(),
+    })
+    expect(oldPriceNote(order, older)).toBe(`${head} Menurut jam tablet, barang dijual sebelum harga berubah.`)
+  })
+
   it('is absent for a line sold at no earlier price', () => {
     expect(oldPriceNote(soldAt(0), line({ listPrice: 5000 }))).toBeNull()
   })
 })
 
 describe('sending the check', () => {
-  const send = (checkSaleMarks: () => Promise<void>) => submitSaleCheck({ checkSaleMarks }, 'o1', '  Sudah ditanya  ')
+  const send = (error: Error) => submitSaleCheck({ checkSaleMarks: async () => { throw error } }, 'o1', 'Sudah ditanya')
+  const ASK = 'Cek dulu apakah perubahan sudah tersimpan sebelum mengulang.'
 
   it('sends the trimmed reason', async () => {
     const checkSaleMarks = vi.fn(async () => {})
@@ -147,16 +163,20 @@ describe('sending the check', () => {
     expect(checkSaleMarks).toHaveBeenCalledWith('o1', 'Sudah ditanya')
   })
 
-  it('gives the words of the server, and marks a conflict so the sale is loaded again', async () => {
-    await expect(send(async () => { throw new ApiError(409, 'Tanda ini sudah dicek oleh Rani.') }))
-      .resolves.toEqual({ ok: false, conflict: true, message: 'Tanda ini sudah dicek oleh Rani.' })
-    await expect(send(async () => { throw new ApiError(403, 'Harus orang lain.') }))
-      .resolves.toEqual({ ok: false, conflict: false, message: 'Harus orang lain.' })
+  it('gives the words of the server, and loads the sale again only after a conflict', async () => {
+    await expect(send(new ApiError(409, 'Tanda ini sudah dicek oleh Rani.')))
+      .resolves.toEqual({ ok: false, conflict: true, reload: true, message: 'Tanda ini sudah dicek oleh Rani.' })
+    await expect(send(new ApiError(403, 'Harus orang lain.')))
+      .resolves.toEqual({ ok: false, conflict: false, reload: false, message: 'Harus orang lain.' })
   })
 
-  it('asks to try again when the request did not arrive', async () => {
-    await expect(send(async () => { throw new TypeError('Failed to fetch') })).resolves.toEqual({
-      ok: false, conflict: false, message: 'Pemeriksaan belum terkirim. Cek koneksi, lalu coba lagi.',
-    })
+  it.each([
+    ['no answer', new ApiError(0, `Tidak ada jawaban dari server. ${ASK}`, 'network'), `Tidak ada jawaban dari server. ${ASK}`],
+    ['no answer in time', new ApiError(0, `Server tidak menjawab tepat waktu. ${ASK}`, 'timeout'), `Server tidak menjawab tepat waktu. ${ASK}`],
+    ['a server fault', new ApiError(503, 'Terjadi gangguan di server.'), `Terjadi gangguan di server. ${ASK}`],
+    ['an unreadable answer', new ApiError(200, 'Terjadi gangguan di server.', 'invalid_response'), `Terjadi gangguan di server. ${ASK}`],
+    ['an error of another kind', new TypeError('x'), `Tidak ada jawaban dari server. ${ASK}`],
+  ])('says that the check may be saved, and loads the sale again, after %s', async (_name, error, message) => {
+    await expect(send(error)).resolves.toEqual({ ok: false, conflict: false, reload: true, message })
   })
 })

@@ -1,60 +1,40 @@
-import { useState } from 'react'
 import type { Order } from '@mandalika/api'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
 import { Check } from 'lucide-react'
-import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { canCheckSaleMarks } from '../../lib/navAccess'
-import { SALE_MARKS_CHANGED, checkState, submitSaleCheck } from '../../lib/saleMarks'
+import { checkState } from '../../lib/saleMarks'
 import { Button } from '../../ui/Button'
 import { Textarea } from '../../ui/Field'
+import type { useSaleCheck } from './useSaleCheck'
 
 interface Props {
   order: Order
-  /** The typed reason, held by the panel so that it survives the refund and void forms. */
-  note: string
-  onNote: (note: string) => void
+  check: ReturnType<typeof useSaleCheck>
   /** The order is not known to be current, so nothing is sent. */
   blocked: boolean
-  /** Load the order and the list again. */
-  onDone: (result: { completed: boolean }) => Promise<void>
 }
 
 /** The check of a sale's price and gift marks by a second person: its state, or the form that closes them. */
-export function SaleMarkCheck({ order, note, onNote, blocked, onDone }: Props) {
+export function SaleMarkCheck({ order, check, blocked }: Props) {
   const { user } = useAuth()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [missing, setMissing] = useState(false)
+  const { note, setNote, sending, failure, missing, saved, heading, send } = check
   const state = checkState(order)
   if (state === null) return null
-
-  const send = async () => {
-    if (busy || blocked) return
-    if (!note.trim()) { setMissing(true); return }
-    setBusy(true)
-    setError('')
-    const result = await submitSaleCheck(api, order.id, note)
-    if (!result.ok) setError(result.message)
-    if (result.ok || result.conflict) {
-      if (result.ok) onNote('')
-      await onDone({ completed: true })
-      window.dispatchEvent(new Event(SALE_MARKS_CHANGED))
-    }
-    setBusy(false)
-  }
+  // A conflict explains why the sale changed; any other failure says nothing once the sale is no longer open.
+  const error = failure && (failure.conflict || state === 'open') ? failure.message : ''
 
   const form = () => {
     if (order.cashierId === user?.id) return <p>Tanda ini harus dicek orang lain karena Anda kasir transaksi ini.</p>
     if (!canCheckSaleMarks(user)) return <p>Belum dicek. Pemeriksaan butuh izin Batalkan Transaksi.</p>
     return <>
-      <Textarea label="Alasan *" required value={note} maxLength={500} disabled={busy}
+      <Textarea label="Alasan *" required value={note} maxLength={500} disabled={sending}
         error={missing && !note.trim() ? 'Alasan wajib diisi.' : undefined}
         hint="Nama, waktu, dan alasan Anda tersimpan dan tidak bisa diubah. Harga, total, dan stok tidak berubah."
-        onChange={(e) => onNote(e.target.value)} />
+        onChange={(e) => setNote(e.target.value)} />
       {blocked && <p className="text-[13px] text-ink-700">Tombol aktif setelah data terbaru transaksi ini dimuat.</p>}
-      <Button variant="secondary" loading={busy} disabled={blocked} icon={<Check size={16} />} onClick={() => void send()}>
+      <Button variant="secondary" loading={sending} disabled={blocked} icon={<Check size={16} />} onClick={() => void send()}>
         Tandai sudah dicek
       </Button>
     </>
@@ -62,16 +42,21 @@ export function SaleMarkCheck({ order, note, onNote, blocked, onDone }: Props) {
 
   return (
     <section aria-label="Pemeriksaan" className="space-y-3 border-t border-paper-2 pt-4">
-      <h3 className="text-base font-semibold">Pemeriksaan</h3>
+      <h3 ref={heading} tabIndex={-1} className="text-base font-semibold focus:outline-none">Pemeriksaan</h3>
       {/* Outside the form: after a conflict the sale is loaded again and the form is gone, the message stays. */}
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-      {state === 'checked' && order.markCheck ? <>
-        <p>
-          Dicek oleh <strong>{order.markCheck.checkedByName || '—'}</strong>
-          {' · '}{format(parseISO(order.markCheck.checkedAt), 'dd MMM yyyy HH:mm', { locale: idLocale })}
-        </p>
-        <p className="whitespace-pre-wrap">{order.markCheck.note}</p>
-      </> : state === 'cancelled' ? <p>Transaksi dibatalkan, jadi tandanya tidak perlu dicek.</p> : form()}
+      {/* Always there, so that a result that appears in it is read out. */}
+      <div role="status" className="space-y-3">
+        {state === 'checked' && order.markCheck ? <>
+          <p>
+            Dicek oleh <strong>{order.markCheck.checkedByName || '—'}</strong>
+            {' · '}{format(parseISO(order.markCheck.checkedAt), 'dd MMM yyyy HH:mm', { locale: idLocale })}
+          </p>
+          <p className="whitespace-pre-wrap">{order.markCheck.note}</p>
+        </> : state === 'cancelled' ? <p>Transaksi dibatalkan, jadi tandanya tidak perlu dicek.</p>
+          : saved && <p>Pemeriksaan tersimpan.</p>}
+      </div>
+      {state === 'open' && !saved && form()}
     </section>
   )
 }
