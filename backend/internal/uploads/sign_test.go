@@ -42,25 +42,8 @@ func TestSignFieldsKeepsValuesApart(t *testing.T) {
 	}
 }
 
-func TestPermitWithoutFieldsSignsFolderAndTimestamp(t *testing.T) {
-	sig, err := testSigner.Sign("mandalika-pos/outlets", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := sha1Hex("folder=mandalika-pos/outlets&timestamp=" + strconv.FormatInt(sig.Timestamp, 10) + "secret")
-	if sig.Signature != want {
-		t.Fatalf("signature = %s, want %s", sig.Signature, want)
-	}
-	if sig.Fields != nil {
-		t.Fatalf("fields = %v, want none", sig.Fields)
-	}
-	if sig.Folder != "mandalika-pos/outlets" || sig.APIKey != "key" || sig.CloudName != "demo" {
-		t.Fatalf("answer = %+v", sig)
-	}
-}
-
-func TestPermitForOnePicture(t *testing.T) {
-	sig, err := testSigner.Sign("mandalika-pos/settings", true)
+func TestEveryPermitIsForOnePicture(t *testing.T) {
+	sig, err := testSigner.Sign("mandalika-pos/settings")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +62,8 @@ func TestPermitForOnePicture(t *testing.T) {
 	if !reflect.DeepEqual(sig.Fields, want) {
 		t.Fatalf("fields = %v, want %v", sig.Fields, want)
 	}
-	if sig.Folder != "mandalika-pos/settings" {
-		t.Fatalf("folder = %q", sig.Folder)
+	if sig.Folder != "mandalika-pos/settings" || sig.APIKey != "key" || sig.CloudName != "demo" {
+		t.Fatalf("answer = %+v", sig)
 	}
 	parts := make([]string, 0, len(sig.Fields))
 	for k, v := range sig.Fields {
@@ -90,7 +73,7 @@ func TestPermitForOnePicture(t *testing.T) {
 	if got := sha1Hex(strings.Join(parts, "&") + "secret"); sig.Signature != got {
 		t.Fatalf("signature = %s does not cover the returned fields (%s)", sig.Signature, got)
 	}
-	again, err := testSigner.Sign("mandalika-pos/settings", true)
+	again, err := testSigner.Sign("mandalika-pos/settings")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +101,7 @@ func TestUploadFoldersAndTheirPermissions(t *testing.T) {
 		if perm, ok := PermissionFor(folder); ok {
 			t.Errorf("PermissionFor(%q) = %q, want unknown", folder, perm)
 		}
-		if _, err := testSigner.Sign(folder, false); err == nil {
+		if _, err := testSigner.Sign(folder); err == nil {
 			t.Errorf("Sign(%q) signed an unknown folder", folder)
 		}
 	}

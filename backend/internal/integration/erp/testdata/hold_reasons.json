@@ -1,0 +1,6 @@
+[
+  {"cause":"product","holdReason":"varian belum dipetakan ke ERP: p-a 50ml","lastError":null,"lastHttpStatus":null,"text":"Produk belum terhubung ke ERP"},
+  {"cause":"outlet","holdReason":"outlet loc1 belum terhubung ke ERP (erp_code kosong)","lastError":null,"lastHttpStatus":null,"text":"Outlet belum terhubung ke ERP"},
+  {"cause":"warehouse","holdReason":"gudang w1: ERP belum menerima dokumen gudang (hanya outlet)","lastError":null,"lastHttpStatus":null,"text":"ERP belum menerima dokumen gudang"},
+  {"cause":"erp_location","holdReason":"VALIDATION_ERROR: Validasi gagal [location.code: Outlet tidak dikenal atau tidak diatur untuk client ini]","lastError":"VALIDATION_ERROR: Validasi gagal [location.code: Outlet tidak dikenal atau tidak diatur untuk client ini]","lastHttpStatus":422,"text":"Outlet belum dikenal atau belum diatur di ERP"}
+]

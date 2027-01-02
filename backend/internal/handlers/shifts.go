@@ -61,7 +61,7 @@ func (h *Handlers) CloseShift(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) closeShift(w http.ResponseWriter, r *http.Request,
 	resolveCaller func(*http.Request) (callerID, error),
-	close func(context.Context, string, string, service.CloseShiftBody) error,
+	close func(context.Context, string, string, service.CloseShiftBody, string) error,
 ) {
 	body, err := service.DecodeCloseShift(r.Body, false)
 	if err != nil {
@@ -69,9 +69,13 @@ func (h *Handlers) closeShift(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	c, _ := resolveCaller(r)
-	if err := close(r.Context(), c.outletID, chi.URLParam(r, "id"), body); err != nil {
+	if err := close(r.Context(), c.outletID, chi.URLParam(r, "id"), body, c.userID); err != nil {
 		if errors.Is(err, service.ErrShiftCloseVoidPending) {
 			httpx.Err(w, http.StatusConflict, safeDomainText(r, http.StatusConflict, err)) // nothing applied; retry once head office resolves the item
+			return
+		}
+		if errors.Is(err, service.ErrShiftNotInOutlet) {
+			httpx.Err(w, http.StatusNotFound, safeDomainText(r, http.StatusNotFound, err))
 			return
 		}
 		writeErr(w, r, http.StatusBadRequest, err)

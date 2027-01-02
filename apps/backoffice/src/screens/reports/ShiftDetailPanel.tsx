@@ -7,7 +7,7 @@ import { SlideOver } from '../../ui/SlideOver'
 import { CASH_REFUNDS_PAID_HEADER, cashRefundsPaidCell } from '../refundDisplay'
 import { ShiftCorrectionsList } from './ShiftCorrectionsList'
 import { isSnapshotPending, NEGATIVE_STARTING_CASH_HINT, SNAPSHOT_PENDING_HINT, SNAPSHOT_PENDING_LABEL, startingCashBadge } from './shiftFlags'
-import { correctedCell, isCorrected, nonCashRows, REFUND_SHIFT_LABEL, salesLines, shiftReconciliation, whenShort } from './shiftReport'
+import { closerOf, correctedCell, isCorrected, nonCashRows, REFUND_SHIFT_LABEL, salesLines, shiftReconciliation, whenShort } from './shiftReport'
 
 const money = (n: number) => BRAND.currency.format(n)
 // A count this much older than its arrival was taken offline: sales booked in between are in the expected amount.
@@ -86,6 +86,8 @@ export function ShiftDetailPanel({ shift: s, outlet, methods, canViewOrders, onC
           <dl className="mt-4 grid grid-cols-2 gap-4">
             <div><dt>Dibuka</dt><dd>{whenShort(s.openedAt)}</dd></div>
             <div><dt>Ditutup</dt><dd>{open ? 'Belum ditutup' : whenShort(s.closedAt)}</dd></div>
+            <div><dt>Dibuka oleh</dt><dd>{s.cashierName}</dd></div>
+            <div><dt>Ditutup oleh</dt><dd>{closerOf(s) ?? 'Belum ditutup'}</dd></div>
             <div><dt>Kas awal</dt><dd>{money(s.startingCash)}</dd></div>
             <div><dt>Kas akhir</dt><dd>{open ? SNAPSHOT_PENDING_LABEL : s.closingCash == null ? '—' : money(s.closingCash)}</dd></div>
           </dl>

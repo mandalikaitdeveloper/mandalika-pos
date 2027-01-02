@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   ALL_STATUSES, canRetry, emptyTitle, kindFilterOf, kindLabel, locationText, refText, relaySummary, retryConsequence,
@@ -6,6 +7,16 @@ import {
 } from './erpOutboxFormat'
 
 const report = { disabled: false, claimed: 6, delivered: 3, replayed: 1, held: 2, retried: 1, dead: 4, released: 0 }
+
+type HoldRow = { cause: string; holdReason: string; lastError: string | null; lastHttpStatus: number | null; text: string }
+
+// The server's hold texts; the Go test asserts that it writes exactly these.
+const holdReasons = JSON.parse(
+  readFileSync(
+    new URL('../../../../../backend/internal/integration/erp/testdata/hold_reasons.json', import.meta.url),
+    'utf8',
+  ),
+) as HoldRow[]
 
 describe('erpOutboxFormat', () => {
   it('labels statuses and kinds in Indonesian', () => {
@@ -102,8 +113,28 @@ describe('humanReason', () => {
   it('says nothing when there is no reason', () => {
     expect(humanReason(base)).toBeNull()
   })
+  it('says in plain words why each kind of hold waits', () => {
+    expect(holdReasons.map((r) => r.cause).sort()).toEqual(['erp_location', 'outlet', 'product', 'warehouse'])
+    for (const row of holdReasons) {
+      expect(humanReason({ ...row, status: 'held' }), row.cause).toBe(row.text)
+    }
+  })
+  it('reads our own hold text before an older ERP answer', () => {
+    const product = holdReasons.find((r) => r.cause === 'product')!
+    expect(humanReason({ status: 'held', holdReason: product.holdReason, lastError: 'an older refusal', lastHttpStatus: 422 })).toBe(product.text)
+  })
+  it('knows an ERP location hold whose answer could not be stored', () => {
+    const lost = 'ERP response could not be stored'
+    expect(humanReason({ status: 'held', holdReason: lost, lastError: lost, lastHttpStatus: 422 })).toBe('Outlet belum dikenal atau belum diatur di ERP')
+  })
+  it('blames the ERP location only for a 422 whose message is the hold reason itself', () => {
+    const unknown = 'Ditahan, sebabnya ada di Detail teknis'
+    const held = { status: 'held' as const, holdReason: 'sebab baru' }
+    expect(humanReason({ ...held, lastError: 'an older refusal', lastHttpStatus: 422 })).toBe(unknown)
+    expect(humanReason({ ...held, lastError: 'sebab baru', lastHttpStatus: null })).toBe(unknown)
+  })
   it('puts a held document in plain words, never the raw reason', () => {
-    expect(humanReason({ ...base, holdReason: 'unmapped sku X-1' })).toBe('Ditahan, menunggu ditinjau')
+    expect(humanReason({ ...base, holdReason: 'unmapped sku X-1' })).toBe('Ditahan, sebabnya ada di Detail teknis')
     expect(humanReason({ ...base, holdReason: 'void_erp_pending' })).toMatch(/^Menunggu integrasi pembatalan ke ERP/)
   })
   it('names who is at fault by HTTP class', () => {

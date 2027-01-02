@@ -11,6 +11,7 @@ import {
   backofficePolicy,
   browserPosHeaders,
   browserPosPlugins,
+  browserPosPolicy,
   POLICY_HEADER,
 } from './pages_headers.mjs'
 import { checkPagesBuild } from './pages_headers_check.mjs'
@@ -66,16 +67,33 @@ test('the Backoffice file', () => {
   for (const line of text.split('\n')) assert.ok(line.length <= 2000, 'Cloudflare limits a line to 2,000 characters')
 })
 
+const posPolicy = (api) =>
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://res.cloudinary.com; " +
+  `font-src 'self'; connect-src 'self'${api}; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+
+test('the register policy names the server of the build and no other', () => {
+  assert.equal(browserPosPolicy(PROD_API), posPolicy(` ${PROD_API}`))
+  assert.equal(browserPosPolicy(`${STG_API}/api/`), posPolicy(` ${STG_API}`))
+  assert.equal(browserPosPolicy(''), posPolicy(''))
+  assert.equal(browserPosPolicy(undefined), posPolicy(' http://localhost:8080')) // the default in apps/pos/src/api.ts
+})
+
 test('only a Cloudflare Pages build of the POS gets the file', () => {
   assert.deepEqual(browserPosPlugins({}), [])
   assert.deepEqual(browserPosPlugins({ CF_PAGES: '0' }), [])
   assert.equal(browserPosPlugins({ CF_PAGES: '1' }).length, 1)
 })
 
-// The camera stays allowed for the web barcode scanner, and there is no content policy.
+test('an unusable server address stops the Pages build and leaves the tablet build alone', () => {
+  assert.throws(() => browserPosPlugins({ CF_PAGES: '1', VITE_API_URL: 'mandalika.run.app' }))
+  assert.deepEqual(browserPosPlugins({ VITE_API_URL: 'mandalika.run.app' }), [])
+})
+
+// The camera stays allowed for the web barcode scanner; the content policy names the server of the build.
 test('the browser POS file', () => {
+  const text = browserPosHeaders(PROD_API)
   assert.equal(
-    browserPosHeaders(),
+    text,
     [
       '/*',
       '  X-Content-Type-Options: nosniff',
@@ -83,9 +101,12 @@ test('the browser POS file', () => {
       '  Referrer-Policy: strict-origin-when-cross-origin',
       '  Permissions-Policy: camera=(self), microphone=(), geolocation=()',
       '  Strict-Transport-Security: max-age=31536000; includeSubDomains',
+      `  Content-Security-Policy-Report-Only: ${posPolicy(` ${PROD_API}`)}`,
       '',
     ].join('\n'),
   )
+  assert.equal(text.split(POLICY_HEADER).length - 1, 1)
+  for (const line of text.split('\n')) assert.ok(line.length <= 2000, 'Cloudflare limits a line to 2,000 characters')
 })
 
 // The builds in CI run without CF_PAGES, so no finished build shows a plugin that is gone.
@@ -97,11 +118,11 @@ test('both web builds use the plugin', () => {
 })
 
 test('the plugin emits the file into the build', () => {
-  const [plugin] = browserPosPlugins({ CF_PAGES: '1' })
+  const [plugin] = browserPosPlugins({ CF_PAGES: '1', VITE_API_URL: STG_API })
   const emitted = []
   plugin.generateBundle.call({ emitFile: (file) => emitted.push(file) })
   assert.equal(plugin.apply, 'build')
-  assert.deepEqual(emitted, [{ type: 'asset', fileName: '_headers', source: browserPosHeaders() }])
+  assert.deepEqual(emitted, [{ type: 'asset', fileName: '_headers', source: browserPosHeaders(STG_API) }])
 })
 
 const HTML = '<!doctype html><html><head><script type="module" src="/assets/index.js"></script></head><body></body></html>'
@@ -157,6 +178,17 @@ test('inline scripts, outside scripts and event attributes fail', (t) => {
     '<body onload="start()">',
   ]) {
     assert.equal(check(t, { 'apps/backoffice/dist/index.html': HTML + bad }).length, 1, bad)
+  }
+})
+
+test('the register page is held to the same rules', (t) => {
+  assert.deepEqual(check(t, { 'apps/pos/dist/index.html': null }), ['the POS build has no index.html'])
+  for (const [bad, problem] of [
+    ['<script>start()</script>', 'the POS index.html has an inline script'],
+    ['<script src="https://stats.example/a.js"></script>', 'the POS index.html loads an outside script: https://stats.example/a.js'],
+    ['<body onload="start()">', 'the POS index.html has an event attribute'],
+  ]) {
+    assert.deepEqual(check(t, { 'apps/pos/dist/index.html': HTML + bad }), [problem], bad)
   }
 })
 

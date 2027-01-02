@@ -6514,6 +6514,10 @@ export interface components {
             openedAt: string;
             /** Format: date-time */
             closedAt?: string | null;
+            /** @description User id of the person who closed the shift. Null while open and when not known. */
+            closedBy?: string | null;
+            /** @description Name of that person at the closing. Null while open and when not known; never the opener. */
+            closedByName?: string | null;
             /** Format: double */
             startingCash: number;
             /** @description True when the shift was opened through the offline sync with a negative startingCash (accepted as sent, flagged for review). Absent/false otherwise. */
@@ -8244,7 +8248,7 @@ export interface components {
         UploadSignRequest: {
             /** @description mandalika-pos/products (default), mandalika-pos/settings, mandalika-pos/outlets or mandalika-pos/warehouses. Each needs the permission of the page that saves the picture. */
             folder?: string;
-            /** @description True when the page sends every entry of `fields` with the upload. */
+            /** @description Must be true. It says that the page sends every entry of `fields` with the upload; without it the answer is 400. */
             forwardsFields?: boolean;
         };
         UploadSignature: {
@@ -8254,7 +8258,7 @@ export interface components {
             apiKey: string;
             cloudName: string;
             folder?: string;
-            /** @description Every signed form field, to be sent unchanged with the upload. Only present when the request set forwardsFields. */
+            /** @description Every signed form field, to be sent unchanged with the upload. */
             fields?: {
                 [key: string]: string;
             };
@@ -16598,6 +16602,25 @@ export interface operations {
                     "application/json": components["schemas"]["ShiftResponse"];
                 };
             };
+            /** @description invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description a cancellation on another tablet waits for head office; nothing was applied, retry later */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listErrorLogs: {
@@ -17183,7 +17206,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadSignResponse"];
                 };
             };
-            /** @description invalid body or unknown folder */
+            /** @description invalid body, unknown folder or forwardsFields not true */
             400: {
                 headers: {
                     [name: string]: unknown;

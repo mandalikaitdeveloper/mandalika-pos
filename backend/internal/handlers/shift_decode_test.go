@@ -29,7 +29,7 @@ func TestShiftMalformedBodyRegression(t *testing.T) {
 						return "", errors.New("synthetic stop at mutation")
 					})
 				} else {
-					h.closeShift(w, r, caller, func(context.Context, string, string, service.CloseShiftBody) error {
+					h.closeShift(w, r, caller, func(context.Context, string, string, service.CloseShiftBody, string) error {
 						calls++
 						return errors.New("synthetic stop at mutation")
 					})
@@ -47,13 +47,19 @@ func TestShiftCloseKeepsDrawerMethods(t *testing.T) {
 	var got service.CloseShiftBody
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", "/shifts", strings.NewReader(`{"closingCash":100,"countedByMethod":{"qris":5},"drawerMethods":["cash","tunai"]}`))
-	(&Handlers{}).closeShift(w, r, func(*http.Request) (callerID, error) { return callerID{outletID: "synthetic"}, nil },
-		func(_ context.Context, _, _ string, body service.CloseShiftBody) error {
-			got = body
+	var closer string
+	(&Handlers{}).closeShift(w, r, func(*http.Request) (callerID, error) {
+		return callerID{outletID: "synthetic", userID: "synthetic-user"}, nil
+	},
+		func(_ context.Context, _, _ string, body service.CloseShiftBody, closedBy string) error {
+			got, closer = body, closedBy
 			return errors.New("synthetic stop at mutation")
 		})
 	want := service.CloseShiftBody{ClosingCash: 100, CountedByMethod: map[string]float64{"qris": 5}, DrawerMethods: []string{"cash", "tunai"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("body = %+v, want %+v", got, want)
+	}
+	if closer != "synthetic-user" {
+		t.Fatalf("closer = %q, want the caller", closer)
 	}
 }

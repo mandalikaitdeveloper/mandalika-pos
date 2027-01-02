@@ -9,6 +9,20 @@ vi.mock('../../hooks/usePolledQuery', () => ({ usePolledQuery: () => ({ data: po
 vi.mock('./ShiftlessCashPanel', () => ({ ShiftlessCashPanel: (p: { allOutlets: boolean; dateFrom: string; dateTo: string; outletId: string | null }) =>
   <div data-testid="shiftless-cash" data-all={String(p.allOutlets)} data-period={`${p.dateFrom}..${p.dateTo}`} data-outlet={String(p.outletId)} /> }))
 
+const route = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+vi.mock('../../lib/router/useRoute', () => ({ useRoute: () => ({ path: '/laporan/shift', query: route.query }) }))
+
+// The real button, plus a way to press it; the CSV rows are caught instead of downloaded.
+const csv = vi.hoisted(() => ({ press: (_format: 'csv') => {}, rows: [] as Record<string, unknown>[] }))
+vi.mock('../../ui/ExportButton', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../ui/ExportButton')>()
+  return { ...real, ExportButton: (p: Parameters<typeof real.ExportButton>[0]) => { csv.press = p.onExport; return <real.ExportButton {...p} /> } }
+})
+vi.mock('../../lib/csvUtils', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/csvUtils')>(),
+  exportToCSV: (rows: Record<string, unknown>[]) => { csv.rows = rows },
+}))
+
 import { ShiftsTab } from './ShiftsTab'
 
 const outlets = [{ id: 'o1', name: 'Outlet Satu' }, { id: 'o2', name: 'Outlet Dua' }] as Outlet[]
@@ -77,5 +91,30 @@ describe('ShiftsTab cash without a shift', () => {
     const html = tab('o2', 'o2')
     expect(html).toContain('data-period="2026-11-01..2026-11-30"')
     expect(html).toContain('data-outlet="o2"')
+  })
+})
+
+describe('ShiftsTab search by name', () => {
+  const search = (kasir: string) => {
+    polled.data = [{ ...shift('s1', 'closed', 500000, 7), cashierName: 'Ayu', closedByName: 'Budi' }]
+    route.query = { kasir }
+    csv.rows = []
+    const html = tab('o1', 'o1')
+    csv.press('csv')
+    route.query = {}
+    return html
+  }
+  it('keeps the shift in the list, the tiles and the CSV for the name of the closer', () => {
+    const html = search('budi')
+    expect(html).toContain('Ditutup oleh Budi')
+    expect(html).toMatch(/Rp.500\.000/)
+    expect(csv.rows.map((r) => r['Ditutup Oleh'])).toEqual(['Budi'])
+    expect(html).toContain('Nama pembuka atau penutup')
+  })
+  it('removes it from all three for a third name', () => {
+    const html = search('Dewi')
+    expect(html).not.toContain('Ditutup oleh Budi')
+    expect(html).not.toMatch(/Rp.500\.000/)
+    expect(csv.rows).toEqual([])
   })
 })
