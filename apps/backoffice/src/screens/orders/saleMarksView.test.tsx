@@ -100,6 +100,11 @@ describe('a marked line', () => {
     const unknown = detail(sale([line({ markReason: 'bundle_price_differs', bundleGroup: 1 })]))
     expect(unknown).toContain('Selisih tidak diketahui')
     expect(unknown).toContain('Belum termasuk barang yang selisihnya tidak diketahui.')
+    expect(unknown).not.toContain('Belum termasuk barang yang tidak ada di daftar harga.')
+    const both = detail(sale([line({ markReason: 'bundle_price_differs', bundleGroup: 1 }), line({ markReason: 'not_in_price_list' })],
+      { priceWarningReason: 'bundle_price_differs,not_in_price_list' }))
+    expect(both).toContain('Belum termasuk barang yang selisihnya tidak diketahui.')
+    expect(both).toContain('Belum termasuk barang yang tidak ada di daftar harga.')
   })
 
   it('explains a group that is no bundle once, and says nothing on a valid bundle', () => {
@@ -131,6 +136,10 @@ describe('a marked line', () => {
     const unknown = detail(sale([line({ markReason: 'gift_no_reason,not_in_price_list' })],
       { priceWarningReason: 'not_in_price_list', giftWarningReason: 'gift_no_reason' }))
     expect(unknown).toContain('Nilai tidak diketahui karena barang tidak ada di daftar harga')
+    // A gift is not compared, so such a sale carries the gift mark only.
+    const only = detail(sale([line({ markReason: 'gift_no_reason' })], { priceWarningReason: undefined, giftWarningReason: 'gift_no_reason' }))
+    expect(only).toContain('Belum termasuk barang yang tidak ada di daftar harga.')
+    expect(only).not.toContain('selisihnya tidak diketahui')
   })
 })
 

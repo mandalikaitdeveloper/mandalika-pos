@@ -51,8 +51,10 @@ export function MarkedLineNotes({ order, line, kept }: { order: Order; line: Lin
 export function MarkTotals({ order }: { order: Order }) {
   const { lower, higher, gift, unknown } = saleDifference(order)
   const correction = order.correctionAmount ?? 0
-  // Only a bundle price has an unknown difference while every item is in the price list.
-  const outside = hasToken(order.priceWarningReason, 'not_in_price_list')
+  // An unknown difference is a bundle price without its set price, or an item that is not in the price list.
+  const bundle = order.items.some((line) => hasToken(line.markReason, 'bundle_price_differs') && line.listPrice == null)
+  const outside = !bundle || hasToken(order.priceWarningReason, 'not_in_price_list')
+    || order.items.some((line) => isMarkedGift(line) && line.giftListPrice == null)
   return (
     <div className="tabular-nums">
       {lower > 0 && <p>Lebih rendah dari daftar: {money(lower)}</p>}
@@ -61,9 +63,8 @@ export function MarkTotals({ order }: { order: Order }) {
       {hasToken(order.priceWarningReason, 'replaces_marked_sale') && correction !== 0 && (
         <p>Termasuk penyesuaian koreksi {correction < 0 ? '-' : '+'}{money(Math.abs(correction))}</p>
       )}
-      {unknown && (
-        <p>{outside ? 'Belum termasuk barang yang tidak ada di daftar harga.' : 'Belum termasuk barang yang selisihnya tidak diketahui.'}</p>
-      )}
+      {bundle && <p>Belum termasuk barang yang selisihnya tidak diketahui.</p>}
+      {unknown && outside && <p>Belum termasuk barang yang tidak ada di daftar harga.</p>}
       {order.giftWarningReason && !order.items.some(isMarkedGift) && (
         <p>Barang hadiahnya tidak tercatat per baris pada transaksi lama ini.</p>
       )}

@@ -91,6 +91,9 @@ describe('difference of a marked sale', () => {
     // An older sale has the mark only on the sale, not on a line.
     expect(unknown(sale([line({})], { priceWarningReason: 'not_in_price_list' }))).toBe(true)
     expect(unknown(sale([line({ markReason: 'gift_no_reason' })]))).toBe(true)
+    // A later correction of an older sale can mark one line while the price mark stays on the sale only.
+    expect(unknown(sale([line({ markReason: 'gift_no_reason', giftListPrice: 5000 }), line({})],
+      { priceWarningReason: 'not_in_price_list' }))).toBe(true)
     expect(unknown(sale([line({ markReason: 'bundle_price_differs', bundleGroup: 1 })]))).toBe(true)
     // A line taken over from the replaced sale keeps its list price, so its difference is known.
     expect(unknown(sale([line({ markReason: 'list_price_differs,not_in_price_list', listPrice: 5000 })],

@@ -98,8 +98,8 @@ export function saleDifference(order: Order): { lower: number; higher: number; g
       unknown = true
     }
   }
-  // An older sale has the mark on the sale only.
-  if (hasToken(order.priceWarningReason, 'not_in_price_list') && !order.items.some((l) => l.markReason)) unknown = true
+  // An older sale has this mark on the sale only, not on a line.
+  if (hasToken(order.priceWarningReason, 'not_in_price_list') && !order.items.some((l) => hasToken(l.markReason, 'not_in_price_list'))) unknown = true
   if (hasToken(order.priceWarningReason, 'replaces_marked_sale')) amounts.push(-(order.correctionAmount ?? 0))
   const all = [...amounts, ...bundles.values()]
   return {
