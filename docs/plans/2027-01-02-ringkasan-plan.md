@@ -38,7 +38,12 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | Build | T2 | Codex | 450f9eef | Backoffice test src/screens/dashboard | 0 | 8 failed before change, 210 passed afterwards. |
 | Build | T3 | Codex | 0bc66ed7 | Backoffice test src/screens/dashboard and tsc -p apps/backoffice/tsconfig.json | 0 | 3 card failures and 1 date failure first, 214 passed afterwards. |
 | Build | T4 | Codex | fdcb65d2 | Chromium BO-PAGES-CSV, BO-CATALOGUE-CACHE, BO-DASHBOARD-AGGREGATE | 0 | 3 passed. Admin, SPV and analyst smoke checks. |
+| Build | T4b | Codex | 78f8f794 | Chromium BO-DASHBOARD-AGGREGATE | 0 | Inset failed first, passed after fix. Both dropdowns flipped on open and retained native forced-colors rendering. |
 
 ## Record
 
-Review and verification pending.
+Security gate: closed on 78f8f794.
+
+Compared desktop, tablet and phone screens at 320, 390, 834, 1024, 1366, 1440 and 1920 px. Kept the application's navigation widths, live routes and badges. The kit and chart library retain their colours and axis spacing. On narrow screens the cashier name gets its own line. On desktop long data can wrap within the bounded previews. No horizontal page overflow. Keyboard, 200% text, error/retry, stale warning and restricted links checked with synthetic data.
+
+Code review and full verification pending.

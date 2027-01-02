@@ -63,6 +63,13 @@ Tailwind v4 sorts a breakpoint written in px before the built-in ones, which are
 | `Avatar` | `Avatar.tsx` | Initials |
 | Helpers | `cn.ts`, `focus.ts` (`focusableIn`, `useFocusTrap`), `overlayStack.ts`, `groupRuns.ts`, `pageList.ts`, `presetRange.ts`, `wrapMoney.ts`, `useHorizontalOverflow.ts`, `chartColors.ts` | Small shared helpers |
 
+**Dropdowns.** Use the native single-select control with the shared Backoffice style in `erp.css`.
+Reserve 2.25 rem at the end of the field for the indicator and spacing. Keep the chevron centred vertically
+and 0.75 rem from the right edge, including the outlet picker and compact filters. It points down when
+closed and up when the browser supports `:open`. Avoid overlaying a second icon. Keep native rendering
+for forced colours, list boxes and multiple selections. Check the longest option, keyboard selection and
+200% text. The indicator must remain clickable as part of the select.
+
 Overlay order: `OVERLAY_Z` in `ui/overlayStack.ts` sets one shared stack: modal 50, slide-over 55, confirm 60, toast 70. A slide-over opened over a modal knows it is on top without the two components knowing each other. Use these constants, not new z-index numbers.
 
 Larger shared pieces outside the kit: `components/ImportDialog.tsx`, `components/ImportExportBar.tsx`, `components/Skeleton.tsx`.

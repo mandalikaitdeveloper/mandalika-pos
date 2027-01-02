@@ -39,7 +39,9 @@ Admin, SPV and analyst readers lose sight of important cards when stock names wr
 
 2027-01-02 · Owner selected Omzet and the latest interactive mockup with the original labels. The examples are illustrative. Real data, grants and destination routes prevail over simulated links.
 
-Ready: 2027-01-02, user approved implementation of this mockup.
+Approved 2027-01-02. Implemented locally. Review and verification tracked in the [plan](2027-01-02-ringkasan-plan.md).
+
+Additional owner request on 2027-01-02. Use the same inset for dropdown chevrons in both directions throughout Backoffice. Keep native selection and forced colours. Check the ranking and outlet controls in Chromium.
 
 ## Design
 
