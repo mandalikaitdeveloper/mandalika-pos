@@ -101,6 +101,7 @@ export const boSaleCheck = async (page: ScenarioPage) => {
   const gone = new Set<string>() // rows that left the list
   const unreadable = new Set<string>() // sales that cannot be loaded by id
   const posted: string[] = []
+  const loaded = new Set<string>() // sales loaded by id, which the list's own reload never does
   const store = (n: number, checkedByName: string, note: string) => {
     stored[n - 1]!.markCheck = { checkedAt: '2026-01-04T08:30:00+07:00', checkedByName, note }
   }
@@ -129,6 +130,7 @@ export const boSaleCheck = async (page: ScenarioPage) => {
     }
     const one = stored.find((o) => path.endsWith(`/orders/${o.id}`))
     if (one) {
+      loaded.add(one.id)
       return unreadable.has(one.id) ? route.fulfill({ status: 500, json: { error: 'internal error' } }) : route.fulfill({ json: { data: one } })
     }
     const rows = stored.filter((o) => !gone.has(o.id))
@@ -162,6 +164,9 @@ export const boSaleCheck = async (page: ScenarioPage) => {
   await close.click()
   await question.waitFor()
   await page.getByRole('button', { name: 'Lanjut edit' }).click()
+  await page.keyboard.press('Escape')
+  await question.waitFor()
+  await page.getByRole('button', { name: 'Lanjut edit' }).click()
   check(posted.length === 0, `nothing was sent yet: ${posted.join('|')}`)
 
   // While the check is on its way the panel stays and nothing else starts.
@@ -191,6 +196,7 @@ export const boSaleCheck = async (page: ScenarioPage) => {
   await section.getByText('Sudah dicek lebih dulu').waitFor()
   await onHeading()
   await events(2)
+  check(loaded.has(stored[1]!.id), 'the sale is loaded again after a conflict')
   await close.click()
 
   // No answer, but the check was stored: the sale is loaded again and nothing says it was not sent.
