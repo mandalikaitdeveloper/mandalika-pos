@@ -8,7 +8,7 @@ import { useOutlet } from '../outlet'
 import { BRAND } from '../lib/brand'
 import { paymentFilterOptions } from '../lib/paymentOptions'
 import { customerWarningTitle } from '../lib/customerWarning'
-import { SALE_MARKS, checkState, saleMarkText } from '../lib/saleMarks'
+import { SALE_MARKS, checkState, saleMarkCsv, saleMarkText } from '../lib/saleMarks'
 import { methodLabel, orderMethodText, orderPaymentCsv, tenderWarningTitle } from '../lib/splitPayment'
 import { exportToXLSX, buildExportName } from '../lib/csvUtils'
 import { exportScopeOf } from '../lib/outletCoverage'
@@ -171,6 +171,8 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
         Pajak: o.taxAmount,
         'Biaya Tambahan': o.surchargeAmount ?? 0,
         Total: o.total,
+        Outlet: outletNames.get(o.outletId) ?? '',
+        ...saleMarkCsv(o),
       }))
       const scope = exportScopeOf(activeOutletId, activeOutletName)
       const name = buildExportName('transaksi', [scope, fStatus || undefined, fPay || undefined, SALE_MARKS.find(([code]) => code === fMark)?.[1], query.trim() || undefined])

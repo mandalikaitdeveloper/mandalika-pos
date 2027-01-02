@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { Order, Outlet } from '@mandalika/api'
 
 // State that outlives a static render, so that what an export leaves behind shows in the next one.
 const h = vi.hoisted(() => ({
   state: [] as unknown[], next: 0, tanda: 'gift', download: () => {}, asked: [] as unknown[], files: [] as string[],
+  rows: [] as unknown[], sheets: [] as Record<string, unknown>[][],
 }))
 vi.mock('react', async (actual) => ({
   ...await actual<typeof import('react')>(),
@@ -42,19 +44,19 @@ vi.mock('../ordersExportPaging', async (actual) => ({
   ...await actual<typeof import('../ordersExportPaging')>(),
   orderExportPager: async (_api: unknown, params: unknown) => {
     h.asked.push(params)
-    return { rows: [], asOf: '2026-12-31T03:00:00Z' }
+    return { rows: h.rows, asOf: '2026-12-31T03:00:00Z' }
   },
 }))
 vi.mock('../../lib/csvUtils', async (actual) => ({
   ...await actual<typeof import('../../lib/csvUtils')>(),
-  exportToXLSX: (_rows: unknown, name: string) => { h.files.push(name) },
+  exportToXLSX: (rows: Record<string, unknown>[], name: string) => { h.sheets.push(rows); h.files.push(name) },
 }))
 
 import { OrdersPanel } from '../Orders'
 
 const render = () => {
   h.next = 0
-  return renderToStaticMarkup(<OrdersPanel outlets={[]} />)
+  return renderToStaticMarkup(<OrdersPanel outlets={[{ id: 'x', name: 'Outlet Satu' } as Outlet]} />)
 }
 
 describe('the export under the mark filter', () => {
@@ -67,5 +69,63 @@ describe('the export under the mark filter', () => {
     expect(render()).toContain('Data s.d.')
     h.tanda = 'price'
     expect(render()).not.toContain('Data s.d.')
+  })
+})
+
+const line = (patch: object) => ({ productName: 'Oud', variantSize: '50ml', price: 1000, quantity: 1, subtotal: 1000, ...patch })
+const sale = (items: object[], patch: object = {}) => ({
+  id: 'o', orderNumber: 'A-1', outletId: 'x', status: 'completed', total: 1000, subtotal: 1000, discountAmount: 0, taxAmount: 0,
+  createdAt: '2026-12-30T03:00:00Z', paymentMethod: 'cash', cashierName: 'Sari', items, ...patch,
+}) as unknown as Order
+
+const exported = async (rows: Order[]) => {
+  Object.assign(h, { state: [], rows, sheets: [], files: [], tanda: '' })
+  render()
+  h.download()
+  await vi.waitFor(() => expect(h.sheets).toHaveLength(1))
+  return h.sheets[0]
+}
+
+const COLUMNS = ['Outlet', 'Tanda', 'Status Cek', 'Harga Daftar', 'Lebih Rendah dari Daftar', 'Lebih Tinggi dari Daftar',
+  'Nilai Hadiah Bertanda', 'Dicek Oleh', 'Waktu Dicek', 'Alasan Cek']
+const cells = (row: Record<string, unknown>) => COLUMNS.map((name) => row[name])
+
+describe('the marks in the export', () => {
+  it('are columns after Total, empty on a sale without a mark', async () => {
+    const [plain] = await exported([sale([line({})])])
+    const names = Object.keys(plain)
+    expect(names.slice(names.indexOf('Total') + 1)).toEqual(COLUMNS)
+    expect(cells(plain)).toEqual(['Outlet Satu', '', '', '', '', '', '', '', '', ''])
+  })
+
+  it('give the list price, the differences as numbers and the state of the check', async () => {
+    const [open, checked, cancelled] = await exported([
+      sale([line({ listPrice: 100000, quantity: 2, subtotal: 2000 }), line({ productName: 'Musk', listPrice: 500 })],
+        { priceWarningReason: 'list_price_differs' }),
+      sale([line({ markReason: 'gift_no_reason', giftListPrice: 40000, quantity: 2, price: 0, subtotal: 0 })], {
+        giftWarningReason: 'gift_no_reason',
+        markCheck: { checkedAt: new Date(2027, 0, 4, 8, 30).toISOString(), checkedByName: 'Rani', note: 'Sudah ditanya' },
+      }),
+      sale([line({ listPrice: 100000 })], { priceWarningReason: 'list_price_differs', status: 'cancelled' }),
+    ])
+    expect(cells(open)).toEqual(['Outlet Satu', 'Harga: Harga jual berbeda dari daftar harga.', 'Belum dicek',
+      'Oud 50ml: 2 x 100000, dijual 1000; Musk 50ml: 1 x 500, dijual 1000', 198000, 500, '', '', '', ''])
+    expect(cells(checked)).toEqual(['Outlet Satu', 'Hadiah: Barang ditandai hadiah tanpa promo atau syarat loyalti.', 'Sudah dicek',
+      '', '', '', 80000, 'Rani', '2027-01-04 08:30', 'Sudah ditanya'])
+    expect(cancelled['Status Cek']).toBe('Dibatalkan')
+  })
+
+  it('leave an amount empty when it is not known, not zero', async () => {
+    const [outside, bundle, oldGift, oldSale] = await exported([
+      sale([line({ markReason: 'not_in_price_list' })], { priceWarningReason: 'not_in_price_list' }),
+      sale([line({ markReason: 'bundle_price_differs', bundleGroup: 1 })], { priceWarningReason: 'bundle_price_differs' }),
+      // An older sale has the gift mark on the sale only.
+      sale([line({})], { giftWarningReason: 'gift_no_reason' }),
+      sale([line({})], { priceWarningReason: 'not_in_price_list' }),
+    ])
+    expect(cells(outside).slice(3, 7)).toEqual(['Oud 50ml: tidak ada di daftar harga', '', '', ''])
+    expect(cells(bundle).slice(3, 7)).toEqual(['Oud 50ml: selisih tidak diketahui', '', '', ''])
+    expect(cells(oldGift).slice(3, 7)).toEqual(['', '', '', ''])
+    expect(cells(oldSale).slice(3, 7)).toEqual(['', '', '', ''])
   })
 })

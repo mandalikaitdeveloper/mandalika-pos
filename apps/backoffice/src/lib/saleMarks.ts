@@ -1,7 +1,7 @@
 import { ApiError, type Api, type Order } from '@mandalika/api'
 import { format, parseISO } from 'date-fns'
 import { id as idLocale } from 'date-fns/locale'
-import { saleTimeOf } from '../screens/orderTimes'
+import { csvDateTime, saleTimeOf } from '../screens/orderTimes'
 import { isAmbiguousFailure } from '../screens/warehouses/stockWrite'
 
 /** Words for every reason a sale can be marked with (orders.discount/price/gift warning reasons). */
@@ -77,6 +77,14 @@ export function lineDifference(line: Line): number | null {
   return line.listPrice == null ? null : Math.round(line.listPrice * line.quantity - line.subtotal)
 }
 
+/** A line that should have a difference, but has no price to compare with. */
+function hasUnknownPrice(order: Order): boolean {
+  if (order.items.some((line) => line.listPrice == null
+    && (hasToken(line.markReason, 'not_in_price_list') || hasToken(line.markReason, 'bundle_price_differs')))) return true
+  // An older sale has this mark on the sale only, not on a line.
+  return hasToken(order.priceWarningReason, 'not_in_price_list') && !order.items.some((l) => hasToken(l.markReason, 'not_in_price_list'))
+}
+
 /** What the marked lines of a sale add up to. Lower, higher and the value of the gifts are never netted. */
 export function saleDifference(order: Order): { lower: number; higher: number; gift: number; unknown: boolean } {
   // The pieces of one bundle are one price, so they are summed before they count as lower or higher. The items of a
@@ -84,7 +92,7 @@ export function saleDifference(order: Order): { lower: number; higher: number; g
   const bundles = new Map<number, number>()
   const amounts: number[] = []
   let gift = 0
-  let unknown = false
+  let unknown = hasUnknownPrice(order)
   for (const line of order.items) {
     const difference = lineDifference(line)
     const group = line.bundleGroup ?? 0
@@ -96,12 +104,7 @@ export function saleDifference(order: Order): { lower: number; higher: number; g
       if (line.giftListPrice == null) unknown = true
       else gift += Math.round(line.giftListPrice * line.quantity)
     }
-    if (difference === null && (hasToken(line.markReason, 'not_in_price_list') || hasToken(line.markReason, 'bundle_price_differs'))) {
-      unknown = true
-    }
   }
-  // An older sale has this mark on the sale only, not on a line.
-  if (hasToken(order.priceWarningReason, 'not_in_price_list') && !order.items.some((l) => hasToken(l.markReason, 'not_in_price_list'))) unknown = true
   if (hasToken(order.priceWarningReason, 'replaces_marked_sale')) amounts.push(-(order.correctionAmount ?? 0))
   const all = [...amounts, ...bundles.values()]
   return {
@@ -133,6 +136,38 @@ export function checkState(order: Order): 'open' | 'checked' | 'cancelled' | nul
   if (!order.priceWarningReason && !order.giftWarningReason) return null
   if (order.markCheck) return 'checked'
   return order.status === 'cancelled' ? 'cancelled' : 'open'
+}
+
+const CHECK_STATE = { open: 'Belum dicek', checked: 'Sudah dicek', cancelled: 'Dibatalkan' } as const
+
+/** The compared lines of a sale, as one export cell. */
+function listPriceCell(order: Order): string {
+  return order.items.flatMap((line) => {
+    const item = `${line.productName} ${line.variantSize}`.trim()
+    if (line.listPrice != null) return [`${item}: ${line.quantity} x ${line.listPrice}, dijual ${line.price}`]
+    if (hasToken(line.markReason, 'not_in_price_list')) return [`${item}: tidak ada di daftar harga`]
+    return hasToken(line.markReason, 'bundle_price_differs') ? [`${item}: selisih tidak diketahui`] : []
+  }).join('; ')
+}
+
+/** The mark columns of the sales export. An amount is a number, and empty without its mark or when it is not known. */
+export function saleMarkCsv(order: Order) {
+  const { lower, higher, gift } = saleDifference(order)
+  const price = !!order.priceWarningReason
+  const priceKnown = price && (lower > 0 || higher > 0 || !hasUnknownPrice(order))
+  const giftKnown = !!order.giftWarningReason && order.items.some((line) => isMarkedGift(line) && line.giftListPrice != null)
+  const state = checkState(order)
+  return {
+    Tanda: saleMarkNotes(order).map(({ label, text }) => `${label}: ${text}`).join('; '),
+    'Status Cek': state ? CHECK_STATE[state] : '',
+    'Harga Daftar': price ? listPriceCell(order) : '',
+    'Lebih Rendah dari Daftar': priceKnown ? lower : '',
+    'Lebih Tinggi dari Daftar': priceKnown ? higher : '',
+    'Nilai Hadiah Bertanda': giftKnown ? gift : '',
+    'Dicek Oleh': order.markCheck?.checkedByName ?? '',
+    'Waktu Dicek': csvDateTime(order.markCheck?.checkedAt),
+    'Alasan Cek': order.markCheck?.note ?? '',
+  }
 }
 
 /** A tablet can be without contact this long, so it can still hold a price that ended within it. */
