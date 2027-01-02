@@ -87,7 +87,9 @@ cat >"$WORK/oldpg/pg_restore" <<'STUB'
 exec "$REAL_PG_RESTORE" "$@"
 STUB
 chmod +x "$WORK/bin/gcloud" "$WORK/oldpg/pg_restore"
-export PATH="$WORK/bin:$PATH"
+export PATH="$WORK/bin:$PATH" CLOUDSDK_CONFIG="$WORK/no-account"
+# Nothing below may run with the real gcloud: it would hand out the addresses of the real databases.
+[ "$(command -v gcloud)" = "$WORK/bin/gcloud" ] || { echo "FAIL: the gcloud stand-in is not first on PATH; nothing was started" >&2; exit 1; }
 FAKE_PROD="$(url prod postgres.prodref)"; export FAKE_PROD
 # copy <target database> <subcommand...>
 copy() { TMPDIR="$WORK/tmp" TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions FAKE_STAGING="$(url "$1" postgres.stgref)" run bash "$SCRIPTS/staging/copy-prod-to-staging.sh" "${@:2}" <<<stgref; }
