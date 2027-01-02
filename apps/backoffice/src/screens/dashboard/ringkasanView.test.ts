@@ -3,6 +3,7 @@ import {
   backToRingkasanHash,
   canOpenTransactions,
   contextLine,
+  periodRangeLabel,
   paymentShareRows,
   periodUnit,
   transactionsLink,
@@ -16,6 +17,9 @@ const NOW = new Date(2026, 11, 5, 14, 30)
 const points = (labels: string[]): TrendPoint[] => labels.map((label) => ({ label, revenue: 0, orders: 0 }))
 
 describe('contextLine', () => {
+  it('keeps the compact range unambiguous across years', () => {
+    expect(periodRangeLabel('7d', new Date(2027, 0, 2), 'short')).toBe('27 Des 2026 – 2 Jan 2027')
+  })
   it('reads the day, the unit and the outlet for Hari ini', () => {
     expect(contextLine('today', NOW, null)).toBe('5 Desember 2026 · Per jam · Semua outlet')
   })

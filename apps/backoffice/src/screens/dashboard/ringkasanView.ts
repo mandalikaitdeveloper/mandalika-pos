@@ -16,10 +16,10 @@ const UNIT_OF: Readonly<Record<Period, string>> = { today: 'Per jam', '7d': 'Per
 export const periodUnit = (period: Period): string => UNIT_OF[period]
 
 /** "5 Desember 2026", "29 November – 5 Desember 2026" (the year shows on both ends only when they differ), "Semua tanggal". */
-export function periodRangeLabel(period: Period, now: Date): string {
+export function periodRangeLabel(period: Period, now: Date, month: 'short' | 'long' = 'long'): string {
   if (period === 'all') return 'Semua tanggal'
   const { start, end } = periodInterval(period, now)
-  const day = (d: Date, pattern: string) => format(d, pattern, { locale: idLocale })
+  const day = (d: Date, pattern: string) => format(d, month === 'short' ? pattern.replace('MMMM', 'MMM') : pattern, { locale: idLocale })
   if (period === 'today') return day(end, 'd MMMM yyyy')
   const sameYear = start.getFullYear() === end.getFullYear()
   return `${day(start, sameYear ? 'd MMMM' : 'd MMMM yyyy')} – ${day(end, 'd MMMM yyyy')}`
