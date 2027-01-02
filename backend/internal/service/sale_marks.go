@@ -40,11 +40,11 @@ const (
 // price of then. A line sold at neither gets listPrice (that of then) and its mark; an earlier price
 // that had ended before the sale is marked as an older one, with the time it ended. A line whose
 // item is not in the list today and had no price at a proven time is marked as not in the list, also
-// when it is taken over from a replaced sale. The
-// returned reason is for the order. It runs after the bundle step and after the gifts are judged:
-// gift lines and bundle pieces are not compared, a line whose bundle fields were removed is. A
-// marked gift without a giftListPrice gets it here. A Backoffice correction compares no price: the
-// marks of the replaced sale are copied with its lines, and its price reason is returned unchanged.
+// when it is taken over from a replaced sale. The returned reason is for the order. It runs after the
+// bundle step and after the gifts are judged: gift lines and bundle pieces are not compared, a line
+// whose bundle fields were removed is. A marked gift without a giftListPrice gets it here. A
+// Backoffice correction compares no price: the marks of the replaced sale are copied with its lines,
+// and its price reason is returned unchanged.
 //
 // A line a tablet sends in a void replacement, with the product, size and
 // whole-rupiah price of a normal line of the replaced sale, takes over that line's list price and
