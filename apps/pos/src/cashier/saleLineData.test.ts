@@ -214,6 +214,16 @@ describe('refundGroups (a promotion on the same products)', () => {
     expect(groupsOf([line('a', 100000, 2)], { appliedPromoCodes: [code] })).toEqual([SAME])
   })
 
+  it('a promotion applied directly and through its own code takes the price off once', () => {
+    const scoped = promo(B1, 'bogo', { applicableProductIds: ['a'] })
+    const code = { code: 'DUA', type: 'percentage' as const, value: 0, promotion: { id: B1, type: 'bogo', value: 0, isBOGO: true, applicableProductIds: ['a'] } }
+    const input = base({ cart: [line('a', 100000, 2), line('z', 50000)], appliedPromotions: [scoped], appliedPromoCodes: [code], total: 150000 })
+    expect(discountComponents(input)).toEqual([{ amount: 100000, eligible: [0] }])
+    const r = withSaleLineData(input)
+    expect(nets(r)).toEqual([100000, 50000])
+    expect(r!.map((l) => l.refundGroup)).toEqual([SAME, null])
+  })
+
   it('without a product list five different products are one group', () => {
     const cart = ['a', 'b', 'c', 'd', 'e'].map((id, i) => line(id, 100000 + i * 10000))
     expect(groupsOf(cart, { appliedPromotions: [bogo] })).toEqual([SAME, SAME, SAME, SAME, SAME])
@@ -248,6 +258,25 @@ describe('refundGroups (a promotion on the same products)', () => {
     const applied = [gift, promo(B1, 'bogo', { applicableProductIds: ['a', 'c'] })]
     const key = `bxgy:${G1}:1`
     expect(groupsOf(cart, { appliedPromotions: applied })).toEqual([key, key, key, null])
+  })
+
+  it('a promotion without an id makes no group', () => {
+    expect(refundGroups([line('a', 100000, 2)], () => undefined, [promo('', 'bogo')])).toEqual([null])
+  })
+
+  it('a gift line does not join the two gift promotions whose buy sides it matches', () => {
+    const gift = (id: string, buy: string, get: string): Promotion =>
+      promo(id, 'buy_x_get_y', { bxgyConfig: { buyQuantity: 1, getQuantity: 1, buyProductIds: [buy, 'g'], getProductIds: [get], getDiscountKind: 'percentage', getDiscountValue: 100 } })
+    const cart = [
+      line('b', 100000),
+      line('c', 100000),
+      line('g', 0, 1, { isReward: true, rewardConditionId: 'c1' }),
+      line('h', 0, 1, { isReward: true, rewardPromotionId: B2 }),
+      line('k', 0, 1, { isReward: true, rewardPromotionId: G1 }),
+    ]
+    const x2 = `bxgy:${B2}:1`
+    const x3 = `bxgy:${G1}:1`
+    expect(groupsOf(cart, { appliedPromotions: [gift(B2, 'b', 'h'), gift(G1, 'c', 'k')] })).toEqual([x2, x3, null, x2, x3])
   })
 
   it('the group pays the sum of its shares and the later refunds add up to the order total', () => {
