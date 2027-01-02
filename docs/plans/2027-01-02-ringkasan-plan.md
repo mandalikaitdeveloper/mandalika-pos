@@ -1,0 +1,37 @@
+# Plan — Ringkasan penjualan
+
+2027-01-02 · kujangga/redesign-dashboard · staging · Full · [Spec](2027-01-02-ringkasan-spec.md)
+
+Implement the approved web mockup for the active outlet. Show gross turnover and retain net and refund figures separately.
+Preserve the current dashboard routes and role order. Keep the catalogue, order and promotion reads intact.
+Use existing responsive primitives and real permissions. Keep all mock data outside production code.
+Verify empty, busy, failed and restricted states and both calculation paths.
+No new workflows, endpoint changes, releases or changes outside Backoffice and its tests and documentation.
+
+## Tasks
+
+Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixed with / for the repository root.
+
+| # | Track | Layer | Files | Skill | Rules | Verification | Depends |
+|---|---|---|---|---|---|---|---|
+| T1 | fe-bo | Turnover | dashboardView.ts, fetchDashboard.ts, dashboardParity.test.ts, omzet.test.ts, metrics.ts as needed | frontend-dev-flow C/E | F01–03,09,15 | AC1–2 failing first, run dashboard tests | – |
+| T2 | fe-bo | Previews | RingkasanCards.tsx, RingkasanCards.test.tsx, ProductRanking.tsx, rankingView.ts, rankingView.test.tsx, components.tsx, kpi.test.tsx | frontend-dev-flow C/E | F02,05–09,18 | AC3–5 red first, run dashboard tests | T1 |
+| T3 | fe-bo | Screen | ../Dashboard.tsx, dashboard.css, OverviewCards.tsx, Charts.tsx, ringkasanView.ts, ringkasanView.test.ts, OverviewCards.test.tsx, dashboardActions.test.tsx | frontend-dev-flow C/E | F01–09,18–20 | AC1–6 red first, dashboard tests and typecheck | T2 |
+| T4 | fe-bo | Browser | /tests/browser/backoffice-dashboard-scenarios.ts, /tests/browser/backoffice-catalogue-scenarios.ts, /tests/browser/backoffice-scenarios.ts, /tests/browser/required-scenarios.json | frontend-dev-flow F | F13,18–20 | Existing Ringkasan scenarios, visually compare 390, 834, 1024, 1366, 1440 and 1920 | T3 |
+| T5 | docs | QA | /docs/handbook/1-qa-security/05e-ota-apk-reports.md, /docs/handbook/1-qa-security/99-change-log.md, /HANDOFF.md | frontend-dev-flow 0 | HB 1/05e | Check QA examples, links and diff | T4 |
+
+## Execution Context
+
+- Owner approved the exact latest mockup and requested implementation on 2027-01-02. Flow §5. No unresolved business assumptions.
+- Full execution, Codex session with independent review. Sequential Backoffice tasks. Base 577258f1. No contract change.
+- Backoffice staging before production, no push or release here.
+
+## Ledger
+
+| Stage | Task | Agent | Commit | Command | Exit | Evidence |
+|---|---|---|---|---|---|---|
+| Baseline | Backoffice | Codex | 577258f1 | corepack pnpm --filter @mandalika/backoffice test | 0 | 3362 passed, 1 skipped |
+
+## Record
+
+Review and verification pending.
