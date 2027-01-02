@@ -132,4 +132,19 @@ describe('the marks in the export', () => {
     expect(cells(oldSale).slice(3, 7)).toEqual(['', '', '', ''])
     expect(cells(mixed).slice(4, 6)).toEqual([99000, ''])
   })
+
+
+  it('name every marked gift without a value, so that the sum is not read as complete', async () => {
+    const gift = { markReason: 'gift_no_reason', price: 0, subtotal: 0 }
+    const mark = { giftWarningReason: 'gift_no_reason' }
+    const [partly, none, outside] = await exported([
+      sale([line({ ...gift, giftListPrice: 40000 }), line({ ...gift, productName: 'Musk' })], mark),
+      sale([line({ ...gift, productName: 'Musk' })], mark),
+      // A gift taken over from a replaced sale can carry a price token too.
+      sale([line({ ...gift, markReason: 'gift_no_reason,not_in_price_list' })], mark),
+    ])
+    expect(cells(partly).slice(3, 7)).toEqual(['Musk 50ml: nilai hadiah tidak diketahui', '', '', 40000])
+    expect(cells(none).slice(3, 7)).toEqual(['Musk 50ml: nilai hadiah tidak diketahui', '', '', ''])
+    expect(cells(outside)[3]).toBe('Oud 50ml: nilai hadiah tidak diketahui')
+  })
 })

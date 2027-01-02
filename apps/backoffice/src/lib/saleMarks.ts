@@ -140,10 +140,13 @@ export function checkState(order: Order): 'open' | 'checked' | 'cancelled' | nul
 
 const CHECK_STATE = { open: 'Belum dicek', checked: 'Sudah dicek', cancelled: 'Dibatalkan' } as const
 
-/** The compared lines of a sale, as one export cell. */
+/** The compared lines of a sale and the marked gifts without a value, as one export cell. */
 function listPriceCell(order: Order): string {
   return order.items.flatMap((line) => {
     const item = `${line.productName} ${line.variantSize}`.trim()
+    // Named, so that the sum of the gift values is not read as complete.
+    if (isMarkedGift(line) && line.giftListPrice == null) return [`${item}: nilai hadiah tidak diketahui`]
+    if (!order.priceWarningReason) return []
     if (line.listPrice != null) return [`${item}: ${line.quantity} x ${line.listPrice}, dijual ${line.price}`]
     if (hasToken(line.markReason, 'not_in_price_list')) return [`${item}: tidak ada di daftar harga`]
     return hasToken(line.markReason, 'bundle_price_differs') ? [`${item}: selisih tidak diketahui`] : []
@@ -162,7 +165,7 @@ export function saleMarkCsv(order: Order) {
   return {
     Tanda: saleMarkNotes(order).map(({ label, text }) => `${label}: ${text}`).join('; '),
     'Status Cek': state ? CHECK_STATE[state] : '',
-    'Harga Daftar': price ? listPriceCell(order) : '',
+    'Harga Daftar': listPriceCell(order),
     'Lebih Rendah dari Daftar': priceAmount(lower),
     'Lebih Tinggi dari Daftar': priceAmount(higher),
     'Nilai Hadiah Bertanda': giftKnown ? gift : '',
