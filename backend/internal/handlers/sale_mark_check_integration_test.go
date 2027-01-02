@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -351,27 +352,58 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 	})
 
 	run("a correction does not close its own mark", func(t *testing.T) {
-		first := sell(cashier, outlet, 1000)
-		p := salePayload(100000)
-		p["correctionTarget"] = "original_total"
-		p["amountPaid"], p["tenders"] = 1000, []any{map[string]any{"method": "cash", "amount": 1000}}
-		uid := newID()
-		res := send(spvA, outlet, "void", uid, map[string]any{"orderId": first, "reasonCode": "salah_barang", "mode": "replace",
-			"orderNumber": "MC", "total": 1000, "deviceId": device, "orderUuid": uid, "replacement": p})
-		replacement := res["replacementOrderId"].(string)
-		// The token a tablet's correction of a marked sale carries.
-		exec(`UPDATE orders SET price_warning_reason='replaces_marked_sale' WHERE id=$1`, replacement)
-		before := count(tokens[spvA], "", "")
-		if !listed("mark=open", replacement) || listed("mark=open", first) {
-			t.Errorf("open list: replacement %v, cancelled sale %v", listed("mark=open", replacement), listed("mark=open", first))
+		// atOldTotal is a tablet's correction at the list price that keeps the 1000 the sale took.
+		atOldTotal := func() map[string]any {
+			p := salePayload(100000)
+			p["amountPaid"], p["tenders"] = 1000, []any{map[string]any{"method": "cash", "amount": 1000}}
+			return p
 		}
-		want("who corrected", tokens[spvA], replacement, http.StatusForbidden, msgInvolved)
-		want("another supervisor", tokens[spvB], replacement, http.StatusOK, "")
-		if got := count(tokens[spvA], "", ""); got != before-1 {
-			t.Errorf("open count = %d after the check, was %d", got, before)
-		}
-		if listed("mark=open", replacement) || !listed("mark=checked", replacement) {
-			t.Error("the checked sale must move from open to checked")
+		for _, way := range []struct {
+			name     string
+			correct  func(first string) string
+			involved []string // who corrected, and may not check the replacement
+			stored   string   // price reason|correction amount
+		}{
+			{"the tablet's correction", func(first string) string {
+				p := atOldTotal()
+				p["correctionTarget"] = "original_total"
+				uid := newID()
+				res := send(spvA, outlet, "void", uid, map[string]any{"orderId": first, "reasonCode": "salah_barang", "mode": "replace",
+					"orderNumber": "MC", "total": 1000, "deviceId": device, "orderUuid": uid, "replacement": p})
+				return res["replacementOrderId"].(string)
+			}, []string{spvA}, "replaces_marked_sale|-99000"},
+			{"cancelled for later, replaced on the tablet", func(first string) string {
+				backoffice(spvA, first, "later")
+				p := atOldTotal()
+				p["replacesOrderId"] = first
+				return send(spvC, outlet, "order", p["orderUuid"].(string), p)["orderId"].(string)
+			}, []string{spvA, spvC}, "replaces_marked_sale|-99000"},
+			// The Backoffice copies the lines, so the replacement keeps their own mark.
+			{"corrected in the Backoffice", func(first string) string {
+				return backoffice(spvA, first, "replace")
+			}, []string{spvA}, "list_price_differs|0"},
+		} {
+			first := sell(cashier, outlet, 1000)
+			before := count(tokens[spvB], "", "")
+			replacement := way.correct(first)
+			if got := str(`SELECT concat_ws('|', COALESCE(price_warning_reason,'-'), correction_amount::text) FROM orders WHERE id=$1`, replacement); got != way.stored {
+				t.Errorf("%s: replacement = %s, want %s", way.name, got, way.stored)
+			}
+			// The cancelled sale is no longer open, and its replacement is.
+			if got := count(tokens[spvB], "", ""); got != before || !listed("mark=open", replacement) || listed("mark=open", first) {
+				t.Errorf("%s: open count %d (was %d), replacement listed %v, cancelled sale listed %v", way.name, got, before,
+					listed("mark=open", replacement), listed("mark=open", first))
+			}
+			for _, who := range way.involved {
+				want(way.name+": who corrected", tokens[who], replacement, http.StatusForbidden, msgInvolved)
+			}
+			want(way.name+": another supervisor", tokens[spvB], replacement, http.StatusOK, "")
+			if got := count(tokens[spvB], "", ""); got != before-1 {
+				t.Errorf("%s: open count = %d after the check, was %d", way.name, got, before)
+			}
+			if listed("mark=open", replacement) || !listed("mark=checked", replacement) {
+				t.Errorf("%s: the checked sale must move from open to checked", way.name)
+			}
 		}
 	})
 
@@ -415,21 +447,30 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 	run("the reads show the mark of a line and the check", func(t *testing.T) {
 		id := sell(cashier, outlet, 1000)
 		plainID := sell(cashier, outlet, 100000)
-		// The line marks a sale gets when it is stored.
-		exec(`UPDATE order_items SET mark_reason='older_list_price', gift_list_price=40000, old_price_until='2027-01-01T02:00:00Z' WHERE order_id=$1`, id)
-		read := func(id string) (map[string]any, map[string]any) {
+		older := sell(cashier, outlet, 1000)
+		// A real older price needs a price change; this is what such a line holds.
+		exec(`UPDATE order_items SET mark_reason='older_list_price', old_price_until='2027-01-01T02:00:00Z' WHERE order_id=$1`, older)
+		read := func(id string) (map[string]any, []map[string]any) {
 			t.Helper()
 			code, out, raw := do(tokens[spvA], http.MethodGet, "/orders/"+id, "", nil)
 			if code != http.StatusOK {
 				t.Fatalf("order: %d %s", code, raw)
 			}
 			o := out["data"].(map[string]any)
-			return o, o["items"].([]any)[0].(map[string]any)
+			var lines []map[string]any
+			for _, item := range o["items"].([]any) {
+				lines = append(lines, item.(map[string]any))
+			}
+			return o, lines
 		}
-		o, line := read(id)
-		until, _ := time.Parse(time.RFC3339, fmt.Sprint(line["oldPriceUntil"]))
-		if line["markReason"] != "older_list_price" || line["giftListPrice"] != float64(40000) || !until.Equal(time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC)) {
-			t.Errorf("line = %v", line)
+		_, lines := read(older)
+		until, _ := time.Parse(time.RFC3339, fmt.Sprint(lines[0]["oldPriceUntil"]))
+		if lines[0]["markReason"] != "older_list_price" || !until.Equal(time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC)) {
+			t.Errorf("line at an older price = %v", lines[0])
+		}
+		o, lines := read(id)
+		if lines[0]["markReason"] != "list_price_differs" || lines[0]["listPrice"] != float64(100000) {
+			t.Errorf("line at another price = %v", lines[0])
 		}
 		if _, ok := o["markCheck"]; ok {
 			t.Errorf("unchecked sale carries markCheck %v", o["markCheck"])
@@ -441,9 +482,55 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		if c["checkedByName"] != "MC SPV A" || c["note"] != "sudah ditanya ke kasir" || time.Since(at) > time.Minute {
 			t.Errorf("markCheck = %v", c)
 		}
-		o, line = read(plainID)
+
+		// A gift without a reason, beside a paid bottle.
+		p := salePayload(100000)
+		free := maps.Clone(p["items"].([]any)[0].(map[string]any))
+		free["price"], free["subtotal"], free["isReward"] = 0, 0, true
+		p["items"] = append(p["items"].([]any), free)
+		_, lines = read(send(cashier, outlet, "order", p["orderUuid"].(string), p)["orderId"].(string))
+		if lines[1]["markReason"] != "gift_no_reason" || lines[1]["giftListPrice"] != float64(100000) {
+			t.Errorf("marked gift = %v", lines[1])
+		}
+
+		// A whole bundle at another price than the set 850000: each of its pieces has the mark.
+		const bundle = "00000000-0000-4000-9f00-000000000022"
+		exec(`INSERT INTO products(id,name) VALUES($1,'MC juara')`, bundle)
+		exec(`INSERT INTO bundle_prices(line,size,price) VALUES('','120ml',795000),('EXTRAIT DE PARFUM','120ml',850000)`)
+		var pieces []any
+		for i, piece := range []struct {
+			size, role, category string
+			price, share         int
+		}{
+			{"120ml EXTRAIT DE PARFUM", "large", "EXT", 1200000, 667551},
+			{"10ml ATOMIZER", "atomizer", "ATOMIZER", 250000, 139072},
+			{"2ml EXTRAIT DE PARFUM", "vial", "EXT", 60000, 33377},
+		} {
+			exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+			      VALUES($1,$2,$3,0,$4,$4,$5)`, bundle, piece.size, piece.price, fmt.Sprintf("mc-piece-%d", i), piece.category)
+			exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,$3,100)`, outlet, bundle, piece.size)
+			pieces = append(pieces, map[string]any{"productId": bundle, "productName": "MC juara", "variantSize": piece.size,
+				"price": piece.share, "quantity": 1, "subtotal": piece.share, "bundleGroup": 1, "bundleRole": piece.role,
+				"bundlePrice": 840000, "bundleBasisPrice": piece.price})
+		}
+		p = salePayload(840000)
+		p["items"] = pieces
+		_, lines = read(send(cashier, outlet, "order", p["orderUuid"].(string), p)["orderId"].(string))
+		listPrices := 0.0
+		for _, line := range lines {
+			price, _ := line["listPrice"].(float64)
+			listPrices += price
+			if line["markReason"] != "bundle_price_differs" {
+				t.Errorf("bundle piece = %v", line)
+			}
+		}
+		if len(lines) != 3 || listPrices != 850000 {
+			t.Errorf("%d pieces with list prices of %v, want 3 of 850000", len(lines), listPrices)
+		}
+
+		o, lines = read(plainID)
 		for _, field := range []string{"markReason", "giftListPrice", "oldPriceUntil"} {
-			if _, ok := line[field]; ok {
+			if _, ok := lines[0][field]; ok {
 				t.Errorf("unmarked line carries %s", field)
 			}
 		}
