@@ -326,7 +326,7 @@ test('POS-HISTORY-TIMES Riwayat labels the shift-day chips visibly, rows show th
 
 test('BO-REFUND-ADMIN-PARTIAL admin picks one unit on one line, confirms, and posts the per-line shape; the order shows Refund ke-1 and the remainder', async ({ page }, info) => {
   const result = await adminPartialRefundFlow(page as ScenarioPage)
-  expect(result).toHaveLength(3)
+  expect(result).toHaveLength(4)
   await evidence(info, result)
 })
 

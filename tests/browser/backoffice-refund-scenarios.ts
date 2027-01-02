@@ -153,13 +153,14 @@ export const adminPartialRefundFlow = async (page: ScenarioPage) => {
 
   const order = () => ({
     id: uuid(1000), orderNumber: 'INV-R-2001', outletId: OUTLET, cashierId: 'c1', cashierName: 'Kasir Dua', customerId: null, customerName: null,
-    status: refunded ? 'partially_refunded' : 'completed', paymentMethod: 'cash', subtotal: 450000, discountAmount: 0, taxAmount: 0, total: 450000, change: 0,
+    status: refunded ? 'partially_refunded' : 'completed', paymentMethod: 'cash', subtotal: 550000, discountAmount: 0, taxAmount: 0, total: 550000, change: 0,
     createdAt: NOW, ...(refunded ? { refundedAmount: 100000 } : {}),
     items: [
       line(0, 'Parfum A', 2, 200000, { refundedQty: refunded ? 1 : 0 }),
       line(1, 'Parfum B', 1, 150000),
       line(2, 'Paket Satu', 1, 50000, { refundGroup: 'g1' }),
       line(3, 'Paket Dua', 1, 50000, { refundGroup: 'g1' }),
+      line(4, 'Parfum C', 2, 100000, { refundGroup: 'same:00000000-0000-4000-8000-0000000000b1:1' }),
     ],
     refunds: refunded ? [{
       id: uuid(1100), seq: 1, scope: 'partial', amount: 100000, computedAmount: 100000, claimedAmount: null, amountWarning: null, paymentMethod: 'cash',
@@ -196,6 +197,14 @@ export const adminPartialRefundFlow = async (page: ScenarioPage) => {
   check((await page.getByLabel(/^Jumlah Paket Satu/).innerText()) === '0', 'bundle cleared together')
   results.push({ step: 'bundle-all-or-nothing' })
 
+  // the units of a buy-and-get-free promotion are one group, also on one line: minus clears them all
+  await page.getByText('Satu promo beli-gratis: semua dikembalikan bersama, tidak bisa sebagian').waitFor()
+  await page.getByRole('button', { name: /^Tambah Parfum C/ }).click()
+  check((await page.getByLabel(/^Jumlah Parfum C/).innerText()) === '2', 'both units picked at once')
+  await page.getByRole('button', { name: /^Kurangi Parfum C/ }).click()
+  check((await page.getByLabel(/^Jumlah Parfum C/).innerText()) === '0', 'both units cleared at once')
+  results.push({ step: 'same-product-together' })
+
   check(/^Tersedia \d+ dari \d+$/.test(await page.getByTestId('refund-available').first().innerText()), 'refund quantity shows Tersedia')
   await page.getByLabel('Alasan refund *').waitFor()
   await page.getByRole('button', { name: /^Tambah Parfum A/ }).click()
@@ -217,7 +226,7 @@ export const adminPartialRefundFlow = async (page: ScenarioPage) => {
   const { clientRefundUuid: _uuid, ...rest } = posts[0].body as Record<string, unknown>
   check(JSON.stringify(rest) === JSON.stringify({ reason: 'Rusak/cacat', reasonCode: 'rusak_cacat', items: [{ lineNo: 0, quantity: 1 }] }), `refund body ${JSON.stringify(posts[0].body)}`)
   await page.getByText('Refund sebagian').waitFor()
-  await page.getByText(/Sisa bisa direfund/).filter({ hasText: '350.000' }).waitFor()
+  await page.getByText(/Sisa bisa direfund/).filter({ hasText: '450.000' }).waitFor()
   await page.getByText(/Total direfund/).filter({ hasText: '100.000' }).waitFor()
   results.push({ step: 'after-refund', body: posts[0].body })
   return results
