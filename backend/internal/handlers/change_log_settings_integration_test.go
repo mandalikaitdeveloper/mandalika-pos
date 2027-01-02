@@ -237,6 +237,32 @@ func (g *clGate) loyaltyAndOutlets(t *testing.T) {
 	g.exec(`UPDATE outlets SET is_active=false WHERE id=$1`, outlet)
 }
 
+// A warehouse logs its create, rename, switch off and delete; a refused change logs nothing.
+func (g *clGate) warehouses(t *testing.T) {
+	g.t = t
+	boss, tok := g.boss("CL Gudang")
+
+	body := `{"name":"CL Pusat","code":"CLW1","isActive":true}`
+	id := g.do("POST", "/warehouses", body, tok, 201)
+	g.has(g.last(id, 1), "created", "name[] >CL Pusat", "code[] >CLW1", "isActive[] >true")
+	renamed := `{"name":"CL Pusat Baru","code":"CLW1","address":"Jalan Dua","isActive":true}`
+	g.do("PUT", "/warehouses/"+id, renamed, tok, 200)
+	g.expect(g.last(id, 2), "user", boss, "CL Gudang", "warehouse", "updated", "CL Pusat Baru",
+		"address[] >Jalan Dua", "name[] CL Pusat>CL Pusat Baru")
+	g.unchanged("the same warehouse", func() { g.do("PUT", "/warehouses/"+id, renamed, tok, 200) })
+	g.do("PUT", "/warehouses/"+id, strings.Replace(renamed, `"isActive":true`, `"isActive":false`, 1), tok, 200)
+	g.expect(g.last(id, 3), "user", boss, "CL Gudang", "warehouse", "updated", "CL Pusat Baru", "isActive[] true>false")
+
+	product := g.one(`INSERT INTO products(name) VALUES('CL Parfum Gudang') RETURNING id::text`)
+	g.exec(`INSERT INTO warehouse_variant_stock(warehouse_id,product_id,variant_size,stock) VALUES($1,$2,'50ml',3)`, id, product)
+	g.unchanged("a delete of a stocked warehouse", func() { g.do("DELETE", "/warehouses/"+id, "", tok, 409) })
+	g.exec(`DELETE FROM warehouse_variant_stock WHERE warehouse_id=$1`, id)
+	g.do("DELETE", "/warehouses/"+id, "", tok, 200)
+	g.has(g.last(id, 4), "deleted", "name[] CL Pusat Baru>", "code[] CLW1>")
+	g.unchanged("a delete of a warehouse that is gone", func() { g.do("DELETE", "/warehouses/"+id, "", tok, 404) })
+	g.unchanged("an update of a warehouse that is gone", func() { g.do("PUT", "/warehouses/"+id, body, tok, 404) })
+}
+
 const clBlocks = `[{"id":"i","type":"items","enabled":true},{"id":"o","type":"totals","enabled":true},` +
 	`{"id":"p","type":"payment","enabled":true}]`
 
@@ -367,6 +393,7 @@ func (g *clGate) twoSettingsSavesAtOnce(t *testing.T) {
 	g.saveSettings(tok, map[string]any{"taxRate": 10})
 	outlet := g.do("POST", "/outlets", `{"name":"CL Antre Cabang","code":"CL4","isActive":false}`, tok, 201)
 	rule := g.do("POST", "/loyalty-conditions", clRule("CL Antre Aturan"), tok, 201)
+	store := g.do("POST", "/warehouses", `{"name":"CL Antre Gudang","code":"CLW2","isActive":true}`, tok, 201)
 	settings := g.appSettings(tok)
 	settings["taxRate"] = 12
 	g.exec(`UPDATE loyalty_settings SET enabled=true, points_per_thousand=1, redemption_rate=100`)
@@ -390,6 +417,9 @@ func (g *clGate) twoSettingsSavesAtOnce(t *testing.T) {
 		{"outlet", outlet, "PUT", "/outlets/" + outlet, `{"name":"CL Antre Cabang","code":"CL4","isActive":false}`,
 			[]string{`UPDATE outlets SET name='CL Sela' WHERE id='` + outlet + `'`},
 			"name[] CL Sela>CL Antre Cabang"},
+		{"warehouse", store, "PUT", "/warehouses/" + store, `{"name":"CL Antre Gudang","code":"CLW2","isActive":true}`,
+			[]string{`UPDATE warehouses SET name='CL Sela' WHERE id='` + store + `'`},
+			"name[] CL Sela>CL Antre Gudang"},
 	} {
 		holder, err := g.pool.Begin(g.ctx)
 		if err != nil {
@@ -428,6 +458,7 @@ func (g *clGate) settingsFailWhenTheLogFails(t *testing.T) {
 	rule := g.do("POST", "/loyalty-conditions", clRule("CL Gagal Aturan"), tok, 201)
 	outlet := g.do("POST", "/outlets", `{"name":"CL Gagal Cabang","code":"CL5","isActive":false}`, tok, 201)
 	tpl := g.do("POST", "/receipt-templates", clTemplate("CL Gagal Struk", 58, 1), tok, 201)
+	store := g.do("POST", "/warehouses", `{"name":"CL Gagal Gudang","code":"CLW3","isActive":true}`, tok, 201)
 	layout := g.do("POST", "/pos-layouts", clLayout("CL Gagal Tata", false, 1), tok, 201)
 	settings := g.appSettings(tok)
 	settings["taxRate"] = 3
@@ -440,7 +471,8 @@ func (g *clGate) settingsFailWhenTheLogFails(t *testing.T) {
 			(SELECT string_agg(concat_ws(',', name, code, address, is_active, receipt_template_id, pos_layout_id), ';' ORDER BY id) FROM outlets),
 			(SELECT string_agg(concat_ws(',', name, paper_width, version), ';' ORDER BY id) FROM receipt_templates),
 			(SELECT string_agg(concat_ws(',', name, version), ';' ORDER BY id) FROM pos_layouts),
-			(SELECT string_agg(pilot_outlet_id::text, ';') FROM ota_settings)))`)
+			(SELECT string_agg(pilot_outlet_id::text, ';') FROM ota_settings),
+			(SELECT string_agg(concat_ws(',', name, code, is_active), ';' ORDER BY id) FROM warehouses)))`)
 	}
 	text, version := g.receiptPage(tok)
 	text["submitLabel"] = "Gagal"
@@ -467,6 +499,9 @@ func (g *clGate) settingsFailWhenTheLogFails(t *testing.T) {
 		{"PUT", "/pos-layouts/assign", `{"layoutId":"` + layout + `","outletIds":["` + clOutletA + `"]}`},
 		{"DELETE", "/pos-layouts/" + layout, ""},
 		{"PUT", "/ota/pilot-outlet", `{"outletId":"` + clOutletA + `"}`},
+		{"POST", "/warehouses", `{"name":"CL Gagal Gudang Dua","code":"CLW4","isActive":true}`},
+		{"PUT", "/warehouses/" + store, `{"name":"CL Gagal Ganti","code":"CLW3","isActive":true}`},
+		{"DELETE", "/warehouses/" + store, ""},
 	} {
 		if w := g.call(c.method, c.path, c.body, tok); w.Code < 400 {
 			t.Errorf("%s %s: %d although the row cannot be written", c.method, c.path, w.Code)

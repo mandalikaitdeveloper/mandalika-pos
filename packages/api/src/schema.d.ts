@@ -2515,7 +2515,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin) */
+        /** Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet, warehouse or setting; admin) */
         get: operations["listChangeLog"];
         put?: never;
         post?: never;

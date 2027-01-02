@@ -8683,7 +8683,7 @@ paths:
     get:
       operationId: listChangeLog
       tags: [settings]
-      summary: Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin)
+      summary: Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet, warehouse or setting; admin)
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
