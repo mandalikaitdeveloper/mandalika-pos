@@ -41,11 +41,14 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | Build | T4 | Codex | fdcb65d2 | Chromium BO-PAGES-CSV, BO-CATALOGUE-CACHE, BO-DASHBOARD-AGGREGATE | 0 | 3 passed. Admin, SPV and analyst smoke checks. |
 | Build | T4b | Codex | 78f8f794 | Chromium BO-DASHBOARD-AGGREGATE | 0 | Inset failed first, passed after fix. Both dropdowns flipped on open and retained native forced-colors rendering. |
 | Docs | T5 | Codex | ce05adb0 | Check plan links and handbook revisions, git diff --check | 0 | Part 1 rev 34, Part 3 rev 23. |
+| Review fixes | T6 | Codex | 9fa7aa41 | Dashboard tests, Backoffice tsc, Chromium repro | 0 | 216 passed, search survives first sale. All four dialogs show retry during a failed refresh. |
 
 ## Record
 
-Security gate: closed on 78f8f794.
+Security gate: closed on 9fa7aa41.
 
 Compared desktop, tablet and phone screens at 320, 390, 834, 1024, 1366, 1440 and 1920 px. Kept the application's navigation widths, live routes and badges. The kit and chart library retain their colours and axis spacing. On narrow screens the cashier name gets its own line. On desktop long data can wrap within the bounded previews. No horizontal page overflow. Keyboard, 200% text, error/retry, stale warning and restricted links checked with synthetic data.
 
-Round one found refresh warnings behind dialogs (RingkasanCards.tsx:61), a stock search remount on the first sale (Dashboard.tsx:216), and overly broad empty wording for old servers. Reproduced in Chromium and a unit test. T6 shares the warnings with the affected dialogs, preserves the grid and qualifies the message. Delta review and full verification pending.
+Round one found refresh warnings behind dialogs (RingkasanCards.tsx:61), a stock search remount on the first sale (Dashboard.tsx:216), and overly broad empty wording for old servers. Reproduced in Chromium and a unit test. T6 shares the warnings with the affected dialogs, preserves the grid and qualifies the message. The independent reviewer verified all three fixes on 9fa7aa41 and returned ship.
+
+Implementation complete. Owner requested a PR targeting staging for cross-device review. Full verification pending on the PR. The three focused browser flows passed before the merge. The dashboard scenario was repeated after the merge. A local concurrent spreadsheet test exceeded five seconds and passed in isolation. A subsequent run crossed the red phase of T6. Use the PR checks for the final revision. No deployment.

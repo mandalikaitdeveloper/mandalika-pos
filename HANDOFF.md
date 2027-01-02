@@ -8,7 +8,7 @@ Last updated: 2027-01-02 by Claude (Opus 5.6) - the follow-ups of the second QA 
 
 ## Progress board (update when a slice moves; show it at the end of every reply)
 
-> 2027-01-02 · **Local branch only** (`kujangga/redesign-dashboard`, based on staging #288). Backoffice Ringkasan now shows Omzet before refunds, short previews, a searchable stock list and a shared dropdown inset. Next for this branch is review and staging QA. No release.
+> 2027-01-02 · **Branch for staging review** (`kujangga/redesign-dashboard`, based on staging #288). Backoffice Ringkasan now shows Omzet before refunds, short previews, a searchable stock list and a shared dropdown inset. Independent code review closed. Next for this branch are PR checks and cross-device QA. No release.
 
 > 2027-01-02: **ALL PLANNED FIXES ARE ON STAGING (PRs #242 to #288); PRODUCTION IS UNCHANGED** (`mandalika-pos-00279-xef`, `main` `0c605bf5`). Owner, 2026-12-30: one production release with everything, just before 2027-01-12.
 > - **Staging server:** tag `stg-0102e` (from the merge of #288), rollback `mandalika-pos-staging-00067-rod` (tag `stg-0102d`); newest migration file `0139` (0138 is not used). Going back also means the Backoffice of before #288.
