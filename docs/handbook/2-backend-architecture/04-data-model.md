@@ -60,9 +60,9 @@ procedure for adding a migration. It is not an ERD; read the migration files for
   returning outlet's drawer pays out and the original outlet's net sales drop.
 - **Exactly-once keyed writes.** `operation_receipts` records the outcome of keyed writes (refund, shift open and
   close, cash flow, customer create) inside the same transaction as the effect, so a retry replays the stored outcome.
-- **Marks and their check** (migration 0137). `order_items.list_price` is the list price a marked line was compared
+- **Marks and their check.** `order_items.list_price` (migration 0127) is the list price a marked line was compared
   with (for a piece of a bundle sold at another price, its share of the set price), `mark_reason` what the line is marked
-  for, `gift_list_price` the unit list price of a marked gift and `old_price_until` when the earlier price a line was
+  for (migration 0137, as are the columns after it), `gift_list_price` the unit list price of a marked gift and `old_price_until` when the earlier price a line was
   sold at ended. `orders.marks_checked_at`, `marks_checked_by`, `marks_checked_by_name` and `marks_check_note` hold the
   check of the price and gift marks by a second person; NULL means not checked. A check needs a person and a reason, and
   a trigger refuses any change of a closed check or of its price and gift reasons.

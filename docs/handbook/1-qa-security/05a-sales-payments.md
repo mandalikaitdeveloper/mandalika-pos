@@ -147,10 +147,9 @@ daftar harga Rp ..."; the message at the top adds "Nilai hadiah bertanda".
 Expected: the sale is accepted at the price paid and carries the mark "Harga": "Harga bundle berbeda dari harga bundle
 saat transaksi diterima server. Bisa terjadi bila harga bundle atau grup harga outlet baru diubah." Each of the three
 lines shows "Bagian harga bundle sekarang Rp ..." with its difference. A bundle sold honestly can be marked for three
-reasons: its price changed before the sale arrived, the outlet got another price group, or one of its pieces changed.
-When the changed piece means the three no longer make a bundle, each line is compared with the price of the single
-item instead, and the detail says "Isi bundle tidak cocok dengan aturan, jadi tiap barang dibandingkan dengan harga
-satuannya."
+reasons: its price changed before the sale arrived, the outlet got another price group, or a piece was changed so that
+the three no longer make a bundle. In the last case each line is compared with the price of the single item instead,
+and the detail says "Isi bundle tidak cocok dengan aturan, jadi tiap barang dibandingkan dengan harga satuannya."
 
 **QA-SALE-10: stacking and discount codes**
 
@@ -318,7 +317,7 @@ Expected: a bad quantity or empty cart is refused with 400 or 422 and no order o
 is a missing or malformed `orderUuid` (400). An unknown JSON field is ignored, not refused: `POST /orders` decodes
 its body loosely (`decodeWrite` in `backend/internal/handlers/writes.go`), so check only that it changes nothing.
 A product or size that does not exist is accepted: it is listed in "Stok Minus" and the sale gets the mark "Harga".
-A price that differs from the price list of the time of the sale (the outlet's price first) is accepted as sent: the
+A price that differs from the price list (the outlet's price first) is accepted as sent: the
 line and the total stay as captured and the sale gets the mark "Harga". Under the line the detail shows "Harga daftar
 Rp ... · lebih rendah Rp ..." (or "lebih tinggi"), or "Tidak ada di daftar harga, selisih tidak diketahui"; the message
 at the top adds up "Lebih rendah dari daftar" and "Lebih tinggi dari daftar". The filter "Tanda" on
