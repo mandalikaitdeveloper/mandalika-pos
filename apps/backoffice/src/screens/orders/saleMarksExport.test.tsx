@@ -7,6 +7,7 @@ import type { Order, Outlet } from '@mandalika/api'
 const h = vi.hoisted(() => ({
   state: [] as unknown[], next: 0, tanda: 'gift', download: () => {}, asked: [] as unknown[], files: [] as string[],
   rows: [] as unknown[], sheets: [] as Record<string, unknown>[][],
+  outlet: { outletId: '', activeOutletId: '', activeOutletName: '' }, outlets: [] as unknown[],
 }))
 vi.mock('react', async (actual) => ({
   ...await actual<typeof import('react')>(),
@@ -17,7 +18,7 @@ vi.mock('react', async (actual) => ({
   },
 }))
 vi.mock('../../auth', () => ({ useAuth: () => ({ user: { role: 'admin', permissions: [] } }) }))
-vi.mock('../../outlet', () => ({ useOutlet: () => ({ outletId: '', activeOutletId: '', activeOutletName: '' }) }))
+vi.mock('../../outlet', () => ({ useOutlet: () => h.outlet }))
 vi.mock('../../api', () => ({ api: {} }))
 vi.mock('../../ui/Button', () => ({
   Button: (p: { children: ReactNode; onClick?: () => void }) => {
@@ -54,9 +55,11 @@ vi.mock('../../lib/csvUtils', async (actual) => ({
 
 import { OrdersPanel } from '../Orders'
 
+h.outlets = [{ id: 'x', name: 'Outlet Satu' }]
+
 const render = () => {
   h.next = 0
-  return renderToStaticMarkup(<OrdersPanel outlets={[{ id: 'x', name: 'Outlet Satu' } as Outlet]} />)
+  return renderToStaticMarkup(<OrdersPanel outlets={h.outlets as Outlet[]} />)
 }
 
 describe('the export under the mark filter', () => {
@@ -146,5 +149,26 @@ describe('the marks in the export', () => {
     expect(cells(partly).slice(3, 7)).toEqual(['Musk 50ml: nilai hadiah tidak diketahui', '', '', 40000])
     expect(cells(none).slice(3, 7)).toEqual(['Musk 50ml: nilai hadiah tidak diketahui', '', '', ''])
     expect(cells(outside)[3]).toBe('Oud 50ml: nilai hadiah tidak diketahui')
+  })
+})
+
+describe('the outlet column while the outlet list is not there', () => {
+  const outletCells = async (outlet: typeof h.outlet) => {
+    const before = { outlet: h.outlet, outlets: h.outlets }
+    Object.assign(h, { outlet, outlets: [] })
+    try {
+      return (await exported([sale([line({})]), sale([line({})], { outletId: 'y' })])).map((row) => row.Outlet)
+    } finally {
+      Object.assign(h, before)
+    }
+  }
+
+  it('names the active outlet, and gives the id of another', async () => {
+    expect(await outletCells({ outletId: 'x', activeOutletId: 'x', activeOutletName: 'Outlet Aktif' })).toEqual(['Outlet Aktif', 'y'])
+  })
+
+  it('gives the id when no name is known', async () => {
+    expect(await outletCells({ outletId: '', activeOutletId: '', activeOutletName: '' })).toEqual(['x', 'y'])
+    expect(await outletCells({ outletId: 'x', activeOutletId: 'x', activeOutletName: '' })).toEqual(['x', 'y'])
   })
 })

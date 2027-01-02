@@ -171,7 +171,8 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
         Pajak: o.taxAmount,
         'Biaya Tambahan': o.surchargeAmount ?? 0,
         Total: o.total,
-        Outlet: outletNames.get(o.outletId) ?? '',
+        // The outlet list can still be loading or have failed, and an empty cell would not say which outlet.
+        Outlet: outletNames.get(o.outletId) ?? ((o.outletId === activeOutletId && activeOutletName) || o.outletId),
         ...saleMarkCsv(o),
       }))
       const scope = exportScopeOf(activeOutletId, activeOutletName)
