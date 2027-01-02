@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   list: {} as Record<string, unknown>, patches: [] as unknown[], search: [] as string[], typed: '',
   marks: 0 as number | null, dialog: false, drafts: [] as unknown[],
   selects: new Map<string, (e: { target: { value: string } }) => void>(),
+  user: { role: 'admin', permissions: [] as string[] }, outletId: '', asked: [] as unknown[][],
 }))
 vi.mock('../../ui/Field', () => ({
   Input: () => null,
@@ -17,8 +18,8 @@ vi.mock('../../ui/Field', () => ({
     return null
   },
 }))
-vi.mock('../../auth', () => ({ useAuth: () => ({ user: { role: 'admin', permissions: [] } }) }))
-vi.mock('../../outlet', () => ({ useOutlet: () => ({ outletId: '' }) }))
+vi.mock('../../auth', () => ({ useAuth: () => ({ user: h.user }) }))
+vi.mock('../../outlet', () => ({ useOutlet: () => ({ outletId: h.outletId }) }))
 vi.mock('../../api', () => ({ api: {} }))
 vi.mock('../../ui/Button', () => ({
   Button: (p: { children: ReactNode; onClick?: () => void }) => {
@@ -34,7 +35,9 @@ vi.mock('../../lib/router/useListState', () => ({
   ],
 }))
 vi.mock('../reports/useUrlSearchText', () => ({ useUrlSearchText: () => [h.typed, (text: string) => { h.search.push(text) }] }))
-vi.mock('../reports/useOpenSaleMarks', () => ({ useOpenSaleMarks: () => h.marks }))
+vi.mock('../reports/useOpenSaleMarks', () => ({
+  useOpenSaleMarks: (...args: unknown[]) => { h.asked.push(args); return h.marks },
+}))
 // The dialog of narrow screens shows only after "Filter": `dialog` opens it from the first render on.
 vi.mock('react', async (actual) => {
   const react = await actual<typeof import('react')>()
@@ -144,5 +147,24 @@ describe('the strip about open marks', () => {
       expect(view({ tanda: 'open', semua: true, ...narrowed }, 2)).toContain(strip)
     }
     expect(view({ tanda: 'open', semua: true }, 2, 'INV')).toContain(strip)
+  })
+
+
+  it('asks for the number only for those who may check and see the sales, in the chosen outlet', () => {
+    const before = h.user
+    try {
+      for (const [role, permissions, enabled] of [
+        ['admin', [], true],
+        ['manager', ['view_transactions'], false],
+        ['manager', ['view_transactions', 'void_any'], true],
+        ['cashier', ['view_transactions', 'void_any'], false],
+      ] as const) {
+        Object.assign(h, { user: { role, permissions: [...permissions] }, outletId: 'o2', asked: [] })
+        view({ tanda: '' }, 0)
+        expect(h.asked).toEqual([[enabled, 'o2']])
+      }
+    } finally {
+      Object.assign(h, { user: before, outletId: '' })
+    }
   })
 })
