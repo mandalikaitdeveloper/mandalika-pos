@@ -48,7 +48,7 @@ The router groups follow the guard, not the feature. Counts are registrations in
 | `/settings/*`, `/receipt-templates`, `/pos-layouts`, `/pos/devices` | about 22 | `manage_settings` |
 | `/stock-counts`, `/transfers`, `/requisitions`, ingredient routes | about 55 | `manage_stock_count` or `manage_inventory`; recipe routes need the module flag |
 | `/reports/*`, `/refund-report`, `/void-report`, `/bundle-report`, `/oversell-*`, bottle targets | about 20 | `view_reports` (bottle target writes also catalogue-wide) |
-| `/orders`, `/shifts`, `/cash-flows`, `/receipt-links`, `/error-logs` | about 15 | Any authenticated role, with outlet scope; refund and void routes need `process_refund` / `void_any`; reading `/error-logs` is admin only |
+| `/orders`, `/shifts`, `/cash-flows`, `/receipt-links`, `/error-logs` | about 15 | Any authenticated role, with outlet scope; refund and void routes need `process_refund` / `void_any`, the check of a marked sale and the number of open ones (`/order-marks/open-count`) `RequireSaleChecker` (admin, or a non-cashier with `void_any`); reading `/error-logs` is admin only |
 | `/users`, `/custom-roles`, `/admin/*`, `/change-log` | about 20 | Admin only |
 | `/auth/*` | 5 | Login, refresh and logout are public: login is in the strict `auth` bucket, refresh and logout share the `session` bucket; `/auth/me` needs a token; `/auth/register` is admin only |
 | `/account/password` | 1 | Any signed-in role changes their own password; it shares the sign-in's limits |
