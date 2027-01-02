@@ -317,6 +317,41 @@ describe('a correction that keeps the price of the sale keeps its group', () => 
     })
   }
 
+  const onlyC = { ...onlyA, id: 'bogo2', applicableProductIds: ['c'] } as Promotion
+  const ac = { ...onlyA, applicableProductIds: ['a', 'c'] } as Promotion
+  const KEY2 = 'same:bogo2:1'
+  const SEVERAL: { name: string; promotions: Promotion[]; steps: Step[]; keys: Record<string, string | null> }[] = [
+    { name: 'two scents', promotions: [ac], steps: [add('a'), add('c'), add('b'), apply(ac)], keys: { a: KEY, c: KEY, b: null } },
+    {
+      name: 'five products under a promotion without a product list', promotions: [bogo],
+      steps: [add('a'), add('b'), add('c'), add('d'), add('e'), apply(bogo)], keys: { a: KEY, b: KEY, c: KEY, d: KEY, e: KEY },
+    },
+    {
+      name: 'two promotions on different products', promotions: [onlyA, onlyC],
+      steps: [add('a', 2), add('c', 2), add('b'), apply(onlyA), apply(onlyC)], keys: { a: KEY, c: KEY2, b: null },
+    },
+  ]
+
+  for (const c of SEVERAL) {
+    for (const source of SOURCES) {
+      it(`${c.name}: every line keeps its group after the promotion ended (${source})`, () => {
+        const over = c.promotions.map((p) => ({ ...p, isActive: false }) as Promotion)
+        const got = restore(ring(c.steps), source, env(over))
+        const order = source === 'Riwayat' ? serverOrder(got.state, over) : localOrder(got.state, over)
+        expect(Object.fromEntries(order.items.map((i, n) => [i.productId, groups(order)[n]]))).toEqual(c.keys)
+      })
+    }
+  }
+
+  it('only the groups of promotions on the same products are kept', () => {
+    const gifted = ring([add('a'), picks(bxgy(), 'b')])
+    const bundled = ring([add('a'), add('b'), fulfil(pair)])
+    for (const [sold, p, key] of [[gifted, bxgy(), 'bxgy:gift:1'], [bundled, pair, 'bundle:paket:1']] as const) {
+      expect(groups(serverOrder(sold, [p]))).toEqual([key, key])
+      expect(restore(sold, 'Riwayat', env([p])).state.voidDraft?.keptGroups).toBeUndefined()
+    }
+  })
+
   it('a sale opened from "Struk di tablet ini" has its group, and its correction both bottles as paid lines', () => {
     const sold = ring([add('a', 2), apply(bogo)])
     expect(groups(localOrder(sold, [bogo]))).toEqual(['same:bogo:1'])
