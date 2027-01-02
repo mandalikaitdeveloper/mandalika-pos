@@ -5987,7 +5987,7 @@ export interface components {
              * @description What the customer paid for the line after discounts; null on pre-C4a orders.
              */
             readonly netAmount?: number | null;
-            /** @description Lines sharing a key (bundle / buy-X-get-Y) refund all-or-nothing. As sale input it is read only for a gift the server could not confirm. */
+            /** @description Lines sharing a key (bundle, buy-X-get-Y, or a promotion on the same products) refund all-or-nothing. As sale input it is read for a promotion on the same products and for a gift the server could not confirm. */
             readonly refundGroup?: string | null;
             /** @description Units of the line refunded so far. */
             readonly refundedQty?: number;

@@ -3289,6 +3289,82 @@ func TestVoidPostgres(t *testing.T) {
 		}
 	})
 
+	// A promotion that gives a bottle of the same product away: the line is sold with the key of the
+	// promotion, and a correction keeps that key although the promotion no longer applies.
+	sameSale := func(shift, name string, send bool) (id, product1, key string) {
+		t.Helper()
+		p, promo := product(5), bogoPromo(name)
+		key = "same:" + promo + ":1"
+		l := ln(p, 2, 100000)
+		if send {
+			l.SentRefundGroup = key
+		}
+		id = promoOrder(shift, []service.OrderItem{l}, func(in *service.CreateOrderInput) { bogoSale(in, name, promo) })
+		if got := booked3(id); got != "100000/100000/0" {
+			t.Fatalf("fixture: original total/discount/correction = %s", got)
+		}
+		exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+		return id, p, key
+	}
+	groupOf := func(id string) string {
+		return str(`SELECT string_agg(COALESCE(refund_group,'-')||'/'||quantity::text||'/'||net_amount::bigint::text, ' ' ORDER BY line_no)
+			FROM order_items WHERE order_id=$1`, id)
+	}
+	refundUnits := func(id string, units int) error {
+		return svc.Refund(ctx, service.RefundInput{OutletID: outlet, OrderID: id, Reason: "rusak", UserID: adminU, UserName: "VD Admin",
+			Items: []service.RefundItemInput{{LineNo: 0, Quantity: units}}})
+	}
+	bothOrNothing := func(id, key string) {
+		t.Helper()
+		if got, want := groupOf(id), key+"/2/100000"; got != want {
+			t.Fatalf("replacement line = %s, want %s", got, want)
+		}
+		if err := refundUnits(id, 1); !errors.Is(err, service.ErrRefundGroupSplit) {
+			t.Fatalf("refund of one unit = %v, want the group refusal", err)
+		}
+		if err := refundUnits(id, 2); err != nil {
+			t.Fatalf("refund of both units: %v", err)
+		}
+		if got := str(`SELECT status||'/'||(SELECT sum(amount)::bigint::text FROM order_refunds WHERE order_id=o.id) FROM orders o WHERE id=$1`, id); got != "refunded/100000" {
+			t.Fatalf("after both units: %s, want refunded/100000", got)
+		}
+	}
+
+	t.Run("correction_keeps_a_same_product_group", func(t *testing.T) {
+		shift := openShift()
+		orig, _, key := sameSale(shift, "VD SAME BO", true)
+		res, err := payFix(orig, service.ReplacementOverride{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bothOrNothing(res.ReplacementOrderID, key)
+
+		orig, _, _ = sameSale(shift, "VD SAME TWO", false)
+		if res, err = payFix(orig, service.ReplacementOverride{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := groupOf(res.ReplacementOrderID); got != "-/2/100000" {
+			t.Fatalf("stored line = %s after the correction, want -/2/100000", got)
+		}
+	})
+
+	t.Run("sync_void_replace_keeps_a_same_product_group", func(t *testing.T) {
+		shift := openShift()
+		orig, p, key := sameSale(shift, "VD SAME SYNC", true)
+		repl := replPayload(`[{"method":"cash","amount":100000}]`, map[string]any{"correctionTarget": "original_total"})
+		repl["items"] = []any{map[string]any{"productId": p, "productName": "VD", "variantSize": size, "price": 100000,
+			"quantity": 2, "subtotal": 200000, "refundGroup": key}}
+		res := sendItem(cashierTok, replaceItem(shift, orig, repl))
+		id, _ := res["replacementOrderId"].(string)
+		if res["status"] != "ok" || id == "" {
+			t.Fatalf("replace = %v", res)
+		}
+		if got := booked3(id); got != "100000/0/-100000" {
+			t.Fatalf("replacement total/discount/correction = %s, want 100000/0/-100000", got)
+		}
+		bothOrNothing(id, key)
+	})
+
 	// A gift the sale could not confirm has no reward grant; the replacement keeps it a gift all the
 	// same, so it is marked again and stays in one refund group with the line bought for it.
 	t.Run("replacement_keeps_an_unconfirmed_gift", func(t *testing.T) {

@@ -1801,6 +1801,143 @@ func TestRefundLinesPostgres(t *testing.T) {
 	})
 
 	// ─────────────────────────────────────────────────────────────────────────────
+	// A promotion that gives a bottle of the same product away: the sale is sent with the key of the
+	// promotion on every line it counted.
+	sameBogo := func(name string) (id, key string) {
+		cur.Helper()
+		id = nextID("1700")
+		exec(`INSERT INTO promotions(id,name,type,value,combinable) VALUES($1,$2,'bogo',0,true)`, id, name)
+		return id, "same:" + id + ":1"
+	}
+	grouped := func(l map[string]any, key string) map[string]any {
+		l["refundGroup"] = key
+		return l
+	}
+	directLines := func(o rlOutlet, order string, items ...[2]int) (int, string) {
+		cur.Helper()
+		p := rp(order, items...)
+		code, raw := call("POST", "/orders/"+order+"/refund", o.tok, map[string]any{"reason": "rusak", "items": p["items"]})
+		return code, string(raw)
+	}
+	// bothOrNothing holds a line of two units at Rp 100.000 together: one unit is refused on the queue
+	// and on the direct route without any effect, both units pay the whole sale and come back to stock.
+	bothOrNothing := func(o rlOutlet, order, pid, key string) {
+		cur.Helper()
+		ls := lines(order)
+		if total(order) != 100000 || len(ls) != 1 || ls[0].group != key || ls[0].qty != 2 || ls[0].net != 100000 {
+			cur.Fatalf("sale: total=%d lines=%+v, want one line of 2 units in %s", total(order), ls, key)
+		}
+		b := snap()
+		wantRefusal("one unit", rf(o, rp(order, [2]int{0, 1}), ""), "rejected", "bersamaan")
+		if code, body := directLines(o, order, [2]int{0, 1}); code != 400 || !strings.Contains(body, "bersamaan") {
+			cur.Fatalf("direct refund of one unit: %d %s", code, body)
+		}
+		if snap() != b || len(refunds(order)) != 0 {
+			cur.Fatal("a split group refund had effects")
+		}
+		before := stock(o, pid)
+		wantOK("both units", rf(o, rp(order, [2]int{0, 2}), ""))
+		rs := refunds(order)
+		if len(rs) != 1 || status(order) != "refunded" || stock(o, pid) != before+2 {
+			cur.Fatalf("both units: rows=%+v status=%s stock %d -> %d", rs, status(order), before, stock(o, pid))
+		}
+		if msg := amountCheck(rs[0], 100000); msg != "" {
+			cur.Fatal(msg)
+		}
+	}
+
+	sub("same_product_goes_back_together", func(t *testing.T) {
+		o := newOutlet()
+		p := newProduct(o, 100000)
+		promo, key := sameBogo("RL SAME")
+		oid := sell(o, saleOpt{items: []map[string]any{grouped(line(p, 2, 100000), key)}, extra: map[string]any{"promotionId": promo}})
+		bothOrNothing(o, oid, p, key)
+	})
+
+	sub("same_product_through_a_linked_code_goes_back_together", func(t *testing.T) {
+		o := newOutlet()
+		p := newProduct(o, 100000)
+		promo, key := sameBogo("RL SAME CODE")
+		exec(`INSERT INTO discount_codes(code,promotion_id,type,value) VALUES('RLSAMECODE',$1,'fixed',0)`, promo)
+		oid := sell(o, saleOpt{items: []map[string]any{grouped(line(p, 2, 100000), key)},
+			extra: map[string]any{"discountCodes": []string{"RLSAMECODE"}}})
+		bothOrNothing(o, oid, p, key)
+	})
+
+	sub("same_product_next_to_a_gift", func(t *testing.T) {
+		o := newOutlet()
+		pA, pC, pGift := newProduct(o, 100000), newProduct(o, 100000), newProduct(o, 55000)
+		giftPromo := nextID("1701")
+		exec(`INSERT INTO promotions(id,name,type,value,combinable,bxgy_config) VALUES($1,'RL SAME GIFT','buy_x_get_y',0,true,$2::jsonb)`, giftPromo,
+			fmt.Sprintf(`{"buyQuantity":1,"getQuantity":1,"buyProductIds":["%s"],"getProductIds":["%s"],"getDiscountKind":"percentage","getDiscountValue":100}`, pA, pGift))
+		promo, _ := sameBogo("RL SAME NEXT TO GIFT")
+		// The promotions share the line of A, so every line of both carries the gift's key.
+		key := "bxgy:" + giftPromo + ":1"
+		gift := grouped(line(pGift, 1, 0), key)
+		gift["isReward"], gift["rewardPromotionId"] = true, giftPromo
+		oid := sell(o, saleOpt{items: []map[string]any{grouped(line(pA, 1, 100000), key), grouped(line(pC, 1, 100000), key), gift},
+			extra: map[string]any{"promotionIds": []string{giftPromo, promo}}})
+		ls := lines(oid)
+		if total(oid) != 100000 || len(ls) != 3 || ls[0].group != key || ls[1].group != key || ls[2].group != key ||
+			str(`SELECT gift_warning_reason FROM orders WHERE id=$1`, oid) != "" {
+			t.Fatalf("sale: total=%d lines=%+v", total(oid), ls)
+		}
+		b := snap()
+		wantRefusal("the other bought line alone", rf(o, rp(oid, [2]int{1, 1}), ""), "rejected", "bersamaan")
+		if snap() != b {
+			t.Fatal("a split group refund had effects")
+		}
+		wantOK("the whole group", rf(o, rp(oid, [2]int{0, 1}, [2]int{1, 1}, [2]int{2, 1}), ""))
+		rs := refunds(oid)
+		if len(rs) != 1 || status(oid) != "refunded" {
+			t.Fatalf("group refund: rows=%+v status=%s", rs, status(oid))
+		}
+		if msg := amountCheck(rs[0], 100000); msg != "" {
+			t.Fatal(msg)
+		}
+	})
+
+	sub("same_product_next_to_a_loyalty_gift", func(t *testing.T) {
+		defer exec(`DELETE FROM loyalty_conditions`)
+		defer exec(`UPDATE loyalty_settings SET enabled=false, points_per_thousand=0 WHERE id=1`)
+		exec(`UPDATE loyalty_settings SET enabled=true, points_per_thousand=1 WHERE id=1`)
+		o := newOutlet()
+		p, pGift := newProduct(o, 100000), newProduct(o, 25000)
+		promo, key := sameBogo("RL SAME LOYALTY")
+		cond := nextID("1702")
+		exec(`INSERT INTO loyalty_conditions(id,name,type,trigger,reward_type,reward_product_ids,minimum_spend)
+			VALUES($1,'RL same gift','always_on','spending_threshold','product_reward',$2::jsonb,1)`, cond, `["`+pGift+`"]`)
+		gift := line(pGift, 1, 0)
+		gift["isReward"], gift["rewardConditionId"] = true, cond
+		oid := sell(o, saleOpt{customer: newCustomer(0), items: []map[string]any{grouped(line(p, 2, 100000), key), gift},
+			extra: map[string]any{"promotionId": promo}})
+		ls := lines(oid)
+		if total(oid) != 100000 || len(ls) != 2 || ls[0].group != key || ls[1].group != "" {
+			t.Fatalf("sale: total=%d lines=%+v", total(oid), ls)
+		}
+		wantOK("the group without the loyalty gift", rf(o, rp(oid, [2]int{0, 2}), ""))
+		if rs := refunds(oid); len(rs) != 1 || rs[0].amount != total(oid) || status(oid) != "partially_refunded" {
+			t.Fatalf("group: rows=%+v status=%s", rs, status(oid))
+		}
+		wantOK("then the loyalty gift", rf(o, rp(oid, [2]int{1, 1}), ""))
+		if rs := refunds(oid); len(rs) != 2 || rs[1].amount != 0 || status(oid) != "refunded" {
+			t.Fatalf("gift: rows=%+v status=%s", rs, status(oid))
+		}
+	})
+
+	sub("the_server_stores_the_group_sent_with_the_sale", func(t *testing.T) {
+		o := newOutlet()
+		p := newProduct(o, 100000)
+		promo, _ := sameBogo("RL SAME TWO")
+		oid := sell(o, saleOpt{items: []map[string]any{line(p, 2, 100000)}, extra: map[string]any{"promotionId": promo}})
+		wantOK("first refund", rf(o, rp(oid, [2]int{0, 1}), ""))
+		wantOK("second refund", rf(o, rp(oid, [2]int{0, 1}), ""))
+		if rs := refunds(oid); len(rs) != 2 || rs[0].amount != 50000 || rs[1].amount != 50000 || status(oid) != "refunded" {
+			t.Fatalf("refunds: rows=%+v status=%s", rs, status(oid))
+		}
+	})
+
+	// ─────────────────────────────────────────────────────────────────────────────
 	sub("11 invariant (D-49): sum(order_refunds.amount) <= orders.total + 1, always", func(t *testing.T) {
 		rows, err := pool.Query(ctx, `SELECT o.id::text FROM orders o JOIN order_refunds r ON r.order_id=o.id
 			GROUP BY o.id, o.total
