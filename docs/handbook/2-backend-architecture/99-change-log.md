@@ -41,6 +41,7 @@
 | 35 | 2027-01-02 | Every picture upload permit carries its limits; a request without `forwardsFields` is answered with 400 (7.8). | IT Dev |
 | 36 | 2027-01-02 | A shift keeps who closed it (migration 0139), shown in the shift report; 74 test fixtures (2, 4, 6.3, 10). | IT Dev |
 | 37 | 2027-01-02 | Warehouses in the change log (4.2); an `Idempotency-Key` for a new product transfer draft (5.3). | IT Dev |
+| 38 | 2027-01-02 | Marked sales (migration 0137): the prices that ended, the marks of each line, the check by a second person and the comparison with the price of the time of sale (4, 5.2, 6.7). | IT Dev |
 
 How this part is kept current: when a release changes the architecture, the environments, the release procedure, the
 CI gates or the known limits, update the matching chapter in the same sitting, raise the revision number, and add a

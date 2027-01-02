@@ -138,7 +138,19 @@ price where it has one.
 
 Expected: the gift stays in the sale at the captured price, its stock moves and the total does not change. In
 "Laporan" > "Transaksi" the sale carries the mark "Hadiah", and the detail says why. The same holds for a loyalty
-gift that cannot be proven.
+gift that cannot be proven. Under the gift line the detail shows "Hadiah: ..." with the reason and "Nilai menurut
+daftar harga Rp ..."; the message at the top adds "Nilai hadiah bertanda".
+
+4. Switch a tablet offline, ask the SA to change the price of a bundle ("Produk" > "Bundle", "Harga bundle"), then
+   sell that bundle on the tablet and let it send.
+
+Expected: the sale is accepted at the price paid and carries the mark "Harga": "Harga bundle berbeda dari harga bundle
+saat transaksi diterima server. Bisa terjadi bila harga bundle atau grup harga outlet baru diubah." Each of the three
+lines shows "Bagian harga bundle sekarang Rp ..." with its difference. A bundle sold honestly can be marked for three
+reasons: its price changed before the sale arrived, the outlet got another price group, or one of its pieces changed.
+When the changed piece means the three no longer make a bundle, each line is compared with the price of the single
+item instead, and the detail says "Isi bundle tidak cocok dengan aturan, jadi tiap barang dibandingkan dengan harga
+satuannya."
 
 **QA-SALE-10: stacking and discount codes**
 
@@ -306,10 +318,49 @@ Expected: a bad quantity or empty cart is refused with 400 or 422 and no order o
 is a missing or malformed `orderUuid` (400). An unknown JSON field is ignored, not refused: `POST /orders` decodes
 its body loosely (`decodeWrite` in `backend/internal/handlers/writes.go`), so check only that it changes nothing.
 A product or size that does not exist is accepted: it is listed in "Stok Minus" and the sale gets the mark "Harga".
-A price that differs from the price list (the outlet's price first) is accepted as sent: the line and the total
-stay as captured and the sale gets the mark "Harga", with the list price under the line. The filter "Tanda" on
+A price that differs from the price list of the time of the sale (the outlet's price first) is accepted as sent: the
+line and the total stay as captured and the sale gets the mark "Harga". Under the line the detail shows "Harga daftar
+Rp ... · lebih rendah Rp ..." (or "lebih tinggi"), or "Tidak ada di daftar harga, selisih tidak diketahui"; the message
+at the top adds up "Lebih rendah dari daftar" and "Lebih tinggi dari daftar". The filter "Tanda" on
 "Laporan" > "Transaksi" finds the marked sales. (The audit backlog item about malformed financial bodies is marked
 fixed; treat any accepted zero or default value without a mark as a high severity bug.)
+
+2. Old price. Leave the tablet (or the browser POS, which you must not reload during this step) online for a minute
+   after the products have loaded, then switch it offline. Ask the SA to change the price of a product. Now sell one
+   unit at the price the device still shows, go online and let it send.
+3. The same the other way round: sell while offline first, ask for the price change afterwards, then go online.
+
+Expected: step 2 is accepted at the price paid, with the mark "Harga" and under the line "Harga lama, berlaku sampai
+..." followed by "Tablet mungkin belum memuat harga baru." Step 3 carries no mark.
+
+4. Second check. Use the marked sales of the steps above and sign in to the Backoffice as a Supervisor who did not sell
+   them.
+
+Expected:
+
+- The number next to "Laporan" includes the sales whose price or gift mark is open (together with the open "Stok Minus"
+  entries). "Laporan" shows "Transaksi (... belum dicek)", which opens every open sale of all dates. In "Transaksi" the
+  message "... transaksi dengan tanda harga atau hadiah belum dicek." has the button "Tampilkan semua", and the filter
+  "Tanda" > "Belum dicek" ticks "Semua tanggal". A manager with several outlets sees the number of the active outlet.
+- The detail of an open sale has the section "Pemeriksaan" with "Alasan" (required) and the button "Tandai sudah dicek".
+  Afterwards it shows "Dicek oleh ..." with the time and the reason, the chip reads "Harga · dicek" or "Hadiah · dicek",
+  the sale moves to "Sudah dicek" and the number drops by one. Nobody can change the check afterwards. Price, total and
+  stock stay as they are.
+- A mark can be closed by an admin, or by a supervisor or manager with "Batalkan Transaksi", never by the cashier of the
+  sale (an admin who made the sale included) and never by the person who corrected it. The cashier of the sale reads "Tanda
+  ini harus dicek orang lain karena Anda kasir transaksi ini." Somebody without the right reads "Belum dicek.
+  Pemeriksaan butuh izin Batalkan Transaksi."
+- When two people have the same sale open, the second one reads "Tanda ini sudah dicek oleh ... . Muat ulang transaksi
+  untuk melihat alasannya."
+- A cancelled sale leaves "Belum dicek"; its detail says "Transaksi dibatalkan, jadi tandanya tidak perlu dicek."
+- "Diskon" marks need no check.
+
+5. Correct a marked sale with "Batalkan & perbaiki", once in the Backoffice and once on the tablet.
+
+Expected: the new sale is open until another person checks it, also when the first one was already checked. Whoever
+corrected it cannot close it; in the Backoffice the button answers "Tanda ini harus dicek orang lain, bukan kasir
+transaksi ini atau orang yang memperbaikinya." A replacement made on the tablet at the list price says "Transaksi ini
+menggantikan transaksi yang bertanda.", with "Termasuk penyesuaian koreksi" when it has a correction amount.
 
 ### Negative and edge cases to add
 

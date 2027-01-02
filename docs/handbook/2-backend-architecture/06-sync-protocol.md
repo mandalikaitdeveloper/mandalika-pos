@@ -185,7 +185,10 @@ and loyalty are evaluated at a bounded time and the skew is logged.
   line for a recount; its time comes from the envelope (capture time, contact and offline duration).
 - **Totals:** the server prices the sale and applies promotions and points itself. The captured line and gift prices
   are kept: a price other than the price list, or a gift the server cannot confirm, only marks the sale (price and
-  gift marks); it is never a reason to refuse it. A birthday or anniversary gift is given once per customer and
+  gift marks); it is never a reason to refuse it. A tablet sale is compared with the price list of the time of the
+  sale when its signed contact and offline time prove that time, otherwise with today's prices, where an earlier price
+  is marked as an older one (`price_history`, chapter 4). A replacement of a marked sale stays marked, and a second
+  person closes a mark in the Backoffice. A birthday or anniversary gift is given once per customer and
   calendar year of the sale at its outlet: a second one is marked `gift_yearly_taken`. A cancelled or fully refunded
   sale frees it. The points a tablet sale used are never cut to the
   customer's balance; the server uses no more of them than its own total needs, and none when loyalty is off or the
