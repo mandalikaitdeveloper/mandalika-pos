@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildReason, canPartialRefundStatus, estimateRefund, isUncertainRefundStatus, lineLockReason, refundErrorMessage, refundFlagLabel,
-  remainingRefundable, selectionToItems, setLineQty, EMPTY_SELECTION, type RefundableItem,
+  buildReason, canPartialRefundStatus, estimateRefund, groupHint, isUncertainRefundStatus, lineLockReason, lowerLineQty, refundErrorMessage,
+  refundFlagLabel, remainingRefundable, selectionToItems, setLineQty, EMPTY_SELECTION, type RefundableItem,
 } from './refundSelection'
 
 const solo: RefundableItem = { lineNo: 1, quantity: 3, refundedQty: 1, price: 100, netAmount: 270 }
@@ -28,6 +28,31 @@ describe('setLineQty', () => {
     expect(lineLockReason(legacy, items)).toMatch(/Transaksi lama/)
     expect(lineLockReason({ ...solo, refundedQty: 3 }, items)).toMatch(/Sudah/)
     expect(setLineQty(items, EMPTY_SELECTION, 1, 1)).toEqual({ 1: 1 })
+  })
+})
+
+describe('lowerLineQty', () => {
+  const same: RefundableItem = { lineNo: 5, quantity: 2, refundGroup: 'same:00000000-0000-4000-8000-0000000000b1:1', price: 100 }
+
+  it('clears the whole group of a grouped line', () => {
+    const picked = setLineQty([same], EMPTY_SELECTION, 5, 1)
+    expect(picked).toEqual({ 5: 2 })
+    expect(lowerLineQty([same], picked, 5)).toEqual({})
+    expect(lowerLineQty(items, { 1: 1, 2: 1, 3: 2 }, 3)).toEqual({ 1: 1 })
+  })
+  it('lowers any other line by one', () => {
+    expect(lowerLineQty(items, { 1: 2 }, 1)).toEqual({ 1: 1 })
+    expect(lowerLineQty(items, { 1: 1 }, 1)).toEqual({})
+  })
+})
+
+describe('groupHint', () => {
+  it('says why the units of a buy-and-get-free promotion are picked together', () => {
+    expect(groupHint('same:00000000-0000-4000-8000-0000000000b1:1')).toBe('Satu promo beli-gratis: semua dikembalikan bersama, tidak bisa sebagian')
+  })
+  it('keeps the general hint for every other group', () => {
+    expect(groupHint('bxgy:00000000-0000-4000-8000-0000000000b2:1')).toBe('Satu paket: dipilih bersama')
+    expect(groupHint('set:1')).toBe('Satu paket: dipilih bersama')
   })
 })
 

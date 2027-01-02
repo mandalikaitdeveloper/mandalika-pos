@@ -15,8 +15,8 @@ import { useToast } from '../../ui/Toast'
 import { OrderRefundSection } from './OrderRefundSection'
 import { forgetUnknownRefund, refundUuid, rememberUnknownRefund, unknownRefund } from './refundAttempts'
 import {
-  EMPTY_SELECTION, REASON_PRESETS, currentSelection, buildReason, canPartialRefundStatus, estimateRefund, isUncertainRefundStatus, lineLockReason,
-  orderRefundSignature, refundErrorMessage, remainingQty, remainingRefundable, selectionToItems, setLineQty, type Selection,
+  EMPTY_SELECTION, REASON_PRESETS, currentSelection, buildReason, canPartialRefundStatus, estimateRefund, groupHint, isUncertainRefundStatus, lineLockReason,
+  lowerLineQty, orderRefundSignature, refundErrorMessage, remainingQty, remainingRefundable, selectionToItems, setLineQty, type Selection,
 } from './refundSelection'
 
 const money = (n: number) => BRAND.currency.format(n)
@@ -168,12 +168,12 @@ export function AdminRefundForm({ order, methods, guard, onDone, onBack }: Props
                 <div className="min-w-0">
                   <p className="text-ink-900 font-medium">{label}</p>
                   <p className="text-xs text-ink-700" data-testid="refund-available">Tersedia {max} dari {it.quantity}</p>
-                  {it.refundGroup && !lock && <p className="text-xs text-ink-500">Satu paket: dipilih bersama</p>}
+                  {it.refundGroup && !lock && <p className="text-xs text-ink-500">{groupHint(it.refundGroup)}</p>}
                   {lock && <p className="text-xs text-warn-strong">{lock}</p>}
                 </div>
                 <div className="ml-auto flex items-center gap-1 flex-shrink-0">
                   <Button variant="secondary" size="sm" aria-label={`Kurangi ${label}`} disabled={!!lock || qty <= 0}
-                    onClick={() => setSel(setLineQty(order.items, sel, lineNo, qty - 1))}>-</Button>
+                    onClick={() => setSel(lowerLineQty(order.items, sel, lineNo))}>-</Button>
                   <span className="w-8 text-center font-bold" aria-label={`Jumlah ${label}`}>{qty}</span>
                   <Button variant="secondary" size="sm" aria-label={`Tambah ${label}`} disabled={!!lock || qty >= max}
                     onClick={() => setSel(setLineQty(order.items, sel, lineNo, qty + 1))}>+</Button>
