@@ -354,12 +354,16 @@ Expected:
 - A cancelled sale leaves "Belum dicek"; its detail says "Transaksi dibatalkan, jadi tandanya tidak perlu dicek."
 - "Diskon" marks need no check.
 
-5. Correct a marked sale with "Batalkan & perbaiki", once in the Backoffice and once on the tablet.
+5. Correct a marked sale with "Batalkan & perbaiki", once in the Backoffice and once on the tablet. For the Backoffice
+   take a marked sale without a bundle: a sale with a bundle is corrected on the tablet only.
 
 Expected: the new sale is open until another person checks it, also when the first one was already checked. Whoever
-corrected it cannot close it; in the Backoffice the button answers "Tanda ini harus dicek orang lain, bukan kasir
-transaksi ini atau orang yang memperbaikinya." A replacement made on the tablet at the list price says "Transaksi ini
-menggantikan transaksi yang bertanda.", with "Termasuk penyesuaian koreksi" when it has a correction amount.
+corrected it cannot close it. After a correction in the Backoffice the new sale keeps the cashier of the first one;
+for the person who corrected (not that cashier) the button answers "Tanda ini harus dicek orang lain, bukan kasir
+transaksi ini atau orang yang memperbaikinya." After a correction on the tablet the person who corrected is the cashier
+of the new sale and reads "Tanda ini harus dicek orang lain karena Anda kasir transaksi ini.", without a button. A
+replacement made on the tablet at the list price says "Transaksi ini menggantikan transaksi yang bertanda.", with
+"Termasuk penyesuaian koreksi" when it has a correction amount.
 
 ### Negative and edge cases to add
 
