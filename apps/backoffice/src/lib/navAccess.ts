@@ -37,6 +37,12 @@ export function canVoidAny(user: NavUser | null): boolean {
   return user.role === 'admin' || (user.permissions ?? []).includes('void_any')
 }
 
+/** Whether to offer the check of a sale's price and gift marks. Unlike canVoidAny, never a cashier (the server
+ *  enforces the same). */
+export function canCheckSaleMarks(user: NavUser | null): boolean {
+  return canVoidAny(user) && user?.role !== 'cashier'
+}
+
 /** Mirrors the server's catalogue-write rule (auth.CatalogueWide): the admin, or a manager covering all outlets. Everyone else sees the catalogue view-only. */
 export function canEditCatalogue(user: NavUser | null): boolean {
   if (!user) return false

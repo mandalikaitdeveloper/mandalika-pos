@@ -14,7 +14,9 @@ import { isSplitOrder, orderMethodText, paymentLineRows } from '../../lib/splitP
 import { Button } from '../../ui/Button'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { refundedByLine } from '../refundDisplay'
-import { saleMarkNotes } from '../../lib/saleMarks'
+import { checkState, firstKeptLines, saleMarkNotes } from '../../lib/saleMarks'
+import { MarkTotals, MarkedLineNotes } from './SaleMarkNotes'
+import { SaleMarkCheck } from './SaleMarkCheck'
 import { receiptTotalLine } from '../quoteDisplay'
 import { OrderRefundSection } from './OrderRefundSection'
 import { AdminRefundForm } from './AdminRefundForm'
@@ -69,9 +71,13 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     await Promise.all([onDone(result), result?.completed ? fresh.guard.refresh() : Promise.resolve(null)])
   }
   const [action, setAction] = useState<'receipt' | 'refund' | 'void'>('receipt')
+  // Held here: the reason typed for a check must survive a look at the refund or void form.
+  const [checkNote, setCheckNote] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const time = orderTimeLabels(o)
   const marks = saleMarkNotes(o)
+  const check = checkState(o)
+  const keptLines = firstKeptLines(o)
   const legacy = o.items.some(item => item.lineNo == null)
   const previousRefund = !!o.refunds?.length || o.status === 'partially_refunded'
   const refundable = canRefund && canPartialRefundStatus(o.status) && !(legacy && previousRefund)
@@ -92,7 +98,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     heading.current?.scrollIntoView({ block: 'nearest' })
   }, [title])
   return (
-    <SlideOver open docked title={title} onClose={onClose} dirty={refunding || voiding}
+    <SlideOver open docked title={title} onClose={onClose} dirty={refunding || voiding || (check === 'open' && checkNote.trim() !== '')}
       footer={!refunding && !voiding && (
         <div className="trx-actions flex flex-wrap items-center justify-end gap-2">
           {voidable && canStart && <Button variant="ghost" className="mr-auto text-danger max-sm:w-full" icon={<Ban size={16} />}
@@ -138,8 +144,9 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
           <VoidOrderForm order={o} methods={methods} guard={fresh.guard} onDone={done} onBack={back} />
         ) : <>
           {marks.length > 0 && (
-            <MessageStrip tone="warning" title="Perlu dicek">
+            <MessageStrip tone="warning" title={check === null || check === 'open' ? 'Perlu dicek' : 'Tanda transaksi'}>
               {marks.map((mark) => <p key={mark.label}>{mark.label}: {mark.text}</p>)}
+              <MarkTotals order={o} />
             </MessageStrip>
           )}
           <section>
@@ -149,7 +156,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
                 <div key={`${i}|${it.productId}|${it.variantSize}`} className="flex justify-between gap-4 py-3">
                   <span className="text-ink-900">{it.productName}{variantLabel(it.variantSize) ? ` ${variantLabel(it.variantSize)}` : ''}
                     <span className="block mt-0.5 text-xs text-ink-500">{it.quantity}{Number.isFinite(it.price) && ` × ${BRAND.currency.format(it.price)}`}</span>
-                    {it.listPrice != null && <span className="block text-xs text-warn-strong">Harga daftar {BRAND.currency.format(it.listPrice)}</span>}
+                    <MarkedLineNotes order={o} line={it} kept={keptLines.has(i)} />
                   </span>
                   <span className="font-semibold text-ink-900">{BRAND.currency.format(it.subtotal)}</span>
                 </div>
@@ -214,6 +221,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
           <OrderRefundSection order={o} methods={methods} />
           <OrderReplacementInfo order={o} />
           <OrderVoidInfo order={o} canVoid={canVoid && canStart} onDone={done} />
+          <SaleMarkCheck order={o} note={checkNote} onNote={setCheckNote} blocked={fresh.blocked} onDone={done} />
         </>}
       </div>
     </SlideOver>

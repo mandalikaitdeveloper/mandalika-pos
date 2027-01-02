@@ -1,9 +1,15 @@
-import type { Order } from '@mandalika/api'
+import { ApiError, type Api, type Order } from '@mandalika/api'
+import { format, parseISO } from 'date-fns'
+import { id as idLocale } from 'date-fns/locale'
+import { saleTimeOf } from '../screens/orderTimes'
 
 /** Words for every reason a sale can be marked with (orders.discount/price/gift warning reasons). */
 const TEXT: Record<string, string> = {
-  list_price_differs: 'Harga jual berbeda dari daftar harga saat transaksi diterima server. Bisa terjadi bila tablet belum menerima harga baru.',
-  not_in_price_list: 'Barang atau ukuran ini tidak ada di daftar harga saat transaksi diterima server.',
+  list_price_differs: 'Harga jual berbeda dari daftar harga.',
+  older_list_price: 'Harga jual memakai harga lama dari daftar harga.',
+  bundle_price_differs: 'Harga bundle berbeda dari harga bundle saat transaksi diterima server. Bisa terjadi bila harga bundle atau grup harga outlet baru diubah.',
+  not_in_price_list: 'Barang atau ukuran ini tidak ada di daftar harga.',
+  replaces_marked_sale: 'Transaksi ini menggantikan transaksi yang bertanda.',
   gift_promo_inactive: 'Promo hadiah sudah dinonaktifkan atau dihapus sebelum transaksi masuk.',
   gift_promo_mismatch: 'Hadiah tidak cocok dengan aturan promonya (tanggal, jam, outlet, kode, barang, atau jumlah).',
   gift_price_differs: 'Harga hadiah berbeda dari perhitungan promo saat ini.',
@@ -57,6 +63,103 @@ export function saleMarkNotes(order: Order): { label: 'Diskon' | 'Harga' | 'Hadi
     ['Harga', order.priceWarningReason],
     ['Hadiah', order.giftWarningReason],
   ] as const).flatMap(([label, reason]) => (reason ? [{ label, text: saleMarkText(reason) }] : []))
+}
+
+type Line = Order['items'][number]
+
+export const hasToken = (reason: string | null | undefined, token: string) => !!reason && reason.split(',').includes(token)
+
+export const isMarkedGift = (line: Line) => !!line.markReason?.split(',').some((token) => token.startsWith('gift_'))
+
+/** Rupiah below the list price (negative: above it) for the whole line; null when the line has no list price. */
+export function lineDifference(line: Line): number | null {
+  return line.listPrice == null ? null : Math.round(line.listPrice * line.quantity - line.subtotal)
+}
+
+/** What the marked lines of a sale add up to. Lower, higher and the value of the gifts are never netted. */
+export function saleDifference(order: Order): { lower: number; higher: number; gift: number; unknown: boolean } {
+  // The pieces of one bundle are one price, so they are summed before they count as lower or higher.
+  const bundles = new Map<number, number>()
+  const amounts: number[] = []
+  let gift = 0
+  let unknown = false
+  for (const line of order.items) {
+    const difference = lineDifference(line)
+    const group = line.bundleGroup ?? 0
+    if (difference !== null) {
+      if (group > 0) bundles.set(group, (bundles.get(group) ?? 0) + difference)
+      else amounts.push(difference)
+    }
+    if (isMarkedGift(line)) {
+      if (line.giftListPrice == null) unknown = true
+      else gift += Math.round(line.giftListPrice * line.quantity)
+    }
+    if (difference === null && (hasToken(line.markReason, 'not_in_price_list') || hasToken(line.markReason, 'bundle_price_differs'))) {
+      unknown = true
+    }
+  }
+  // An older sale has the mark on the sale only.
+  if (hasToken(order.priceWarningReason, 'not_in_price_list') && !order.items.some((l) => l.markReason)) unknown = true
+  if (hasToken(order.priceWarningReason, 'replaces_marked_sale')) amounts.push(-(order.correctionAmount ?? 0))
+  const all = [...amounts, ...bundles.values()]
+  return {
+    lower: all.reduce((sum, n) => sum + Math.max(n, 0), 0),
+    higher: all.reduce((sum, n) => sum + Math.max(-n, 0), 0),
+    gift,
+    unknown,
+  }
+}
+
+/**
+ * The lines that carry the sentence about a group that is no bundle: the first compared line of each such group.
+ * `bundle_invalid` is a mark of the whole sale, so a group counts only when one of its lines was compared with the
+ * price of the single item (a valid bundle is not).
+ */
+export function firstKeptLines(order: Order): ReadonlySet<number> {
+  const first = new Map<number, number>()
+  if (!hasToken(order.discountWarningReason, 'bundle_invalid')) return new Set()
+  order.items.forEach((line, i) => {
+    const group = line.bundleGroup ?? 0
+    const compared = line.listPrice != null || hasToken(line.markReason, 'not_in_price_list')
+    if (group > 0 && compared && !hasToken(line.markReason, 'bundle_price_differs') && !first.has(group)) first.set(group, i)
+  })
+  return new Set(first.values())
+}
+
+/** Whether the price and gift marks of a sale still wait for a second person; null when it has no such mark. */
+export function checkState(order: Order): 'open' | 'checked' | 'cancelled' | null {
+  if (!order.priceWarningReason && !order.giftWarningReason) return null
+  if (order.markCheck) return 'checked'
+  return order.status === 'cancelled' ? 'cancelled' : 'open'
+}
+
+/** A tablet can be without contact this long, so it can still hold a price that ended within it. */
+const TABLET_OFFLINE_MS = 12 * 3_600_000
+
+/** For a line sold at an earlier list price: until when it was valid, and what the sale time says about it. */
+export function oldPriceNote(order: Order, line: Line): string | null {
+  if (!hasToken(line.markReason, 'older_list_price') || !line.oldPriceUntil) return null
+  const until = parseISO(line.oldPriceUntil)
+  const after = saleTimeOf(order).getTime() - until.getTime()
+  const note = `Harga lama, berlaku sampai ${format(until, 'd MMM yyyy HH:mm', { locale: idLocale })}.`
+  if (after < 0) return `${note} Menurut jam tablet, barang dijual sebelum harga berubah.`
+  return after <= TABLET_OFFLINE_MS ? `${note} Tablet mungkin belum memuat harga baru.` : note
+}
+
+/** Sent after a check (or the news that someone else was first), for the number of open marks. */
+export const SALE_MARKS_CHANGED = 'mandalika:sale-marks-changed'
+
+/** Close the price and gift marks of a sale. `conflict`: the sale is no longer open, so it must be loaded again. */
+export async function submitSaleCheck(
+  api: Pick<Api, 'checkSaleMarks'>, id: string, note: string,
+): Promise<{ ok: true } | { ok: false; conflict: boolean; message: string }> {
+  try {
+    await api.checkSaleMarks(id, note.trim())
+    return { ok: true }
+  } catch (e: unknown) {
+    if (e instanceof ApiError && e.status > 0 && e.message) return { ok: false, conflict: e.status === 409, message: e.message }
+    return { ok: false, conflict: false, message: 'Pemeriksaan belum terkirim. Cek koneksi, lalu coba lagi.' }
+  }
 }
 
 /** The values of the list's "Tanda" filter. */
