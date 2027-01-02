@@ -136,7 +136,7 @@ describe('C4b local receipt lines for a per-line refund', () => {
   })
 
   it('uses the shares only when they add up to the total: otherwise the sale is whole, or made from Riwayat', () => {
-    for (const lineNets of [[120000, 0], [80000, 0], [100001, 0], [99999, 0]]) {
+    for (const lineNets of [[120000, 0], [80000, 0], [100001, 0], [99999, 0], [100000.5, 0], [99999.5, 0]]) {
       const o = localReceiptOrder(base({ lineNets }))
       const items = o.items as unknown as Record<string, unknown>[]
       expect(items.every((i) => i.netAmount === undefined)).toBe(true)
