@@ -34,12 +34,17 @@ describe('chooserGroups', () => {
 
 describe('chooserLabel', () => {
   const oversell = all.find((t) => t.key === 'oversell')!
-  it('adds the open count to Stok Minus only', () => {
-    expect(chooserLabel(oversell, 3)).toBe('Stok Minus (3)')
-    expect(chooserLabel(oversell, 0)).toBe('Stok Minus')
-    expect(chooserLabel(oversell, null)).toBe('Stok Minus (?)')
-    expect(chooserLabel(all[0], null)).toBe('Transaksi')
-    expect(chooserLabel(all[0], 3)).toBe('Transaksi')
+  it('adds the open count to Stok Minus', () => {
+    expect(chooserLabel(oversell, { oversell: 3, saleMarks: 2 })).toBe('Stok Minus (3)')
+    expect(chooserLabel(oversell, { oversell: 0, saleMarks: 2 })).toBe('Stok Minus')
+    expect(chooserLabel(oversell, { oversell: null, saleMarks: 0 })).toBe('Stok Minus (?)')
+  })
+  it('adds the open marks to Transaksi and to no other report', () => {
+    expect(chooserLabel(all[0], { oversell: 3, saleMarks: 2 })).toBe('Transaksi (2 belum dicek)')
+    expect(chooserLabel(all[0], { oversell: 3, saleMarks: 0 })).toBe('Transaksi')
+    expect(chooserLabel(all[0], { oversell: 0, saleMarks: null })).toBe('Transaksi (? belum dicek)')
+    const shifts = all.find((t) => t.key === 'shifts')!
+    expect(chooserLabel(shifts, { oversell: 3, saleMarks: 2 })).toBe('Shift')
   })
 })
 

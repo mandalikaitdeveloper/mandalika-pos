@@ -31,10 +31,12 @@ interface ReportChooserProps {
   /** The report opened last in this session; its link is the highlighted one. */
   lastKey: string | null
   oversellOpen: number | null
+  /** Sales with an unchecked price or gift mark. */
+  marksOpen: number | null
 }
 
 /** "#/laporan" with no report named: three grouped cards of links to the reports. */
-export function ReportChooser({ tabs, base, lastKey, oversellOpen }: ReportChooserProps) {
+export function ReportChooser({ tabs, base, lastKey, oversellOpen, marksOpen }: ReportChooserProps) {
   const [search, setSearch] = useState('')
   const groups = chooserGroups(tabs, search)
   const count = groups.reduce((total, group) => total + group.tabs.length, 0)
@@ -66,7 +68,10 @@ export function ReportChooser({ tabs, base, lastKey, oversellOpen }: ReportChoos
                 return (
                   <Link
                     key={t.key}
-                    to={buildHash([base, t.slug], carriedDays(query, 'export', t.key))}
+                    // With marks open, Transaksi opens on all of them: every date, not today's.
+                    to={buildHash([base, t.slug], t.key === 'orders' && marksOpen !== 0
+                      ? { tanda: 'open', semua: true }
+                      : carriedDays(query, 'export', t.key))}
                     data-tab-key={t.key}
                     aria-current={on ? 'true' : undefined}
                     onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) markFocusTitle() }}
@@ -77,7 +82,7 @@ export function ReportChooser({ tabs, base, lastKey, oversellOpen }: ReportChoos
                   >
                     <Icon size={18} strokeWidth={1.6} aria-hidden="true" className="text-brand" />
                     <span className="font-medium">
-                      {chooserLabel(t, oversellOpen)}
+                      {chooserLabel(t, { oversell: oversellOpen, saleMarks: marksOpen })}
                       {on && <span className="block text-xs text-brand">Terakhir dibuka</span>}
                     </span>
                     <span className="text-ink-500 max-md:col-start-2 max-md:row-start-2">{reportDescriptions[t.key]}</span>

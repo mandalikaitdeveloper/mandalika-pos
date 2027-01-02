@@ -43,6 +43,11 @@ export function canCheckSaleMarks(user: NavUser | null): boolean {
   return canVoidAny(user) && user?.role !== 'cashier'
 }
 
+/** Who is told how many marked sales are still open: somebody who may check them and also read the sales. */
+export function seesOpenSaleMarks(user: NavUser | null): boolean {
+  return canCheckSaleMarks(user) && (user?.role === 'admin' || (user?.permissions ?? []).includes('view_transactions'))
+}
+
 /** Mirrors the server's catalogue-write rule (auth.CatalogueWide): the admin, or a manager covering all outlets. Everyone else sees the catalogue view-only. */
 export function canEditCatalogue(user: NavUser | null): boolean {
   if (!user) return false
