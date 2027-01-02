@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -34,8 +35,9 @@ type rewardCatalog struct {
 
 // loadRewardCatalog fetches the active product's name + variant price at this outlet (its own price,
 // else the general one, as the tablet's catalog shows it). A reward
-// line whose variant no longer exists (deleted/inactive) is treated as invalid.
-func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size string) (rewardCatalog, error) {
+// line whose variant no longer exists (deleted/inactive) is treated as invalid. With a time at (the
+// proven time of a sale) the price is the one of then, where the item had one.
+func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size string, at *time.Time) (rewardCatalog, error) {
 	var c rewardCatalog
 	e := tx.QueryRow(ctx, `
 		SELECT p.name, COALESCE(op.price, v.price)::float8
@@ -52,6 +54,21 @@ func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size
 		return rewardCatalog{}, fmt.Errorf("load reward catalog: %w", e)
 	}
 	c.found = true
+	if at == nil {
+		return c, nil
+	}
+	pid, e := uuid.Parse(productID)
+	if e != nil {
+		return rewardCatalog{}, fmt.Errorf("load reward catalog: %w", e)
+	}
+	ref := variantRef{pid.String(), size}
+	prices, e := loadItemPrices(ctx, tx, outletID, []variantRef{ref})
+	if e != nil {
+		return rewardCatalog{}, e
+	}
+	if then := prices[ref].at(at); len(then) > 0 {
+		c.fullPrice = then[0]
+	}
 	return c, nil
 }
 
@@ -62,6 +79,7 @@ type giftContext struct {
 	applied map[string]bool // promotion ids, lower case
 	sold    soldGifts       // a tablet's void replacement only
 	copied  bool            // the lines of a Backoffice correction
+	at      *time.Time      // the proven time of the sale (PriceTime), for the prices of then
 }
 
 // marksPrice reports whether gift lines sold at another price than the server's get a new mark for
@@ -242,7 +260,7 @@ func (s *OrderService) resolveRewardLines(ctx context.Context, tx pgx.Tx, in *Cr
 			it.keepUnproven(p.mark())
 			continue
 		}
-		cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
+		cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize, gc.at)
 		if err != nil {
 			return nil, err
 		}
@@ -350,7 +368,7 @@ func (s *OrderService) resolveBundleLines(ctx context.Context, tx pgx.Tx, in *Cr
 				it.keepUnproven(GiftMarkPromoMismatch)
 				continue
 			}
-			cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
+			cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize, gc.at)
 			if err != nil {
 				return nil, err
 			}

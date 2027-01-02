@@ -1,17 +1,32 @@
 package handlers
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oapi-codegen/nullable"
 
 	"github.com/mandalika/pos-backend/internal/api"
+	"github.com/mandalika/pos-backend/internal/auth"
+	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/db"
 	"github.com/mandalika/pos-backend/internal/integration/erp"
+	mw "github.com/mandalika/pos-backend/internal/middleware"
+	"github.com/mandalika/pos-backend/internal/read"
+	"github.com/mandalika/pos-backend/internal/service"
+	syncpkg "github.com/mandalika/pos-backend/internal/sync"
 	"github.com/mandalika/pos-backend/internal/write"
 )
 
@@ -320,6 +335,8 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		must(`UPDATE orders SET status='cancelled' WHERE id=$1`, order)
 	})
 
+	t.Run("a sale is compared with the price of its time", func(t *testing.T) { salesAtTheirTime(t, pool, ctx) })
+
 	// The old server keeps selling while the new one migrates. A sale writes the order before its lines.
 	t.Run("the migration waits for a sale that is being saved", func(t *testing.T) {
 		exec := func(q string, args ...any) {
@@ -366,6 +383,361 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		}
 		if err := <-migrated; err != nil {
 			t.Errorf("migration: %v", err)
+		}
+	})
+}
+
+// salesAtTheirTime sells items whose price changed since. A tablet sale with a signed contact and an offline
+// time is compared with the prices of that time; without the proof only today's prices are valid, and a price
+// that has ended marks the sale as an older one.
+func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
+	const (
+		outlet  = "00000000-0000-4000-9e01-000000000001"
+		cashier = "00000000-0000-4000-9e01-000000000011"
+		device  = "00000000-0000-4000-9e01-0000000000d1"
+		size    = "50ml"
+	)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%v: %s", err, q)
+		}
+	}
+	str := func(q string, args ...any) (v string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, q, args...).Scan(&v); err != nil {
+			t.Fatalf("%v: %s", err, q)
+		}
+		return v
+	}
+	exec(`INSERT INTO outlets(id,name) VALUES($1,'PH sales outlet')`, outlet)
+	exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id)
+	      VALUES($1,'ph-sales@example.invalid','x','PH cashier','cashier',$2)`, cashier, outlet)
+
+	rd, wr, svc := read.New(pool), write.New(pool), service.NewOrderService(pool)
+	key := []byte("PH-INTEGRATION-SYNTHETIC-KEY")
+	eng := syncpkg.New(pool, rd, svc, wr)
+	eng.ContactKey = syncpkg.DeriveContactKey(key)
+	h := New(rd, nil, auth.NewStore(pool), wr, svc, eng, nil)
+	tok, err := auth.IssueAccess(key, time.Hour, cashier, "cashier", outlet, []string{"create_order", "void_any"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	router.Use(mw.RequireAuth(&config.Config{AccessSecret: key}))
+	router.Post("/sync/batch", h.SyncBatch)
+	router.Post("/orders", h.CreateOrder)
+	router.Post("/orders/{id}/void", h.VoidOrder)
+	call := func(path, idem string, body any) (int, map[string]any, string) {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+tok)
+		r.Header.Set("Content-Type", "application/json")
+		if idem != "" {
+			r.Header.Set("Idempotency-Key", idem)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out, w.Body.String()
+	}
+
+	var seq atomic.Int64
+	newID := func() string { return fmt.Sprintf("00000000-0000-4000-9e01-a%011d", seq.Add(1)) }
+	// item is a new product with one size at a general price.
+	item := func(price int) string {
+		t.Helper()
+		id := newID()
+		exec(`INSERT INTO products(id,name) VALUES($1,$2)`, id, "PH "+id)
+		exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+		      VALUES($1,$2,$3,0,$4,$4,'OTHER')`, id, size, price, "ph-sale-"+id)
+		exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,$3,100)`, outlet, id, size)
+		return id
+	}
+	setPrice := func(id string, price int) {
+		exec(`UPDATE product_variants SET price=$2 WHERE product_id=$1`, id, price)
+	}
+	setOutletPrice := func(id string, price int) {
+		exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,$3,$4)
+		      ON CONFLICT (outlet_id,product_id,variant_size) DO UPDATE SET price=EXCLUDED.price`, outlet, id, size, price)
+	}
+	// ago moves the prices of the item that ended just now back in time.
+	ago := func(id string, d time.Duration) {
+		exec(`UPDATE price_history SET valid_until = now() - make_interval(secs => $2)
+		       WHERE product_id=$1 AND valid_until > now() - interval '1 minute'`, id, d.Seconds())
+	}
+	line := func(id string, price float64, qty int) map[string]any {
+		return map[string]any{"productId": id, "productName": "PH", "variantSize": size,
+			"price": price, "quantity": qty, "subtotal": price * float64(qty)}
+	}
+	sale := func(lines ...map[string]any) map[string]any {
+		total := 0.0
+		for _, l := range lines {
+			total += l["subtotal"].(float64)
+		}
+		return map[string]any{"orderUuid": newID(), "deviceId": device, "paymentMethod": "cash", "amountPaid": total, "items": lines}
+	}
+	// provenAt is a tablet item sold a minute after a contact the server signed that long ago; 0 = without
+	// a contact, which proves nothing.
+	batchItem := func(p map[string]any, provenAt time.Duration) map[string]any {
+		env := map[string]any{"v": 1, "outletId": outlet, "userId": cashier, "deviceId": device,
+			"capturedAt": time.Now().UTC().Format(time.RFC3339Nano), "offlineMs": time.Minute.Milliseconds()}
+		if provenAt > 0 {
+			env["contact"] = syncpkg.SignContact(eng.ContactKey, device, time.Now().Add(-provenAt))
+		}
+		return map[string]any{"type": "order", "idempotencyKey": device + ":" + p["orderUuid"].(string), "payload": p, "envelope": env}
+	}
+	send := func(t *testing.T, it map[string]any) {
+		t.Helper()
+		code, out, raw := call("/sync/batch", "", map[string]any{"items": []any{it}})
+		if code != http.StatusOK {
+			t.Fatalf("batch %d %s", code, raw)
+		}
+		if res := out["data"].(map[string]any)["results"].([]any)[0].(map[string]any); res["status"] != "ok" {
+			t.Fatalf("result = %v", res)
+		}
+	}
+	orderID := func(p map[string]any) string {
+		t.Helper()
+		return str(`SELECT id::text FROM orders WHERE order_uuid=$1`, p["orderUuid"].(string))
+	}
+	sold := func(t *testing.T, provenAt time.Duration, p map[string]any) string {
+		t.Helper()
+		send(t, batchItem(p, provenAt))
+		return orderID(p)
+	}
+	direct := func(t *testing.T, p map[string]any) string {
+		t.Helper()
+		if code, _, raw := call("/orders", "ph-"+newID(), p); code != http.StatusCreated {
+			t.Fatalf("direct sale: %d %s", code, raw)
+		}
+		return orderID(p)
+	}
+	// check reads the price and gift reasons of a sale and, per line, mark/list price/gift list price/older
+	// price. "ended" says that old_price_until is the end of a price of that product.
+	check := func(t *testing.T, id, want string) {
+		t.Helper()
+		got := str(`SELECT concat_ws('|', COALESCE(price_warning_reason,'-'), COALESCE(gift_warning_reason,'-')) FROM orders WHERE id=$1`, id) +
+			" " + str(`SELECT string_agg(concat_ws('/', COALESCE(mark_reason,'-'), COALESCE(list_price::text,'-'), COALESCE(gift_list_price::text,'-'),
+				CASE WHEN old_price_until IS NULL THEN '-' WHEN EXISTS (SELECT 1 FROM price_history h
+				     WHERE h.product_id=i.product_id AND h.valid_until=i.old_price_until) THEN 'ended' ELSE 'other' END), ' ' ORDER BY line_no)
+			FROM order_items i WHERE order_id=$1`, id)
+		if got != want {
+			t.Errorf("sale = %s, want %s", got, want)
+		}
+	}
+	const unmarked = "-|- -/-/-/-"
+	const (
+		proven  = time.Hour // the contact; the sale is a minute later
+		noProof = time.Duration(0)
+	)
+
+	t.Run("sold before the price rose", func(t *testing.T) {
+		id := item(100000)
+		p := sale(line(id, 100000, 1))
+		setPrice(id, 120000)
+		check(t, sold(t, proven, p), unmarked)
+		// An outlet's own price is compared the same way.
+		id = item(100000)
+		setOutletPrice(id, 90000)
+		ago(id, 2*time.Hour)
+		setOutletPrice(id, 95000)
+		check(t, sold(t, proven, sale(line(id, 90000, 1))), unmarked)
+	})
+
+	t.Run("sold at the old price after the change", func(t *testing.T) {
+		id := item(80000)
+		setPrice(id, 90000)
+		ago(id, 3*time.Hour)
+		setPrice(id, 100000)
+		ago(id, 2*time.Hour)
+		for _, c := range []struct {
+			price float64
+			hours int
+		}{{90000, 2}, {80000, 3}} {
+			sale := sold(t, proven, sale(line(id, c.price, 1)))
+			check(t, sale, "older_list_price|- older_list_price/100000.00/-/ended")
+			if got := str(`SELECT COALESCE((round(extract(epoch FROM created_at - old_price_until)/3600))::int::text, '-') FROM order_items i
+				JOIN orders o ON o.id=i.order_id WHERE o.id=$1`, sale); got != fmt.Sprint(c.hours) {
+				t.Errorf("price %v: ended %s hours before the sale arrived, want %d", c.price, got, c.hours)
+			}
+		}
+		// Two lines of one item.
+		check(t, sold(t, proven, sale(line(id, 90000, 1), line(id, 85000, 1))),
+			"list_price_differs,older_list_price|- older_list_price/100000.00/-/ended list_price_differs/100000.00/-/-")
+	})
+
+	t.Run("without proof the old price is an older one", func(t *testing.T) {
+		id := item(100000)
+		p, q := sale(line(id, 100000, 1)), sale(line(id, 100000, 1))
+		setPrice(id, 120000)
+		check(t, sold(t, noProof, p), "older_list_price|- older_list_price/120000.00/-/ended")
+		check(t, direct(t, q), "older_list_price|- older_list_price/120000.00/-/ended")
+	})
+
+	t.Run("general price sold after the outlet got its own", func(t *testing.T) {
+		id := item(100000)
+		setOutletPrice(id, 90000)
+		ago(id, 2*time.Hour)
+		check(t, sold(t, proven, sale(line(id, 100000, 1))), "older_list_price|- older_list_price/90000.00/-/ended")
+	})
+
+	t.Run("a size deleted since", func(t *testing.T) {
+		id := item(100000)
+		p, q := sale(line(id, 100000, 1)), sale(line(id, 100000, 1))
+		other := sale(line(id, 77000, 1))
+		exec(`DELETE FROM product_variants WHERE product_id=$1`, id)
+		check(t, sold(t, proven, p), unmarked)
+		check(t, sold(t, noProof, q), "not_in_price_list|- not_in_price_list/-/-/-")
+		check(t, sold(t, proven, other), "list_price_differs|- list_price_differs/100000.00/-/-")
+	})
+
+	t.Run("a price that was never in the list", func(t *testing.T) {
+		id := item(100000)
+		setPrice(id, 120000)
+		check(t, sold(t, proven, sale(line(id, 77000, 1))), "list_price_differs|- list_price_differs/100000.00/-/-")
+		check(t, sold(t, noProof, sale(line(id, 77000, 1))), "list_price_differs|- list_price_differs/120000.00/-/-")
+		// The list price is Rp0 today: the item is still in the list.
+		id = item(0)
+		check(t, sold(t, noProof, sale(line(id, 100000, 1))), "list_price_differs|- list_price_differs/0.00/-/-")
+		// A start price of Rp0 that has ended was never a price.
+		setPrice(id, 50000)
+		check(t, sold(t, noProof, sale(line(id, 0, 1))), "list_price_differs|- list_price_differs/50000.00/-/-")
+		check(t, sold(t, proven, sale(line(id, 0, 1))), "list_price_differs|- list_price_differs/50000.00/-/-")
+	})
+
+	t.Run("rename and new price in one transaction", func(t *testing.T) {
+		id := item(100000)
+		p := sale(line(id, 100000, 1))
+		exec(`UPDATE product_variants SET size='60ml', price=120000 WHERE product_id=$1`, id)
+		check(t, sold(t, proven, p), unmarked)
+		l := line(id, 120000, 1)
+		l["variantSize"] = "60ml"
+		check(t, sold(t, noProof, sale(l)), unmarked)
+	})
+
+	t.Run("gifts", func(t *testing.T) {
+		paid, gift := item(50000), item(40000)
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "PH half", Type: "buy_x_get_y", IsActive: true,
+			BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{paid},
+				GetProductIDs: []string{gift}, GetDiscountKind: "percentage", GetDiscountValue: 50}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		half := func() map[string]any {
+			free := line(gift, 20000, 1)
+			free["isReward"], free["rewardPromotionId"] = true, promo
+			return sale(line(paid, 50000, 1), free)
+		}
+		claimed := func() map[string]any {
+			free := line(gift, 0, 1)
+			free["isReward"] = true
+			return sale(free)
+		}
+		p, q, r := half(), claimed(), claimed()
+		setPrice(gift, 44000)
+		grant := func(id string) string {
+			return str(`SELECT count(*)::text||'/'||COALESCE(sum(full_price),0)::text||'/'||COALESCE(sum(reward_price),0)::text
+				FROM promo_reward_grants WHERE order_id=$1`, id)
+		}
+		// Half of the price of then: no mark, and the grant holds that price.
+		id := sold(t, proven, p)
+		check(t, id, "-|- -/-/-/- -/-/-/-")
+		if got := grant(id); got != "1/40000.00/20000.00" {
+			t.Errorf("grant = %s", got)
+		}
+		check(t, sold(t, noProof, half()), "-|gift_price_differs -/-/-/- gift_price_differs/-/44000.00/-")
+		// A marked gift is worth what it cost then.
+		check(t, sold(t, proven, q), "-|gift_no_reason gift_no_reason/-/40000.00/-")
+		check(t, sold(t, noProof, r), "-|gift_no_reason gift_no_reason/-/44000.00/-")
+		// Also when the size is gone since.
+		s, u := claimed(), claimed()
+		exec(`DELETE FROM product_variants WHERE product_id=$1`, gift)
+		check(t, sold(t, proven, s), "-|gift_no_reason gift_no_reason/-/40000.00/-")
+		check(t, sold(t, noProof, u), "-|gift_no_reason gift_no_reason/-/-/-")
+	})
+
+	exec(`INSERT INTO shifts(id,outlet_id,cashier_id,cashier_name,status,opened_at) VALUES($1,$2,$3,'PH','open',now() - interval '4 hours')`,
+		newID(), outlet, cashier)
+	shift := str(`SELECT id::text FROM shifts WHERE outlet_id=$1`, outlet)
+	inShift := func(lines ...map[string]any) map[string]any {
+		p := sale(lines...)
+		p["shiftId"] = shift
+		return p
+	}
+	void := func(t *testing.T, id, mode string) {
+		t.Helper()
+		if code, _, raw := call("/orders/"+id+"/void", "", map[string]any{"reasonCode": "salah_barang", "mode": mode, "clientVoidUuid": newID()}); code != http.StatusOK {
+			t.Fatalf("void %s: %d %s", mode, code, raw)
+		}
+	}
+	replacementOf := func(t *testing.T, id string) string {
+		t.Helper()
+		return str(`SELECT id::text FROM orders WHERE replaces_order_id=$1`, id)
+	}
+	// A tablet's correction: voided for later and then replaced, or sent with the void.
+	ways := map[string]func(t *testing.T, original string, provenAt time.Duration, p map[string]any) string{
+		"later": func(t *testing.T, original string, provenAt time.Duration, p map[string]any) string {
+			t.Helper()
+			void(t, original, "later")
+			p["replacesOrderId"] = original
+			send(t, batchItem(p, provenAt))
+			return replacementOf(t, original)
+		},
+		"with the void": func(t *testing.T, original string, provenAt time.Duration, p map[string]any) string {
+			t.Helper()
+			it := batchItem(p, provenAt)
+			it["type"] = "void"
+			it["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
+				"deviceId": device, "orderUuid": newID(), "replacement": p}
+			send(t, it)
+			return replacementOf(t, original)
+		},
+	}
+
+	for name, way := range ways {
+		t.Run("correction "+name+" at the price of its own time", func(t *testing.T) {
+			first, other := item(70000), item(60000)
+			original := sold(t, 3*time.Hour, inShift(line(first, 70000, 1)))
+			setPrice(other, 70000)
+			ago(other, 2*time.Hour)
+			p := inShift(line(other, 70000, 1))
+			setPrice(other, 75000)
+			check(t, way(t, original, proven, p), unmarked)
+		})
+
+		t.Run("correction "+name+" keeps an older price", func(t *testing.T) {
+			id := item(100000)
+			l := line(id, 100000, 1)
+			p := inShift(l)
+			setPrice(id, 120000)
+			original := sold(t, noProof, p)
+			setPrice(id, 130000)
+			repl := way(t, original, noProof, inShift(l))
+			check(t, repl, "older_list_price|- older_list_price/120000.00/-/ended")
+			if got := str(`SELECT count(DISTINCT old_price_until)::text FROM order_items WHERE order_id IN ($1,$2)`, original, repl); got != "1" {
+				t.Errorf("the replacement has another older price: %s", got)
+			}
+		})
+	}
+
+	t.Run("backoffice correction keeps an older price", func(t *testing.T) {
+		id := item(100000)
+		p := inShift(line(id, 100000, 1))
+		setPrice(id, 120000)
+		ids := []string{sold(t, noProof, p)}
+		for range 2 {
+			void(t, ids[len(ids)-1], "replace")
+			ids = append(ids, replacementOf(t, ids[len(ids)-1]))
+			check(t, ids[len(ids)-1], "older_list_price|- older_list_price/120000.00/-/ended")
+		}
+		if got := str(`SELECT count(DISTINCT old_price_until)::text FROM order_items WHERE order_id = ANY($1::uuid[])`, ids); got != "1" {
+			t.Errorf("older price times = %s, want the one of the first sale", got)
 		}
 	})
 }

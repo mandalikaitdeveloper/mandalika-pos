@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 // never refuses a sale and never changes its lines or total.
 const (
 	PriceMarkListDiffers = "list_price_differs" // a line sold at a price other than the price list
+	PriceMarkOlder       = "older_list_price"   // a line sold at an earlier price of the list, ended before the sale
 	PriceMarkNotInList   = "not_in_price_list"  // a line whose product or size is not in the price list
 
 	GiftMarkPromoInactive = "gift_promo_inactive"   // promotion switched off or removed
@@ -34,20 +36,24 @@ const (
 )
 
 // markListPrices compares each normal line with the price list (the outlet price, else the product
-// price) in whole rupiah. A differing line gets listPrice and its mark; the returned reason is for
-// the order. It runs after the bundle step and after the gifts are judged: gift lines and bundle
-// pieces are not compared, a line whose bundle fields were removed is. A marked gift without a
-// giftListPrice gets it here. A Backoffice correction compares no price: the marks of the replaced
-// sale are copied with its lines, and its price reason is returned unchanged.
+// price) in whole rupiah: today's price and, where the time of the sale is proven (PriceTime), the
+// price of then. A line sold at neither gets listPrice (that of then) and its mark; an earlier price
+// that had ended before the sale is marked as an older one, with the time it ended. A line whose
+// item is not in the list today and had no price at a proven time is marked as not in the list. The
+// returned reason is for the order. It runs after the bundle step and after the gifts are judged:
+// gift lines and bundle pieces are not compared, a line whose bundle fields were removed is. A
+// marked gift without a giftListPrice gets it here. A Backoffice correction compares no price: the
+// marks of the replaced sale are copied with its lines, and its price reason is returned unchanged.
 //
 // A line a tablet sends in a void replacement, with the product, size and
-// whole-rupiah price of a normal line of the replaced sale, takes over that line's list price. A
-// line without one is taken over only if the replaced sale's lines were compared, which is not so
-// for a sale with a gift mark, a broken bundle or a line that was not in the price list. This covers only as many units as the replaced
-// sale had at that price; a line that is covered only in part is compared.
+// whole-rupiah price of a normal line of the replaced sale, takes over that line's list price and
+// older price time. A line without a list price is taken over only if the replaced sale's lines were
+// compared, which is not so for a sale with a gift mark, a broken bundle or a line that was not in
+// the price list. This covers only as many units as the replaced sale had at that price; a line
+// that is covered only in part is compared.
 func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (string, error) {
 	var idx []int
-	var pids, sizes []string
+	var refs []variantRef
 	var prices []float64
 	var valueOnly []bool // a marked gift: only its list price is read
 	for i, it := range in.Items {
@@ -62,17 +68,113 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 			continue
 		}
 		idx, valueOnly = append(idx, i), append(valueOnly, !compare)
-		pids, sizes, prices = append(pids, pid.String()), append(sizes, it.VariantSize), append(prices, it.Price)
+		refs, prices = append(refs, variantRef{pid.String(), it.VariantSize}), append(prices, it.Price)
 	}
 	if len(idx) == 0 {
 		return in.replacedPriceReason, nil
+	}
+	listed, err := readListedLines(ctx, tx, in, refs, prices)
+	if err != nil {
+		return "", err
+	}
+
+	// Which lines take over from the replaced sale, and which need the earlier prices. An honest sale
+	// needs none.
+	used := map[int]int{} // units of the replaced sale already taken over, per product, size and price
+	taken := make([]bool, len(listed))
+	var earlier []variantRef
+	for n, l := range listed {
+		qty := in.Items[idx[n]].Quantity
+		if !valueOnly[n] && l.key != nil && used[*l.key]+qty <= *l.units {
+			used[*l.key] += qty
+			taken[n] = true
+		}
+		if valueOnly[n] && in.PriceTime != nil || !valueOnly[n] && !taken[n] && !l.same {
+			earlier = append(earlier, refs[n])
+		}
+	}
+	history, err := loadItemPrices(ctx, tx, in.OutletID, earlier)
+	if err != nil {
+		return "", err
+	}
+
+	found := map[string]bool{}
+	for n, l := range listed {
+		line := &in.Items[idx[n]]
+		item := history[refs[n]] // empty when not loaded
+		list, then := l.list, []float64(nil)
+		if in.PriceTime != nil {
+			if then = item.at(in.PriceTime); len(then) > 0 {
+				list = &then[0]
+			}
+		}
+		var marks []string
+		switch {
+		case valueOnly[n]:
+			line.giftListPrice = list // nil when the item is not in the price list
+			continue
+		case taken[n]:
+			if l.takenList != nil {
+				line.listPrice, line.oldPriceUntil = l.takenList, l.takenUntil
+				if l.takenUntil != nil {
+					marks = append(marks, PriceMarkOlder)
+				} else {
+					marks = append(marks, PriceMarkListDiffers)
+				}
+			}
+			if !l.known {
+				marks = append(marks, PriceMarkNotInList) // in a replacement too
+			}
+		case l.same || holdsPrice(then, line.Price):
+			continue
+		case !l.known && len(then) == 0:
+			marks = append(marks, PriceMarkNotInList)
+		default:
+			line.listPrice = list
+			if line.oldPriceUntil = item.validUntil(line.Price, in.PriceTime); line.oldPriceUntil != nil {
+				marks = append(marks, PriceMarkOlder)
+			} else {
+				marks = append(marks, PriceMarkListDiffers)
+			}
+		}
+		for _, mark := range marks {
+			found[mark] = true
+		}
+		line.mark = strings.Join(marks, ",")
+	}
+	if in.copiedLines {
+		return in.replacedPriceReason, nil
+	}
+	var reasons []string
+	for _, mark := range []string{PriceMarkListDiffers, PriceMarkOlder, PriceMarkNotInList} {
+		if found[mark] {
+			reasons = append(reasons, mark)
+		}
+	}
+	return strings.Join(reasons, ","), nil
+}
+
+// listedLine is a line next to today's price list and the replaced sale.
+type listedLine struct {
+	known, same bool     // the item is in the list; at the sold price
+	list        *float64 // the first list price; nil when not known
+	key, units  *int     // the replaced sale's units at this product, size and price
+	takenList   *float64
+	takenUntil  *time.Time
+}
+
+// readListedLines reads one listedLine per ref, in the order of the refs.
+func readListedLines(ctx context.Context, tx pgx.Tx, in *CreateOrderInput, refs []variantRef, prices []float64) ([]listedLine, error) {
+	var pids, sizes []string
+	for _, ref := range refs {
+		pids, sizes = append(pids, ref.productID), append(sizes, ref.size)
 	}
 	// A size may be stored twice for a product: any of its prices counts as the list price.
 	// $5 is the replaced sale, NULL for any other sale.
 	rows, err := tx.Query(ctx, `
 		WITH replaced AS (
 		  SELECT row_number() OVER () AS k, i.product_id, i.variant_size, round(i.price) AS price,
-		         sum(i.quantity) AS units, max(i.list_price) AS list_price
+		         sum(i.quantity) AS units, max(i.list_price) AS list_price, max(i.old_price_until) AS old_price_until
 		    FROM order_items i JOIN orders o ON o.id = i.order_id
 		   WHERE i.order_id = $5 AND i.bundle_group IS NULL AND i.reward_promotion_id IS NULL AND i.price > 0
 		     AND i.sold_as_gift IS NOT TRUE
@@ -80,8 +182,8 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		          AND strpos(COALESCE(o.discount_warning_reason, ''), 'bundle_invalid') = 0
 		          AND strpos(COALESCE(o.price_warning_reason, ''), 'not_in_price_list') = 0)
 		   GROUP BY i.product_id, i.variant_size, round(i.price))
-		SELECT u.n::int, count(v.id) > 0,
-		       max(r.k)::int, max(r.units)::int, max(r.list_price)::float8,
+		SELECT count(v.id) > 0,
+		       max(r.k)::int, max(r.units)::int, max(r.list_price)::float8, max(r.old_price_until),
 		       COALESCE(bool_or(round(COALESCE(op.price, v.price)) = round(u.price::numeric)), false),
 		       (array_agg(COALESCE(op.price, v.price) ORDER BY v.id))[1]::float8
 		  FROM unnest($2::uuid[], $3::text[], $4::float8[]) WITH ORDINALITY AS u(pid, size, price, n)
@@ -94,57 +196,17 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		 ORDER BY u.n`,
 		in.OutletID, pids, sizes, prices, nullUUID(in.ReplacesOrderID))
 	if err != nil {
-		return "", fmt.Errorf("compare list prices: %w", err)
+		return nil, fmt.Errorf("compare list prices: %w", err)
 	}
-	defer rows.Close()
-	differs, missing := false, false
-	used := map[int]int{} // units of the replaced sale already taken over, per product, size and price
-	for rows.Next() {
-		var n int
-		var known, same bool
-		var key, units *int
-		var takenList, list *float64
-		if err := rows.Scan(&n, &known, &key, &units, &takenList, &same, &list); err != nil {
-			return "", fmt.Errorf("compare list prices: %w", err)
-		}
-		line := &in.Items[idx[n-1]]
-		if valueOnly[n-1] {
-			line.giftListPrice = list // nil when the item is not in the price list
-			continue
-		}
-		var marks []string
-		qty := line.Quantity
-		if key != nil && used[*key]+qty <= *units {
-			used[*key] += qty
-			list = takenList
-		} else if same {
-			continue
-		}
-		if list != nil {
-			line.listPrice = list
-			differs = true
-			marks = append(marks, PriceMarkListDiffers)
-		}
-		if !known {
-			missing = true // in a replacement too; a list price it takes over stays with it
-			marks = append(marks, PriceMarkNotInList)
-		}
-		line.mark = strings.Join(marks, ",")
+	var out []listedLine
+	var l listedLine
+	if _, err := pgx.ForEachRow(rows, []any{&l.known, &l.key, &l.units, &l.takenList, &l.takenUntil, &l.same, &l.list}, func() error {
+		out = append(out, l)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("compare list prices: %w", err)
 	}
-	if err := rows.Err(); err != nil {
-		return "", fmt.Errorf("compare list prices: %w", err)
-	}
-	if in.copiedLines {
-		return in.replacedPriceReason, nil
-	}
-	var reasons []string
-	if differs {
-		reasons = append(reasons, PriceMarkListDiffers)
-	}
-	if missing {
-		reasons = append(reasons, PriceMarkNotInList)
-	}
-	return strings.Join(reasons, ","), nil
+	return out, nil
 }
 
 // judgeGifts gives the gift reason of a sale: one token per kind, in line order. A line that names a
@@ -206,7 +268,7 @@ var copiedGiftMarks = []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, Gif
 	GiftMarkNoReason, GiftMarkLoyalty, GiftMarkCustomerGone, GiftMarkYearlyTaken}
 
 // copiedLineMarks are the line marks a Backoffice correction takes over with a line.
-var copiedLineMarks = append([]string{PriceMarkListDiffers, PriceMarkNotInList}, copiedGiftMarks...)
+var copiedLineMarks = append([]string{PriceMarkListDiffers, PriceMarkOlder, PriceMarkNotInList}, copiedGiftMarks...)
 
 // withCopiedLineMarks adds to each line the marks of the line it copies. It changes items.
 func withCopiedLineMarks(items []OrderItem) {

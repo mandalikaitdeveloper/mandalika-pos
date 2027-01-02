@@ -90,6 +90,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 	exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock)
 	      SELECT DISTINCT $1::uuid, product_id, size, 100 FROM product_variants`, outlet)
 	exec(`INSERT INTO bundle_prices(line,size,price) VALUES('','120ml',795000),('EXTRAIT DE PARFUM','120ml',850000)`)
+	exec(`DELETE FROM price_history`) // the prices of the fixture have always been valid
 
 	rd, wr, svc := read.New(pool), write.New(pool), service.NewOrderService(pool)
 	key := []byte("SM-INTEGRATION-SYNTHETIC-KEY")
@@ -578,10 +579,10 @@ func TestSaleMarksPostgres(t *testing.T) {
 				"-|-|100000.00", "50000.00/1/50000.00/- 25000.00/2/50000.00/-")
 			original, _ = sell(4)
 			check(t, way.name+" more units", way.replace(t, original, line(plain, size, 50000, 3)), original,
-				"list_price_differs|-|150000.00", "50000.00/3/150000.00/60000.00")
+				"older_list_price|-|150000.00", "50000.00/3/150000.00/60000.00")
 			original, _ = sell(2)
 			check(t, way.name+" two lines against one unit", way.replace(t, original, line(plain, size, 50000, 1), line(plain, size, 50000, 1)), original,
-				"list_price_differs|-|100000.00", "50000.00/1/50000.00/- 50000.00/1/50000.00/60000.00")
+				"older_list_price|-|100000.00", "50000.00/1/50000.00/- 50000.00/1/50000.00/60000.00")
 		}
 
 		// A marked gift takes nothing over: the normal line behind it still does.
@@ -957,7 +958,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 				route.sell(t, p)
 				id := orderID(p)
 				// The paid line is compared with the price list like any sale.
-				if got := marks(id) + " " + grants(id); got != "list_price_differs|gift_promo_mismatch|150000.00 0/0" {
+				if got := marks(id) + " " + grants(id); got != "older_list_price|gift_promo_mismatch|150000.00 0/0" {
 					t.Errorf("marks and grants = %s", got)
 				}
 			})
