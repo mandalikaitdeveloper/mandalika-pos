@@ -40,3 +40,17 @@ Admin, SPV and analyst readers lose sight of important cards when stock names wr
 2027-01-02 · Owner selected Omzet and the latest interactive mockup with the original labels. The examples are illustrative. Real data, grants and destination routes prevail over simulated links.
 
 Ready: 2027-01-02, user approved implementation of this mockup.
+
+## Design
+
+The approved Admin desktop frame and empty state are in [mockups](2027-01-02-ringkasan/). Keep the shared PageHeader, outlet control, chart library, kit controls and tokens. Adapt the content grid to the space left by navigation. Use one column on phones and a compact two-column KPI grid. Give long names flexible rows. Only short previews appear inline.
+
+| Screen element | Read and action | Scope and states | Acceptance |
+|---|---|---|---|
+| Omzet, Transaksi, Produk terjual, Pelanggan teridentifikasi | GET /reports/dashboard or /orders fallback. Period filter, Grafik / Tabel, Lihat transaksi | Existing dashboard access, active outlet, date window, transaction grant. Loading, retry, stale warning, empty and results. | AC1,2,4,6 |
+| Stok produk and Promosi | GET /products and /promotions, same outlet. View bounded lists and additional items on demand. | Keep Inventori and Daftar promosi grants. Independent loading, warning, empty and results even without sales. | AC3,4 |
+| Peringkat produk, Performa kasir, Operasional | Same aggregate. Terlaris / Terbawah and accessible detail. Real shortcuts. | Role-specific team or analysis shortcuts and current badges. | AC5,6 |
+
+Keep existing endpoints, request shape, authentication and cache scopes. No writes or offline queue. Render a separate gross series from sales, retaining the existing after-refund summary and order-derived totals. Report no comparison for a missing base and Tetap for no change. Only hide sales cards after a successful, truly empty response. Display the timestamp of the sales snapshot. Use the existing full destination pages instead of simulated destination screens.
+
+Release Backoffice through staging first with owner approval. No flag, migration, tablet release or data rollback.
