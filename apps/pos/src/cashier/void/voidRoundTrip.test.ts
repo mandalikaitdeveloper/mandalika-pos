@@ -83,26 +83,31 @@ const ring = (steps: Step[]): CashierState => {
 
 const SETTINGS = { taxEnabled: false, taxRate: 0, roundingEnabled: false, roundingType: 'none' } as never
 const LOYALTY = { enabled: false, pointsPerThousand: 0, redemptionRate: 0 } as never
-const price = (s: CashierState) => computePricing({
+/** How the money of a sale is set up: a plain one by default. */
+interface Money { settings: never; loyalty: never; points: number; bag: boolean }
+const PLAIN: Money = { settings: SETTINGS, loyalty: LOYALTY, points: 0, bag: false }
+const BAG = { productId: 'tas', productName: 'Tas', variantSize: '', price: 0, quantity: 1, subtotal: 0, isReward: true }
+
+const price = (s: CashierState, money: Money = PLAIN) => computePricing({
   cart: s.cart, discountType: s.appliedDiscountType, surchargeType: s.appliedSurchargeType, discountRunning: s.discountRunning,
   surchargeRunning: s.surchargeRunning, appliedPromotions: s.appliedPromotions, appliedPromoCodes: s.appliedPromoCodes,
-  settings: SETTINGS, loyalty: LOYALTY, hasCustomer: false, pointsRedeemed: 0, customerPoints: 0,
+  settings: money.settings, loyalty: money.loyalty, hasCustomer: money.points > 0, pointsRedeemed: money.points, customerPoints: money.points,
 })
 
 /** The outbox payload of the rung sale, built by the same functions as the screen's confirm. */
-function payloadOf(s: CashierState, promotions: Promotion[]): Record<string, unknown> {
-  const derived = price(s)
+function payloadOf(s: CashierState, promotions: Promotion[], money: Money = PLAIN): Record<string, unknown> {
+  const derived = price(s, money)
   const { correction, payable } = voidPayable(s.voidDraft, s.voidCorrectionChoice, derived.total)
   const items = withSaleLineData({
     cart: s.cart, appliedPromotions: s.appliedPromotions, appliedPromoCodes: s.appliedPromoCodes, discountType: s.appliedDiscountType,
     discountRunning: s.discountRunning, total: payable, knownPromotions: promotions,
   }) ?? s.cart
-  const quote = buildReceiptQuote({ cart: s.cart, derived, tender: { amountPaid: payable, change: 0 }, refVersion: 1, correction })
+  const quote = buildReceiptQuote({ cart: money.bag ? [...s.cart, BAG] : s.cart, derived, tender: { amountPaid: payable, change: 0 }, refVersion: 1, correction })
   return {
     orderUuid: 'u1',
     ...buildSaleOrderPayload({
       orderNumber: 'BSD-1', items, plan: { ok: true, lines: [{ method: 'qris', amount: payable }], amountPaid: payable, change: 0, paymentMethod: 'qris', split: false },
-      state: s, promotionMetadata: buildPromotionMetadata(s, derived), redeemedPoints: 0, shiftId: 's1', quote,
+      state: s, promotionMetadata: buildPromotionMetadata(s, derived), redeemedPoints: derived.redeemedPoints, shiftId: 's1', quote,
     }),
   }
 }
@@ -123,8 +128,8 @@ function serverOrder(s: CashierState, promotions: Promotion[]): Order {
 }
 
 /** The sale as "Struk di tablet ini" shows it, from the receipt the tablet archives. */
-function localOrder(s: CashierState, promotions: Promotion[]): Order {
-  const item = { type: 'order', idempotencyKey: 'd:u1', payload: payloadOf(s, promotions), clientCreatedAt: NOW.toISOString() } as unknown as OutboxItem
+function localOrder(s: CashierState, promotions: Promotion[], money: Money = PLAIN): Order {
+  const item = { type: 'order', idempotencyKey: 'd:u1', payload: payloadOf(s, promotions, money), clientCreatedAt: NOW.toISOString() } as unknown as OutboxItem
   const entry = receiptEntryFromItem(item)!
   return localReceiptOrder({ ...entry, state: 'synced' } as unknown as LocalReceipt)
 }
@@ -257,6 +262,36 @@ describe('a corrected sale is shared out by the amount it ended at', () => {
       expect(shares(order)).toEqual([200000])
       const all = basisOf(order)
       expect(refundAmountFor(all, selectAll(all.lines)).amount).toBe(200000)
+    })
+  }
+})
+
+describe('the shares of a sale add up to the total on its receipt', () => {
+  const settings = (over: Record<string, unknown>) => ({ ...(SETTINGS as object), ...over }) as never
+  const points = { enabled: true, pointsPerThousand: 1, redemptionRate: 0.7 } as never
+  const charge = (kind: 'percentage' | 'fixed', value: number): CashierAction[] =>
+    [{ type: 'SET_DISCOUNT_TYPE', discountType: kind }, { type: 'APPLY_SURCHARGE', value }]
+  const VARIANTS: { name: string; money: Money; steps: CashierAction[] }[] = [
+    { name: 'as rung', money: PLAIN, steps: [] },
+    { name: 'tax and a fixed surcharge', money: { ...PLAIN, settings: settings({ taxEnabled: true, taxRate: 11 }) }, steps: charge('fixed', 1234) },
+    { name: 'tax, a percentage surcharge and rounding to 1000', money: { ...PLAIN, settings: settings({ taxEnabled: true, taxRate: 11, roundingEnabled: true, roundingType: 'nearest_1000' }) }, steps: charge('percentage', 3) },
+    { name: 'points, rounding to 500 and the giveaway bag', money: { settings: settings({ roundingEnabled: true, roundingType: 'nearest_500' }), loyalty: points, points: 4321, bag: true }, steps: [] },
+    { name: 'points that cover the whole sale', money: { ...PLAIN, loyalty: points, points: 10_000_000 }, steps: [] },
+    { name: 'a manual discount larger than what is left', money: PLAIN, steps: manual(999) },
+    { name: 'a manual percentage discount', money: PLAIN, steps: [{ type: 'SET_DISCOUNT_TYPE', discountType: 'percentage' }, { type: 'APPLY_DISCOUNT', value: 7.5 }] },
+  ]
+
+  for (const v of VARIANTS) {
+    it(v.name, () => {
+      for (const c of CASES) {
+        const s = fold(v.steps, ring(c.steps))
+        const order = localOrder(s, c.promotions, v.money)
+        const lines = (order.items as { netAmount?: number; isGiveaway?: boolean }[]).filter((i) => !i.isGiveaway)
+        expect(order.total, c.name).toBe(price(s, v.money).total)
+        expect(lines.map((l) => typeof l.netAmount), c.name).toEqual(s.cart.map(() => 'number'))
+        expect(lines.reduce((sum, l) => sum + (l.netAmount as number), 0), c.name).toBe(order.total)
+        expect(buildRefundBasis(order).kind, c.name).toBe('lines')
+      }
     })
   }
 })
