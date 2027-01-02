@@ -177,9 +177,9 @@ func TestPriceHistoryPostgres(t *testing.T) {
 
 	configure(outletPrices(outletA, "50ml", price(95000)))()
 	added("product form renames a size and changes its price", save(both("55ml", 130000)...),
-		"50ml|g|120000.00", "50ml|A|95000.00", "55ml|A|-")
+		"50ml|g|120000.00", "50ml|A|95000.00")
 	added("import renames a size and changes its price", csvImport("PH Melati,PH,,,60ml,135000,PH-50,,,,", "ph-3"),
-		"55ml|g|130000.00", "55ml|A|95000.00", "60ml|A|-")
+		"55ml|g|130000.00", "55ml|A|95000.00")
 
 	// One transaction: the size gets another name and other prices. The rows name the old size with the old prices.
 	added("rename and both prices in one transaction", func() {
@@ -210,7 +210,7 @@ func TestPriceHistoryPostgres(t *testing.T) {
 		}
 		erWant(t, "rows that ended before the change", str(`SELECT count(*)::text FROM price_history
 			WHERE id > $1::bigint AND valid_until < $2`, last, started), "0")
-	}, "60ml|g|135000.00", "60ml|A|95000.00", "65ml|A|-")
+	}, "60ml|g|135000.00", "60ml|A|95000.00")
 	if got := str(`SELECT string_agg(DISTINCT variant_id::text, ',') FROM price_history
 		WHERE product_id=$1 AND outlet_id IS NULL`, productID); got != small {
 		t.Errorf("general rows name variant %s, want %s", got, small)
@@ -260,6 +260,15 @@ func TestPriceHistoryPostgres(t *testing.T) {
 	added("a statement that writes only the size", func() {
 		exec(`UPDATE product_variants SET size='30ml' WHERE sku='PH-30'`)
 	}, "35ml|g|50000.00")
+	// A name that a variant had before: a sale of then can still name it, so the outlet's row says that it had no
+	// price of its own under that name. The rows above rename to a new name, which needs no such row.
+	exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,'30ml',48000)`, outletB, other)
+	added("a rename to a name used before", func() {
+		exec(`UPDATE product_variants SET size='35ml' WHERE sku='PH-30'`)
+		exec(`UPDATE outlet_variant_price SET variant_size='35ml' WHERE product_id=$1`, other)
+	}, "30ml|g|50000.00", "30ml|B|48000.00", "35ml|B|-")
+	exec(`DELETE FROM outlet_variant_price WHERE product_id=$1`, other)
+	exec(`UPDATE product_variants SET size='30ml' WHERE sku='PH-30'`)
 	exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,'30ml',45000)`, outletC, other)
 	exec(`DELETE FROM outlet_variant_stock WHERE outlet_id=$1`, outletC)
 	added("outlet deleted", func() { exec(`DELETE FROM outlets WHERE id=$1`, outletC) }, "30ml|C|45000.00")
@@ -707,6 +716,44 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		l := line(id, 120000, 1)
 		l["variantSize"] = "60ml"
 		check(t, sold(t, noProof, sale(l)), unmarked)
+	})
+
+	// rename gives a size its new name as the product form does: the variant first, then the outlet's price.
+	rename := func(id, to string) {
+		exec(`UPDATE product_variants SET size=$2 WHERE product_id=$1 AND size=$3`, id, to, size)
+		exec(`UPDATE outlet_variant_price SET variant_size=$2 WHERE product_id=$1 AND variant_size=$3`, id, to, size)
+	}
+	named := func(id, name string, price float64) map[string]any {
+		l := line(id, price, 1)
+		l["variantSize"] = name
+		return sale(l)
+	}
+
+	// A new name had no price before the rename: the outlet's price is the one to compare with.
+	t.Run("a new name at an outlet with its own price", func(t *testing.T) {
+		id := item(100000)
+		setOutletPrice(id, 150000)
+		ago(id, 2*time.Hour)
+		p, q := named(id, "80ml", 100000), named(id, "80ml", 100000)
+		old := sale(line(id, 150000, 1))
+		rename(id, "80ml")
+		const marked = "list_price_differs|- list_price_differs/150000.00/-/-"
+		check(t, sold(t, proven, p), marked)
+		check(t, sold(t, noProof, q), marked)
+		check(t, sold(t, proven, old), unmarked)
+	})
+
+	// The name was another variant's before: a late sale of that one is still honest.
+	t.Run("a name that a removed variant had", func(t *testing.T) {
+		id := item(100000)
+		exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+		      VALUES($1,'80ml',70000,0,$2,$2,'OTHER')`, id, "ph-80-"+id)
+		setOutletPrice(id, 150000)
+		ago(id, 2*time.Hour)
+		p := named(id, "80ml", 70000)
+		exec(`DELETE FROM product_variants WHERE product_id=$1 AND size='80ml'`, id)
+		rename(id, "80ml")
+		check(t, sold(t, proven, p), unmarked)
 	})
 
 	t.Run("gifts", func(t *testing.T) {

@@ -1,6 +1,7 @@
 -- 0137: prices that ended, the mark of each sale line, and the check of a marked sale by a second person.
 -- price_history: one row per price that ended, written by triggers. outlet_id NULL = the general price.
--- price NULL = the outlet had no price of its own. No foreign keys: rows outlive the product.
+-- price NULL = the outlet had no price of its own (written for a new outlet price, and for a rename to a name
+-- that a variant had before). No foreign keys: rows outlive the product.
 -- order_items.mark_reason: what this line is marked for (comma-joined). gift_list_price: the list price of a
 -- marked gift. old_price_until: the line was sold at an earlier list price that was valid until then.
 -- orders.marks_*: who checked the price and gift marks, when and why. NULL = not known or not checked. Additive.
@@ -37,7 +38,11 @@ BEGIN
     INSERT INTO price_history (product_id, variant_size, outlet_id, price)
     VALUES (OLD.product_id, OLD.variant_size, OLD.outlet_id, OLD.price);
   END IF;
-  IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND OLD.variant_size IS DISTINCT FROM NEW.variant_size) THEN
+  -- A name that no variant had before has no earlier time to speak of: the outlet's price also counts for a
+  -- sale that names it from before the rename.
+  IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND OLD.variant_size IS DISTINCT FROM NEW.variant_size AND EXISTS (
+      SELECT 1 FROM price_history h
+       WHERE h.product_id = NEW.product_id AND h.variant_size = NEW.variant_size AND h.outlet_id IS NULL)) THEN
     INSERT INTO price_history (product_id, variant_size, outlet_id, price)
     VALUES (NEW.product_id, NEW.variant_size, NEW.outlet_id, NULL);
   END IF;
