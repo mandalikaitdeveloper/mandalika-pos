@@ -279,6 +279,41 @@ describe('refundGroups (a promotion on the same products)', () => {
     expect(groupsOf(cart, { appliedPromotions: [gift(B2, 'b', 'h'), gift(G1, 'c', 'k')] })).toEqual([x2, x3, null, x2, x3])
   })
 
+  const kept = (productId: string) => ({ key: SAME, productId, variantSize: '' })
+  const giftOnA = (): Promotion =>
+    promo(G1, 'buy_x_get_y', { bxgyConfig: { buyQuantity: 1, getQuantity: 1, buyProductIds: ['a'], getProductIds: ['g'], getDiscountKind: 'percentage', getDiscountValue: 100 } })
+
+  it('a kept group holds the paid lines of its product and size', () => {
+    const cart = [
+      line('a', 100000, 2), line('a', 60000, 1, { variantSize: 'XL' }), line('z', 5000),
+      line('a', 0, 1, { isReward: true, rewardConditionId: 'c1' }), line('a', 50000, 1, { bundleGroup: 1 }),
+    ]
+    expect(groupsOf(cart, { keptGroups: [kept('a')] })).toEqual([SAME, null, null, null, 'set:1'])
+  })
+
+  it('a kept group with no line left is no group', () => {
+    expect(groupsOf([line('z', 5000)], { keptGroups: [kept('a')] })).toEqual([null])
+  })
+
+  it('a kept group is left to the promotion that already gives its key', () => {
+    const cart = [line('a', 100000, 2), line('z', 5000)]
+    const applied = [promo(B1, 'bogo', { applicableProductIds: ['a'] })]
+    expect(groupsOf(cart, { appliedPromotions: applied, keptGroups: [kept('z')] })).toEqual([SAME, null])
+  })
+
+  it('a key a promotion gives counts also when its lines went over to a gift group', () => {
+    const cart = [line('a', 100000), line('c', 80000), line('g', 0, 1, { isReward: true, rewardPromotionId: G1 }), line('z', 5000)]
+    const applied = [giftOnA(), promo(B1, 'bogo', { applicableProductIds: ['a', 'c'] })]
+    const key = `bxgy:${G1}:1`
+    expect(groupsOf(cart, { appliedPromotions: applied, keptGroups: [kept('z')] })).toEqual([key, key, key, null])
+  })
+
+  it('a kept group on a line of a gift group takes the key of the gift', () => {
+    const cart = [line('a', 100000), line('c', 80000), line('g', 0, 1, { isReward: true, rewardPromotionId: G1 })]
+    const key = `bxgy:${G1}:1`
+    expect(groupsOf(cart, { appliedPromotions: [giftOnA()], keptGroups: [kept('a'), kept('c')] })).toEqual([key, key, key])
+  })
+
   it('the group pays the sum of its shares and the later refunds add up to the order total', () => {
     // 2 x a with buy one get one, a loyalty gift and b: 250.000 - 100.000, tax, rounding and redeemed points.
     const total = 161500

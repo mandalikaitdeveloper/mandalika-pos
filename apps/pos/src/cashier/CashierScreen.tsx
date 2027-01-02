@@ -1144,6 +1144,7 @@ export default function CashierScreen() {
           cart: state.cart, appliedPromotions: state.appliedPromotions, appliedPromoCodes: state.appliedPromoCodes,
           discountType: state.appliedDiscountType, discountRunning: state.discountRunning, knownPromotions: promotions,
           total: payDerived.total, // the amount the sale ends at, with the correction of a replacement
+          keptGroups: voidPay.correction < 0 ? state.voidDraft?.keptGroups : undefined,
           onError: (e) => { void reportErrors([{ source: 'runtime', kind: 'sale_line_data', action: `Hitung data refund per baris ${orderNo}`, message: e instanceof Error ? e.message : 'gagal', outletName: snapshot.outletName }]) },
         }) ?? state.cart
         await openCart.commitBeforeSale(saleUuid)

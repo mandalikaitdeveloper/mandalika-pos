@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import { receiptEntryFromItem, type LocalReceipt, type OutboxItem } from '@mandalika/sync'
 import { localReceiptOrder } from '../localReceipts'
-import { buildRefundBasis, refundAmountFor, selectAll } from '../refundSelection'
+import { buildRefundBasis, EMPTY_SELECTION, refundAmountFor, selectAll, toggleLine } from '../refundSelection'
 import { buildBundleLines } from '../setBundles'
 import { computePricing } from '../pricing'
 import { planPromotionFulfillment, type FulfillmentChoice } from '../promotionFulfillment'
@@ -101,6 +101,7 @@ function payloadOf(s: CashierState, promotions: Promotion[], money: Money = PLAI
   const items = withSaleLineData({
     cart: s.cart, appliedPromotions: s.appliedPromotions, appliedPromoCodes: s.appliedPromoCodes, discountType: s.appliedDiscountType,
     discountRunning: s.discountRunning, total: payable, knownPromotions: promotions,
+    keptGroups: correction < 0 ? s.voidDraft?.keptGroups : undefined,
   }) ?? s.cart
   const quote = buildReceiptQuote({ cart: money.bag ? [...s.cart, BAG] : s.cart, derived, tender: { amountPaid: payable, change: 0 }, refVersion: 1, correction })
   return {
@@ -264,6 +265,64 @@ describe('a corrected sale is shared out by the amount it ended at', () => {
       expect(refundAmountFor(all, selectAll(all.lines)).amount).toBe(200000)
     })
   }
+})
+
+describe('a correction that keeps the price of the sale keeps its group', () => {
+  const onlyA = promo({ id: 'bogo', name: 'Beli 1 Gratis 1', type: 'bogo', applicableProductIds: ['a'] })
+  const ended = { ...onlyA, isActive: false } as Promotion
+  const KEY = 'same:bogo:1'
+  const groups = (o: Order) => (o.items as { refundGroup?: string | null }[]).map((i) => i.refundGroup ?? null)
+  const original = ring([add('a', 2), add('b'), apply(onlyA)])
+  const settle = (s: CashierState) => fold([{ type: 'SET_VOID_CORRECTION_CHOICE', choice: 'settle' }], s)
+
+  for (const source of SOURCES) {
+    const replacement = (state: CashierState, p: Promotion) => source === 'Riwayat' ? serverOrder(state, [p]) : localOrder(state, [p])
+
+    it(`after the promotion ended the pair is still returned together (${source})`, () => {
+      const got = restore(original, source, env([ended]))
+      const order = replacement(got.state, ended)
+      expect(groups(order)).toEqual([KEY, null])
+      const basis = buildRefundBasis(order)
+      if (basis.kind !== 'lines') throw new Error('no line shares')
+      const pair = toggleLine(basis.lines, EMPTY_SELECTION, 0)
+      expect(pair).toEqual({ 0: 2 })
+      expect(refundAmountFor(basis, pair).amount).toBe(120000)
+      expect(refundAmountFor(basis, selectAll(basis.lines)).amount).toBe(150000)
+    })
+
+    it(`a replacement at the normal price has no group (${source})`, () => {
+      const got = restore(original, source, env([ended]))
+      const order = replacement(settle(got.state), ended)
+      expect(order.total).toBe(250000)
+      expect(groups(order)).toEqual([null, null])
+    })
+
+    it(`"Buat pengganti" keeps the price and so the group, whatever the choice (${source})`, () => {
+      const got = restore(original, source, env([ended]), { kind: 'create_replacement' })
+      expect(groups(replacement(settle(got.state), ended))).toEqual([KEY, null])
+    })
+
+    it(`a promotion that still applies gives the group itself (${source})`, () => {
+      const got = restore(original, source, env([onlyA]))
+      expect(groups(replacement(got.state, onlyA))).toEqual([KEY, null])
+    })
+
+    it(`other products in the cart get no group (${source})`, () => {
+      const got = restore(original, source, env([ended]))
+      const swapped = fold([{ type: 'CART_SET_QTY', productId: 'a', variantSize: 'S', quantity: 0 }, add('c', 2)], got.state)
+      expect(swapped.cart.map((c) => c.productId).sort()).toEqual(['b', 'c'])
+      const order = replacement(swapped, ended)
+      expect(order.total).toBe(150000)
+      expect(groups(order)).toEqual([null, null])
+    })
+  }
+
+  it('a sale opened from "Struk di tablet ini" has its group, and its correction both bottles as paid lines', () => {
+    const sold = ring([add('a', 2), apply(bogo)])
+    expect(groups(localOrder(sold, [bogo]))).toEqual(['same:bogo:1'])
+    const got = restore(sold, 'Struk di tablet ini', env([bogo]))
+    expect(got.state.cart.map((c) => [c.productId, c.quantity, c.price, !!c.isReward])).toEqual([['a', 2, 100000, false]])
+  })
 })
 
 describe('the shares of a sale add up to the total on its receipt', () => {

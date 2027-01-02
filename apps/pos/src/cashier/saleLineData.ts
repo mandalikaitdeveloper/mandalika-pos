@@ -3,6 +3,7 @@ import { allocateNet, type AllocComponent } from './allocateNet'
 import { calcPromoDiscount, keyMatchesLine, linkedPromoShape, promoEligibleLines } from './pricing'
 import { effectivePromotionSelection } from './promotionSelection'
 import type { AppliedPromoCode } from './promoValidate'
+import type { KeptGroup } from './void/voidReplacement'
 
 // C4b: the per-line facts a sale carries so a LATER partial refund of a sale that has not synced yet can be
 // priced on the tablet: each line's net share (allocateNet) and its promo group. The server stores its own
@@ -35,6 +36,8 @@ export interface SaleLineDataInput {
   total: number
   /** Every promotion the tablet knows, so a reward line can be traced to its config. */
   knownPromotions: readonly Promotion[]
+  /** A correction that keeps the price of the sale: the groups of the replaced sale. */
+  keptGroups?: readonly KeptGroup[]
   /** Called when the allocator throws (a bug or a malformed promotion config); the sale itself still goes through. */
   onError?: (error: unknown) => void
 }
@@ -98,11 +101,22 @@ function sameProductGroups(cart: readonly CartItem[], applied: readonly Promotio
   })
 }
 
+/** One group per kept key that no applied promotion gave, holding the paid lines of the same product and size. */
+function keptSameGroups(cart: readonly CartItem[], kept: readonly KeptGroup[], given: readonly GroupInfo[]): GroupInfo[] {
+  const taken = new Set(given.map((g) => g.key))
+  return [...new Set(kept.map((k) => k.key))].flatMap((key): GroupInfo[] => {
+    if (taken.has(key)) return []
+    const lines = cart.flatMap((it, i) => (!it.isReward && it.bundleGroup == null &&
+      kept.some((k) => k.key === key && k.productId === it.productId && k.variantSize === it.variantSize) ? [i] : []))
+    return lines.length > 0 ? [{ kind: 'same', key, lines: new Set(lines) }] : []
+  })
+}
+
 /** Per line, the refund group key ("<kind>:<promotionId>:1") or null. One group per promo reward in the sale,
  *  holding its reward line(s) plus the paid lines on its buy side; groups that share a paid line merge, and every
  *  member takes the lexicographically smallest key. A BOGO or same-set BXGY that took money off holds every line it
- *  counted. Loyalty reward lines carry no group (D-35). */
-export function refundGroups(cart: readonly CartItem[], promoById: (id: string) => Promotion | undefined, applied: readonly Promotion[] = []): (string | null)[] {
+ *  counted, and a kept group its lines. Loyalty reward lines carry no group (D-35). */
+export function refundGroups(cart: readonly CartItem[], promoById: (id: string) => Promotion | undefined, applied: readonly Promotion[] = [], kept: readonly KeptGroup[] = []): (string | null)[] {
   const out = new Array<string | null>(cart.length).fill(null)
   // A bundle's three pieces refund together: group `set:<bundleGroup>` (Go allocate.go); only a spin wheel group replaces it.
   cart.forEach((it, i) => {
@@ -118,7 +132,8 @@ export function refundGroups(cart: readonly CartItem[], promoById: (id: string) 
     byPromo.set(promo.id, groups.length)
     groups.push({ kind, promoId: promo.id, promo, key: `${kind}:${promo.id}:1` })
   }
-  groups.push(...sameProductGroups(cart, applied))
+  const same = sameProductGroups(cart, applied)
+  groups.push(...same, ...keptSameGroups(cart, kept, same))
   if (groups.length === 0) return out
   const parent = groups.map((_, i) => i)
   const find = (x: number): number => {
@@ -168,6 +183,6 @@ function buildSaleLineData(i: SaleLineDataInput): CartItem[] | null {
   if (!nets) return null
   const byId = new Map<string, Promotion>()
   for (const p of [...i.knownPromotions, ...i.appliedPromotions, ...i.appliedPromoCodes.flatMap((c) => (c.promotion ? [linkedPromoShape(c)] : []))]) byId.set(p.id, p)
-  const groups = refundGroups(i.cart, (id) => byId.get(id), appliedPromos(i))
+  const groups = refundGroups(i.cart, (id) => byId.get(id), appliedPromos(i), i.keptGroups)
   return i.cart.map((l, idx) => ({ ...l, netAmount: nets[idx], refundGroup: groups[idx] }) as CartItem)
 }
