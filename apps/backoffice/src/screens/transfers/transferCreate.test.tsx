@@ -21,7 +21,7 @@ vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: () => ({ data: { source: 'warehouse:w1', rows }, error: null, loading: false, refetch: async () => {} }),
 }))
 
-import { Select } from '../../ui/Field'
+import { Select, Textarea } from '../../ui/Field'
 import { PageHeader } from '../../ui/PageHeader'
 import { TransferForm } from './TransferForm'
 
@@ -47,16 +47,18 @@ const newForm = (onCreated: (id: string) => void = () => {}) => {
   const change = (match: (el: El) => boolean, value: string) =>
     (every(render(), match)[0].props.onChange as (e: unknown) => void)({ target: { value } })
   const pick = (label: string, value: string) => change((el) => el.type === Select && el.props.label === label, value)
+  const qty = (value: string) => change((el) => el.props['aria-label'] === 'Qty kirim Parfum A 30ml', value)
+  const note = (value: string) => change((el) => el.type === Textarea, value)
   const fill = () => {
     pick('Sumber', 'warehouse:w1')
     pick('Tujuan', 'outlet:o1')
-    change((el) => el.props['aria-label'] === 'Qty kirim Parfum A 30ml', '2')
+    qty('2')
   }
   const actions = () => every(find(render(), PageHeader)!.props.actions, (el) => typeof el.props.onClick === 'function')
   const save = () => (actions().at(-1)!.props.onClick as () => Promise<void>)()
   const back = () => actions()[0].props
   const alert = () => texts(every(render(), (el) => el.props.role === 'alert').at(-1))
-  return { pick, fill, save, back, alert, render }
+  return { pick, qty, note, fill, save, back, alert, render }
 }
 
 const keys = () => api.createTransfer.mock.calls.map((c) => c[1] as string)
@@ -97,6 +99,40 @@ describe('Simpan Draft of a new transfer', () => {
     await form.save()
     expect(keys()).toEqual([keys()[0], keys()[0]])
     expect(api.createTransfer.mock.calls[1][0]).toEqual(api.createTransfer.mock.calls[0][0])
+  })
+
+  it('still asks after an unknown result when the form is emptied', async () => {
+    api.createTransfer.mockRejectedValueOnce(new ApiError(503, 'Server sibuk'))
+    const form = newForm()
+    form.fill()
+    await form.save()
+    form.qty('')
+    form.render()
+    expect(lastGuard()[1]).toBe(true)
+    expect(lastGuard()[3]).toContain('mungkin sudah tersimpan')
+  })
+
+  it('stays unknown when a later send is refused without saying what happened to the first', async () => {
+    api.createTransfer.mockRejectedValueOnce(new ApiError(503, 'Server sibuk'))
+      .mockRejectedValueOnce(new ApiError(429, 'Terlalu banyak permintaan'))
+    const form = newForm()
+    form.fill()
+    await form.save()
+    await form.save()
+    expect(form.alert()).toContain('Terlalu banyak permintaan')
+    expect(form.alert()).toContain('tekan Simpan Draft lagi')
+    form.qty('')
+    form.render()
+    expect(lastGuard()[1]).toBe(true)
+    expect(lastGuard()[3]).toContain('mungkin sudah tersimpan')
+    expect(keys()[0]).toBe(keys()[1])
+  })
+
+  it('asks before leaving when only a note is typed', () => {
+    const form = newForm()
+    form.note('Kirim besok')
+    form.render()
+    expect(lastGuard()[1]).toBe(true)
   })
 
   it('asks nothing before something is typed, and stays free to save after an incomplete form', async () => {
