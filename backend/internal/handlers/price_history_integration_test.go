@@ -815,12 +815,15 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, sold(t, noProof, u), "-|gift_no_reason gift_no_reason/-/-/-")
 	})
 
-	// A proven sale is judged by the list of then: what the item has lost since does not mark its gift.
+	// A proven sale is judged by the list of then: a size deleted or renamed since does not mark its gift. When a
+	// product was switched off is not recorded, so the gift of one that is off stays marked, with its price of then.
 	t.Run("a gift of an item that left the list since", func(t *testing.T) {
-		for _, c := range []struct{ name, change, noProofLines string }{
-			{"switched off", `UPDATE products SET is_active=false WHERE id=$1`, "gift_promo_mismatch/-/40000.00/-"},
-			{"size deleted", `DELETE FROM product_variants WHERE product_id=$1`, "gift_promo_mismatch/-/-/-"},
-			{"size renamed", `UPDATE product_variants SET size='60ml' WHERE product_id=$1`, "gift_promo_mismatch/-/-/-"},
+		const unmarked, granted = "-|- -/-/-/- -/-/-/-", "1/40000.00/20000.00"
+		const marked, notGranted = "-|gift_promo_mismatch -/-/-/- gift_promo_mismatch/-/", "0/0/0"
+		for _, c := range []struct{ name, change, proven, provenGrant, noProof string }{
+			{"switched off", `UPDATE products SET is_active=false WHERE id=$1`, marked + "40000.00/-", notGranted, marked + "40000.00/-"},
+			{"size deleted", `DELETE FROM product_variants WHERE product_id=$1`, unmarked, granted, marked + "-/-"},
+			{"size renamed", `UPDATE product_variants SET size='60ml' WHERE product_id=$1`, unmarked, granted, marked + "-/-"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				paid, gift := item(50000), item(40000)
@@ -838,13 +841,13 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 				p, q := half(), half()
 				exec(c.change, gift)
 				id := sold(t, proven, p)
-				check(t, id, "-|- -/-/-/- -/-/-/-")
-				if got := grant(id); got != "1/40000.00/20000.00" {
-					t.Errorf("grant = %s", got)
+				check(t, id, c.proven)
+				if got := grant(id); got != c.provenGrant {
+					t.Errorf("grant = %s, want %s", got, c.provenGrant)
 				}
 				id = sold(t, noProof, q)
-				check(t, id, "-|gift_promo_mismatch -/-/-/- "+c.noProofLines)
-				if got := grant(id); got != "0/0/0" {
+				check(t, id, c.noProof)
+				if got := grant(id); got != notGranted {
 					t.Errorf("grant without proof = %s", got)
 				}
 			})
