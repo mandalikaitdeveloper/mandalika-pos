@@ -60,7 +60,8 @@ function Fields({ value: v, payments, onChange, children }: Omit<Props, 'today'>
           {payments.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
         </Select>
         <Select label="Tanda" id="orders-tanda" aria-label="Filter tanda" value={v.tanda}
-          onChange={e => onChange({ tanda: e.target.value })}>
+          // The open marks can be days old, so their filter also lifts the date bounds.
+          onChange={e => onChange({ tanda: e.target.value, ...(e.target.value === 'open' && { semua: true }) })}>
           <option value="">Semua tanda</option>
           {SALE_MARKS.map(([code, name]) => <option value={code} key={code}>{name}</option>)}
         </Select>

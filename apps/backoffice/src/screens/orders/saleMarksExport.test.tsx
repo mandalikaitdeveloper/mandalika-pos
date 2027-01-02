@@ -31,6 +31,7 @@ vi.mock('../../lib/router/useListState', () => ({
 }))
 vi.mock('../reports/useUrlSearchText', () => ({ useUrlSearchText: () => ['', () => {}] }))
 vi.mock('../reports/useHistoricalPaymentIds', () => ({ useHistoricalPaymentIds: () => [] }))
+vi.mock('../reports/useOpenSaleMarks', () => ({ useOpenSaleMarks: () => 0 }))
 vi.mock('../reports/useOrderReport', () => ({
   useOrderReport: () => {
     const idle = { data: undefined, error: null, loading: false, refetch: async () => {} }

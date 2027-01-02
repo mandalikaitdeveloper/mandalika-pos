@@ -178,6 +178,8 @@ export async function submitSaleCheck(
 
 /** The values of the list's "Tanda" filter. */
 export const SALE_MARKS = [
+  ['open', 'Belum dicek'],
+  ['checked', 'Sudah dicek'],
   ['discount', 'Diskon perlu dicek'],
   ['price', 'Harga beda dari daftar'],
   ['gift', 'Hadiah perlu dicek'],

@@ -5,6 +5,8 @@ import type { OrderFilters } from '../reports/orderQuery'
 
 const h = vi.hoisted(() => ({
   filters: undefined as unknown, buttons: new Map<string, () => void>(),
+  list: {} as Record<string, unknown>, patches: [] as unknown[], search: [] as string[], typed: '',
+  marks: 0 as number | null, dialog: false, drafts: [] as unknown[],
   selects: new Map<string, (e: { target: { value: string } }) => void>(),
 }))
 vi.mock('../../ui/Field', () => ({
@@ -26,9 +28,27 @@ vi.mock('../../ui/Button', () => ({
 }))
 vi.mock('../../lib/router/useRoute', () => ({ useRoute: () => ({ path: [], query: {} }) }))
 vi.mock('../../lib/router/useListState', () => ({
-  useListState: () => [{ q: '', status: '', bayar: '', tanda: 'gift', dari: '', sampai: '', semua: false, hal: 1, per: 50 }, () => {}],
+  useListState: () => [
+    { q: '', status: '', bayar: '', tanda: 'gift', dari: '', sampai: '', semua: false, hal: 1, per: 50, ...h.list },
+    (patch: unknown) => { h.patches.push(patch) },
+  ],
 }))
-vi.mock('../reports/useUrlSearchText', () => ({ useUrlSearchText: () => ['', () => {}] }))
+vi.mock('../reports/useUrlSearchText', () => ({ useUrlSearchText: () => [h.typed, (text: string) => { h.search.push(text) }] }))
+vi.mock('../reports/useOpenSaleMarks', () => ({ useOpenSaleMarks: () => h.marks }))
+// The dialog of narrow screens shows only after "Filter": `dialog` opens it from the first render on.
+vi.mock('react', async (actual) => {
+  const react = await actual<typeof import('react')>()
+  return {
+    ...react,
+    useState: (initial: unknown) => h.dialog && initial === null
+      ? [
+          { q: '', status: '', bayar: '', tanda: '', dateFrom: '2026-12-31', dateTo: '2026-12-31', semua: false },
+          (draft: unknown) => { h.drafts.push(draft) },
+        ]
+      : react.useState(initial),
+  }
+})
+vi.mock('../../ui/Modal', () => ({ Modal: (p: { children: ReactNode; footer: ReactNode }) => <>{p.children}{p.footer}</> }))
 vi.mock('../reports/useHistoricalPaymentIds', () => ({ useHistoricalPaymentIds: () => [] }))
 vi.mock('../reports/useOrderReport', () => ({
   useOrderReport: (filters: unknown) => {
@@ -66,5 +86,63 @@ describe('the mark filter', () => {
     )
     h.buttons.get('Atur ulang')!()
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ tanda: '' }))
+  })
+})
+
+describe('"Belum dicek"', () => {
+  const fields = (onChange: (patch: object) => void) => renderToStaticMarkup(
+    <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: '', dateFrom: '2026-12-31', dateTo: '2026-12-31', semua: false }}
+      today="2026-12-31" payments={[]} onChange={onChange} />,
+  )
+
+  it('ticks "Semua tanggal" with it in the live filters, and no other mark does', () => {
+    const onChange = vi.fn()
+    fields(onChange)
+    h.selects.get('orders-tanda')!({ target: { value: 'open' } })
+    expect(onChange).toHaveBeenLastCalledWith({ tanda: 'open', semua: true })
+    h.selects.get('orders-tanda')!({ target: { value: 'checked' } })
+    expect(onChange).toHaveBeenLastCalledWith({ tanda: 'checked' })
+  })
+
+  it('ticks it in the draft of the dialog too, which "Terapkan" then sends', () => {
+    const onChange = vi.fn()
+    h.dialog = true
+    try {
+      fields(onChange)
+      h.selects.get('orders-tanda')!({ target: { value: 'open' } })
+      expect(onChange).not.toHaveBeenCalled()
+      expect(h.drafts).toEqual([expect.objectContaining({ tanda: 'open', semua: true })])
+    } finally {
+      h.dialog = false
+    }
+  })
+})
+
+describe('the strip about open marks', () => {
+  const view = (list: Record<string, unknown>, marks: number | null, typed = '') => {
+    Object.assign(h, { list, marks, typed, patches: [], search: [] })
+    h.buttons.clear()
+    return renderToStaticMarkup(<OrdersPanel outlets={[]} />)
+  }
+  const strip = 'transaksi dengan tanda harga atau hadiah belum dicek.'
+
+  it('says how many are open and leads to all of them, with every other filter cleared', () => {
+    expect(view({ tanda: '', status: 'refunded', bayar: 'qris' }, 1200, 'INV')).toContain(`1.200 ${strip}`)
+    h.buttons.get('Tampilkan semua')!()
+    expect(h.search).toEqual([''])
+    expect(h.patches).toEqual([{ tanda: 'open', semua: true, status: '', bayar: '', q: '', dari: '', sampai: '', hal: 1 }])
+  })
+
+  it('says that the number is not known', () => {
+    expect(view({ tanda: '' }, null)).toContain('Jumlah tanda yang belum dicek belum diketahui.')
+  })
+
+  it('is left out at zero, and where all open ones are shown already', () => {
+    expect(view({ tanda: '' }, 0)).not.toContain('belum dicek.')
+    expect(view({ tanda: 'open', semua: true }, 2)).not.toContain(strip)
+    for (const narrowed of [{ semua: false }, { status: 'completed' }, { bayar: 'qris' }]) {
+      expect(view({ tanda: 'open', semua: true, ...narrowed }, 2)).toContain(strip)
+    }
+    expect(view({ tanda: 'open', semua: true }, 2, 'INV')).toContain(strip)
   })
 })

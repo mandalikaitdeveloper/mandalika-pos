@@ -8,7 +8,7 @@ import { useOutlet } from '../outlet'
 import { BRAND } from '../lib/brand'
 import { paymentFilterOptions } from '../lib/paymentOptions'
 import { customerWarningTitle } from '../lib/customerWarning'
-import { SALE_MARKS, saleMarkText } from '../lib/saleMarks'
+import { SALE_MARKS, checkState, saleMarkText } from '../lib/saleMarks'
 import { methodLabel, orderMethodText, orderPaymentCsv, tenderWarningTitle } from '../lib/splitPayment'
 import { exportToXLSX, buildExportName } from '../lib/csvUtils'
 import { exportScopeOf } from '../lib/outletCoverage'
@@ -29,10 +29,11 @@ import { canViewSummary, lastDaysRange, orderFilterParams, paymentFilterHint, tr
 import { useOrderReport } from './reports/useOrderReport'
 import { useUrlSearchText } from './reports/useUrlSearchText'
 import { useHistoricalPaymentIds } from './reports/useHistoricalPaymentIds'
+import { useOpenSaleMarks } from './reports/useOpenSaleMarks'
 import { PAGING_SCHEMA, PAGE_SIZES, dateRangeError, dayOf, dayToQuery, enumOf, pageOf, isAnswerFor, pageSizeOf, pageToClamp, paymentOf, withCurrent } from './reports/reportFilters'
 import { orderStatusLabel, orderStatusTone } from '../lib/orderStatus'
 import { OrderDetailPanel } from './orders/OrderDetailPanel'
-import { canVoidAny } from '../lib/navAccess'
+import { canVoidAny, seesOpenSaleMarks } from '../lib/navAccess'
 import { quoteWarningTitle } from './quoteDisplay'
 import { orderTimeCsv, orderTimeLabels, pointsRedemptionCell } from './orderTimes'
 
@@ -114,6 +115,13 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
   }, [q.loading, q.error, q.data, page, total, pageSize, setState])
   const historicalPay = useHistoricalPaymentIds(filters, outletId, showSummary && !rangeError)
   const payOptions = withCurrent(paymentFilterOptions(payMethods, orders, historicalPay), fPay)
+  // A user with one report never sees the chooser, so the list itself says that sales still wait for a check.
+  const openMarks = useOpenSaleMarks(seesOpenSaleMarks(user), outletId)
+  const allOpenShown = fMark === 'open' && allDates && !fStatus && !fPay && query.trim() === ''
+  const showOpenMarks = () => {
+    setQuery('')
+    setState({ tanda: 'open', semua: true, status: '', bayar: '', q: '', dari: '', sampai: '', hal: 1 })
+  }
 
   const outletNames = new Map(outlets.map(o => [o.id, o.name]))
   // The opened order outlives the 12 s reload: when a reload moves it off this page it stays open (as its last known
@@ -225,6 +233,14 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
           <Button variant="secondary" size="sm" onClick={() => void sq.refetch()}>Coba lagi</Button>
         </MessageStrip>
       )}
+      {openMarks !== 0 && !allOpenShown && (
+        <MessageStrip tone="warning">
+          {openMarks === null
+            ? 'Jumlah tanda yang belum dicek belum diketahui.'
+            : `${openMarks.toLocaleString('id-ID')} transaksi dengan tanda harga atau hadiah belum dicek.`}{' '}
+          <Button variant="secondary" size="sm" onClick={showOpenMarks}>Tampilkan semua</Button>
+        </MessageStrip>
+      )}
       {exportError && <p role="alert" className="text-sm text-danger">{exportError}</p>}
       {exportCutoff?.scope === exportScope && !exportError && <p role="status" className="text-sm text-ink-500">{exportCutoff.label}</p>}
       <TransactionFilters
@@ -324,12 +340,16 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
 /** The status as a word, plus the warning chips an order can carry. */
 export function OrderStatusCell({ order: o }: { order: Order }) {
   const warn = 'px-2 py-0.5 text-xs font-bold rounded-lg bg-warn-bg text-warn-strong'
+  // A price or gift mark that somebody checked stays visible, no longer as a warning.
+  const checked = checkState(o) === 'checked'
+  const saleWarn = checked ? 'px-2 py-0.5 text-xs font-bold rounded-lg bg-paper-2 text-ink-700' : warn
+  const saleChip = (name: string) => (checked ? `${name} · dicek` : `⚠ ${name}`)
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Badge tone={badgeTone(o.status)}>{label(o.status)}</Badge>
       {o.discountWarning && <span title={saleMarkText(o.discountWarningReason) || undefined} className={warn}>⚠ Diskon</span>}
-      {o.priceWarningReason && <span title={saleMarkText(o.priceWarningReason)} className={warn}>⚠ Harga</span>}
-      {o.giftWarningReason && <span title={saleMarkText(o.giftWarningReason)} className={warn}>⚠ Hadiah</span>}
+      {o.priceWarningReason && <span title={saleMarkText(o.priceWarningReason)} className={saleWarn}>{saleChip('Harga')}</span>}
+      {o.giftWarningReason && <span title={saleMarkText(o.giftWarningReason)} className={saleWarn}>{saleChip('Hadiah')}</span>}
       {o.stockWarning && (
         <span title="Ada baris yang melebihi stok atau varian tidak ditemukan saat dijual (lihat Laporan → Stok Minus)" className={warn}>⚠ Stok</span>
       )}

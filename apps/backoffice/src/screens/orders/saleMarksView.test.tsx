@@ -40,6 +40,18 @@ describe('sale marks on screen', () => {
     expect(renderToStaticMarkup(<OrderStatusCell order={plain} />)).not.toContain('⚠')
   })
 
+  it('shows a checked price or gift mark without the warning, while a discount mark stays one', () => {
+    const markCheck = { checkedAt: '2026-12-31T03:00:00Z', checkedByName: 'Rani', note: 'Sudah ditanya' }
+    const html = renderToStaticMarkup(<OrderStatusCell order={{ ...marked, markCheck }} />)
+    for (const chip of ['Harga · dicek', 'Hadiah · dicek']) expect(html).toMatch(new RegExp(`class="[^"]*bg-paper-2[^"]*">${chip}<`))
+    expect(html).toContain('title="Harga jual berbeda dari daftar harga."')
+    expect(html).toContain('⚠ Diskon')
+    expect(html).not.toContain('⚠ Harga')
+    expect(html).not.toContain('⚠ Hadiah')
+    // A cancelled sale needs no check, so it was not checked.
+    expect(renderToStaticMarkup(<OrderStatusCell order={{ ...marked, status: 'cancelled' }} />)).toContain('⚠ Harga')
+  })
+
   it('explains the marks above the items and gives the list price under the line', () => {
     const html = detail(marked)
     for (const text of ['Perlu dicek', 'Diskon: Promo atau kode', 'Harga: Harga jual berbeda', 'Hadiah: Barang ditandai hadiah', 'Harga daftar']) {
@@ -55,7 +67,7 @@ describe('sale marks on screen', () => {
       <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: 'gift', dateFrom: '', dateTo: '', semua: true }}
         today="2026-12-31" payments={[]} onChange={() => {}} />,
     )
-    for (const text of ['Filter tanda', 'Semua tanda', 'Diskon perlu dicek', 'Harga beda dari daftar', 'Hadiah perlu dicek']) {
+    for (const text of ['Filter tanda', 'Semua tanda', 'Belum dicek', 'Sudah dicek', 'Diskon perlu dicek', 'Harga beda dari daftar', 'Hadiah perlu dicek']) {
       expect(html).toContain(text)
     }
     expect(html).toContain('<option value="gift" selected="">')
