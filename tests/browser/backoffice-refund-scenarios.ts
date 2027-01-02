@@ -161,6 +161,7 @@ export const adminPartialRefundFlow = async (page: ScenarioPage) => {
       line(2, 'Paket Satu', 1, 50000, { refundGroup: 'g1' }),
       line(3, 'Paket Dua', 1, 50000, { refundGroup: 'g1' }),
       line(4, 'Parfum C', 2, 100000, { refundGroup: 'same:00000000-0000-4000-8000-0000000000b1:1' }),
+      line(5, 'Paket Lama', 1, 0, { refundGroup: 'g2', refundedQty: 1 }),
     ],
     refunds: refunded ? [{
       id: uuid(1100), seq: 1, scope: 'partial', amount: 100000, computedAmount: 100000, claimedAmount: null, amountWarning: null, paymentMethod: 'cash',
@@ -191,6 +192,9 @@ export const adminPartialRefundFlow = async (page: ScenarioPage) => {
 
   // a bundle group is all-or-nothing: one tap selects both members, lowering one clears both
   await page.getByText('Satu paket: dipilih bersama').first().waitFor()
+  // a locked line shows its lock reason only, not the group hint
+  await page.getByText('Sudah direfund semua').waitFor()
+  check((await page.getByText('Satu paket: dipilih bersama').count()) === 2, 'no group hint on a locked line')
   await page.getByRole('button', { name: /^Tambah Paket Satu/ }).click()
   check((await page.getByLabel(/^Jumlah Paket Dua/).innerText()) === '1', 'bundle partner selected with it')
   await page.getByRole('button', { name: /^Kurangi Paket Dua/ }).click()
@@ -198,11 +202,19 @@ export const adminPartialRefundFlow = async (page: ScenarioPage) => {
   results.push({ step: 'bundle-all-or-nothing' })
 
   // the units of a buy-and-get-free promotion are one group, also on one line: minus clears them all
-  await page.getByText('Satu promo beli-gratis: semua dikembalikan bersama, tidak bisa sebagian').waitFor()
+  const sameHint = page.getByText('Satu promo beli-gratis: semua dikembalikan bersama, tidak bisa sebagian')
+  await sameHint.waitFor()
+  // the quantity buttons stay beside a long hint, not under it
+  const hintBox = await sameHint.boundingBox()
+  const plusBox = await page.getByRole('button', { name: /^Tambah Parfum C/ }).boundingBox()
+  check(!!hintBox && !!plusBox && plusBox.x >= hintBox.x + hintBox.width && plusBox.y < hintBox.y + hintBox.height, `buttons beside the hint ${JSON.stringify({ hintBox, plusBox })}`)
+  await page.getByRole('button', { name: /^Tambah Parfum A/ }).click()
   await page.getByRole('button', { name: /^Tambah Parfum C/ }).click()
   check((await page.getByLabel(/^Jumlah Parfum C/).innerText()) === '2', 'both units picked at once')
   await page.getByRole('button', { name: /^Kurangi Parfum C/ }).click()
   check((await page.getByLabel(/^Jumlah Parfum C/).innerText()) === '0', 'both units cleared at once')
+  check((await page.getByLabel(/^Jumlah Parfum A/).innerText()) === '1', 'the pick on another line stays')
+  await page.getByRole('button', { name: /^Kurangi Parfum A/ }).click()
   results.push({ step: 'same-product-together' })
 
   check(/^Tersedia \d+ dari \d+$/.test(await page.getByTestId('refund-available').first().innerText()), 'refund quantity shows Tersedia')
