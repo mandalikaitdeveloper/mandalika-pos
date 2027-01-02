@@ -63,6 +63,32 @@ func TestOrderSaleMarksDecodeAndAreAbsentWithoutThem(t *testing.T) {
 	}
 }
 
+// The mark of a line and the check of a marked sale are read, and absent on a sale without them.
+func TestOrderLineMarksAndCheckDecodeAndAreAbsentWithoutThem(t *testing.T) {
+	for _, field := range []string{"'markReason',it.mark_reason", "'giftListPrice',it.gift_list_price", "'oldPriceUntil',it.old_price_until",
+		"'markCheck',CASE WHEN o.marks_checked_at IS NOT NULL", "'checkedByName',o.marks_checked_by_name", "'note',o.marks_check_note"} {
+		if !strings.Contains(orderObj, field) {
+			t.Errorf("orderObj must project %s", field)
+		}
+	}
+	var marked, plain api.Order
+	if err := json.Unmarshal([]byte(`{"markCheck":{"checkedAt":"2027-01-02T03:04:05+07:00","checkedByName":"A","note":"n"},`+
+		`"items":[{"markReason":"older_list_price","giftListPrice":40000,"oldPriceUntil":"2027-01-01T00:00:00+07:00"}]}`), &marked); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"items":[{}]}`), &plain); err != nil {
+		t.Fatal(err)
+	}
+	line := marked.Items[0]
+	if marked.MarkCheck == nil || marked.MarkCheck.Note != "n" || *marked.MarkCheck.CheckedByName != "A" ||
+		*line.MarkReason != "older_list_price" || *line.GiftListPrice != 40000 || line.OldPriceUntil == nil {
+		t.Errorf("marked = %+v %+v", marked.MarkCheck, line)
+	}
+	if plain.MarkCheck != nil || plain.Items[0].MarkReason != nil || plain.Items[0].GiftListPrice != nil || plain.Items[0].OldPriceUntil != nil {
+		t.Errorf("plain sale carries marks: %+v", plain)
+	}
+}
+
 // A gift line names the promotion that gave it, and no line carries the tablet's gift flag.
 func TestOrderItemDecodesThePromotionOfAGiftAndIsAbsentWithoutOne(t *testing.T) {
 	if !strings.Contains(orderObj, "'rewardPromotionId',it.reward_promotion_id") {

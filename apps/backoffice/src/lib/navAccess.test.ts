@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canCheckInReturns, canDeleteCustomer, canEditCatalogue, canEditOutlet, canManageWarehouses, canSeeNav, canVoidAny, opnameIngredientsOffered } from './navAccess'
+import { canCheckInReturns, canCheckSaleMarks, canDeleteCustomer, canEditCatalogue, canEditOutlet, canManageWarehouses, canSeeNav, canVoidAny, opnameIngredientsOffered, seesOpenSaleMarks } from './navAccess'
 
 describe('canVoidAny', () => {
   it('lets the admin and a user holding void_any void; nobody else', () => {
@@ -132,6 +132,26 @@ describe('canDeleteCustomer', () => {
     expect(canDeleteCustomer({ role: 'manager', allOutlets: true, permissions: ['manage_customers'] })).toBe(false)
     expect(canDeleteCustomer({ role: 'cashier', permissions: ['manage_customers'] })).toBe(false)
     expect(canDeleteCustomer(null)).toBe(false)
+  })
+})
+
+describe('canCheckSaleMarks', () => {
+  it('is the admin, or a non-cashier with void_any', () => {
+    expect(canCheckSaleMarks({ role: 'admin', permissions: [] })).toBe(true)
+    expect(canCheckSaleMarks({ role: 'manager', permissions: ['void_any'] })).toBe(true)
+    expect(canCheckSaleMarks({ role: 'manager', permissions: ['view_transactions'] })).toBe(false)
+    expect(canCheckSaleMarks({ role: 'cashier', permissions: ['void_any'] })).toBe(false)
+    expect(canCheckSaleMarks(null)).toBe(false)
+  })
+})
+
+describe('seesOpenSaleMarks', () => {
+  it('is somebody who may check the marks and also read the sales', () => {
+    expect(seesOpenSaleMarks({ role: 'admin' })).toBe(true)
+    expect(seesOpenSaleMarks({ role: 'manager', permissions: ['void_any', 'view_transactions'] })).toBe(true)
+    expect(seesOpenSaleMarks({ role: 'manager', permissions: ['void_any'] })).toBe(false)
+    expect(seesOpenSaleMarks({ role: 'cashier', permissions: ['void_any', 'view_transactions'] })).toBe(false)
+    expect(seesOpenSaleMarks(null)).toBe(false)
   })
 })
 
