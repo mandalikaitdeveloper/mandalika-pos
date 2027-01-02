@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
+import { EMPTY_SELECTION, buildRefundBasis, refundAmountFor, selectAll, toggleLine } from './refundSelection'
 import { refundGroups, withSaleLineData, discountComponents, type SaleLineDataInput } from './saleLineData'
 
 type CartItem = components['schemas']['CartItem']
 type Promotion = components['schemas']['Promotion']
+type Order = components['schemas']['Order']
 
 const line = (productId: string, price: number, quantity = 1, extra: Partial<CartItem> = {}): CartItem =>
   ({ productId, productName: productId, variantSize: '', price, quantity, subtotal: price * quantity, ...extra }) as CartItem
@@ -173,5 +175,97 @@ describe('withSaleLineData reports instead of swallowing', () => {
     const seen: unknown[] = []
     expect(withSaleLineData(base({ cart, appliedPromotions: [bad], total: 1000, onError: (e) => seen.push(e) }))).toBeNull()
     expect(seen).toHaveLength(1)
+  })
+})
+
+describe('refundGroups (a promotion on the same products)', () => {
+  const B1 = '00000000-0000-4000-8000-0000000000b1'
+  const B2 = '00000000-0000-4000-8000-0000000000b2'
+  const G1 = '00000000-0000-4000-8000-0000000000c1'
+  // The server tests use the same literal.
+  const SAME = 'same:00000000-0000-4000-8000-0000000000b1:1'
+  const bogo = promo(B1, 'bogo')
+  const sameSet = (id: string, buyQuantity: number, getDiscountValue = 100, buyProductIds: string[] = []): Promotion =>
+    promo(id, 'buy_x_get_y', { bxgyConfig: { buyQuantity, getQuantity: 1, buyProductIds, getProductIds: [], getDiscountKind: 'percentage', getDiscountValue } })
+  const groupsOf = (cart: CartItem[], over: Partial<SaleLineDataInput> = {}) => {
+    const total = cart.reduce((s, l) => s + l.subtotal, 0)
+    return withSaleLineData(base({ cart, total, knownPromotions: over.appliedPromotions ?? [], ...over }))!.map((l) => l.refundGroup)
+  }
+
+  it('two bottles with buy one get one are one group, spelled as the server reads it', () => {
+    expect(groupsOf([line('a', 100000, 2)], { appliedPromotions: [bogo] })).toEqual([SAME])
+  })
+
+  it('two scents go back together', () => {
+    expect(groupsOf([line('a', 100000), line('b', 60000)], { appliedPromotions: [bogo] })).toEqual([SAME, SAME])
+  })
+
+  it('same-set buy one get one holds every counted unit, also more than the promotion needs', () => {
+    expect(groupsOf([line('a', 100000, 3)], { appliedPromotions: [sameSet(B1, 1)] })).toEqual([SAME])
+    expect(groupsOf([line('a', 100000, 4)], { appliedPromotions: [sameSet(B1, 1)] })).toEqual([SAME])
+  })
+
+  it('a third bottle at half price is a group too', () => {
+    expect(groupsOf([line('a', 100000, 3)], { appliedPromotions: [sameSet(B1, 2, 50)] })).toEqual([SAME])
+  })
+
+  it('a promotion that came through a discount code has the key of the promotion itself', () => {
+    const code = { code: 'DUA', type: 'percentage' as const, value: 0, promotion: { id: B1, type: 'bogo', value: 0 } }
+    expect(groupsOf([line('a', 100000, 2)], { appliedPromoCodes: [code] })).toEqual([SAME])
+  })
+
+  it('without a product list five different products are one group', () => {
+    const cart = ['a', 'b', 'c', 'd', 'e'].map((id, i) => line(id, 100000 + i * 10000))
+    expect(groupsOf(cart, { appliedPromotions: [bogo] })).toEqual([SAME, SAME, SAME, SAME, SAME])
+  })
+
+  it('a line a product list leaves out stays free', () => {
+    const cart = [line('a', 100000, 2), line('z', 5000)]
+    expect(groupsOf(cart, { appliedPromotions: [promo(B1, 'bogo', { applicableProductIds: ['a'] })] })).toEqual([SAME, null])
+    expect(groupsOf(cart, { appliedPromotions: [sameSet(B1, 1, 100, ['a'])] })).toEqual([SAME, null])
+  })
+
+  it('two such promotions that share a line give one key', () => {
+    const cart = [line('a', 100000, 2), line('b', 100000, 2), line('z', 5000)]
+    const applied = [sameSet(B2, 1, 100, ['a', 'b']), promo(B1, 'bogo', { applicableProductIds: ['a'] })]
+    expect(groupsOf(cart, { appliedPromotions: applied })).toEqual([SAME, SAME, null])
+  })
+
+  it('gives no group when nothing was taken off, and none for a percentage discount', () => {
+    expect(groupsOf([line('a', 100000)], { appliedPromotions: [bogo] })).toEqual([null])
+    expect(groupsOf([line('a', 100000)], { appliedPromotions: [sameSet(B1, 1)] })).toEqual([null])
+    expect(groupsOf([line('a', 100000, 2)], { appliedPromotions: [promo(B1, 'percentage', { value: 10 })] })).toEqual([null])
+  })
+
+  it('leaves a loyalty gift and bundle pieces out', () => {
+    const cart = [line('a', 100000, 2), line('r', 0, 1, { isReward: true, rewardConditionId: 'c1' }), line('p', 50000, 1, { bundleGroup: 1 })]
+    expect(groupsOf(cart, { appliedPromotions: [bogo] })).toEqual([SAME, null, 'set:1'])
+  })
+
+  it('a gift promotion on a shared line keeps its key for all the lines', () => {
+    const gift = promo(G1, 'buy_x_get_y', { bxgyConfig: { buyQuantity: 1, getQuantity: 1, buyProductIds: ['a'], getProductIds: ['g'], getDiscountKind: 'percentage', getDiscountValue: 100 } })
+    const cart = [line('a', 100000), line('c', 80000), line('g', 0, 1, { isReward: true, rewardPromotionId: G1 }), line('z', 5000)]
+    const applied = [gift, promo(B1, 'bogo', { applicableProductIds: ['a', 'c'] })]
+    const key = `bxgy:${G1}:1`
+    expect(groupsOf(cart, { appliedPromotions: applied })).toEqual([key, key, key, null])
+  })
+
+  it('the group pays the sum of its shares and the later refunds add up to the order total', () => {
+    // 2 x a with buy one get one, a loyalty gift and b: 250.000 - 100.000, tax, rounding and redeemed points.
+    const total = 161500
+    const items = withSaleLineData(base({
+      cart: [line('a', 100000, 2), line('r', 0, 1, { isReward: true, rewardConditionId: 'c1' }), line('b', 50000)],
+      appliedPromotions: [promo(B1, 'bogo', { applicableProductIds: ['a'] })], total,
+    }))!
+    expect(items.map((l) => l.refundGroup)).toEqual([SAME, null, null])
+    expect(items.reduce((s, l) => s + (l.netAmount ?? 0), 0)).toBe(total)
+    const order = { id: 'o1', total, items: items.map((l, lineNo) => ({ ...l, lineNo })) } as unknown as Order
+    const first = buildRefundBasis(order)
+    if (first.kind !== 'lines') throw new Error('expected a per-line basis')
+    const pair = refundAmountFor(first, toggleLine(first.lines, EMPTY_SELECTION, 0))
+    expect(pair.amount).toBe(items[0].netAmount)
+    const rest = buildRefundBasis(order, { qtyByLine: new Map([[0, 2]]), amount: pair.amount })
+    if (rest.kind !== 'lines') throw new Error('expected a per-line basis')
+    expect(pair.amount + refundAmountFor(rest, selectAll(rest.lines)).amount).toBe(total)
   })
 })

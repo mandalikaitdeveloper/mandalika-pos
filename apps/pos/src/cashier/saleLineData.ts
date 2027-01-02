@@ -10,6 +10,7 @@ import type { AppliedPromoCode } from './promoValidate'
 // This file mirrors DiscountComponents / promoEligibleLines / refundGroups of the Go allocator (golden notes in
 // backend/internal/service/testdata/allocate_golden.json). If the two ever disagree the claimed refund amount is
 // accepted and flagged by the server, never blocked, and the server caps it (D-49).
+// The group of a promotion on the same products (same:<id>:1) is built here; Go stores it (withSameProductGroups).
 
 type Promotion = components['schemas']['Promotion']
 type CartItem = components['schemas']['CartItem']
@@ -38,6 +39,12 @@ export interface SaleLineDataInput {
   onError?: (error: unknown) => void
 }
 
+/** The promotions the price is built from: the applied ones, then the codes (stack order). */
+function appliedPromos(i: Pick<SaleLineDataInput, 'appliedPromotions' | 'appliedPromoCodes'>): Promotion[] {
+  const { appliedPromotions, appliedPromoCodes } = effectivePromotionSelection([...i.appliedPromotions], [...i.appliedPromoCodes])
+  return [...appliedPromotions, ...appliedPromoCodes.map(codeAsPromotion)]
+}
+
 /** The order-level discount components in the order the allocator spreads them: each promo then each code
  *  (stack order), then the manual discount, the running sum capped at the cart subtotal. */
 export function discountComponents(i: Pick<SaleLineDataInput, 'cart' | 'appliedPromotions' | 'appliedPromoCodes' | 'discountType' | 'discountRunning'>): AllocComponent[] {
@@ -51,8 +58,7 @@ export function discountComponents(i: Pick<SaleLineDataInput, 'cart' | 'appliedP
     budget -= a
     out.push({ amount: a, eligible })
   }
-  const { appliedPromotions, appliedPromoCodes } = effectivePromotionSelection([...i.appliedPromotions], [...i.appliedPromoCodes])
-  for (const p of [...appliedPromotions, ...appliedPromoCodes.map(codeAsPromotion)]) {
+  for (const p of appliedPromos(i)) {
     const amount = calcPromoDiscount(p, cart, subtotal)
     if (amount > 0) add(amount, promoEligibleLines(p, cart))
   }
@@ -65,9 +71,12 @@ export function discountComponents(i: Pick<SaleLineDataInput, 'cart' | 'appliedP
   return out
 }
 
-interface GroupInfo { kind: 'bundle' | 'bxgy' | 'spin'; promoId: string; promo: Promotion; key: string }
+type GroupInfo =
+  | { kind: 'bundle' | 'bxgy' | 'spin'; promoId: string; promo: Promotion; key: string }
+  | { kind: 'same'; key: string; lines: ReadonlySet<number> }
 
-function paidLineInGroup(g: GroupInfo, it: CartItem): boolean {
+function paidLineInGroup(g: GroupInfo, it: CartItem, index: number): boolean {
+  if (g.kind === 'same') return g.lines.has(index)
   if (g.kind === 'spin') return it.bundleGroup != null // a spin group holds every bundle line of the sale
   if (it.bundleGroup != null) return false
   if (g.kind === 'bundle') return (g.promo.bundleConfig?.slots ?? []).some((s) => keyMatchesLine(s.productKeys, it.productId, it.variantSize))
@@ -78,10 +87,22 @@ function paidLineInGroup(g: GroupInfo, it: CartItem): boolean {
   return !keyMatchesLine(c.getProductIds ?? [], it.productId, it.variantSize)
 }
 
+/** One group per applied BOGO or same-set BXGY that took money off, holding every line it counted. */
+function sameProductGroups(cart: readonly CartItem[], applied: readonly Promotion[]): GroupInfo[] {
+  const items = cart as CartItem[]
+  const subtotal = items.reduce((s, l) => s + l.subtotal, 0)
+  return applied.flatMap((p): GroupInfo[] => {
+    if (!p.id || (p.type !== 'bogo' && p.type !== 'buy_x_get_y') || calcPromoDiscount(p, items, subtotal) <= 0) return []
+    const lines = promoEligibleLines(p, items) ?? items.map((_, i) => i)
+    return [{ kind: 'same', key: `same:${p.id}:1`, lines: new Set(lines) }]
+  })
+}
+
 /** Per line, the refund group key ("<kind>:<promotionId>:1") or null. One group per promo reward in the sale,
  *  holding its reward line(s) plus the paid lines on its buy side; groups that share a paid line merge, and every
- *  member takes the lexicographically smallest key. Loyalty reward lines carry no group (D-35). */
-export function refundGroups(cart: readonly CartItem[], promoById: (id: string) => Promotion | undefined): (string | null)[] {
+ *  member takes the lexicographically smallest key. A BOGO or same-set BXGY that took money off holds every line it
+ *  counted. Loyalty reward lines carry no group (D-35). */
+export function refundGroups(cart: readonly CartItem[], promoById: (id: string) => Promotion | undefined, applied: readonly Promotion[] = []): (string | null)[] {
   const out = new Array<string | null>(cart.length).fill(null)
   // A bundle's three pieces refund together: group `set:<bundleGroup>` (Go allocate.go); only a spin wheel group replaces it.
   cart.forEach((it, i) => {
@@ -97,6 +118,7 @@ export function refundGroups(cart: readonly CartItem[], promoById: (id: string) 
     byPromo.set(promo.id, groups.length)
     groups.push({ kind, promoId: promo.id, promo, key: `${kind}:${promo.id}:1` })
   }
+  groups.push(...sameProductGroups(cart, applied))
   if (groups.length === 0) return out
   const parent = groups.map((_, i) => i)
   const find = (x: number): number => {
@@ -106,7 +128,7 @@ export function refundGroups(cart: readonly CartItem[], promoById: (id: string) 
     }
     return x
   }
-  const matches: number[][] = cart.map((it) => (it.isReward ? [] : groups.flatMap((g, gi) => (paidLineInGroup(g, it) ? [gi] : []))))
+  const matches: number[][] = cart.map((it, i) => (it.isReward ? [] : groups.flatMap((g, gi) => (paidLineInGroup(g, it, i) ? [gi] : []))))
   for (const m of matches) for (const gi of m.slice(1)) parent[find(gi)] = find(m[0])
   const rootKey = new Map<number, string>()
   groups.forEach((g, gi) => {
@@ -146,6 +168,6 @@ function buildSaleLineData(i: SaleLineDataInput): CartItem[] | null {
   if (!nets) return null
   const byId = new Map<string, Promotion>()
   for (const p of [...i.knownPromotions, ...i.appliedPromotions, ...i.appliedPromoCodes.flatMap((c) => (c.promotion ? [linkedPromoShape(c)] : []))]) byId.set(p.id, p)
-  const groups = refundGroups(i.cart, (id) => byId.get(id))
+  const groups = refundGroups(i.cart, (id) => byId.get(id), appliedPromos(i))
   return i.cart.map((l, idx) => ({ ...l, netAmount: nets[idx], refundGroup: groups[idx] }) as CartItem)
 }
