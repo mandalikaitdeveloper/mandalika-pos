@@ -51,6 +51,8 @@ describe('the sale in the panel while something is sent', () => {
 describe('sending a check', () => {
   it('sends nothing while the sale on screen is not known to be current', async () => {
     const reload = vi.fn(async () => {})
+    h.check.mockResolvedValue(undefined)
+    vi.stubGlobal('window', { dispatchEvent: () => true })
     const render = mount(() => useSaleCheck('o1', true, reload))
     render().setNote('Sudah ditanya ke kasir')
     await render().send()
