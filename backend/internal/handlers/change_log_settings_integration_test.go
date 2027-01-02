@@ -242,10 +242,12 @@ func (g *clGate) warehouses(t *testing.T) {
 	g.t = t
 	boss, tok := g.boss("CL Gudang")
 
-	body := `{"name":"CL Pusat","code":"CLW1","isActive":true}`
+	body := `{"name":"CL Pusat","code":"CLW1","phone":"0800-111","logoUrl":"https://example.invalid/clw.png","isActive":true}`
 	id := g.do("POST", "/warehouses", body, tok, 201)
-	g.has(g.last(id, 1), "created", "name[] >CL Pusat", "code[] >CLW1", "isActive[] >true")
-	renamed := `{"name":"CL Pusat Baru","code":"CLW1","address":"Jalan Dua","isActive":true}`
+	g.has(g.last(id, 1), "created", "name[] >CL Pusat", "code[] >CLW1", "phone[] >0800-111",
+		"logoUrl[] >https://example.invalid/clw.png", "isActive[] >true")
+	renamed := `{"name":"CL Pusat Baru","code":"CLW1","address":"Jalan Dua","phone":"0800-111",` +
+		`"logoUrl":"https://example.invalid/clw.png","isActive":true}`
 	g.do("PUT", "/warehouses/"+id, renamed, tok, 200)
 	g.expect(g.last(id, 2), "user", boss, "CL Gudang", "warehouse", "updated", "CL Pusat Baru",
 		"address[] >Jalan Dua", "name[] CL Pusat>CL Pusat Baru")

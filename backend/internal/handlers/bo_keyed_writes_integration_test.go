@@ -340,6 +340,10 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 		}
 		same("same key twice")
 		wantDrafts("BO keyed", 1, 1, "same key twice")
+		const creator = "00000000-0000-4000-8a00-000000000011" // the user of the token
+		if count(`SELECT count(*) FROM transfers WHERE id=$1 AND created_by=$2`, id, creator) != 1 {
+			t.Fatal("a draft made with a key does not name who created it")
+		}
 		wantCode(do("/transfers", "bo-tf-1", draft(wh1, "BO keyed", line("3"))), 409)
 		wantCode(do("/transfers", "bo-tf-1", draft(wh2, "BO keyed", line("2"))), 409)
 		wantDrafts("BO keyed", 1, 1, "conflicts")
@@ -391,6 +395,15 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 		wantDrafts("BO fix", 0, 0, "refused entries")
 		wantCode(do("/transfers", "bo-tf-fix", draft(wh1, "BO fix", line("1"))), 201)
 		wantDrafts("BO fix", 1, 1, "corrected entry")
+
+		// With a key too, a transfer goes to another place than it comes from.
+		self := do("/transfers", "bo-tf-self", `{"source":{"kind":"outlet","id":"`+outlet+`"},"dest":{"kind":"outlet","id":"`+outlet+
+			`"},"note":"BO self","items":[`+line("1")+`]}`)
+		wantCode(self, 400)
+		if !strings.Contains(self.Body.String(), "sumber dan tujuan tidak boleh sama") {
+			t.Fatalf("same source and destination: %s", self.Body.String())
+		}
+		wantDrafts("BO self", 0, 0, "same source and destination")
 
 		// The draft is written in the key's transaction: when that transaction does not commit, nothing is saved.
 		before := h.receipts
