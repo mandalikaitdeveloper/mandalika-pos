@@ -18,13 +18,16 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | T2 | fe-bo | Previews | RingkasanCards.tsx, RingkasanCards.test.tsx, ProductRanking.tsx, rankingView.ts, rankingView.test.tsx, components.tsx, kpi.test.tsx | frontend-dev-flow C/E | F02,05–09,18 | AC3–5 red first, run dashboard tests | T1 |
 | T3 | fe-bo | Screen | ../Dashboard.tsx, dashboard.css, OverviewCards.tsx, Charts.tsx, ringkasanView.ts, ringkasanView.test.ts, OverviewCards.test.tsx, dashboardActions.test.tsx | frontend-dev-flow C/E | F01–09,18–20 | AC1–6 red first, dashboard tests and typecheck | T2 |
 | T4 | fe-bo | Browser | /tests/browser/backoffice-dashboard-scenarios.ts, /tests/browser/backoffice-catalogue-scenarios.ts, /tests/browser/backoffice-scenarios.ts, /tests/browser/required-scenarios.json | frontend-dev-flow F | F13,18–20 | Existing Ringkasan scenarios, visually compare 390, 834, 1024, 1366, 1440 and 1920 | T3 |
-| T5 | docs | QA | /docs/handbook/1-qa-security/05e-ota-apk-reports.md, /docs/handbook/1-qa-security/99-change-log.md, /HANDOFF.md | frontend-dev-flow 0 | HB 1/05e | Check QA examples, links and diff | T4 |
+| T4b | fe-bo | Native dropdown insets | /apps/backoffice/src/erp.css, /apps/backoffice/src/outlet.tsx, /tests/browser/backoffice-dashboard-scenarios.ts | frontend-dev-flow | F06–07,18–19 | Browser styles, open/closed, forced colors | T4 |
+| T5 | docs | QA | /docs/handbook/1-qa-security/05e-ota-apk-reports.md, /docs/handbook/1-qa-security/README.md, /docs/handbook/3-frontend-ui-ux/{README,10-tokens-components,99-change-log}.md, /docs/handbook/1-qa-security/99-change-log.md, /HANDOFF.md | frontend-dev-flow 0 | HB 1/05e, 3/10 | Check QA examples, links and diff | T4b |
 
 ## Execution Context
 
 - Owner approved the exact latest mockup and requested implementation on 2027-01-02. Flow §5. No unresolved business assumptions.
 - Full execution, Codex session with independent review. Sequential Backoffice tasks. Base 577258f1. No contract change.
 - Backoffice staging before production, no push or release here.
+
+- Owner approved merging updated staging (854fb3cf) and requested a shared dropdown spacing fix. Merge 719e03d5 kept the separate Stok Minus count.
 
 ## Ledger
 
@@ -34,6 +37,7 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | Build | T1 | Codex | 666530a8 | Backoffice test src/screens/dashboard | 0 | 19 new failures before change, 206 passing afterwards. Net fixtures unchanged. |
 | Build | T2 | Codex | 450f9eef | Backoffice test src/screens/dashboard | 0 | 8 failed before change, 210 passed afterwards. |
 | Build | T3 | Codex | 0bc66ed7 | Backoffice test src/screens/dashboard and tsc -p apps/backoffice/tsconfig.json | 0 | 3 card failures and 1 date failure first, 214 passed afterwards. |
+| Build | T4 | Codex | fdcb65d2 | Chromium BO-PAGES-CSV, BO-CATALOGUE-CACHE, BO-DASHBOARD-AGGREGATE | 0 | 3 passed. Admin, SPV and analyst smoke checks. |
 
 ## Record
 

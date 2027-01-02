@@ -135,6 +135,19 @@ export const dashboardAggregateFlow = async (page: ScenarioPage) => {
   check((await kpi(page, 'Omzet')) === 'Rp300.000', 'Omzet unchanged after the polls')
   results.push({ step: 'aggregate-one-request-per-poll', aggregate: served.aggregate })
 
+  // Check the shared select and the shell's outlet picker with real computed styles.
+  for (const name of ['Urutan peringkat', 'Cakupan outlet']) {
+    const ok = await page.getByRole('combobox', { name }).evaluate(el => {
+      const css = getComputedStyle(el)
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      return css.appearance === 'none' && parseFloat(css.paddingInlineEnd) >= 2 * rem &&
+        css.backgroundImage !== 'none' && css.backgroundPositionX.split(',').every(pos => pos.includes('100% - ') && parseFloat(pos.split(' - ')[1]) >= .75 * rem)
+    })
+    check(ok, name + ' reserves text space and insets the dropdown indicator')
+  }
+  await page.getByRole('combobox', { name: 'Urutan peringkat' }).selectOption('bottom')
+  await page.getByText('Parfum A', { exact: false }).first().waitFor()
+
   // (a2) "Semua" scans every order, so the aggregate is asked for once a minute although the screen polls every 12 s.
   await deepLink(page, '#/ringkasan?periode=semua')
   await page.locator('[data-kpi="Omzet"]').waitFor()
