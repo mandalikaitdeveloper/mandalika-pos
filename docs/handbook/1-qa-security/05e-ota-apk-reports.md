@@ -308,7 +308,7 @@ Expected: only covered data; uncovered outlet 403; the analyst cannot reach scre
 2. Open "Pencapaian Mingguan" before and after closing the outlet's shift.
 
 Expected: the refund counts on the refund day, the void and the Rp 0 item do not count; buy 2 get 1
-counts 2; the two scents count 1, and returning either one brings that sale to 0; the loyalty gift does not count;
+counts 2; the two scents count 1, and returning both brings that sale to 0; the loyalty gift does not count;
 today appears once the shift closes. Cashier access is refused; a manager with ticked outlets sees only those.
 
 **QA-RPT-07: time zone**
