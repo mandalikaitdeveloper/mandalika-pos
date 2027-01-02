@@ -39,6 +39,7 @@ INSERT INTO orders (id, order_number, order_uuid, idempotency_key, outlet_id, ca
 INSERT INTO point_transactions (customer_id, type, points, balance_after, reason) VALUES ('00000000-0000-0000-0000-000000000001','adjust',5,5,'Gabung dari 628127777001 (Rahasia Satu)');
 INSERT INTO order_voids (order_id, outlet_id, business_date, after_close, counted_in_close, source, authority, mode, reason_code, note, original_total, original_payment_method, original_tenders, visit_reversed, codes_released, erp_document_key)
  VALUES ('00000000-0000-0000-0000-0000000000e1', :o, '2026-02-01', false, false, 'pos', 'any', 'none', 'lainnya', 'Rahasia salah bayar', 1, 'cash', '[{"method":"cash","amount":1}]', true, '["RAHASIASATU"]', 'k');
+UPDATE orders SET marks_checked_at = now(), marks_checked_by = :u, marks_checked_by_name = 'Kasir Uji', marks_check_note = 'harga untuk Ibu Rahasia' WHERE order_number = 'AA-1';
 INSERT INTO order_tenders (order_id, seq, method, amount, tendered, reference) VALUES ('00000000-0000-0000-0000-0000000000e1', 1, 'cash', 1, 1, 'Rahasia 7777');
 INSERT INTO receipt_links (id, order_id, outlet_id, token_hash, recipient_masked, recipient_source, created_by, net_salt, net_hash, expires_at)
  VALUES ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000e1', :o, sha256('t'), '****7001', 'typed', :u, substr(sha256('s'),1,16), sha256('n'), now());
@@ -86,7 +87,9 @@ cat >"$WORK/oldpg/pg_restore" <<'STUB'
 exec "$REAL_PG_RESTORE" "$@"
 STUB
 chmod +x "$WORK/bin/gcloud" "$WORK/oldpg/pg_restore"
-export PATH="$WORK/bin:$PATH"
+export PATH="$WORK/bin:$PATH" CLOUDSDK_CONFIG="$WORK/no-account"
+# Nothing below may run with the real gcloud: it would hand out the addresses of the real databases.
+[ "$(command -v gcloud)" = "$WORK/bin/gcloud" ] || { echo "FAIL: the gcloud stand-in is not first on PATH; nothing was started" >&2; exit 1; }
 FAKE_PROD="$(url prod postgres.prodref)"; export FAKE_PROD
 # copy <target database> <subcommand...>
 copy() { TMPDIR="$WORK/tmp" TRGM_SCHEMA=public CRYPTO_SCHEMA=extensions FAKE_STAGING="$(url "$1" postgres.stgref)" run bash "$SCRIPTS/staging/copy-prod-to-staging.sh" "${@:2}" <<<stgref; }
@@ -160,6 +163,7 @@ check "typed notes become one sentence" is "$(sql staging "SELECT string_agg(DIS
   SELECT note AS n FROM stock_count_late_sales UNION ALL SELECT decision_note FROM transfer_receive_requests
   UNION ALL SELECT discrepancy_reason FROM transfer_receive_requests UNION ALL SELECT note FROM order_voids
   UNION ALL SELECT reference FROM order_tenders UNION ALL SELECT reason FROM point_transactions) x")" "Catatan disamarkan"
+check "the note of a checked mark too, its checker stays" is "$(order 1 "marks_check_note, marks_checked_by_name")" "Catatan disamarkan|Kasir Uji"
 check "an empty note stays empty" is "$(order 3 "notes = ''")" t
 check "logs, links, the change history and parked items arrive empty" is "$(sql staging "SELECT (SELECT count(*) FROM cross_outlet_lookups) + (SELECT count(*) FROM error_logs)
   + (SELECT count(*) FROM change_log) + (SELECT count(*) FROM login_events) + (SELECT count(*) FROM receipt_links) + (SELECT count(*) FROM sync_review_items)")" 0
@@ -252,6 +256,7 @@ orders.customer_warning_reason fixed code words
 orders.discount_warning_reason fixed code words
 orders.gift_warning_reason fixed code words
 orders.price_warning_reason fixed code words
+order_items.mark_reason fixed code words
 orders.quote_warning_reason fixed code words
 orders.tender_warning_reason fixed code words
 order_voids.original_tenders methods and amounts

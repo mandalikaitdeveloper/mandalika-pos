@@ -412,7 +412,7 @@
     {
       "id": "BO-ORDER-TIMES",
       "finding": "QA-F26-R10",
-      "description": "The Backoffice order list shows the tablet time (clientCreatedAt, createdAt when missing) as the sale time, and a labelled 'Diterima server' time only for an offline sale; a sale with point marks has their words on its chip and in its detail, and the filter Tanda asks for it",
+      "description": "The Backoffice order list shows the tablet time (clientCreatedAt, createdAt when missing) as the sale time, and a labelled 'Diterima server' time only for an offline sale; a sale with point marks has their words on its chip and in its detail, and the filter Tanda asks for it; the menu and the chooser give the number of open marked sales, the chooser and the strip on Transaksi lead to all of them of every date; a marked sale is checked with a required reason, its panel stays while the check is sent, and a conflict, a lost answer, a failed reload and a refusal each show what is known",
       "source": "tests/browser/order-times-scenarios.ts"
     },
     {

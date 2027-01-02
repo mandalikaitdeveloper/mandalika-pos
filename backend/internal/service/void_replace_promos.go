@@ -295,7 +295,7 @@ func promoRewardsHold(ctx context.Context, tx pgx.Tx, outletID, promo string, li
 	honored := 0
 	var units []bundleFreedUnit
 	for _, it := range lines {
-		cat, err := loadRewardCatalog(ctx, tx, outletID, it.ProductID, it.VariantSize)
+		cat, err := loadRewardCatalog(ctx, tx, outletID, it.ProductID, it.VariantSize, nil)
 		if err != nil || !cat.found {
 			return false, err
 		}

@@ -167,7 +167,7 @@ func (s *OrderService) resolveSpinWheelLines(ctx context.Context, tx pgx.Tx, in 
 		if err != nil {
 			return nil, err
 		}
-		cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize)
+		cat, err := loadRewardCatalog(ctx, tx, in.OutletID, it.ProductID, it.VariantSize, gc.at)
 		if err != nil {
 			return nil, err
 		}

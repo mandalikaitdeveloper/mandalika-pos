@@ -45,7 +45,7 @@ import { posGlassBand, posGlassPromoLines } from './pos-glass-scenarios'
 import { posQaCHeaderTabs } from './pos-qac-scenarios'
 import { posCashInputTypedPasted } from './pos-cashinput-scenarios'
 import { posPolicy } from './pos-policy-scenarios'
-import { posHistoryTimes, boOrderTimes } from './order-times-scenarios'
+import { posHistoryTimes, boOrderTimes, boSaleCheck } from './order-times-scenarios'
 import { posSplitTender, posSplitOffline, posSplitRefund, posSplitOff, posSplitDraft, posBayarOverflow } from './pos-split-scenarios'
 
 test('BO-SEMANTIC authoring rejects overlap and preserves valid edit duplicate toggle', async ({ page }, info) => {
@@ -312,10 +312,12 @@ test('BO-REFUND-LIST Laporan Refund shows one row per refund with claimed amount
   await evidence(info, result)
 })
 
-test('BO-ORDER-TIMES the order list shows the tablet time as the sale time and a labelled server time only for an offline sale', async ({ page }, info) => {
+test('BO-ORDER-TIMES the order list shows the tablet time as the sale time and a labelled server time only for an offline sale, and the open marked sales are reached from the menu and checked once with a reason, the panel held while the check is sent', async ({ page }, info) => {
   const result = await boOrderTimes(page as ScenarioPage)
   expect(result).toHaveLength(1)
-  await evidence(info, result)
+  const checks = await boSaleCheck(page as ScenarioPage)
+  expect(checks[0]!.posted).toHaveLength(6)
+  await evidence(info, { result, checks })
 })
 
 test('POS-HISTORY-TIMES Riwayat labels the shift-day chips visibly, rows show the real date and time (never Hari ini/Kemarin), and an offline sale shows a labelled server time', async ({ page }, info) => {

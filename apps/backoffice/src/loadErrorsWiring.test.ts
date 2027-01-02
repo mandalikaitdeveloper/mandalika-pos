@@ -42,7 +42,7 @@ describe('failed requests, wiring', () => {
   })
   it('a count that could not be loaded reaches its screen as unknown, not as zero', () => {
     expect(source('./screens/StockCount.tsx')).toContain('count={lateSales.count} known={lateSales.known}')
-    expect(source('./shell/navBadges.ts')).toContain('badgeFor(id, { review, approval, oversell, erp, lateSales, tablets })')
+    expect(source('./shell/navBadges.ts')).toContain('badgeFor(id, { review, approval, oversell, saleMarks, erp, lateSales, tablets })')
     expect(source('./screens/Reports.tsx')).toContain('oversellOpen={oversellOpen}')
   })
 })
