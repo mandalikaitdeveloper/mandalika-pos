@@ -210,7 +210,7 @@ describe('refundGroups (a promotion on the same products)', () => {
   })
 
   it('a promotion that came through a discount code has the key of the promotion itself', () => {
-    const code = { code: 'DUA', type: 'percentage' as const, value: 0, promotion: { id: B1, type: 'bogo', value: 0 } }
+    const code = { code: 'DUA', type: 'percentage' as const, value: 0, promotion: { id: B1, type: 'bogo', value: 0, isBOGO: true } }
     expect(groupsOf([line('a', 100000, 2)], { appliedPromoCodes: [code] })).toEqual([SAME])
   })
 
