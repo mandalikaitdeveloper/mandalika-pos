@@ -654,6 +654,32 @@ func TestSaleMarksPostgres(t *testing.T) {
 				"list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
 		}
 
+		// A marked line keeps the list price it was judged by, also next to a gift that marked its sale
+		// and once that price is the sold one. Items of its own: the later cases count on plain's prices.
+		for i, way := range ways[1:] {
+			own, sku := newID(), fmt.Sprintf("sm-taken-%d", i)
+			exec(`INSERT INTO products(id,name) VALUES($1,$2)`, own, "SM taken "+way.name)
+			exec(`INSERT INTO product_variants(product_id,size,price,stock,sku,erp_slug,erp_category)
+			      VALUES($1,$2,50000,0,$3,$3,'OTHER')`, own, size, sku)
+			exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,$3,100)`, outlet, own, size)
+			price := func(p int) { exec(`UPDATE product_variants SET price=$2 WHERE product_id=$1`, own, p) }
+
+			g := line(own, size, 0, 1)
+			g["isReward"] = true
+			original = sold(t, line(own, size, 45000, 1), g)
+			price(60000)
+			check(t, way.name+" marked line next to a gift", way.replace(t, original, line(own, size, 45000, 1)), original,
+				"list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+
+			price(50000)
+			original = sold(t, line(own, size, 45000, 1))
+			price(45000)
+			repl := way.replace(t, original, line(own, size, 45000, 1))
+			check(t, way.name+" list price is the sold one now", repl, original,
+				"list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+			wantLineMarks(t, repl, "list_price_differs/-")
+		}
+
 		// A loyalty gift that the Backoffice copies is not compared.
 		loyal := line(gift, size, 0, 1)
 		loyal["isReward"], loyal["rewardConditionId"] = true, newID()
