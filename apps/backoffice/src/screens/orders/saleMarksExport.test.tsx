@@ -116,16 +116,20 @@ describe('the marks in the export', () => {
   })
 
   it('leave an amount empty when it is not known, not zero', async () => {
-    const [outside, bundle, oldGift, oldSale] = await exported([
+    const [outside, bundle, oldGift, oldSale, mixed] = await exported([
       sale([line({ markReason: 'not_in_price_list' })], { priceWarningReason: 'not_in_price_list' }),
       sale([line({ markReason: 'bundle_price_differs', bundleGroup: 1 })], { priceWarningReason: 'bundle_price_differs' }),
       // An older sale has the gift mark on the sale only.
       sale([line({})], { giftWarningReason: 'gift_no_reason' }),
       sale([line({})], { priceWarningReason: 'not_in_price_list' }),
+      // One line is too low and another is not in the list: nothing says how much was too high.
+      sale([line({ listPrice: 100000 }), line({ productName: 'Musk', markReason: 'not_in_price_list' })],
+        { priceWarningReason: 'list_price_differs,not_in_price_list' }),
     ])
     expect(cells(outside).slice(3, 7)).toEqual(['Oud 50ml: tidak ada di daftar harga', '', '', ''])
     expect(cells(bundle).slice(3, 7)).toEqual(['Oud 50ml: selisih tidak diketahui', '', '', ''])
     expect(cells(oldGift).slice(3, 7)).toEqual(['', '', '', ''])
     expect(cells(oldSale).slice(3, 7)).toEqual(['', '', '', ''])
+    expect(cells(mixed).slice(4, 6)).toEqual([99000, ''])
   })
 })

@@ -18,4 +18,20 @@ describe('DashboardActions', () => {
     expect(html).toContain('Belum diketahui')
     expect(html).not.toContain('bg-danger-bg')
   })
+
+  it('gives the Stok Minus card its own number, not the Laporan one, and other report cards none', () => {
+    const card = (key: string, title: string) => ({ key, id: 'reports', icon: ClipboardList, title, detail: 'd', to: '/' + key })
+    const model = {
+      actionTitle: 'Perlu tindakan', actions: [card('oversell', 'Stok minus'), card('refund', 'Refund')],
+    } as unknown as Parameters<typeof DashboardActions>[0]['model']
+    const html = renderToStaticMarkup(
+      <NavBadgeContext value={(id) => ({ count: id === 'oversell' ? 3 : 5, tone: 'warn', label: 'x' })}>
+        <DashboardActions model={model} />
+      </NavBadgeContext>,
+    )
+    const [oversell, refund] = html.split('</li>')
+    expect(oversell).toContain('>3<')
+    expect(oversell).not.toContain('>5<')
+    expect(refund).not.toMatch(/>[35]</)
+  })
 })

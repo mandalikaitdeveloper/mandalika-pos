@@ -154,15 +154,17 @@ function listPriceCell(order: Order): string {
 export function saleMarkCsv(order: Order) {
   const { lower, higher, gift } = saleDifference(order)
   const price = !!order.priceWarningReason
-  const priceKnown = price && (lower > 0 || higher > 0 || !hasUnknownPrice(order))
+  const unknown = hasUnknownPrice(order)
+  // With a line that cannot be compared, only an amount that was found is written, never a zero.
+  const priceAmount = (amount: number) => (price && (amount > 0 || !unknown) ? amount : '')
   const giftKnown = !!order.giftWarningReason && order.items.some((line) => isMarkedGift(line) && line.giftListPrice != null)
   const state = checkState(order)
   return {
     Tanda: saleMarkNotes(order).map(({ label, text }) => `${label}: ${text}`).join('; '),
     'Status Cek': state ? CHECK_STATE[state] : '',
     'Harga Daftar': price ? listPriceCell(order) : '',
-    'Lebih Rendah dari Daftar': priceKnown ? lower : '',
-    'Lebih Tinggi dari Daftar': priceKnown ? higher : '',
+    'Lebih Rendah dari Daftar': priceAmount(lower),
+    'Lebih Tinggi dari Daftar': priceAmount(higher),
     'Nilai Hadiah Bertanda': giftKnown ? gift : '',
     'Dicek Oleh': order.markCheck?.checkedByName ?? '',
     'Waktu Dicek': csvDateTime(order.markCheck?.checkedAt),
