@@ -12484,6 +12484,7 @@ export interface operations {
                     "application/json": components["schemas"]["IdResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
         };
     };
     updateWarehouse: {
@@ -12510,6 +12511,7 @@ export interface operations {
                     "application/json": components["schemas"]["OkResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -12533,6 +12535,7 @@ export interface operations {
                     "application/json": components["schemas"]["OkResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description A stocked warehouse (D13) or a zeroed warehouse with stock history (receipts, adjustments, stock counts or transfers) (deactivate it instead), or a lock conflict (retryable) */
             409: {

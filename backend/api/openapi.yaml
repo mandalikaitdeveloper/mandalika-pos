@@ -6984,6 +6984,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     get:
       operationId: listWarehouses
       tags: [catalog]
@@ -7016,6 +7017,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OkResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
       operationId: deleteWarehouse
@@ -7027,6 +7029,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OkResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'A stocked warehouse (D13) or a zeroed warehouse with stock history (receipts, adjustments, stock counts or transfers) (deactivate it instead), or a lock conflict (retryable)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/warehouses/{id}/stock:

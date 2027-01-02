@@ -66,6 +66,12 @@ export function canCheckInReturns(user: NavUser | null): boolean {
   return user.role === 'manager' && user.allOutlets === true && (user.permissions ?? []).includes('manage_inventory')
 }
 
+/** Creating, changing and deleting a warehouse: the admin, or a manager covering all outlets who also holds manage_inventory (the server enforces the same). */
+export function canManageWarehouses(user: NavUser | null): boolean {
+  if (user?.role === 'admin') return true
+  return canEditCatalogue(user) && (user?.permissions ?? []).includes('manage_inventory')
+}
+
 /** Opname > Bahan reads the ingredient stock, which needs manage_inventory; stock count alone is not enough. */
 export function opnameIngredientsOffered(recipesEnabled: boolean, canInventory: boolean): boolean {
   return recipesEnabled && canInventory
