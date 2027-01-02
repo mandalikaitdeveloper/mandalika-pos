@@ -793,6 +793,42 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, sold(t, noProof, u), "-|gift_no_reason gift_no_reason/-/-/-")
 	})
 
+	// A proven sale is judged by the list of then: what the item has lost since does not mark its gift.
+	t.Run("a gift of an item that left the list since", func(t *testing.T) {
+		for _, c := range []struct{ name, change, noProofLines string }{
+			{"switched off", `UPDATE products SET is_active=false WHERE id=$1`, "gift_promo_mismatch/-/40000.00/-"},
+			{"size deleted", `DELETE FROM product_variants WHERE product_id=$1`, "gift_promo_mismatch/-/-/-"},
+			{"size renamed", `UPDATE product_variants SET size='60ml' WHERE product_id=$1`, "gift_promo_mismatch/-/-/-"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				paid, gift := item(50000), item(40000)
+				promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "PH gone " + c.name, Type: "buy_x_get_y", IsActive: true,
+					BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{paid},
+						GetProductIDs: []string{gift}, GetDiscountKind: "percentage", GetDiscountValue: 50}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				half := func() map[string]any {
+					free := line(gift, 20000, 1)
+					free["isReward"], free["rewardPromotionId"] = true, promo
+					return sale(line(paid, 50000, 1), free)
+				}
+				p, q := half(), half()
+				exec(c.change, gift)
+				id := sold(t, proven, p)
+				check(t, id, "-|- -/-/-/- -/-/-/-")
+				if got := grant(id); got != "1/40000.00/20000.00" {
+					t.Errorf("grant = %s", got)
+				}
+				id = sold(t, noProof, q)
+				check(t, id, "-|gift_promo_mismatch -/-/-/- "+c.noProofLines)
+				if got := grant(id); got != "0/0/0" {
+					t.Errorf("grant without proof = %s", got)
+				}
+			})
+		}
+	})
+
 	// The gifts of a bundle promotion and of a spin wheel are judged by the price of then too.
 	t.Run("bundle gift and spin prize", func(t *testing.T) {
 		// Two bottles for 70000: the other bottle must not be cheaper than the freed one.

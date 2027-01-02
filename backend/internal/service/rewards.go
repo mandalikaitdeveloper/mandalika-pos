@@ -26,34 +26,40 @@ func rewardLineAllowed(menu []string, productID, size string) bool {
 
 // rewardCatalog is one reward product's catalog identity: server name + per-unit
 // full (normal) price, looked up by (productId, variantSize). found=false means the
-// variant is gone/inactive → the reward line is unfulfillable.
+// item was not in the list (gone or switched off) → the reward line is unfulfillable.
 type rewardCatalog struct {
 	name      string
 	fullPrice float64
 	found     bool
 }
 
-// loadRewardCatalog fetches the active product's name + variant price at this outlet (its own price,
-// else the general one, as the tablet's catalog shows it). A reward
-// line whose variant no longer exists (deleted/inactive) is treated as invalid. With a time at (the
-// proven time of a sale) the price is the one of then, where the item had one.
+// loadRewardCatalog fetches the product's name + variant price at this outlet (its own price,
+// else the general one, as the tablet's catalog shows it). A reward line whose product is
+// inactive or whose variant no longer exists is treated as invalid. With a time at (the
+// proven time of a sale) the price is the one of then, and an item that had one then is found,
+// also when it has been deleted, renamed or switched off since.
 func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size string, at *time.Time) (rewardCatalog, error) {
-	var c rewardCatalog
+	var name string
+	var active bool
+	var today *float64 // nil = the product has no such size today
 	e := tx.QueryRow(ctx, `
-		SELECT p.name, COALESCE(op.price, v.price)::float8
+		SELECT p.name, p.is_active, COALESCE(op.price, v.price)::float8
 		  FROM products p
-		  JOIN product_variants v ON v.product_id = p.id
+		  LEFT JOIN product_variants v ON v.product_id = p.id AND v.size = $2
 		  LEFT JOIN outlet_variant_price op
 		    ON op.outlet_id = $3 AND op.product_id = v.product_id AND op.variant_size = v.size
-		 WHERE p.id = $1 AND v.size = $2 AND p.is_active = true`,
-		productID, size, outletID).Scan(&c.name, &c.fullPrice)
+		 WHERE p.id = $1`,
+		productID, size, outletID).Scan(&name, &active, &today)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return rewardCatalog{}, nil // unfulfillable, not a hard error
 	}
 	if e != nil {
 		return rewardCatalog{}, fmt.Errorf("load reward catalog: %w", e)
 	}
-	c.found = true
+	var c rewardCatalog
+	if active && today != nil {
+		c = rewardCatalog{name: name, fullPrice: *today, found: true}
+	}
 	if at == nil {
 		return c, nil
 	}
@@ -67,7 +73,7 @@ func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size
 		return rewardCatalog{}, e
 	}
 	if then := prices[ref].at(at); len(then) > 0 {
-		c.fullPrice = then[0]
+		c = rewardCatalog{name: name, fullPrice: then[0], found: true}
 	}
 	return c, nil
 }
