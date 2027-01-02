@@ -137,6 +137,13 @@ describe('the marks in the export', () => {
   })
 
 
+  it('say that the price of a bundle piece is its share of the bundle price', async () => {
+    const [row] = await exported([sale([
+      line({ markReason: 'bundle_price_differs', bundleGroup: 1, listPrice: 133334, price: 333, quantity: 2, subtotal: 666 }),
+    ], { priceWarningReason: 'bundle_price_differs' })])
+    expect(row['Harga Daftar']).toBe('Oud 50ml: bagian bundle 2 x 133334, dijual 333')
+  })
+
   it('name every marked gift without a value, so that the sum is not read as complete', async () => {
     const gift = { markReason: 'gift_no_reason', price: 0, subtotal: 0 }
     const mark = { giftWarningReason: 'gift_no_reason' }

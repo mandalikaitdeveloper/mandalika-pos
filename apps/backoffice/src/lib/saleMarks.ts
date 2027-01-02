@@ -147,7 +147,11 @@ function listPriceCell(order: Order): string {
     // Named, so that the sum of the gift values is not read as complete.
     if (isMarkedGift(line) && line.giftListPrice == null) return [`${item}: nilai hadiah tidak diketahui`]
     if (!order.priceWarningReason) return []
-    if (line.listPrice != null) return [`${item}: ${line.quantity} x ${line.listPrice}, dijual ${line.price}`]
+    if (line.listPrice != null) {
+      // The price of a bundle piece is its share of the bundle price, not the list price of the item.
+      const share = hasToken(line.markReason, 'bundle_price_differs') ? 'bagian bundle ' : ''
+      return [`${item}: ${share}${line.quantity} x ${line.listPrice}, dijual ${line.price}`]
+    }
     if (hasToken(line.markReason, 'not_in_price_list')) return [`${item}: tidak ada di daftar harga`]
     return hasToken(line.markReason, 'bundle_price_differs') ? [`${item}: selisih tidak diketahui`] : []
   }).join('; ')
