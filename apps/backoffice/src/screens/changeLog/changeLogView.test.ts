@@ -22,9 +22,9 @@ const sides = (over: Partial<ChangeLogEntry>, c: ChangeLogField) => {
 describe('labels', () => {
   it('names every kind, and offers each once in Jenis', () => {
     const types = ['user', 'role', 'product', 'outlet_price', 'bundle_price', 'promotion', 'discount_code', 'loyalty', 'settings',
-      'outlet', 'receipt_template', 'pos_layout', 'customer']
+      'outlet', 'warehouse', 'receipt_template', 'pos_layout', 'customer']
     expect(types.map(typeLabel)).toEqual(['Pengguna', 'Role', 'Produk', 'Harga outlet', 'Harga bundle', 'Promosi', 'Kode diskon',
-      'Loyalitas', 'Pengaturan', 'Outlet', 'Template struk', 'Tata letak kasir', 'Pelanggan'])
+      'Loyalitas', 'Pengaturan', 'Outlet', 'Gudang', 'Template struk', 'Tata letak kasir', 'Pelanggan'])
     expect(TYPE_OPTIONS.map((o) => o.value)).toEqual(types)
   })
 
@@ -52,7 +52,7 @@ describe('labels', () => {
   })
 
   it('shows an unknown type, action or field as it is', () => {
-    expect(typeLabel('warehouse')).toBe('warehouse')
+    expect(typeLabel('planet')).toBe('planet')
     expect(actionLabel('archived')).toBe('archived')
     expect(fieldLabel(entry(), change('colour', null, ['red']))).toBe('colour')
     expect(sides({}, change('colour', ['blue'], ['red']))).toEqual(['blue', 'red'])
