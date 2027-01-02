@@ -235,7 +235,10 @@ Reports are read endpoints scoped to the caller's outlets. The rules that matter
 
 - **Business day:** a sale belongs to the day of its shift's opening date in the outlet's time zone (WIB,
   WITA or WIT). Report date filters use it.
-- **Net sales in "Ringkasan":** refunds come off on the **refund** day.
+- **"Ringkasan"** shows **Omzet** (gross sales on the sale day) in the first card, comparison, chart and table.
+  "Refund" uses the refund day. "Penjualan setelah refund" subtracts those refunds from turnover for the period.
+  Payment method amounts also deduct refunds. When the order API lacks refund data, check the warning and the
+  "Penjualan" label for completed sales.
 - **"Bandingkan Periode":** net sales follow the refund day, like "Ringkasan" (owner decision 2026-12-03).
   "Item terjual" and "Per produk" take refunded units off the sale's own period.
 - **"Jam Ramai":** a refund comes off the sale's own hour, so its total can differ from "Ringkasan".
@@ -273,8 +276,10 @@ Expected: all agree, allowing the documented basis differences. Any other differ
 1. Refund yesterday's sale today. Compare "Ringkasan" for both days, "Refund", "Jam Ramai" and "Bandingkan
    Periode" for yesterday and today.
 
-Expected: "Ringkasan" and "Bandingkan Periode" show the drop in net sales today; "Jam Ramai" shows it in
-yesterday's hour.
+Expected: "Omzet" stays unchanged on both days. Today's "Penjualan setelah refund" drops by the refund
+amount, as does today's net in "Bandingkan Periode". "Jam Ramai" shows the drop in yesterday's hour.
+With a refund of Rp 20.000 and no sales today, check Rp 0 turnover, Rp 20.000 refunded and a negative
+Rp 20.000 after refunds. The page must still show the trend and totals.
 
 **QA-RPT-03: completeness**
 
@@ -332,6 +337,16 @@ earlier end is the target month's last day only when the range is whole months.
 Expected: staging data is small, so it will be fast and prove nothing about production-size data. Reports
 at 500,000 customers and a million orders were measured on a local load copy
 (`docs/qa/2026-12-16-weekly-achievement-speed.md` and others); read those instead.
+
+**QA-RPT-10 — Ringkasan with long lists**
+
+1. Select an outlet with 377 depleted variants, 30 unused promotions and no sales or refunds today.
+2. Choose "Hari ini". Open "4 dari 377 varian", find the last variant, then close with Escape.
+3. Choose "Lihat 7 hari terakhir" for a week with sales. Switch between "Grafik" and "Tabel".
+
+Expect one empty message, a four-row stock preview and no rows for unused promotions. Focus returns
+to the stock button. The outlet stays selected. The chart and table show turnover for the same days.
+Check that a failed read offers "Coba lagi" and never appears as zero sales.
 
 ### Negative and edge cases
 

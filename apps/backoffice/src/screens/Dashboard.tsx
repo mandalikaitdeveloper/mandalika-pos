@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Promotion } from '@mandalika/api'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -15,21 +15,26 @@ import { Button } from '../ui/Button'
 import { CHART_PRIMARY } from '../ui/chartColors'
 import { canSeeNav } from '../lib/navAccess'
 import { canSeeTab, tabsOf } from '../lib/router/routes'
-import { formatCount } from '../lib/countLabel'
 import { overview } from './dashboard/overview'
 import { SalesKpis, DashboardActions, CashierTable, SalesDetails } from './dashboard/OverviewCards'
 import { CARD_TITLE, CardLink, PromoCard, StockCard } from './dashboard/RingkasanCards'
 import { ProductRanking } from './dashboard/ProductRanking'
-import { canOpenTransactions, contextLine, paymentShareRows, transactionsLink, trendTicks } from './dashboard/ringkasanView'
+import { canOpenTransactions, emptySalesMessage, periodRangeLabel, periodUnit, paymentShareRows, transactionsLink, trendTicks } from './dashboard/ringkasanView'
 import { useListState } from '../lib/router/useListState'
 import { DASHBOARD_SCHEMA, periodFromSlug, periodSlug } from './dashboard/periodRoute'
 import { type Period, PERIOD_TABS, dashboardFetchWindow } from './dashboard/metrics'
 import { DASHBOARD_POLL_MS, dashboardView, fetchDashboard, forgetLast30Days, type DashboardData } from './dashboard/fetchDashboard'
 
+import './dashboard/dashboard.css'
+
+const snapshotTime = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+})
+
 const COMPARE_TEXT: Record<Period, string> = {
-  today: 'vs kemarin',
-  '7d': 'vs 7 hari sebelumnya',
-  '30d': 'vs 30 hari sebelumnya',
+  today: 'kemarin',
+  '7d': '7 hari sebelumnya',
+  '30d': '30 hari sebelumnya',
   all: '',
 }
 
@@ -37,9 +42,6 @@ const COMPARE_TEXT: Record<Period, string> = {
 // live in ./dashboard/Charts and load on first render behind a sized fallback.
 const TrendChart = lazy(() =>
   import('./dashboard/Charts').then((m) => ({ default: m.TrendChart })),
-)
-const CashierChart = lazy(() =>
-  import('./dashboard/Charts').then((m) => ({ default: m.CashierChart })),
 )
 
 /** Height-reserving placeholder so lazy chart loading does not shift layout. */
@@ -52,9 +54,10 @@ const DASHBOARD_CATALOGUE_MAX_AGE_MS = 60_000
 const DASHBOARD_PROMO_POLL_MS = 60_000
 
 export default function Dashboard() {
+  const controls = useRef<HTMLDivElement>(null)
   const [mode, setMode] = useState<'chart' | 'table'>('chart')
   const { user } = useAuth()
-  const { outletId, activeOutletId, activeOutletName } = useOutlet()
+  const { outletId, activeOutletId, activeOutletName, canSwitch, outlets } = useOutlet()
   // The period is in the URL (#/ringkasan?periode=30h); the default stays out of it.
   const [query, setQuery] = useListState(DASHBOARD_SCHEMA)
   const period = periodFromSlug(query.periode)
@@ -82,67 +85,67 @@ export default function Dashboard() {
   const pq = useCachedList(productCatalogue, { maxAgeMs: DASHBOARD_CATALOGUE_MAX_AGE_MS })
   const prq = usePolledQuery<Promotion[]>(() => api.listPromotions(), [outletId], DASHBOARD_PROMO_POLL_MS)
 
-  if (oq.loading)
-    return (
-      <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="surface-card rounded-2xl p-5 animate-pulse h-28" />
-        ))}
-      </div>
-    )
-
-  // The outlet the numbers belong to: a user without the switcher reads their home outlet, never "Semua outlet".
+  const now = oq.data?.now ?? new Date()
   const outletLabel = activeOutletId ? (activeOutletName ?? 'Outlet terpilih') : null
-  const model = overview(user, period, oq.data?.now ?? new Date())
-  const header = (at: Date) => (
+  const model = overview(user, period, now)
+  const header = (
     <PageHeader
       title={model.title}
-      className="[&_h1]:text-brand!"
-      meta={contextLine(period, at, outletLabel)}
-      actions={<Tabs className="max-sm:[&_button]:px-2!" label="Periode penjualan" value={period} onChange={setPeriod} tabs={PERIOD_TABS} />}
+      className="overview-header"
+      meta={<>
+        {periodRangeLabel(period, now, 'short')}
+        <span className={canSwitch && outlets.length ? 'sr-only' : undefined}> · {outletLabel ?? 'Semua outlet'}</span>
+        {oq.data && ` · Diperbarui ${snapshotTime.format(now)} WIB`}
+      </>}
+      actions={<div ref={controls}>
+        <Tabs className="overview-tabs" label="Periode penjualan" value={period} onChange={setPeriod} tabs={PERIOD_TABS} />
+      </div>}
     />
   )
-
-  if (!oq.data)
+  // Keep the same header mounted while the new period loads, including its keyboard focus.
+  if (!oq.data) {
     return (
-      <div className="p-6 space-y-5">
-        {header(new Date())}
-        <MessageStrip tone="error">
-          Data penjualan belum dapat dimuat lengkap. {oq.error}{' '}
-          <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
-        </MessageStrip>
+      <div className="overview">
+        {header}
+        {oq.loading ? (
+          <div className="overview-kpis" role="status" aria-label="Memuat penjualan">
+            {Array.from({ length: 4 }, (_, i) => <Card key={i} className="animate-pulse h-28" />)}
+          </div>
+        ) : (
+          <MessageStrip tone="error">
+            Data penjualan belum dapat dimuat lengkap. {oq.error}{' '}
+            <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
+          </MessageStrip>
+        )}
       </div>
     )
+  }
 
-
-  const now = oq.data.now
   // null (count every discount label) only when the promotion list failed; while it loads the card shows no numbers.
   const v = dashboardView(oq.data, period, prq.data ?? (prq.error ? null : []))
   const net = v.net
-  const { trend, trendEmpty, pay, promo, cashiers } = v
+  const { trend, trendEmpty, pay, promo } = v
   const payRows = paymentShareRows(pay)
   const compare = COMPARE_TEXT[period]
   const canTransactions = canOpenTransactions(user)
   const trendCard = (
-    <Card className={model.actions.length || model.supervisor ? 'min-w-0 p-5 xl:col-span-2' : 'min-w-0 p-5 xl:col-span-3'}>
+    <Card className={model.actions.length || model.supervisor ? 'overview-wide' : 'overview-full'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className={CARD_TITLE}>{net ? 'Tren penjualan bersih' : 'Tren penjualan'}</h2>
-        <Tabs variant="sub" className="h-10 [&_button]:h-9" label="Tampilan tren" value={mode} onChange={setMode}
+        <h2 className={CARD_TITLE}>{net ? 'Tren omzet' : 'Tren penjualan'}<span className="sr-only"> · {periodUnit(period)}</span></h2>
+        <Tabs className="overview-tabs overview-mode" label="Tampilan tren" value={mode} onChange={setMode}
           tabs={[{ id: 'chart', label: 'Grafik' }, { id: 'table', label: 'Tabel' }]} />
       </div>
       <div className="my-3">
-        {trendEmpty ? (
-          <div className="h-52 flex items-center justify-center text-ink-500 text-sm">Belum ada data penjualan</div>
-        ) : mode === 'chart' ? (
-          <Suspense fallback={<ChartFallback height={220} />}>
-            <TrendChart trend={trend} ticks={trendTicks(period, trend)} />
+        {mode === 'chart' ? (
+          <Suspense fallback={<ChartFallback height={180} />}>
+            <TrendChart label={net ? 'Omzet' : 'Penjualan'} trend={trend} ticks={trendTicks(period, trend)} />
           </Suspense>
         ) : (
-          <div className="min-h-55 max-h-76 overflow-auto" tabIndex={0} role="region" aria-label="Rincian tren">
+          <div className="min-h-45 max-h-72 overflow-auto" tabIndex={0} role="region" aria-label="Rincian tren">
             <table className="w-full text-right text-sm tabular-nums">
               <thead className="sticky top-0 bg-paper-1"><tr>
                 <th className="p-2 text-left">{period === 'today' ? 'Jam' : period === 'all' ? 'Bulan' : 'Hari'}</th>
-                <th className="p-2">{net ? 'Penjualan bersih' : 'Penjualan'}</th>
+                <th className="p-2">{net ? 'Omzet' : 'Penjualan'}</th>
               </tr></thead>
               <tbody>{trend.map(row => (
                 <tr className="border-b border-paper-2" key={row.label}>
@@ -154,29 +157,28 @@ export default function Dashboard() {
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper-2 pt-3 text-xs text-ink-500">
-        {model.analyst || model.supervisor ? <span>{formatCount(v.orders)} transaksi selesai</span> :
-          <div className="space-y-1">
-            {net && <p>Kotor {BRAND.currency.format(net.gross)} · Refund {BRAND.currency.format(net.refunds)}</p>}
-            <p>{BRAND.currency.format(Math.round(v.aov))} per transaksi · {formatCount(v.distinctProducts)} jenis produk</p>
-          </div>}
+      <div className="overview-foot">
+        {net && <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <span>Refund <b className="text-ink-900">{BRAND.currency.format(net.refunds)}</b></span>
+          <span>Penjualan setelah refund <b className="text-ink-900">{BRAND.currency.format(net.net)}</b></span>
+        </div>}
         {canTransactions && <CardLink to={transactionsLink(period, now)}>Lihat transaksi</CardLink>}
       </div>
     </Card>
   )
 
   const paymentCard = (
-    <Card className="p-5">
+    <Card className="overview-payments">
       <h2 className={`${CARD_TITLE} mb-4`}>Metode pembayaran</h2>
       {payRows.length === 0 ? (
-        <div className="h-52 flex items-center justify-center text-ink-500 text-sm">Belum ada data</div>
+        <p className="text-ink-500 text-sm">Belum ada pembayaran</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-4">
           {payRows.map((p) => (
             <li key={p.method}>
-              <div className="flex flex-wrap items-baseline justify-between gap-1 text-sm">
-                <span className="min-w-0 truncate text-ink-700">{p.label}</span>
-                <span className="whitespace-nowrap tabular-nums">
+              <div className="flex flex-wrap items-baseline justify-between gap-1 text-[13px]">
+                <span className="min-w-0 wrap-anywhere text-ink-700">{p.label}</span>
+                <span className="tabular-nums">
                   <span className="font-bold text-ink-900">{BRAND.currency.format(p.amount)}</span>
                   <span className="ml-2 inline-block w-10 text-right text-ink-500">{p.percent}%</span>
                 </span>
@@ -191,42 +193,55 @@ export default function Dashboard() {
     </Card>
   )
 
-  const cashierCard = (
-    <Card className="xl:col-span-2 p-5">
-      <h2 className={`${CARD_TITLE} mb-4`}>Performa kasir</h2>
-      {cashiers.length === 0 ? (
-        <div className="h-52 flex items-center justify-center text-ink-500 text-sm">Belum ada data</div>
-      ) : (
-        <Suspense fallback={<ChartFallback height={Math.max(200, cashiers.length * 36)} />}>
-          <CashierChart cashiers={cashiers} />
-        </Suspense>
-      )}
-    </Card>
+  const salesWarning = oq.error && (
+    <MessageStrip tone="warning">
+      Pembaruan gagal. Angka terakhir yang berhasil dimuat masih ditampilkan.{' '}
+      <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
+    </MessageStrip>
   )
+  const cashierCard = <CashierTable salesWarning={salesWarning} v={v} supervisor={model.supervisor} />
+  const actions = model.actions.length > 0 && <DashboardActions model={model} />
+  const stock = <StockCard canOpenInventory={canInventory} products={pq.data} loading={pq.loading}
+    error={!!pq.error} onRetry={() => void pq.refetch()} />
+  const promotions = <PromoCard salesWarning={salesWarning} canOpenPromotions={canPromotions} promo={promo} error={!!prq.error && !prq.data}
+    refreshFailed={!!prq.error && !!prq.data} loading={prq.loading && !prq.data} onRetry={() => void prq.refetch()} />
 
   return (
-    <div className="space-y-4 p-4 md:p-6 xl:px-8">
-      {header(now)}
+    <div className="overview">
+      {header}
       {/* A change of outlet or period clears the data, so numbers still on screen next to an error belong to this scope. */}
-      {oq.error && (
-        <MessageStrip tone="warning">
-          Pembaruan gagal. Angka terakhir yang berhasil dimuat masih ditampilkan.{' '}
-          <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
-        </MessageStrip>
-      )}
+      {salesWarning}
       {!net && <MessageStrip tone="info">Data refund belum tersedia. Penjualan menampilkan transaksi selesai.</MessageStrip>}
 
       <SalesKpis v={v} compare={compare} />
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        {model.supervisor ? <CashierTable v={v} /> : trendCard}
-        {model.actions.length > 0 && <DashboardActions model={model} />}
-        {model.supervisor && trendCard}
-        {paymentCard}
-        <ProductRanking top={v.top} bottom={v.bottom} wide={model.supervisor} />
-        {(model.supervisor || model.analyst) && <SalesDetails v={v} />}
-        <StockCard canOpenInventory={canInventory} products={pq.data} loading={pq.loading} error={!!pq.error} />
-        <PromoCard canOpenPromotions={canPromotions} promo={promo} error={!!prq.error && !prq.data} refreshFailed={!!prq.error && !!prq.data} loading={prq.loading && !prq.data} />
-        {!model.supervisor && cashierCard}
+      {trendEmpty && (
+        <MessageStrip tone="info" className="items-center border border-paper-2 rounded-md">
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <p className="font-semibold">{emptySalesMessage(period, !!net)}</p>
+              {period !== 'all' && <p>Pilih periode lain untuk melihat penjualan.</p>}
+            </div>
+            {period === 'today' && <Button variant="secondary" onClick={() => {
+              setPeriod('7d')
+              controls.current?.querySelector<HTMLButtonElement>('[data-tab-key="7d"]')?.focus()
+            }}>Lihat 7 hari terakhir</Button>}
+          </div>
+        </MessageStrip>
+      )}
+      {/* Keep the stock search mounted when the first sale arrives during a poll. */}
+      <div className={trendEmpty ? 'overview-grid overview-empty' : 'overview-grid'}>
+        {!trendEmpty && <>
+          {model.supervisor ? cashierCard : trendCard}
+          {actions}
+          {model.supervisor && trendCard}
+          {paymentCard}
+          <ProductRanking top={v.top} bottom={v.bottom} wide={model.supervisor} salesWarning={salesWarning} />
+          {(model.supervisor || model.analyst) && <SalesDetails v={v} />}
+        </>}
+        {stock}
+        {trendEmpty && actions}
+        {promotions}
+        {!trendEmpty && !model.supervisor && cashierCard}
       </div>
     </div>
   )

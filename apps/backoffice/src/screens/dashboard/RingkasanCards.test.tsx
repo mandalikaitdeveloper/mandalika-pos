@@ -52,7 +52,7 @@ describe('Promosi card', () => {
     expect(html).toContain('Daftar promosi gagal dimuat. Angka di bawah mencakup semua diskon, termasuk manual dan kode.')
     expect(html).toContain('Penggunaan')
     expect(html).toMatch(/>5</) // 4 + 1 uses, counted from the orders
-    expect(html).toContain('Nilai promosi')
+    expect(html).toContain('Total diskon')
     expect(html).toContain('125.000')
   })
 })
@@ -68,5 +68,35 @@ describe('promoUsageFromTally without a promotion list', () => {
     const u = promoUsageFromTally(tally, [{ name: 'Diskon Akhir Tahun' }, { name: 'Tidak dipakai' }] as never)
     expect(u.rows.map((r) => [r.name, r.count])).toEqual([['Diskon Akhir Tahun', 4], ['Tidak dipakai', 0]])
     expect(u.totalCount).toBe(4)
+  })
+})
+
+describe('Overview previews', () => {
+  it('counts all low variants but previews only the four most urgent', () => {
+    const products = Array.from({ length: 377 }, (_, i) => product('Parfum-' + i + ' ml', 0))
+    const html = renderToStaticMarkup(<StockCard canOpenInventory products={products} error={false} loading={false} />)
+    expect(html).toContain('377 habis')
+    expect(html).toContain('4 dari 377 varian')
+    expect(html).toContain('Parfum-3 ml')
+    expect(html).not.toContain('Parfum-4 ml')
+  })
+  it('does not declare a catalogue without any active variants safe', () => {
+    const html = renderToStaticMarkup(<StockCard canOpenInventory products={[]} error={false} loading={false} />)
+    expect(html).not.toContain('Semua stok aman')
+    expect(html).toContain('Belum ada varian aktif')
+  })
+  it('keeps the totals without listing unused promotions', () => {
+    const promo = promoUsageFromTally(new Map(), [{ name: 'Belum terpakai' }] as never)
+    const html = renderToStaticMarkup(<PromoCard canOpenPromotions promo={promo} error={false} loading={false} />)
+    expect(html).not.toContain('Belum terpakai')
+    expect(html).toContain('Belum ada promosi yang digunakan')
+  })
+  it('previews four uses without losing the total', () => {
+    const promo = promoUsageFromTally(new Map(Array.from({ length: 8 }, (_, i) => ['Promo-' + i, { count: 2, amount: 2000 }])), null)
+    const html = renderToStaticMarkup(<PromoCard canOpenPromotions promo={promo} error={false} loading={false} />)
+    expect(html).toContain('16.000')
+    expect(html).toContain('Promo-3')
+    expect(html).not.toContain('Promo-4')
+    expect(html).toContain('Lihat 8 promosi')
   })
 })

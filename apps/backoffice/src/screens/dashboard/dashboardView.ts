@@ -36,7 +36,7 @@ import {
 export interface DashboardView {
   /** Net money of the window; null only when the refund side was unavailable (fallback on an old backend). */
   net: NetKpis | null
-  /** Penjualan: net sales, or completed-only revenue when `net` is null. */
+  /** Gross sales for Omzet, completed-only without refund support, or legacy net for the parity oracle. */
   revenue: number
   deltaRevenue: number | null
   orders: number
@@ -58,6 +58,8 @@ export interface DashboardView {
   cashiers: CashierRow[]
 }
 
+type RevenueBasis = 'gross' | 'net'
+
 const TOP_N = 10
 
 /** The server aggregate's query for a period: the same windows the client math used, from the browser clock. */
@@ -78,13 +80,14 @@ export function dashboardAggregateParams(period: Period, now: Date): DashboardAg
   return params
 }
 
-/** Today's computation, moved out of Dashboard.tsx unchanged. `refundRows` null = refund side unavailable. */
+/** Order fallback and parity oracle. `refundRows` null = refund side unavailable. */
 export function viewFromOrders(
   orders: Order[],
   refundRows: Order[] | null,
   period: Period,
   now: Date,
   promotions: readonly Promotion[] | null,
+  basis: RevenueBasis,
 ): DashboardView {
   const iv = periodInterval(period, now)
   const ivPrev = prevInterval(period, now)
@@ -92,16 +95,14 @@ export function viewFromOrders(
   const completedPrev = ivPrev ? completedIn(orders, ivPrev) : []
   const kpis = computeKpis(completed)
   const kpisPrev = computeKpis(completedPrev)
-  // Net = gross sales by sale day minus refunds by refund day; completed-only when refunds are unknown.
   const net = refundRows ? netKpis(orders, refundRows, iv) : null
   const netPrev = refundRows && ivPrev ? netKpis(orders, refundRows, ivPrev) : null
-  const revenue = net ? net.net : kpis.revenue
-  const revenuePrev = netPrev ? netPrev.net : kpisPrev.revenue
+  const revenue = net?.[basis] ?? kpis.revenue
+  const revenuePrev = netPrev?.[basis] ?? kpisPrev.revenue
   const trend = refundRows
-    ? buildTrend(salesIn(orders, iv), period, now, refundsIn(refundRows, iv))
+    ? buildTrend(salesIn(orders, iv), period, now, basis === 'net' ? refundsIn(refundRows, iv) : [])
     : buildTrend(completed, period, now)
-  const trendEmpty =
-    trend.every((t) => t.revenue === 0 && t.orders === 0) && !(refundRows && refundsIn(refundRows, iv).length > 0)
+  const trendEmpty = net ? net.grossCount === 0 && net.refundedCount === 0 : completed.length === 0
   const ranking = productRanking(completed)
   return {
     net,
@@ -125,13 +126,13 @@ export function viewFromOrders(
   }
 }
 
-/** The trend skeleton of buildTrend, filled from the server's sparse buckets (revenue = sales - refunds). */
-export function trendFromBuckets(buckets: DashboardAggregate['trend'], period: Period, now: Date): TrendPoint[] {
+/** The trend skeleton of buildTrend, filled from the server's sparse buckets. */
+export function trendFromBuckets(buckets: DashboardAggregate['trend'], period: Period, now: Date, basis: RevenueBasis): TrendPoint[] {
   const fill = (points: TrendPoint[], byKey: Map<string, TrendPoint>) => {
     for (const b of buckets) {
       const p = byKey.get(b.bucket)
       if (p) {
-        p.revenue += b.sales - b.refunds
+        p.revenue += basis === 'gross' ? b.sales : b.sales - b.refunds
         p.orders += b.orders
       }
     }
@@ -170,11 +171,12 @@ export function viewFromAggregate(
   period: Period,
   now: Date,
   promotions: readonly Promotion[] | null,
+  basis: RevenueBasis,
 ): DashboardView {
   const cur = agg.current
   const prev = agg.previous
   const net: NetKpis = { gross: cur.gross, grossCount: cur.grossCount, refunds: cur.refunds, refundedCount: cur.refundedCount, net: cur.net }
-  const trend = trendFromBuckets(agg.trend, period, now)
+  const trend = trendFromBuckets(agg.trend, period, now, basis)
   const methods = new Set([...Object.keys(agg.grossByPaymentMethod), ...Object.keys(agg.refundsByPaymentMethod)])
   const pay: PayRow[] = groupPayRows(
     [...methods].map((m) => [m, (agg.grossByPaymentMethod[m] ?? 0) - (agg.refundsByPaymentMethod[m] ?? 0)] as const),
@@ -187,8 +189,8 @@ export function viewFromAggregate(
   const tally = new Map(agg.promoTally.map((r) => [r.label, { count: r.count, amount: r.amount }]))
   return {
     net,
-    revenue: cur.net,
-    deltaRevenue: delta(cur.net, prev ? prev.net : null),
+    revenue: cur[basis],
+    deltaRevenue: delta(cur[basis], prev?.[basis] ?? null),
     orders: cur.orders,
     deltaOrders: delta(cur.orders, prev ? prev.orders : null),
     aov: cur.orders ? cur.stillSoldRevenue / cur.orders : 0,
@@ -197,7 +199,7 @@ export function viewFromAggregate(
     customers: cur.customers,
     deltaCustomers: delta(cur.customers, prev ? prev.customers : null),
     trend,
-    trendEmpty: trend.every((t) => t.revenue === 0 && t.orders === 0) && cur.refundedCount === 0,
+    trendEmpty: cur.grossCount === 0 && cur.refundedCount === 0,
     pay,
     top: agg.topProducts.map(productRow),
     bottom: agg.bottomProducts.map(productRow),

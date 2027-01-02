@@ -38,6 +38,7 @@
 | 31 | 2027-01-02 | The shift report names who closed a shift; closing a shift of another outlet answers 404 (case QA-SALE-13). | IT Dev |
 | 32 | 2027-01-02 | Warehouses are managed by admins and "Semua Outlet" managers and appear in "Riwayat Perubahan" (3.3, 3.4); a transfer receipt names every line once (5.4). | IT Dev |
 | 33 | 2027-01-02 | Marked sales: the list price and the difference in rupiah, the value of a marked gift, the old price, and the check by a second person (cases QA-SALE-09, QA-SALE-17). | IT Dev |
+| 34 | 2027-01-02 | Ringkasan shows turnover before refunds and a separate net total. Check long lists and empty periods (5.12, QA-RPT-02 and QA-RPT-10). | IT Dev |
 
 ## Related documents
 

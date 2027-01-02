@@ -13,7 +13,7 @@ const settings = {
   inventoryApprovalRequired: false, splitTenderEnabled: true, documents: { brandName: 'Mandalika' },
 }
 
-interface Counts { aggregate: number; saleOrders: number; refundOrders: number; lastParams: Record<string, string> }
+interface Counts { failProducts?: boolean; firstSale?: boolean; aggregate: number; saleOrders: number; refundOrders: number; lastParams: Record<string, string> }
 
 /** Three completed orders of Rp 100.000 each, today (the order lists the fallback computes from). */
 const order = (i: number) => ({
@@ -50,7 +50,27 @@ async function mockApi(page: ScenarioPage, aggregateRoute: 'serve' | 'missing'):
     if (path === '/reports/dashboard') {
       counts.aggregate++
       counts.lastParams = Object.fromEntries(url.searchParams.entries())
-      return aggregateRoute === 'serve' ? json({ data: aggregate(counts.lastParams.dateTo) }) : json({ error: 'not found' }, 404)
+      if (aggregateRoute === 'missing') return json({ error: 'not found' }, 404)
+      const { trend, dateTo } = counts.lastParams
+      const data = aggregate(trend === 'month' ? dateTo.slice(0, 7) : dateTo)
+      if (trend === 'hour' && !counts.firstSale) {
+        return json({ data: { ...data, current: data.previous, trend: [], topProducts: [], bottomProducts: [],
+          distinctProducts: 0, grossByPaymentMethod: {}, cashiers: [] } })
+      }
+      if (trend === 'hour') data.trend[0].bucket = '09'
+      // A refund for an older sale reduces today's net, never turnover.
+      data.current.refunds = data.trend[0].refunds = 20000
+      data.current.refundedCount = 1
+      data.current.net = 280000
+      return json({ data: { ...data, refundsByPaymentMethod: { qris: 20000 } } })
+    }
+    if (path === '/products') {
+      if (counts.failProducts) return json({ error: 'unavailable' }, 503)
+      return paged(Array.from({ length: 377 }, (_, i) => ({ id: 'p-' + i, name: 'Parfum pengujian ' + i,
+        isActive: true, variants: [{ id: 'v-' + i, size: 'Satuan', price: 10000, stock: 0 }] })))
+    }
+    if (path === '/promotions') {
+      return json({ data: Array.from({ length: 30 }, (_, i) => ({ id: 'pr-' + i, name: 'Promosi uji ' + i })) })
     }
     if (path === '/orders') {
       if (pageNo === 1) {
@@ -81,7 +101,7 @@ async function openRingkasan(page: ScenarioPage) {
   await openBackoffice(page)
   await page.waitForTimeout(600)
   await deepLink(page, '#/ringkasan')
-  await page.locator('[data-kpi="Penjualan bersih"]').waitFor()
+  await page.locator('[data-kpi="Omzet"]').waitFor()
   await page.waitForFunction(() => /Rp300\.000/.test(document.body.innerText.replace(/\s/g, '')))
 }
 
@@ -95,24 +115,44 @@ export const dashboardAggregateFlow = async (page: ScenarioPage) => {
   check(served.saleOrders === 0 && served.refundOrders === 0, `no order list is downloaded, got sale ${served.saleOrders} refund ${served.refundOrders}`)
   check(!!served.lastParams.dateTo && !!served.lastParams.dateFrom && !!served.lastParams.prevDateFrom && served.lastParams.trend === 'day', `the default 7-day windows are sent, got ${JSON.stringify(served.lastParams)}`)
   const before = served.aggregate
-  check((await kpi(page, 'Penjualan bersih')) === 'Rp300.000' && (await kpi(page, 'Transaksi')) === '3', 'Penjualan Rp 300.000 and Transaksi 3 from the aggregate')
+  check((await kpi(page, 'Omzet')) === 'Rp300.000' && (await kpi(page, 'Transaksi')) === '3', 'Omzet Rp 300.000 and Transaksi 3 from the aggregate')
   await page.getByText('Parfum A', { exact: false }).first().waitFor()
-  // Small turnover and low transaction counts expose wrapping and fractional ticks.
-  await page.locator('main svg text').filter({ hasText: 'MV Admin' }).first().waitFor()
+  await page.getByText(/^Refund Rp\s*20\.000$/).waitFor()
+  await page.getByText(/^Penjualan setelah refund Rp\s*280\.000$/).waitFor()
+  const cashier = page.getByRole('table', { name: 'Performa kasir' }).getByRole('row').filter({ hasText: 'MV Admin' })
+  check(await cashier.getByRole('cell').first().innerText() === '3', 'cashier table counts whole transactions')
+  await page.locator('main svg text').filter({ hasText: /^Rp.*rb$/ }).first().waitFor()
   const labels = await page.locator('main svg text').evaluateAll(nodes =>
     nodes.map(node => ({ text: node.textContent ?? '', lines: node.childElementCount })))
   const rupiah = labels.filter(label => label.text.startsWith('Rp') && label.text.endsWith('rb'))
   check(rupiah.length > 0 && rupiah.every(label => label.lines === 1), 'thousands stay on one line on the sales axis')
-  check(!labels.some(label => /^\d+[.,]\d+$/.test(label.text)), 'the cashier axis counts whole transactions')
+  await page.getByRole('tab', { name: 'Tabel' }).click()
+  const trendTable = page.getByRole('region', { name: 'Rincian tren' })
+  await trendTable.getByRole('columnheader', { name: 'Omzet' }).waitFor()
+  await trendTable.getByRole('cell', { name: /Rp\s*300\.000/ }).waitFor()
+  await page.getByRole('tab', { name: 'Grafik' }).click()
   await idle(page, 30_000)
   check(served.aggregate >= before + 2, `the aggregate keeps its 12 s refresh: ${before} -> ${served.aggregate}`)
   check(served.saleOrders === 0 && served.refundOrders === 0, 'still no order list after 30 s')
-  check((await kpi(page, 'Penjualan bersih')) === 'Rp300.000', 'Penjualan unchanged after the polls')
+  check((await kpi(page, 'Omzet')) === 'Rp300.000', 'Omzet unchanged after the polls')
   results.push({ step: 'aggregate-one-request-per-poll', aggregate: served.aggregate })
+
+  // Check the shared select and the shell's outlet picker with real computed styles.
+  for (const name of ['Urutan peringkat', 'Cakupan outlet']) {
+    const ok = await page.getByRole('combobox', { name }).evaluate(el => {
+      const css = getComputedStyle(el)
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      return css.appearance === 'none' && parseFloat(css.paddingInlineEnd) >= 2 * rem &&
+        css.backgroundImage !== 'none' && css.backgroundPositionX.split(',').every(pos => pos.includes('100% - ') && parseFloat(pos.split(' - ')[1]) >= .75 * rem)
+    })
+    check(ok, name + ' reserves text space and insets the dropdown indicator')
+  }
+  await page.getByRole('combobox', { name: 'Urutan peringkat' }).selectOption('bottom')
+  await page.getByText('Parfum A', { exact: false }).first().waitFor()
 
   // (a2) "Semua" scans every order, so the aggregate is asked for once a minute although the screen polls every 12 s.
   await deepLink(page, '#/ringkasan?periode=semua')
-  await page.locator('[data-kpi="Penjualan bersih"]').waitFor()
+  await page.locator('[data-kpi="Omzet"]').waitFor()
   await page.waitForFunction(() => /Rp300\.000/.test(document.body.innerText.replace(/\s/g, '')))
   const semuaStart = served.aggregate
   check(served.lastParams.dateFrom === undefined && served.lastParams.trend === 'month', `Semua sends an open start and monthly buckets, got ${JSON.stringify(served.lastParams)}`)
@@ -121,15 +161,47 @@ export const dashboardAggregateFlow = async (page: ScenarioPage) => {
   await idle(page, 70_000)
   // 100 s: one or two minute-refreshes (the 12 s poll would have asked 8 times).
   check(served.aggregate - semuaStart >= 1 && served.aggregate - semuaStart <= 2, `Semua is asked about once a minute, got ${served.aggregate - semuaStart} in 100 s`)
-  check((await kpi(page, 'Penjualan bersih')) === 'Rp300.000', 'Penjualan unchanged on Semua')
+  check((await kpi(page, 'Omzet')) === 'Rp300.000', 'Omzet unchanged on Semua')
   results.push({ step: 'semua-aggregate-once-a-minute', requests: served.aggregate - semuaStart })
+
+  await page.getByRole('tab', { name: 'Hari ini' }).click()
+  await page.getByText('Belum ada transaksi hari ini').waitFor()
+  await page.getByText('Belum ada promosi yang digunakan', { exact: false }).waitFor()
+  check(await page.getByText(/Promosi uji|Tren omzet|Performa kasir/).count() === 0, 'empty summary omits sales cards and unused promotions')
+  const more = page.getByRole('button', { name: '4 dari 377 varian' })
+  await more.waitFor()
+  check(await page.locator('main').getByText('Habis', { exact: true }).count() === 4, 'preview stays at four rows')
+  await more.click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('searchbox', { name: 'Cari varian' }).fill('pengujian 376')
+  await dialog.getByText('Parfum pengujian 376 Satuan').waitFor()
+  served.failProducts = true
+  await idle(page, 80_000)
+  await dialog.getByText('Pembaruan stok gagal.', { exact: false }).waitFor()
+  served.failProducts = false
+  await dialog.getByRole('button', { name: 'Coba lagi' }).click()
+  await dialog.getByRole('status').waitFor({ state: 'hidden' })
+  served.firstSale = true
+  await idle(page, 20_000)
+  check(await kpi(page, 'Omzet') === 'Rp300.000', 'the first sale appeared during the stock search')
+  check(await dialog.isVisible() && await dialog.getByRole('searchbox').inputValue() === 'pengujian 376',
+    'the first sale preserves the stock dialog and search')
+  served.firstSale = false
+  await idle(page, 20_000)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  check(await more.evaluate(el => el === document.activeElement), 'stock list returns focus')
+  await page.getByRole('button', { name: 'Lihat 7 hari terakhir' }).click()
+  await page.getByRole('tab', { name: '7 hari', selected: true }).waitFor()
+  await page.getByText('Tren omzet', { exact: false }).waitFor()
+  check(await kpi(page, 'Omzet') === 'Rp300.000', 'changing period restores sales')
 
   // (b) an older backend answers 404: the same numbers from the order lists, probed once, then the old cadence.
   const missing = await mockApi(page, 'missing')
   await page.reload()
-  await page.locator('[data-kpi="Penjualan bersih"]').waitFor()
+  await page.locator('[data-kpi="Omzet"]').waitFor()
   await page.waitForFunction(() => /Rp300\.000/.test(document.body.innerText.replace(/\s/g, '')))
-  check((await kpi(page, 'Penjualan bersih')) === 'Rp300.000' && (await kpi(page, 'Transaksi')) === '3', 'the fallback shows the same Penjualan and Transaksi')
+  check((await kpi(page, 'Omzet')) === 'Rp300.000' && (await kpi(page, 'Transaksi')) === '3', 'the fallback shows the same Omzet and Transaksi')
   // The mount and the outlet-resolved re-run can both probe before the first 404 is remembered; never more than that.
   const probes = missing.aggregate
   check(probes >= 1 && probes <= 2, `the missing route is probed at most twice at load, got ${probes}`)
@@ -137,7 +209,7 @@ export const dashboardAggregateFlow = async (page: ScenarioPage) => {
   await idle(page, 30_000)
   check(missing.aggregate === probes, `no further probe inside the re-probe window: ${probes} -> ${missing.aggregate}`)
   check(missing.saleOrders >= sales + 2 && missing.refundOrders >= 2, `the order lists keep their 12 s poll: sale ${sales} -> ${missing.saleOrders}`)
-  check((await kpi(page, 'Penjualan bersih')) === 'Rp300.000', 'Penjualan unchanged in the fallback')
+  check((await kpi(page, 'Omzet')) === 'Rp300.000', 'Omzet unchanged in the fallback')
   results.push({ step: 'fallback-on-404', probes, sales: missing.saleOrders })
 
   return results

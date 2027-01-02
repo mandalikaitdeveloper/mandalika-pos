@@ -6,8 +6,8 @@ describe('DeltaPill (BO5-01)', () => {
   it('formats the delta with one id-ID decimal and an arrow', () => {
     expect(formatDelta(14.2)).toBe('↗ 14,2%')
     expect(formatDelta(-3.04)).toBe('↘ 3,0%')
-    expect(formatDelta(0)).toBe('↗ 0,0%')
-    expect(formatDelta(-0.04)).toBe('↗ 0,0%') // rounds first: no red zero
+    expect(formatDelta(0)).toBe('Tetap')
+    expect(formatDelta(-0.04)).toBe('Tetap') // no directional arrow after rounding to zero
   })
   it('renders the delta pill with comparison words', () => {
     const html = renderToStaticMarkup(<DeltaPill deltaPct={14.2} compare="vs 30 hari lalu" />)

@@ -15,7 +15,7 @@ const settings = {
 interface Counts { productLoads: number; saleOrderLoads: number; refundOrderLoads: number; stockCountLoads: number; customerLoads: number; created: any[] }
 interface MockState { counts: Counts; stock: number }
 
-/** Three completed orders of Rp 100.000 each, today: Ringkasan's Penjualan must read Rp 300.000 before and after every poll. */
+/** Three completed orders of Rp 100.000 each, today: Ringkasan's Omzet must read Rp 300.000 before and after every poll. */
 const order = (i: number) => ({
   id: `order-${i}`, orderNumber: `CAT-${i}`, outletId: OUTLET, cashierId: user.id, cashierName: user.displayName, customerId: null, customerName: null,
   status: 'completed', paymentMethod: i % 2 ? 'qris' : 'cash', subtotal: 100000, total: 100000, discountAmount: 0, taxAmount: 0,
@@ -117,8 +117,8 @@ export const catalogueIdleFlow = async (page: ScenarioPage) => {
   live.stock = 7
   await page.waitForTimeout(300)
   await deepLink(page, '#/ringkasan')
-  await page.locator('[data-kpi="Penjualan bersih"]').waitFor()
-  const kpi = async () => (await page.locator('[data-kpi="Penjualan bersih"]').innerText()).replace(/\s/g, '')
+  await page.locator('[data-kpi="Omzet"]').waitFor()
+  const kpi = async () => (await page.locator('[data-kpi="Omzet"]').innerText()).replace(/\s/g, '')
   await page.waitForFunction(() => /Rp300\.000/.test(document.body.innerText.replace(/\s/g, '')))
   const first = await kpi()
   await page.waitForTimeout(300)
@@ -126,7 +126,7 @@ export const catalogueIdleFlow = async (page: ScenarioPage) => {
   await idle(page, 30_000)
   check(counts.saleOrderLoads >= dash.sales + 2 && counts.refundOrderLoads >= dash.refunds + 2, `the order numbers keep their 12 s poll: sale ${dash.sales} -> ${counts.saleOrderLoads}, refund ${dash.refunds} -> ${counts.refundOrderLoads}`)
   check(counts.productLoads - dash.products === 0, `30 s on Ringkasan does not reload the catalogue (loaded ${counts.productLoads - dash.products} more times)`)
-  check((await kpi()) === first && first === 'Rp300.000', `Penjualan reads Rp 300.000 before and after the polls, got ${first} then ${await kpi()}`)
+  check((await kpi()) === first && first === 'Rp300.000', `Omzet reads Rp 300.000 before and after the polls, got ${first} then ${await kpi()}`)
   // The low-stock card is bounded stale, not frozen: after the 60 s window the list is read again.
   await idle(page, 60_000)
   check(counts.productLoads - dash.products >= 1 && counts.productLoads - dash.products <= 2, `Ringkasan refreshes the catalogue once its minute is up, got ${counts.productLoads - dash.products}`)

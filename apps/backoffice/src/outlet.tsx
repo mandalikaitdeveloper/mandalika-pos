@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { ChevronDown, Store } from 'lucide-react'
+import { Store } from 'lucide-react'
 import type { Outlet } from '@mandalika/api'
 import { api, authStore } from './api'
 import { useAuth } from './auth'
@@ -204,7 +204,7 @@ export function OutletSwitcherView({ show, outlets, selected, allowCombined, onC
         title={outlets.find(outlet => outlet.id === selected)?.name ?? 'Semua outlet'}
         value={selected}
         onChange={(e) => onChange(e.target.value || null)}
-        className="h-full min-w-0 max-w-[calc(100vw-12rem)] cursor-pointer appearance-none truncate rounded-md border border-brand bg-white pl-3 pr-7 sm:pl-10 text-base font-medium text-ink-900 sm:max-w-52 sm:min-w-48 lg:text-[13px]"
+        className="h-full min-w-0 max-w-[calc(100vw-12rem)] cursor-pointer truncate rounded-md border border-brand bg-white pl-3 sm:pl-10 text-base font-medium text-ink-900 sm:max-w-52 sm:min-w-48 lg:text-[13px]"
       >
         {allowCombined && <option value="">Semua outlet</option>}
         {outlets.map((o) => (
@@ -213,7 +213,6 @@ export function OutletSwitcherView({ show, outlets, selected, allowCombined, onC
           </option>
         ))}
       </select>
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 h-4 w-4 text-ink-700" />
     </label>
   )
 }

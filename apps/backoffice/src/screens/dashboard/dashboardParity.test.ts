@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { DashboardAggregate, Order, Promotion } from '@mandalika/api'
 import { dashboardAggregateParams, viewFromAggregate, viewFromOrders, type DashboardView } from './dashboardView'
+import { dashboardView } from './fetchDashboard'
 import { dashboardFetchWindow, refundSideOrNull, type Period } from './metrics'
 
 const dir = fileURLToPath(new URL('../../../../../tests/fixtures/dashboard-parity/', import.meta.url))
@@ -42,7 +43,7 @@ function canon<T>(v: T): unknown {
 const views: Record<string, DashboardView> = {}
 for (const s of scenarios) {
   const now = new Date(s.now)
-  views[s.name] = viewFromOrders(dumps[dumpKey(s, 'sale')], refundSideOrNull(dumps[dumpKey(s, 'refund')]), s.period, now, promotions)
+  views[s.name] = viewFromOrders(dumps[dumpKey(s, 'sale')], refundSideOrNull(dumps[dumpKey(s, 'refund')]), s.period, now, promotions, 'net')
 }
 if (update) writeFileSync(dir + 'expected-view.json', JSON.stringify(canon(views), null, 1) + '\n')
 const expectedViews = load<Record<string, unknown>>('expected-view.json')
@@ -82,8 +83,19 @@ describe('Ringkasan dashboard parity', () => {
         expect(canon(views[s.name])).toEqual(expectedViews[s.name])
       })
 
+      it('matches gross turnover, comparison and every bucket on both dashboard paths', () => {
+        const agg = aggregates[s.name]
+        const server = dashboardView({ kind: 'aggregate', agg, now }, s.period, promotions)
+        const client = dashboardView({
+          kind: 'orders', sale: dumps[dumpKey(s, 'sale')], refund: dumps[dumpKey(s, 'refund')], now,
+        }, s.period, promotions)
+        expect(server.revenue).toBe(agg.current.gross)
+        expect(server.trend.reduce((sum, point) => sum + point.revenue, 0)).toBeCloseTo(server.revenue, 2)
+        expect(canon(client)).toEqual(canon(server))
+      })
+
       it('the server aggregate maps to the same view, number for number', () => {
-        expect(canon(viewFromAggregate(aggregates[s.name], s.period, now, promotions))).toEqual(expectedViews[s.name])
+        expect(canon(viewFromAggregate(aggregates[s.name], s.period, now, promotions, 'net'))).toEqual(expectedViews[s.name])
       })
     })
   }

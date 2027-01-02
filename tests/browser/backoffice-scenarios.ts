@@ -77,13 +77,15 @@ export const backofficeChecks = async (page: ScenarioPage) => {
   for(const n of [51,201,1000]) {
     page.__a26.count=n;page.__a26.calls=[];
     await navTo(page, 'dashboard');
-    // T7: the revenue KPI is net; its subtitle shows Kotor / Refund (was "N transaksi"), proving the refund side loaded.
+    // Independently check turnover, the refund amount and the resulting net total.
     const money=(n*1000).toLocaleString('id-ID');
-    await page.getByText(new RegExp('^Kotor Rp\\s*'+money.replace(/\./g,'\\.')+'\\s*· Refund Rp\\s*0$')).waitFor();
-    const kpiValue=(await page.locator('[data-kpi="Penjualan bersih"]').innerText()).replace(/\s/g,'');
-    check(kpiValue===`Rp${money}`,'dashboard net KPI value');
+    await page.getByText(new RegExp('^Penjualan setelah refund Rp\\s*'+money.replace(/\./g,'\\.')+'$')).waitFor();
+    await page.getByText(/^Refund Rp\s*0$/).waitFor();
+    await page.getByText(/Product 200/).first().waitFor();
+    const kpiValue=(await page.locator('[data-kpi="Omzet"]').innerText()).replace(/\s/g,'');
+    check(kpiValue===`Rp${money}`,'dashboard turnover KPI value');
     const dashboard=await page.locator('main').innerText();
-    check(dashboard.includes('Penjualan bersih'),'dashboard net sales card');
+    check(dashboard.includes('Omzet'),'dashboard turnover sales card');
     check(page.__a26.calls.some(c=>c.path.endsWith('/orders')&&c.dateBasis==='refund'),'dashboard refund-basis request');
     check(dashboard.includes(`Rp ${(n*1000).toLocaleString('id-ID')}`)||dashboard.replace(/\s/g,'').includes(`Rp${(n*1000).toLocaleString('id-ID')}`),'dashboard total');
     check(dashboard.includes('Product 200'),'last-page low stock missing');

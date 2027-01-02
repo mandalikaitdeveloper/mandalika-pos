@@ -226,6 +226,24 @@ body {
 #konten [role=search] :is(input,select)::placeholder { color: var(--muted-foreground) }
 #konten :is(input,select,textarea).border { border-color: var(--primary) }
 #konten :is(input,select,textarea)[aria-invalid=true] { border-color: var(--destructive) }
+/* Single-selects share the same inset, including compact filters and the outlet picker.
+   Keep the platform indicator for forced colors, list boxes and multiple selections. */
+@media (forced-colors: none) {
+  select:not([multiple], [size]:not([size="1"])) {
+    appearance: none;
+    padding-inline-end: 2.25rem;
+    --chevron-arm: transparent 39%, currentColor 40% 60%, transparent 61%;
+    --chevron-left: linear-gradient(45deg, var(--chevron-arm));
+    --chevron-right: linear-gradient(-45deg, var(--chevron-arm));
+    background-image: var(--chevron-left), var(--chevron-right);
+    background-position: calc(100% - 1.125rem) center, calc(100% - .75rem) center;
+    background-size: .375rem .375rem;
+    background-repeat: no-repeat;
+  }
+  select:not([multiple], [size]:not([size="1"])):open {
+    background-image: var(--chevron-right), var(--chevron-left);
+  }
+}
 @media (max-width: 1023px) {
   :is(#konten, [role=dialog], .bo-sidebar) :is(input:not([type=checkbox],[type=radio]),textarea,select) { font-size: 1rem; min-height: 44px }
   #konten [role=tablist] { height: auto }
@@ -494,10 +512,11 @@ body:has(.trx-actions) .bo-toasts { bottom: calc(6rem + env(safe-area-inset-bott
 [data-report=oversell] input[type=checkbox] { width: 1.125rem; height: 1.125rem; accent-color: var(--primary); flex-shrink: 0 }
 [data-report=oversell] .trx-table tr:has(:checked) td { background: var(--muted) }
 @media (min-width: 64rem) {
-  [data-report=oversell] .report-fields { grid-template-columns: repeat(2,minmax(0,1fr)) minmax(0,1.4fr) repeat(2,minmax(0,1fr)) }
+  [data-report=oversell] .report-fields { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.3fr) repeat(2,minmax(0,1fr)) }
   [data-report=oversell] .trx-table label { min-height: 2.25rem }
 }
-@media (min-width: 64rem) and (max-width: 76rem) {
+/* Give the five filters two rows until their labels and inset indicators fit together. */
+@media (min-width: 64rem) and (max-width: 82rem) {
   [data-report=oversell] .report-fields { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0,1fr)) }
   [data-report=oversell] .report-fields > * { grid-column: span 2 }
   [data-report=oversell] .report-fields > :nth-last-child(-n+2) { grid-column: span 3 }
