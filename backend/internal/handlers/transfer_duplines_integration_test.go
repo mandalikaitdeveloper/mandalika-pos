@@ -48,7 +48,7 @@ func (f *trFixture) duplicateLineCases(t *testing.T) {
 		wantDest int
 		wantDiff int // sum of line differences
 	}{
-		{name: "omitted", items: func(string) []write.TransferReceiveItem { return nil }, wantDest: 5},
+		{name: "omitted", items: func(string) []write.TransferReceiveItem { return nil }, wantErr: true},
 		{name: "itemized-no-reason", items: itemized, wantDest: 5},
 		{name: "itemized-with-reason", items: itemized, reason: "cek", wantDest: 5},
 		{name: "short-total-with-reason", items: total(4), reason: "kurang 1", wantDest: 4, wantDiff: -1},
@@ -73,7 +73,7 @@ func (f *trFixture) duplicateLineCases(t *testing.T) {
 					write.ReceiveMeta{ReceivedVia: "backoffice"})
 				if c.wantErr {
 					if err == nil {
-						t.Fatal("receive was accepted, want a refusal (discrepancy without reason)")
+						t.Fatal("receive was accepted, want a refusal")
 					}
 					f.wantStatus(t, id, "in_transit")
 					if got := f.stock(t, dst, p); got != 0 {

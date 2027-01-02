@@ -96,7 +96,7 @@ INSERT INTO pg_temp.decided VALUES
   ('sales_staff_outlets', false, '', '', ''),
   ('schema_migrations', false, 'name', '', ''),
   ('shift_corrections', false, 'kind method', '', ''),
-  ('shifts', false, 'outlet_name cashier_name status counted_by_method refunds_paid_by_method business_date drawer sales_by_method', '', ''),
+  ('shifts', false, 'outlet_name cashier_name status counted_by_method refunds_paid_by_method business_date drawer sales_by_method closed_by_name', '', ''),
   ('stock_adjustment_requests', false, 'number status variant_size reason_code', 'reason_text decision_note', ''),
   ('stock_count_items', false, 'product_name variant_size sku reason_code', 'reason_text', ''),
   ('stock_count_late_sales', false, 'variant_size order_number resolution', 'note', ''),

@@ -12,8 +12,10 @@ vi.mock('react', async (orig) => ({
     return [h.state[i], (v: unknown) => { h.state[i] = v }]
   },
   useMemo: (make: () => unknown) => make(),
+  useRef: (value: unknown) => ({ current: value }),
   useEffect: () => {},
 }))
+vi.mock('../../hooks/useStockDocumentGuard', () => ({ useStockDocumentGuard: () => ({ current: false }) }))
 vi.mock('../../api', () => ({ api: {} }))
 vi.mock('../../hooks/usePolledQuery', () => ({
   usePolledQuery: () => ({ data: undefined, error: null, loading: false, refetch: async () => {} }),

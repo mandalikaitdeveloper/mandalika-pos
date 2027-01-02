@@ -21,9 +21,8 @@ import (
 )
 
 var (
-	ErrNoItems     = apperr.New(apperr.Rejected, "order has no items")
-	ErrNoOutlet    = apperr.New(apperr.Rejected, "order requires an outlet")
-	ErrOrderClosed = apperr.New(apperr.Conflict, "order not refundable")
+	ErrNoItems  = apperr.New(apperr.Rejected, "order has no items")
+	ErrNoOutlet = apperr.New(apperr.Rejected, "order requires an outlet")
 )
 
 // wib is the fixed WIB zone (UTC+7, no DST): the default outlet zone and the stamp zone

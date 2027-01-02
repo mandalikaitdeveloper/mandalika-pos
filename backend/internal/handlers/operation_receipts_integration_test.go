@@ -410,7 +410,7 @@ func TestOperationReceiptsPostgres(t *testing.T) {
 		if r := one(t, tokenA, "shift_close", "or-dev:close-missing", `{"shiftId":"00000000-0000-4000-8a04-000000000001","closingCash":0}`); r.Status != "error" {
 			t.Fatalf("want error, got %+v", r)
 		} else {
-			wantCode(t, r, "conflict", false)
+			wantCode(t, r, "rejected", false)
 		}
 		if receipts(t) != rc {
 			t.Fatal("a failed operation left a receipt")
@@ -475,14 +475,15 @@ func TestOperationReceiptsPostgres(t *testing.T) {
 		grantFor := func(t *testing.T, id, key string) string {
 			t.Helper()
 			g, err := wr.MintReceiveApproval(ctx, write.MintInput{OutletID: outletA, RequesterID: userA,
-				TransferID: id, ReceiptKey: key, ApproverID: approver, PIN: pin})
+				TransferID: id, ReceiptKey: key, ApproverID: approver, PIN: pin, Items: total(3)(ecProduct)})
 			if err != nil {
 				t.Fatal(err)
 			}
 			return g.GrantID
 		}
 		recvPayload := func(id, grantID string) string {
-			return fmt.Sprintf(`{"transferId":%q,"items":[],"approverUserId":%q,"approvalGrantId":%q}`, id, approver, grantID)
+			return fmt.Sprintf(`{"transferId":%q,"items":[{"productId":%q,"variantSize":"M","receivedQty":3}],"approverUserId":%q,"approvalGrantId":%q}`,
+				id, ecProduct, approver, grantID)
 		}
 		destStock := func(t *testing.T) int {
 			return count(t, `SELECT COALESCE((SELECT stock FROM outlet_variant_stock WHERE outlet_id=$1 AND product_id=$2 AND variant_size='M'),0)`, outletA, ecProduct)

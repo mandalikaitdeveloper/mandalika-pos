@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canCheckInReturns, canCheckSaleMarks, canDeleteCustomer, canEditCatalogue, canEditOutlet, canSeeNav, canVoidAny, opnameIngredientsOffered, seesOpenSaleMarks } from './navAccess'
+import { canCheckInReturns, canCheckSaleMarks, canDeleteCustomer, canEditCatalogue, canEditOutlet, canManageWarehouses, canSeeNav, canVoidAny, opnameIngredientsOffered, seesOpenSaleMarks } from './navAccess'
 
 describe('canVoidAny', () => {
   it('lets the admin and a user holding void_any void; nobody else', () => {
@@ -152,5 +152,17 @@ describe('seesOpenSaleMarks', () => {
     expect(seesOpenSaleMarks({ role: 'manager', permissions: ['void_any'] })).toBe(false)
     expect(seesOpenSaleMarks({ role: 'cashier', permissions: ['void_any', 'view_transactions'] })).toBe(false)
     expect(seesOpenSaleMarks(null)).toBe(false)
+  })
+})
+
+describe('canManageWarehouses', () => {
+  it('lets the admin and an All-outlets manager with manage_inventory change the warehouses; nobody else', () => {
+    const permissions = ['manage_inventory']
+    expect(canManageWarehouses({ role: 'admin', permissions: [] })).toBe(true)
+    expect(canManageWarehouses({ role: 'manager', allOutlets: true, permissions })).toBe(true)
+    expect(canManageWarehouses({ role: 'manager', allOutlets: true, permissions: [] })).toBe(false)
+    expect(canManageWarehouses({ role: 'manager', allOutlets: false, outletIds: ['o1'], permissions })).toBe(false)
+    expect(canManageWarehouses({ role: 'cashier', allOutlets: true, permissions })).toBe(false)
+    expect(canManageWarehouses(null)).toBe(false)
   })
 })

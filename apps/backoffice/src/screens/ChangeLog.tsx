@@ -77,7 +77,7 @@ const COLUMNS: Column<ChangeLogEntry>[] = [
   },
 ]
 
-/** "Riwayat Perubahan": who changed which user, right, price, promotion, code or setting, newest first. Admin only. */
+/** "Riwayat Perubahan": who changed which user, right, price, promotion, code, outlet, warehouse or setting, newest first. Admin only. */
 export default function ChangeLog() {
   const [state, setState] = useListState(SCHEMA)
   const [opened, setOpened] = useState<ChangeLogEntry | null>(null)
@@ -121,7 +121,7 @@ export default function ChangeLog() {
 
   return (
     <div className="change-log p-6 space-y-5">
-      <PageHeader title="Riwayat Perubahan" subtitle="Siapa mengubah pengguna, harga, promosi, kode diskon, dan pengaturan." />
+      <PageHeader title="Riwayat Perubahan" subtitle="Siapa mengubah pengguna, harga, promosi, kode diskon, outlet, gudang, dan pengaturan." />
       <FilterBar onReset={reset} activeCount={activeCount}>
         <FilterBar.Search label="Cari nama pengguna atau data" labelPosition="above" value={state.q}
           onChange={value => setState({ q: value, hal: 1 }, { replace: true })} />

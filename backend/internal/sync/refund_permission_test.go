@@ -99,9 +99,9 @@ func TestRefundScopeFailurePropagatesWithoutSuccess(t *testing.T) {
 		if in.OutletID != "outlet-a" || in.OrderID != "order-in-b" {
 			t.Fatal("scope changed")
 		}
-		return service.RefundResult{}, service.ErrOrderClosed
+		return service.RefundResult{}, service.ErrRefundOrderNotFound
 	})
-	if result.Status != "error" || result.Error != service.ErrOrderClosed.Error() || result.IdempotencyKey != "original-key" {
+	if result.Status != "error" || result.Error != service.ErrRefundOrderNotFound.Error() || result.IdempotencyKey != "original-key" {
 		t.Fatalf("result=%+v", result)
 	}
 }

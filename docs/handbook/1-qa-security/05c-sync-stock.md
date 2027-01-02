@@ -286,7 +286,8 @@ the customer.
 - **Transfers** (product): create, send, receive, cancel. A concurrency fix (A13) stops two receivers from
   applying the same transfer twice. The POS can receive a transfer (queued item type `transfer_receive`). Who may
   send, take back and receive follows outlet coverage (3.4); the buttons show only to a person who may press them,
-  everybody else reads who acts next ("Menunggu dikirim oleh ...", "Menunggu diterima oleh ...").
+  everybody else reads who acts next ("Menunggu dikirim oleh ...", "Menunggu diterima oleh ..."). A receipt names
+  every line of the transfer exactly once, with 0 for what did not arrive.
 - **A transfer received with a difference** while stock approval is on waits for a second person. The transfer stays
   "Dikirim", no stock moves (also not for the lines that match), and it can be neither received nor cancelled until
   decided. The decision is in "Persetujuan Stok" (kind "Penerimaan Transfer"), by an approver who covers the

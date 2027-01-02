@@ -20,7 +20,7 @@ const order = (n: number) => ({
   refunds: [],
 })
 const shift = (n: number) => ({
-  id: `shift-${n}`, outletId: OUTLET, outletName: 'MV Outlet', cashierName: 'Kasir Contoh Panjang', status: 'closed', openedAt: NOW, closedAt: NOW,
+  id: `shift-${n}`, outletId: OUTLET, outletName: 'MV Outlet', cashierName: 'Kasir Contoh Panjang', closedBy: 'u2', closedByName: 'Supervisor Contoh Panjang', status: 'closed', openedAt: NOW, closedAt: NOW,
   startingCash: 0, closingCash: 98765432, totalSales: 98765432, totalOrders: 1234, totalRefunds: 1234567, cashSales: 98765432, cardSales: 0, transferSales: 0, qrisSales: 0,
 })
 const bundleRows = [1, 2, 3].map((n) => ({

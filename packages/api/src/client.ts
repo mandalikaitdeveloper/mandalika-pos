@@ -780,7 +780,7 @@ export interface Api {
   listTransfers: (opts?: { status?: string; from?: string; to?: string; locKind?: 'outlet' | 'warehouse'; locId?: string; page?: number; limit?: number }) => Promise<ListResult<Transfer>>
   getTransfer: (id: string) => Promise<Transfer>
   getTransferLocationStock: (kind: string, id: string) => Promise<WarehouseStockRow[]>
-  createTransfer: (input: TransferCreateInput) => Promise<{ id: string }>
+  createTransfer: (input: TransferCreateInput, idempotencyKey: string) => Promise<{ id: string }>
   updateTransfer: (id: string, input: TransferCreateInput) => Promise<void>
   sendTransfer: (id: string, idempotencyKey: string) => Promise<void>
   /** waitingApproval: the count differs and waits for a second person, so no stock moved yet. */
@@ -1536,7 +1536,8 @@ export function createClient(opts: ClientOptions): Api {
     getTransfer: (id) => data<Transfer>('GET', `${API}/transfers/${id}`),
     getTransferLocationStock: (kind, id) =>
       data<WarehouseStockRow[]>('GET', `${API}/transfers/location-stock${qs({ kind, id })}`),
-    createTransfer: (input) => data<{ id: string }>('POST', `${API}/transfers`, input),
+    createTransfer: (input, idempotencyKey) =>
+      data<{ id: string }>('POST', `${API}/transfers`, input, idemRequired(idempotencyKey)),
     updateTransfer: async (id, input) => {
       await request('PUT', `${API}/transfers/${id}`, input)
     },

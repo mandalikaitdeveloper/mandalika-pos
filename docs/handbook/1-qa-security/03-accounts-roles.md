@@ -45,7 +45,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 | `process_refund` | Proses Refund | Refund and cross-outlet return routes. |
 | `void_any` | Batalkan Transaksi | Void routes in the Backoffice (within the void window). On the POS: voids any sale in the open shift, the own one included, and makes replacements. In the Backoffice it also checks the price and gift marks of a sale (not for a cashier). |
 | `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids their own sale in the open shift (POS). |
-| `manage_inventory` | Kelola Gudang | "Inventori" tabs, "Persetujuan Stok", warehouses, transfers, Stok Masuk/Keluar. |
+| `manage_inventory` | Kelola Gudang | "Inventori" tabs, "Persetujuan Stok", stock of warehouses, transfers, Stok Masuk/Keluar. |
 | `manage_stock_count` | Stock Count | Stock count ("Opname") routes. |
 | `request_stock` | Ajukan Permintaan Barang | "Permintaan Barang" and "Retur ke Gudang". |
 | `resolve_sync_review` | Tinjauan Sinkron | "Tinjauan Sinkron" screen (all outlets). |
@@ -58,10 +58,10 @@ The menu shows these screens to admins only, and the permission picker does not 
 
 "Riwayat Perubahan" (change log, under Sistem) is admin only; no permission opens it. It shows who changed which
 user, right or custom role, product price or outlet price, bundle price or price group, promotion, discount code,
-outlet, setting, loyalty rule, receipt template, cashier layout or pilot outlet, with the old and the new value, and
+outlet, warehouse, setting, loyalty rule, receipt template, cashier layout or pilot outlet, with the old and the new value, and
 that a customer was deleted. A password or a PIN is never recorded, only that it changed. A CSV import of products or
 SKU codes is one row with the counts and the changed prices, and a batch of codes is one row. Sales write nothing
-into it, and customers' personal data is not stored there. It does not cover categories, warehouses, minimum and
+into it, and customers' personal data is not stored there. It does not cover categories, minimum and
 maximum stock, Tim Sales and bottle targets. Rows are kept for 24 months.
 
 **Design facts that are not bugs.**
@@ -96,6 +96,7 @@ Stock work and coverage:
   draft it. Only the **sending** outlet presses "Kirim" (or
   "Batalkan" after sending) and only the **receiving** outlet presses "Terima". Goods that an outlet sends to a
   warehouse are received by whoever covers the sending outlet. Admins and "Semua Outlet" managers may do all of it.
+- Creating, changing and deleting a warehouse needs an admin, or a "Semua Outlet" manager with Kelola Gudang.
 - Warehouse stock needs `manage_inventory` and the discount code list needs `manage_promotions`, so a cashier reads
   neither; a cashier also needs a stock or outlet permission for the warehouse list.
 

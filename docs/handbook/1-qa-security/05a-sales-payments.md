@@ -216,6 +216,12 @@ refunds; the cancelled sale is in none of them. "Laporan" > "Shift" lists the sh
 cashier and outlet while one is open (it is refused or the existing shift is reused; record which). Tablets before
 this version compare sales only, and "Laporan" > "Shift" shows no drawer breakdown for their shifts.
 
+Who closed it: open the shift as one account and close it as another. "Laporan" > "Shift" shows the opener in "Kasir"
+with "Ditutup oleh" and the closer under the name, the detail shows "Dibuka oleh" and "Ditutup oleh", "Unduh CSV" has
+the closer in "Ditutup Oleh", and "Cari kasir" finds the shift by either name. A shift closed before this version
+shows "Penutup tidak tercatat", never the opener. Closing through the API a shift of another outlet answers 404
+"Shift tidak ditemukan di outlet ini." and leaves the shift open.
+
 **Money rules of the drawer**
 
 1. A refund made in the Backoffice with money handed out by the cashier: record it as "Kas Keluar".

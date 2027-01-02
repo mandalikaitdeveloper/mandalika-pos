@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/mandalika/pos-backend/internal/changelog"
 	"github.com/mandalika/pos-backend/internal/ledger"
 )
 
@@ -60,23 +61,33 @@ func (r *Repo) noBumpTx(ctx context.Context, fn func(pgx.Tx) error) error {
 func (r *Repo) CreateWarehouse(ctx context.Context, w Warehouse) (string, error) {
 	var id string
 	err := r.noBumpTx(ctx, func(t pgx.Tx) error {
-		return t.QueryRow(ctx,
+		if e := t.QueryRow(ctx,
 			`INSERT INTO warehouses (name, code, address, phone, logo_url, is_active)
 			 VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-			w.Name, nullStr(w.Code), nullStr(w.Address), nullStr(w.Phone), nullStr(w.LogoURL), w.IsActive).Scan(&id)
+			w.Name, nullStr(w.Code), nullStr(w.Address), nullStr(w.Phone), nullStr(w.LogoURL), w.IsActive).Scan(&id); e != nil {
+			return e
+		}
+		return changelog.Created(ctx, t, changelog.Warehouse, id)
 	})
 	return id, err
 }
 
 func (r *Repo) UpdateWarehouse(ctx context.Context, id string, w Warehouse) error {
 	return r.noBumpTx(ctx, func(t pgx.Tx) error {
+		logged, e := changelog.Begin(ctx, t, changelog.Warehouse, id)
+		if e != nil {
+			return e
+		}
 		ct, e := t.Exec(ctx,
 			`UPDATE warehouses SET name=$1, code=$2, address=$3, phone=$4, logo_url=$5, is_active=$6 WHERE id=$7`,
 			w.Name, nullStr(w.Code), nullStr(w.Address), nullStr(w.Phone), nullStr(w.LogoURL), w.IsActive, id)
 		if e == nil && ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }
 
@@ -94,6 +105,10 @@ func (r *Repo) DeleteWarehouse(ctx context.Context, id string) error {
 func (r *Repo) deleteWarehouse(ctx context.Context, id string) error {
 	return r.noBumpTx(ctx, func(t pgx.Tx) error {
 		if e := lockWarehouseRow(ctx, t, id); e != nil {
+			return e
+		}
+		logged, e := changelog.BeginDelete(ctx, t, changelog.Warehouse, id)
+		if e != nil {
 			return e
 		}
 		if e := lockWarehouseStock(ctx, t, id); e != nil {
@@ -120,7 +135,10 @@ func (r *Repo) deleteWarehouse(ctx context.Context, id string) error {
 			slog.Warn("warehouse delete blocked by an unlisted foreign key", "constraint", pg.ConstraintName, "table", pg.TableName)
 			return ErrWarehouseHasHistory
 		}
-		return e
+		if e != nil {
+			return e
+		}
+		return logged.Done(ctx, t)
 	})
 }
 

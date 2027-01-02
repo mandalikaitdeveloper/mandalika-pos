@@ -225,19 +225,25 @@ func guardedStatusUpdate(ctx context.Context, q pgx.Tx, from, sql, id string, ex
 
 // CreateTransfer records a draft (no stock movement, no version bump).
 func (r *Repo) CreateTransfer(ctx context.Context, createdBy string, t TransferCreate) (string, error) {
+	var id string
+	err := r.noBumpTx(ctx, func(tx pgx.Tx) error {
+		var e error
+		id, e = r.CreateTransferTx(ctx, tx, createdBy, t)
+		return e
+	})
+	return id, err
+}
+
+// CreateTransferTx is CreateTransfer inside the caller's transaction (an idempotency receipt
+// claim). It neither begins, commits nor retries.
+func (r *Repo) CreateTransferTx(ctx context.Context, tx pgx.Tx, createdBy string, t TransferCreate) (string, error) {
 	if e := validateLocs(t.Source, t.Dest); e != nil {
 		return "", e
 	}
 	if e := validateItems(t.Items); e != nil {
 		return "", e
 	}
-	var id string
-	err := r.noBumpTx(ctx, func(tx pgx.Tx) error {
-		var e error
-		id, e = createTransferTx(ctx, tx, createdBy, t)
-		return e
-	})
-	return id, err
+	return createTransferTx(ctx, tx, createdBy, t)
 }
 
 // createTransferTx inserts a draft transfer and its lines inside the caller's
@@ -396,7 +402,8 @@ func (r *Repo) sendTransfer(ctx context.Context, tx pgx.Tx, id, actor string) er
 // ReceiveTransfer credits the dest with the ACTUAL received qty per line, records
 // each line's difference (received - sent), requires a discrepancy reason when
 // any line differs, completes the transfer, and bumps the dest outlet leg if any.
-// The payload is keyed by product+size, not line id: see receivedPerLine.
+// The payload is keyed by product+size, not line id, and names every line once: see
+// receivedPerLine.
 func (r *Repo) ReceiveTransfer(ctx context.Context, id string, rcv TransferReceive, meta ReceiveMeta) error {
 	return retryBusy(ctx, func() error { return r.receiveTransfer(ctx, id, rcv, meta) })
 }
@@ -476,8 +483,8 @@ func receiveTransferTx(ctx context.Context, tx pgx.Tx, id string, rcv TransferRe
 		return e
 	}
 
-	// Resolve one received qty per line; a line not supplied defaults to its
-	// sent qty (received in full, no discrepancy).
+	// Resolve one received qty per line; a payload that does not name every line once is
+	// refused.
 	received, e := receivedPerLine(lines, rcv.Items)
 	if e != nil {
 		return e

@@ -290,7 +290,7 @@ func TestRefundParityPostgres(t *testing.T) {
 		}
 	}
 	// Every refusal of an unknown/foreign order is Indonesian and carries the warning
-	// (never the English "order not refundable" shared with shifts).
+	// (never the English "order not refundable").
 	wantRepayWarning := func(name, text string) {
 		cur.Helper()
 		if !strings.Contains(text, "jangan bayar ulang") || strings.Contains(text, "order not refundable") {

@@ -85,8 +85,8 @@ differs while stock approval is on is decided with `POST /transfers/{id}/receive
   guard keep generated types safe.
 - **Idempotency.** Writes that can be retried take an `Idempotency-Key` header (allowed by CORS) or, in sync items,
   an `idempotencyKey` field.
-  The Backoffice makes one key per opened form and sends it again on a retry; points corrections and raw material
-  receipts work this way too.
+  The Backoffice makes one key per opened form and sends it again on a retry; points corrections, raw material
+  receipts and new product transfer drafts work this way too.
   A sale's key or `orderUuid` answers only for the same contents: `POST /orders` with other contents gets 409 and
   stores nothing (6.4).
 - **Outlet.** `X-Outlet-Id` names the active outlet; `?outletId=` narrows a read (chapter 3.3).

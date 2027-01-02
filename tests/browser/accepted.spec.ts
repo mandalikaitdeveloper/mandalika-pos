@@ -44,6 +44,7 @@ import { posAutoPromo, spinWheelAutoOpen } from './pos-autopromo-scenarios'
 import { posGlassBand, posGlassPromoLines } from './pos-glass-scenarios'
 import { posQaCHeaderTabs } from './pos-qac-scenarios'
 import { posCashInputTypedPasted } from './pos-cashinput-scenarios'
+import { posPolicy } from './pos-policy-scenarios'
 import { posHistoryTimes, boOrderTimes, boSaleCheck } from './order-times-scenarios'
 import { posSplitTender, posSplitOffline, posSplitRefund, posSplitOff, posSplitDraft, posBayarOverflow } from './pos-split-scenarios'
 
@@ -89,6 +90,12 @@ for (const [id, run, count] of [
   const result = await run(p)
   expect(result).toHaveLength(count)
   await evidence(info, result)
+})
+
+test('POS-POLICY the browser register reports nothing outside its content policy during a sale, and a deliberate breach is reported', async ({ page }, info) => {
+  const p = page as ScenarioPage
+  await setupPos(p)
+  await evidence(info, await posPolicy(p))
 })
 
 test('POS-CUSTOMER-CREATE new customer and registered sale retain their link', async ({ page }, info) => {
@@ -405,9 +412,9 @@ test('BO-SPIN-WHEEL-GRANTS Hadiah Promo filtered by Jenis Spin Wheel sends promo
   await evidence(info, result)
 })
 
-test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once, and a new transfer whose source stock could not be read says so and shows no other source rows', async ({ page }, info) => {
+test('BO-TRANSFER-CONFIRM Kirim and Batalkan ask first, Batal leaves the draft, a refused send keeps the dialog and retries with the same key, a transfer changed under the dialog is refused, and a confirm calls the write once, and a new transfer whose source stock could not be read says so and shows no other source rows, and a new transfer sent again after an unanswered save carries the same key and opens without a question', async ({ page }, info) => {
   const result = await transferConfirmFlow(page as ScenarioPage)
-  expect(result).toHaveLength(12)
+  expect(result).toHaveLength(13)
   await evidence(info, result)
 })
 

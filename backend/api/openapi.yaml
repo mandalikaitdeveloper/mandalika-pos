@@ -818,7 +818,7 @@ components:
       type: object
       required: [items]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/IngredientTransferReceiveItemInput' } }
+        items: { type: array, description: Every line of the transfer exactly once; 0 for what did not arrive., items: { $ref: '#/components/schemas/IngredientTransferReceiveItemInput' } }
         discrepancyReason: { type: string, nullable: true }
     IngredientTransferCancelInput:
       type: object
@@ -1021,7 +1021,7 @@ components:
       type: object
       required: [items]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/TransferReceiveItemInput' } }
+        items: { type: array, description: Every line of the transfer exactly once; 0 for what did not arrive., items: { $ref: '#/components/schemas/TransferReceiveItemInput' } }
         discrepancyReason: { type: string, nullable: true }
     Category:
       type: object
@@ -2397,6 +2397,8 @@ components:
         status: { type: string, enum: [open, closed] }
         openedAt: { type: string, format: date-time }
         closedAt: { type: string, format: date-time, nullable: true }
+        closedBy: { type: string, nullable: true, description: 'User id of the person who closed the shift. Null while open and when not known.' }
+        closedByName: { type: string, nullable: true, description: 'Name of that person at the closing. Null while open and when not known; never the opener.' }
         startingCash: { type: number, format: double }
         startingCashWarning: { type: boolean, description: 'True when the shift was opened through the offline sync with a negative startingCash (accepted as sent, flagged for review). Absent/false otherwise.' }
         closingCash: { type: number, format: double, nullable: true }
@@ -4225,7 +4227,9 @@ components:
             mandalika-pos/warehouses. Each needs the permission of the page that saves the picture.
         forwardsFields:
           type: boolean
-          description: True when the page sends every entry of `fields` with the upload.
+          description: >-
+            Must be true. It says that the page sends every entry of `fields` with the upload;
+            without it the answer is 400.
     UploadSignature:
       type: object
       required: [timestamp, signature, apiKey, cloudName]
@@ -4239,8 +4243,7 @@ components:
           type: object
           additionalProperties: { type: string }
           description: >-
-            Every signed form field, to be sent unchanged with the upload. Only present when the
-            request set forwardsFields.
+            Every signed form field, to be sent unchanged with the upload.
     UploadSignResponse:
       type: object
       required: [data]
@@ -7006,6 +7009,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     get:
       operationId: listWarehouses
       tags: [catalog]
@@ -7038,6 +7042,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OkResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
       operationId: deleteWarehouse
@@ -7049,6 +7054,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OkResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'A stocked warehouse (D13) or a zeroed warehouse with stock history (receipts, adjustments, stock counts or transfers) (deactivate it instead), or a lock conflict (retryable)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/warehouses/{id}/stock:
@@ -7502,7 +7508,9 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/IngredientTransferReceiveInput' }
-      responses: { '200': { description: ok } }
+      responses:
+        '200': { description: ok }
+        '400': { description: 'a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/ingredient-transfers/{id}/cancel:
     post:
       operationId: cancelIngredientTransfer
@@ -7689,6 +7697,8 @@ paths:
       operationId: createTransfer
       tags: [catalog]
       summary: Create a draft transfer (Backoffice)
+      parameters:
+        - $ref: '#/components/parameters/WriteIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -7700,6 +7710,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'Idempotency-Key reused with a different request, or a conflicting state', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/transfers/location-stock:
     get:
       operationId: getTransferLocationStock
@@ -7780,6 +7792,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TransferReceiveResponse' }
+        '400': { description: 'a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: a count of this transfer already waits for approval, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/transfers/{id}/receive/approve:
@@ -8699,7 +8712,7 @@ paths:
     get:
       operationId: listChangeLog
       tags: [settings]
-      summary: Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin)
+      summary: Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet, warehouse or setting; admin)
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
@@ -9287,6 +9300,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ShiftResponse' }
+        '400': { description: 'invalid body', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'a cancellation on another tablet waits for head office; nothing was applied, retry later', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/error-logs:
     post:
       operationId: createErrorLogs
@@ -9681,7 +9697,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/UploadSignResponse' }
         '400':
-          description: invalid body or unknown folder
+          description: invalid body, unknown folder or forwardsFields not true
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '403':
           description: no permission for this folder

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -229,6 +230,31 @@ func (r *Repo) SendIngredientTransfer(ctx context.Context, caller, id string) er
 	return tx.Commit(ctx)
 }
 
+// requireExactIngLines refuses a receipt that does not name every line of the transfer
+// exactly once.
+func requireExactIngLines(lines []string, items []IngredientTransferReceiveItem) error {
+	named := map[string]bool{}
+	for _, l := range lines {
+		named[l] = false
+	}
+	for _, it := range items {
+		u, e := uuid.Parse(it.ItemID)
+		done, ok := named[u.String()]
+		if e != nil || !ok {
+			return errReceiveForeignLine
+		}
+		if done {
+			return errReceiveRepeatedLine
+		}
+		named[u.String()] = true
+	}
+	// Every entry named another line, so a shorter list left one out.
+	if len(items) < len(lines) {
+		return errReceiveMissingLine
+	}
+	return nil
+}
+
 func (r *Repo) ReceiveIngredientTransfer(ctx context.Context, caller, id string, in IngredientTransferReceive) error {
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
@@ -246,6 +272,18 @@ func (r *Repo) ReceiveIngredientTransfer(ctx context.Context, caller, id string,
 	}
 	if t.status != "in_transit" {
 		return fmt.Errorf("transfer tidak dalam status in_transit")
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id::text FROM ingredient_transfer_items WHERE transfer_id=$1`, id)
+	if err != nil {
+		return fmt.Errorf("load items: %w", err)
+	}
+	lineIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("load items: %w", err)
+	}
+	if err := requireExactIngLines(lineIDs, in.Items); err != nil {
+		return err
 	}
 
 	hasDiff := false

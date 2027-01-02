@@ -23,7 +23,7 @@ const openShiftIndex = "shifts_one_open_per_outlet_idx"
 
 // ErrShiftNotInOutlet is returned when a client-supplied shiftId is malformed,
 // unknown, or belongs to another outlet.
-var ErrShiftNotInOutlet = apperr.New(apperr.Rejected, "shift tidak ditemukan di outlet ini")
+var ErrShiftNotInOutlet = apperr.New(apperr.Rejected, "Shift tidak ditemukan di outlet ini.")
 
 // ValidateShiftOutlet checks a non-empty client shiftId belongs to outletID. The
 // shift need not be open (late sales keep their original, closed shift). An empty
@@ -97,11 +97,12 @@ func (e shiftCloseHeldPastDayErr) ErrorCode() apperr.Code { return apperr.Reject
 func (e shiftCloseHeldPastDayErr) Is(target error) bool   { return target == ErrShiftCloseHeldPastDay }
 
 // closeTiming is what the closing brought along besides the amounts: the sync path's view of when it was captured
-// (zero on the HTTP path, which closes online with no capture time: the plain same-day hold) and the drawer methods
-// (CloseShiftBody.DrawerMethods; nil = closed the old way).
+// (zero on the HTTP path, which closes online with no capture time: the plain same-day hold), the drawer methods
+// (CloseShiftBody.DrawerMethods; nil = closed the old way) and who closed (user id; empty = not known).
 type closeTiming struct {
 	capturedAt, now time.Time
 	drawerMethods   []string
+	closedBy        string
 }
 
 // voidHoldNames runs a voidreview query and returns how many items it found and the first few "#number" labels.
@@ -293,13 +294,13 @@ func (s *OrderService) CloseShift(ctx context.Context, outletID, shiftID string,
 
 // CloseShiftCounted is the direct route's close: CloseShift with the whole request body, so a closing that names
 // its drawer methods gets the drawer comparison.
-func (s *OrderService) CloseShiftCounted(ctx context.Context, outletID, shiftID string, body CloseShiftBody) error {
+func (s *OrderService) CloseShiftCounted(ctx context.Context, outletID, shiftID string, body CloseShiftBody, closedBy string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err := s.closeShiftTx(ctx, tx, outletID, shiftID, body.ClosingCash, body.CountedByMethod, closeTiming{drawerMethods: body.DrawerMethods}); err != nil {
+	if err := s.closeShiftTx(ctx, tx, outletID, shiftID, body.ClosingCash, body.CountedByMethod, closeTiming{drawerMethods: body.DrawerMethods, closedBy: closedBy}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -313,11 +314,14 @@ func (s *OrderService) CloseShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 // CloseShiftCapturedTx is CloseShiftTx for a queued close with a capture time (sync path): a close held by another
 // tablet's parked void across a business-day change is refused for good (ErrShiftCloseHeldPastDay). now is the
 // server's current time.
-func (s *OrderService) CloseShiftCapturedTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, body CloseShiftBody, capturedAt, now time.Time) error {
-	return s.closeShiftTx(ctx, tx, outletID, shiftID, body.ClosingCash, body.CountedByMethod, closeTiming{capturedAt: capturedAt, now: now, drawerMethods: body.DrawerMethods})
+func (s *OrderService) CloseShiftCapturedTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, body CloseShiftBody, capturedAt, now time.Time, closedBy string) error {
+	return s.closeShiftTx(ctx, tx, outletID, shiftID, body.ClosingCash, body.CountedByMethod, closeTiming{capturedAt: capturedAt, now: now, drawerMethods: body.DrawerMethods, closedBy: closedBy})
 }
 
 func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, shiftID string, closingCash float64, counted map[string]float64, timing closeTiming) error {
+	if outletID == "" {
+		return ErrShiftNotInOutlet // "all outlets" without a choice owns no shift
+	}
 	var countedJSON []byte
 	if len(counted) > 0 {
 		b, err := json.Marshal(counted)
@@ -332,7 +336,7 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		`SELECT status FROM shifts WHERE id=$1 AND outlet_id=$2 FOR UPDATE`,
 		shiftID, outletID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrOrderClosed
+		return ErrShiftNotInOutlet
 	}
 	if err != nil {
 		return err
@@ -357,9 +361,15 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		primaryID = drawerIDs[0]
 	}
 	countedAt := storedCountTime(timing)
+	closedBy := timing.closedBy
+	if !isCanonicalUUID(closedBy) {
+		closedBy = "" // an unusable id is stored as not known, never a reason to refuse the closing
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE shifts s SET
 		  status='closed', closed_at=now(), closing_cash=$3,
+		  closed_by = $10::uuid,
+		  closed_by_name = (SELECT NULLIF(btrim(u.display_name),'') FROM users u WHERE u.id = $10::uuid),
 		  sales_by_method = b.by_method,
 		  drawer = CASE WHEN $6::boolean THEN jsonb_strip_nulls(jsonb_build_object(
 		    'startingCash', d.opening, 'cashSales', d.cash_sales, 'cashIn', d.cash_in, 'cashOut', d.cash_out,
@@ -470,7 +480,7 @@ func (s *OrderService) closeShiftTx(ctx context.Context, tx pgx.Tx, outletID, sh
 		    ) x
 		) d
 		WHERE s.id=$1 AND s.outlet_id=$2`,
-		shiftID, outletID, closingCash, countedJSON, cashIDs, marked, drawerIDs, primaryID, countedAt)
+		shiftID, outletID, closingCash, countedJSON, cashIDs, marked, drawerIDs, primaryID, countedAt, nullUUID(closedBy))
 	return err
 }
 
