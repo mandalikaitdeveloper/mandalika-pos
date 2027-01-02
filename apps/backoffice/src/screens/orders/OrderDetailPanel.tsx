@@ -78,7 +78,8 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   const voidDone = async (result?: { completed: boolean }) => {
     const marked = checkState(o) !== null
     await done(result)
-    if (result?.completed && marked) window.dispatchEvent(new Event(SALE_MARKS_CHANGED))
+    // Also without a result: the answer to a cancellation can get lost, and the sale is then cancelled all the same.
+    if (marked) window.dispatchEvent(new Event(SALE_MARKS_CHANGED))
   }
   const [leaving, setLeaving] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)

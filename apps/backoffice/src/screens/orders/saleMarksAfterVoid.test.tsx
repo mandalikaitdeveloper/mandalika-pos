@@ -57,8 +57,13 @@ describe('the number of open marks after a sale is cancelled', () => {
     }
   })
 
-  it('is left alone for a sale without a price or gift mark, and when nothing was cancelled', async () => {
+  // The answer to a cancellation can get lost: the sale is then loaded again and may turn out to be cancelled.
+  it('is asked for again when the form reports no result', async () => {
+    expect(await sent(sale({ priceWarningReason: 'list_price_differs' }))).toEqual(['reloaded', SALE_MARKS_CHANGED])
+  })
+
+  it('is left alone for a sale without a price or gift mark', async () => {
     expect(await sent(sale({}), { completed: true })).toEqual(['reloaded'])
-    expect(await sent(sale({ priceWarningReason: 'list_price_differs' }))).toEqual(['reloaded'])
+    expect(await sent(sale({}))).toEqual(['reloaded'])
   })
 })
