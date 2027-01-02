@@ -17,7 +17,7 @@ const PERMS: Record<string, { label: string; desc: string }> = {
   void_own_shift: { label: 'Batalkan Transaksi Shift Sendiri', desc: 'Membatalkan transaksi di shift yang sedang buka (POS)' },
   manage_sales_staff: { label: 'Kelola Sales', desc: 'Tambah dan atur tim sales outlet' },
   view_login_history: { label: 'Lihat Riwayat Login', desc: 'Lihat percobaan masuk di tablet outlet yang Anda pegang' },
-  void_any: { label: 'Batalkan Transaksi', desc: 'Membatalkan transaksi outlet dalam batas waktu (Backoffice); di POS membatalkan transaksi di shift yang sedang buka dan membuat pengganti' },
+  void_any: { label: 'Batalkan Transaksi', desc: 'Membatalkan transaksi outlet dalam batas waktu (Backoffice); di POS membatalkan transaksi di shift yang sedang buka dan membuat pengganti; juga memeriksa tanda harga dan hadiah' },
 }
 
 const ROLE_DEFAULT_PERMS: Record<string, readonly string[]> = { cashier: ['void_own_shift'], manager: ['manage_sales_staff', 'view_login_history'] }
