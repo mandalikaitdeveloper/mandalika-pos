@@ -3,12 +3,14 @@ import type { Order } from '@mandalika/api'
 import { dashboardView } from './fetchDashboard'
 
 const now = new Date(2027, 0, 2, 12)
-const order = (day: number, total: number, refunded = false) => ({
-  id: String(day) + total, items: [], paymentMethod: 'cash', cashierName: 'A', total,
+const order = (day: number, total: number, refunded = false): Order => ({
+  id: String(day) + total, orderNumber: `ORD-${day}-${total}`, outletId: 'outlet-1',
+  cashierId: 'cashier-1', cashierName: 'A', items: [], paymentMethod: 'cash',
+  subtotal: total, discountAmount: 0, taxAmount: 0, total, amountPaid: total, change: 0,
   status: refunded ? 'refunded' : 'completed',
   businessDate: `2027-01-0${day}`, createdAt: new Date(2027, 0, day, 9).toISOString(),
   ...(refunded && { refundBusinessDate: '2027-01-02', refundedAt: new Date(2027, 0, 2, 11).toISOString() }),
-}) as Order
+})
 const view = (sale: Order[], refund: Order[] | null) => dashboardView({ kind: 'orders', sale, refund, now }, 'today', [])
 
 describe('Omzet', () => {
