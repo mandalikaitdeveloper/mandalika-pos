@@ -44,7 +44,8 @@ export function DashboardActions({ model }: { model: ReturnType<typeof overview>
       <h2 className="border-b border-paper-2 bg-paper-1 px-5 py-3 text-base font-semibold tracking-tight">{model.actionTitle}</h2>
       <ul className="flex flex-col flex-1 divide-y divide-paper-2">
         {model.actions.map(({ key, id, icon: Icon, title, detail, to }) => {
-          const badge = id !== 'reports' || key === 'oversell' ? badgeOf(id) : null
+          // The Laporan number also counts the marked sales, so the Stok Minus card asks for its own.
+          const badge = key === 'oversell' ? badgeOf('oversell') : id === 'reports' ? null : badgeOf(id)
           return (
             <li className="flex flex-1" key={to}>
               <Link className="flex w-full items-center gap-3 px-4 py-3 hover:bg-paper-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" to={to}>

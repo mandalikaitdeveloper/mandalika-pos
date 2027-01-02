@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Order } from '@mandalika/api'
 import { api } from '../../api'
 import { orderRefundSignature } from './refundSelection'
@@ -27,6 +27,9 @@ export function useFreshOrder(row: Order, stale: boolean) {
   const [loaded, setLoaded] = useState<{ base: Order; order: Order } | null>(null)
   const [failed, setFailed] = useState<Order | null>(null)
   const [busy, setBusy] = useState(false)
+  // A form keeps `load` from the render of its click, and a poll can replace the row while it sends.
+  const rowRef = useRef(row)
+  useEffect(() => { rowRef.current = row }, [row])
 
   const haveFresh = !!loaded && loaded.base === row
   const current = haveFresh ? loaded.order : row
@@ -44,19 +47,21 @@ export function useFreshOrder(row: Order, stale: boolean) {
 
   /** Load now (a retry, after a timeout or 409, or after a refund or void); null when it failed. */
   const load = useCallback(async (): Promise<Order | null> => {
+    // The row of now: the answer belongs to it, and a row that comes in later is newer than the answer.
+    const base = rowRef.current
     setBusy(true)
     setFailed(null)
     try {
-      const order = await api.getOrder(row.id)
-      setLoaded({ base: row, order })
+      const order = await api.getOrder(base.id)
+      setLoaded({ base, order })
       return order
     } catch {
-      setFailed(row)
+      setFailed(base)
       return null
     } finally {
       setBusy(false)
     }
-  }, [row])
+  }, [])
 
   const ensure = useCallback(async (seen: string) => {
     const fresh = await load()

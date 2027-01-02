@@ -243,6 +243,9 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 			r.With(mw.RequirePermission("void_any")).
 				Post("/orders/{id}/void/no-replacement", h.MarkVoidNoReplacement)
 			r.Get("/orders/{id}/void-preview", h.VoidPreview)
+			// The check of a sale's price and gift marks by somebody who neither sold nor corrected it, and the number still open.
+			r.With(mw.RequireSaleChecker()).Post("/orders/{id}/marks/check", h.CheckSaleMarks)
+			r.With(mw.RequireSaleChecker()).Get("/order-marks/open-count", h.OpenSaleMarkCount)
 			r.Post("/shifts", h.OpenShift)
 			r.Post("/shifts/{id}/close", h.CloseShift)
 			r.Post("/cash-flows", h.CreateCashFlow)

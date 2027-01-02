@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 import { useActiveOutletId, useOutlet } from '../outlet'
 import { localDay } from '../lib/businessDay'
 import { activeOutletName, outletCoverageOf } from '../lib/outletCoverage'
-import { canEditCatalogue } from '../lib/navAccess'
+import { canEditCatalogue, seesOpenSaleMarks } from '../lib/navAccess'
 import { usePolledQuery } from '../hooks/usePolledQuery'
 import { paymentFilterOptions } from '../lib/paymentOptions'
 import { OrdersPanel } from './Orders'
@@ -29,6 +29,7 @@ import { OversellTab } from './reports/OversellTab'
 import { WeeklyAchievementPage } from './reports/weekly/WeeklyAchievementPage'
 import { coverageCountOf } from './reports/weekly/weeklyView'
 import { useOversellOpenCount } from './reports/useOversellOpenCount'
+import { useOpenSaleMarks } from './reports/useOpenSaleMarks'
 import { useHistoricalPaymentIds } from './reports/useHistoricalPaymentIds'
 import { PAGE_ONLY_SCHEMA, carriedDays, dateRangeError, dayOf, dayToQuery, enumOf, pageOf, paymentOf, withCurrent } from './reports/reportFilters'
 import { Select } from '../ui/Field'
@@ -87,10 +88,11 @@ export default function Reports() {
   const { path } = useRoute()
   const canViewReports = user?.role === 'admin' || (user?.permissions ?? []).includes('view_reports')
   const oversellOpen = useOversellOpenCount(canViewReports && path[1] === undefined && tabs.length > 1, outletId ?? null)
+  const marksOpen = useOpenSaleMarks(seesOpenSaleMarks(user) && path[1] === undefined && tabs.length > 1, outletId ?? null)
   // A user with one report has nothing to choose: the bare path is that report.
   if (path[1] === undefined && tabs.length > 1) {
     const lastKey = lastReport && lastReport.userId === user?.id ? lastReport.key : null
-    return <ReportChooser tabs={tabs} base={REPORTS_BASE} lastKey={lastKey} oversellOpen={oversellOpen} />
+    return <ReportChooser tabs={tabs} base={REPORTS_BASE} lastKey={lastKey} oversellOpen={oversellOpen} marksOpen={marksOpen} />
   }
   // Pencapaian Mingguan has its own month filters and no shared date card, so it is a page of its own.
   if (tab === 'weekly') return <WeeklyReportPage hasChooser={tabs.length > 1} />

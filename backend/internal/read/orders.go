@@ -59,14 +59,16 @@ const orderObjBase = `json_build_object('id',o.id,'orderNumber',o.order_number,
           'bundlePromotionId',it.bundle_promotion_id)) END
      || CASE WHEN it.list_price IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('listPrice',it.list_price) END
      || CASE WHEN it.reward_promotion_id IS NULL THEN '{}'::jsonb
-          ELSE jsonb_build_object('rewardPromotionId',it.reward_promotion_id) END))
+          ELSE jsonb_build_object('rewardPromotionId',it.reward_promotion_id) END
+     || jsonb_strip_nulls(jsonb_build_object('markReason',it.mark_reason,'giftListPrice',it.gift_list_price,
+          'oldPriceUntil',it.old_price_until))))
      FROM order_items it WHERE it.order_id=o.id),'[]'::json))`
 
 // orderObj is the order JSON every order read returns. json_build_object takes at most 100 arguments
 // (50 pairs) and orderObjBase is at the cap, so the void fields (migration 0092) and the customer
 // mark (0121) are a second object merged in with jsonb ||. The void fields are absent (null, dropped
-// by omitempty) when the order was never voided; the customer mark and the price and gift marks are
-// absent when there is none.
+// by omitempty) when the order was never voided; the customer mark, the price and gift marks and their
+// check (0137) are absent when there is none.
 const orderObj = `((` + orderObjBase + `)::jsonb || jsonb_build_object(
   'void',(SELECT jsonb_build_object('id',v.id,'reasonCode',v.reason_code,'note',v.note,'voidedAt',v.voided_at,
      'voidedByName',v.voided_by_name,'source',v.source,'afterClose',v.after_close,'mode',v.mode,
@@ -79,7 +81,9 @@ const orderObj = `((` + orderObjBase + `)::jsonb || jsonb_build_object(
   'replacesOrderNumber',(SELECT ro.order_number FROM orders ro WHERE ro.id = o.replaces_order_id),
   'deviceId',o.device_id)
   || jsonb_strip_nulls(jsonb_build_object('customerWarningReason',o.customer_warning_reason,
-     'priceWarningReason',o.price_warning_reason,'giftWarningReason',o.gift_warning_reason)))::json`
+     'priceWarningReason',o.price_warning_reason,'giftWarningReason',o.gift_warning_reason,
+     'markCheck',CASE WHEN o.marks_checked_at IS NOT NULL THEN jsonb_build_object('checkedAt',o.marks_checked_at,
+       'checkedByName',o.marks_checked_by_name,'note',o.marks_check_note) END)))::json`
 
 // refundOrderKey is the refund-basis sort key: the latest refund row (C4a), because a part
 // refund leaves orders.refunded_at NULL. Computed once per candidate row in the id-first CTE.

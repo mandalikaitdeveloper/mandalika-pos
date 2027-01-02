@@ -289,6 +289,10 @@ func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 		if e := lockVariantStock(ctx, t, id, atRisk); e != nil {
 			return e
 		}
+		// The removed sizes go first: another size of this save may take one of their names.
+		if e := dropRemovedVariants(ctx, t, id, matched, byID); e != nil {
+			return e
+		}
 		for i, v := range p.Variants {
 			vid := matched[i]
 			if vid == "" {
@@ -312,9 +316,6 @@ func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 					return e
 				}
 			}
-		}
-		if e := dropRemovedVariants(ctx, t, id, matched, byID); e != nil {
-			return e
 		}
 		if e := logged.Done(ctx, t); e != nil {
 			return e
