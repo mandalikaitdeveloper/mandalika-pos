@@ -39,7 +39,8 @@ const (
 // price) in whole rupiah: today's price and, where the time of the sale is proven (PriceTime), the
 // price of then. A line sold at neither gets listPrice (that of then) and its mark; an earlier price
 // that had ended before the sale is marked as an older one, with the time it ended. A line whose
-// item is not in the list today and had no price at a proven time is marked as not in the list. The
+// item is not in the list today and had no price at a proven time is marked as not in the list, also
+// when it is taken over from a replaced sale. The
 // returned reason is for the order. It runs after the bundle step and after the gifts are judged:
 // gift lines and bundle pieces are not compared, a line whose bundle fields were removed is. A
 // marked gift without a giftListPrice gets it here. A Backoffice correction compares no price: the
@@ -89,7 +90,9 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 			used[*l.key] += qty
 			taken[n] = true
 		}
-		if valueOnly[n] && in.PriceTime != nil || !valueOnly[n] && !taken[n] && !l.same {
+		// A line taken over needs them only when its item is gone from the list.
+		needsThen := !l.same && (!taken[n] || !l.known && in.PriceTime != nil)
+		if valueOnly[n] && in.PriceTime != nil || !valueOnly[n] && needsThen {
 			earlier = append(earlier, refs[n])
 		}
 	}
@@ -122,7 +125,7 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 					marks = append(marks, PriceMarkListDiffers)
 				}
 			}
-			if !l.known {
+			if !l.known && len(then) == 0 {
 				marks = append(marks, PriceMarkNotInList) // in a replacement too
 			}
 		case l.same || holdsPrice(then, line.Price):

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"time"
@@ -33,15 +32,18 @@ type itemPrices struct {
 }
 
 // at is the prices of the item at t, nil = today's: the outlet's own price if it had one, else the
-// general prices in variant id order. Empty when no variant had the size then, or none had a valid
-// price. A price of Rp0 that has ended was never a valid one (an item starts at Rp0 before its price
-// is set); today's Rp0 stays.
+// general prices, first of the variants that are gone today (oldest end first), then of today's in id
+// order. Empty when no variant had the size then, or none had a valid price. A price of Rp0 that has
+// ended was never a valid one (an item starts at Rp0 before its price is set); today's Rp0 stays. A
+// general Rp0 has ended for an outlet that has got its own price since.
 func (p itemPrices) at(t *time.Time) []float64 {
 	general := map[string]*float64{} // the variants of that time; nil = without a valid price
 	for _, v := range p.general {
 		general[v.variantID] = &v.price
 	}
 	own, ownEnded := p.own, false
+	// A variant that was removed and added again: the removed one had the price of then.
+	var gone []string
 	if t != nil {
 		found := map[string]bool{} // per variant, "" = the outlet
 		for _, e := range p.ended {
@@ -50,6 +52,9 @@ func (p itemPrices) at(t *time.Time) []float64 {
 				continue
 			}
 			found[e.variantID] = true
+			if _, today := general[e.variantID]; e.variantID != "" && !today {
+				gone = append(gone, e.variantID)
+			}
 			switch {
 			case e.variantID == "":
 				own, ownEnded = e.price, true
@@ -70,9 +75,13 @@ func (p itemPrices) at(t *time.Time) []float64 {
 		}
 		return []float64{*own}
 	}
+	for _, v := range p.general { // in id order
+		gone = append(gone, v.variantID)
+	}
 	var out []float64
-	for _, id := range slices.Sorted(maps.Keys(general)) {
-		if price := general[id]; price != nil {
+	for _, id := range gone {
+		// ownEnded without an own price: the outlet got its own after t.
+		if price := general[id]; price != nil && (!ownEnded || *price > 0) {
 			out = append(out, *price)
 		}
 	}

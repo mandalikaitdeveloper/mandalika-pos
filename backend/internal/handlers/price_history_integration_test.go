@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -532,6 +533,16 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		}
 	}
 	const unmarked = "-|- -/-/-/-"
+	// claimed is a sale whose tablet says it was made an hour ago. Without a signed contact that proves
+	// nothing.
+	claimed := func(p map[string]any) map[string]any {
+		p["clientCreatedAt"] = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+		return p
+	}
+	grant := func(id string) string {
+		return str(`SELECT count(*)::text||'/'||COALESCE(sum(full_price),0)::text||'/'||COALESCE(sum(reward_price),0)::text
+			FROM promo_reward_grants WHERE order_id=$1`, id)
+	}
 	const (
 		proven  = time.Hour // the contact; the sale is a minute later
 		noProof = time.Duration(0)
@@ -574,10 +585,37 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 
 	t.Run("without proof the old price is an older one", func(t *testing.T) {
 		id := item(100000)
-		p, q := sale(line(id, 100000, 1)), sale(line(id, 100000, 1))
+		p, q := claimed(sale(line(id, 100000, 1))), claimed(sale(line(id, 100000, 1)))
 		setPrice(id, 120000)
 		check(t, sold(t, noProof, p), "older_list_price|- older_list_price/120000.00/-/ended")
 		check(t, direct(t, q), "older_list_price|- older_list_price/120000.00/-/ended")
+	})
+
+	// The time proves nothing about a price that began after the sale.
+	t.Run("a price that began after the sale", func(t *testing.T) {
+		id := item(100000)
+		p := sale(line(id, 90000, 1))
+		setPrice(id, 90000)
+		ago(id, 30*time.Minute)
+		setPrice(id, 110000)
+		ago(id, 20*time.Minute)
+		check(t, sold(t, proven, p), "list_price_differs|- list_price_differs/100000.00/-/-")
+	})
+
+	t.Run("a price only another outlet had", func(t *testing.T) {
+		other := newID()
+		exec(`INSERT INTO outlets(id,name) VALUES($1,$2)`, other, "PH "+other)
+		id := item(100000)
+		set := func(price int) {
+			exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,$3,$4)
+			      ON CONFLICT (outlet_id,product_id,variant_size) DO UPDATE SET price=EXCLUDED.price`, other, id, size, price)
+		}
+		set(90000)
+		ago(id, 2*time.Hour)
+		set(95000)
+		for _, provenAt := range []time.Duration{proven, noProof} {
+			check(t, sold(t, provenAt, sale(line(id, 90000, 1))), "list_price_differs|- list_price_differs/100000.00/-/-")
+		}
 	})
 
 	t.Run("general price sold after the outlet got its own", func(t *testing.T) {
@@ -597,11 +635,41 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, sold(t, proven, other), "list_price_differs|- list_price_differs/100000.00/-/-")
 	})
 
+	// The removed size had the price of the sale, not the one that was added in its place.
+	t.Run("a size removed and added again since", func(t *testing.T) {
+		paid, id := item(50000), item(40000)
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "PH again", Type: "buy_x_get_y", IsActive: true,
+			BXGYConfig: &write.BXGYConfigInput{BuyQuantity: 1, GetQuantity: 1, BuyProductIDs: []string{paid},
+				GetProductIDs: []string{id}, GetDiscountKind: "percentage", GetDiscountValue: 50}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		free := line(id, 20000, 1)
+		free["isReward"], free["rewardPromotionId"] = true, promo
+		p, q := sale(line(paid, 50000, 1), free), sale(line(id, 77000, 1))
+		exec(`DELETE FROM product_variants WHERE product_id=$1`, id)
+		// An id before any random one, so that the order of the ids cannot give the right answer.
+		exec(`INSERT INTO product_variants(id,product_id,size,price,stock,sku,erp_slug,erp_category)
+		      VALUES($1,$2,$3,60000,0,$4,$4,'OTHER')`, "00000000-0000-4000-9e01-0000000000aa", id, size, "ph-again-"+id)
+		gifted := sold(t, proven, p)
+		check(t, gifted, "-|- -/-/-/- -/-/-/-")
+		if got := grant(gifted); got != "1/40000.00/20000.00" {
+			t.Errorf("grant = %s", got)
+		}
+		check(t, sold(t, proven, q), "list_price_differs|- list_price_differs/40000.00/-/-")
+	})
+
 	t.Run("a price that was never in the list", func(t *testing.T) {
 		id := item(100000)
 		setPrice(id, 120000)
 		check(t, sold(t, proven, sale(line(id, 77000, 1))), "list_price_differs|- list_price_differs/100000.00/-/-")
 		check(t, sold(t, noProof, sale(line(id, 77000, 1))), "list_price_differs|- list_price_differs/120000.00/-/-")
+		// A general Rp0 that still stands was never the price of an outlet that has got its own since.
+		own := item(0)
+		p, q := sale(line(own, 0, 1)), sale(line(own, 0, 1))
+		setOutletPrice(own, 50000)
+		check(t, sold(t, proven, p), "list_price_differs|- list_price_differs/50000.00/-/-")
+		check(t, sold(t, noProof, q), "list_price_differs|- list_price_differs/50000.00/-/-")
 		// The list price is Rp0 today: the item is still in the list.
 		id = item(0)
 		check(t, sold(t, noProof, sale(line(id, 100000, 1))), "list_price_differs|- list_price_differs/0.00/-/-")
@@ -634,17 +702,13 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 			free["isReward"], free["rewardPromotionId"] = true, promo
 			return sale(line(paid, 50000, 1), free)
 		}
-		claimed := func() map[string]any {
+		noReason := func() map[string]any {
 			free := line(gift, 0, 1)
 			free["isReward"] = true
 			return sale(free)
 		}
-		p, q, r := half(), claimed(), claimed()
+		p, q, r := half(), noReason(), noReason()
 		setPrice(gift, 44000)
-		grant := func(id string) string {
-			return str(`SELECT count(*)::text||'/'||COALESCE(sum(full_price),0)::text||'/'||COALESCE(sum(reward_price),0)::text
-				FROM promo_reward_grants WHERE order_id=$1`, id)
-		}
 		// Half of the price of then: no mark, and the grant holds that price.
 		id := sold(t, proven, p)
 		check(t, id, "-|- -/-/-/- -/-/-/-")
@@ -656,10 +720,57 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, sold(t, proven, q), "-|gift_no_reason gift_no_reason/-/40000.00/-")
 		check(t, sold(t, noProof, r), "-|gift_no_reason gift_no_reason/-/44000.00/-")
 		// Also when the size is gone since.
-		s, u := claimed(), claimed()
+		s, u := noReason(), noReason()
 		exec(`DELETE FROM product_variants WHERE product_id=$1`, gift)
 		check(t, sold(t, proven, s), "-|gift_no_reason gift_no_reason/-/40000.00/-")
 		check(t, sold(t, noProof, u), "-|gift_no_reason gift_no_reason/-/-/-")
+	})
+
+	// The gifts of a bundle promotion and of a spin wheel are judged by the price of then too.
+	t.Run("bundle gift and spin prize", func(t *testing.T) {
+		// Two bottles for 70000: the other bottle must not be cheaper than the freed one.
+		paid, gift := item(50000), item(40000)
+		bundle, err := wr.CreatePromotion(ctx, write.Promotion{Name: "PH bundle", Type: "bundle", IsActive: true,
+			BundleConfig: &write.BundleConfigInput{BundlePrice: 70000,
+				Slots: []write.BundleSlotInput{{ProductKeys: []string{paid, gift}, Quantity: 2}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		prize := item(40000)
+		wheel, err := wr.CreatePromotion(ctx, write.Promotion{Name: "PH wheel", Type: "spin_wheel", IsActive: true,
+			SpinWheelConfig: &write.SpinWheelConfigInput{BundlesPerSpin: 1,
+				Prizes: []write.SpinWheelPrizeInput{{ProductID: prize, VariantSize: size}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		giftLine := func(id string, price float64, promo string) map[string]any {
+			l := line(id, price, 1)
+			l["isReward"], l["rewardPromotionId"] = true, promo
+			return l
+		}
+		freed := sale(line(paid, 50000, 1), giftLine(gift, 20000, bundle))
+		piece := line(paid, 50000, 1)
+		piece["bundleGroup"], piece["bundleRole"], piece["bundlePrice"], piece["bundleBasisPrice"] = 1, "large", 850000, 1200000
+		spun := sale(piece, giftLine(prize, 0, wheel))
+		// A prize whose id is written in capitals is not confirmed, and its grant still holds the price of then.
+		capitals := sale(maps.Clone(piece), giftLine(strings.ToUpper(prize), 0, wheel))
+		setPrice(gift, 60000)
+		setPrice(prize, 44000)
+		id := sold(t, proven, freed)
+		check(t, id, "-|- -/-/-/- -/-/-/-")
+		if got := grant(id); got != "1/40000.00/20000.00" {
+			t.Errorf("bundle grant = %s", got)
+		}
+		id = sold(t, proven, spun)
+		check(t, id, "-|- -/-/-/- -/-/-/-")
+		if got := grant(id); got != "1/40000.00/0.00" {
+			t.Errorf("spin grant = %s", got)
+		}
+		id = sold(t, proven, capitals)
+		check(t, id, "-|gift_promo_mismatch -/-/-/- gift_promo_mismatch/-/40000.00/-")
+		if got := grant(id); got != "1/40000.00/0.00" {
+			t.Errorf("grant of the id in capitals = %s", got)
+		}
 	})
 
 	exec(`INSERT INTO shifts(id,outlet_id,cashier_id,cashier_name,status,opened_at) VALUES($1,$2,$3,'PH','open',now() - interval '4 hours')`,
@@ -709,6 +820,29 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 			p := inShift(line(other, 70000, 1))
 			setPrice(other, 75000)
 			check(t, way(t, original, proven, p), unmarked)
+		})
+
+		t.Run("correction "+name+" without proof", func(t *testing.T) {
+			first, other := item(60000), item(60000)
+			original := sold(t, noProof, inShift(line(first, 60000, 1)))
+			p := claimed(inShift(line(other, 60000, 1)))
+			setPrice(other, 70000)
+			check(t, way(t, original, noProof, p), "older_list_price|- older_list_price/70000.00/-/ended")
+		})
+
+		// The size is gone when the sale and its correction arrive: with proof both had its price.
+		t.Run("correction "+name+" of a size deleted since", func(t *testing.T) {
+			for _, c := range []struct {
+				provenAt time.Duration
+				want     string
+			}{{proven, unmarked}, {noProof, "not_in_price_list|- not_in_price_list/-/-/-"}} {
+				id := item(100000)
+				p, q := inShift(line(id, 100000, 1)), inShift(line(id, 100000, 1))
+				exec(`DELETE FROM product_variants WHERE product_id=$1`, id)
+				original := sold(t, c.provenAt, p)
+				check(t, original, c.want)
+				check(t, way(t, original, c.provenAt, q), c.want)
+			}
 		})
 
 		t.Run("correction "+name+" keeps an older price", func(t *testing.T) {

@@ -36,6 +36,11 @@ func TestItemPrices(t *testing.T) {
 		ended: []endedPrice{ended("a", 0, -10), outletEnded(price(40000), -10)}}
 	ownZero := itemPrices{general: []namedPrice{general("a", 60000)}, ended: []endedPrice{outletEnded(price(0), -10)}}
 	zeroToday := itemPrices{general: []namedPrice{general("a", 0)}, ended: []endedPrice{ended("a", 100000, -10)}}
+	// The general price is Rp0, and since day -10 the outlet has a price of its own.
+	zeroOwnSince := itemPrices{general: []namedPrice{general("a", 0)}, own: price(50000), ended: []endedPrice{outletEnded(nil, -10)}}
+	// The size was removed on day -10 and added again: the removed variant comes first, whatever the ids.
+	addedLater := itemPrices{general: []namedPrice{general("b", 60000)}, ended: []endedPrice{ended("a", 40000, -10)}}
+	addedEarlier := itemPrices{general: []namedPrice{general("a", 60000)}, ended: []endedPrice{ended("b", 40000, -10)}}
 
 	for _, c := range []struct {
 		name string
@@ -65,6 +70,10 @@ func TestItemPrices(t *testing.T) {
 		{"an outlet price next to a general price of Rp0", zeroThenOutlet, at(-15), []float64{40000}},
 		{"an ended outlet price of Rp0", ownZero, at(-15), nil},
 		{"today's Rp0 stays", zeroToday, nil, []float64{0}},
+		{"a general Rp0 from before the outlet's own price is none", zeroOwnSince, at(-15), nil},
+		{"the outlet's price next to a general Rp0", zeroOwnSince, nil, []float64{50000}},
+		{"a size added again, the new id after the old", addedLater, at(-15), []float64{40000, 60000}},
+		{"a size added again, the new id before the old", addedEarlier, at(-15), []float64{40000, 60000}},
 	} {
 		if got := c.item.at(c.at); !slices.Equal(got, c.want) {
 			t.Errorf("%s: at = %v, want %v", c.name, got, c.want)
@@ -88,6 +97,7 @@ func TestItemPrices(t *testing.T) {
 		{"the general price from before the outlet's", ownNow, 100000, nil, at(-20)},
 		{"a removed size", gone, 50000, nil, at(-10)},
 		{"Rp0 was never a price", fromZero, 0, nil, nil},
+		{"a general Rp0 that ended for the outlet was never a price", zeroOwnSince, 0, nil, nil},
 	} {
 		if got := c.item.validUntil(c.sold, c.at); (got == nil) != (c.want == nil) || got != nil && !got.Equal(*c.want) {
 			t.Errorf("%s: valid until %v, want %v", c.name, got, c.want)
