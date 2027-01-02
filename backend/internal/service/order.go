@@ -84,7 +84,9 @@ type OrderItem struct {
 	payloadLine int
 	group       *refundGroupInfo
 	bundle      *setBundleInfo // filled by resolveSetBundles
-	listPrice   *float64       // the list price, only on a line sold at another price (markListPrices)
+	// listPrice is the list price, only on a line sold at another price (markListPrices), or a bundle
+	// piece's share of the set price when the group was sold at another bundle price (markSetPrice).
+	listPrice *float64
 	// mark, server-internal: what this line is marked for, price or gift (order_items.mark_reason);
 	// storedMark is that of the line a Backoffice correction copies. giftListPrice is the unit list
 	// price of a marked gift, oldPriceUntil until when an earlier list price it was sold at was valid.
@@ -120,6 +122,7 @@ type setBundleInfo struct {
 	line, size  string
 	discount    float64
 	promotionID string
+	kept        bool // an invalid group kept as the tablet captured it: compared with the price list
 }
 
 // CreateOrderInput is the resolved request. Outlet/cashier come from the JWT,

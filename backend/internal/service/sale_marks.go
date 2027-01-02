@@ -16,9 +16,10 @@ import (
 // The marks of a sale (orders.price_warning_reason and gift_warning_reason, comma-joined). A mark
 // never refuses a sale and never changes its lines or total.
 const (
-	PriceMarkListDiffers = "list_price_differs" // a line sold at a price other than the price list
-	PriceMarkOlder       = "older_list_price"   // a line sold at an earlier price of the list, ended before the sale
-	PriceMarkNotInList   = "not_in_price_list"  // a line whose product or size is not in the price list
+	PriceMarkListDiffers = "list_price_differs"   // a line sold at a price other than the price list
+	PriceMarkOlder       = "older_list_price"     // a line sold at an earlier price of the list, ended before the sale
+	PriceMarkNotInList   = "not_in_price_list"    // a line whose product or size is not in the price list
+	PriceMarkBundle      = "bundle_price_differs" // a bundle sold at another price than the set one
 
 	GiftMarkPromoInactive = "gift_promo_inactive"   // promotion switched off or removed
 	GiftMarkPromoMismatch = "gift_promo_mismatch"   // date, hours, outlet, code, item or number does not fit
@@ -40,11 +41,12 @@ const (
 // price of then. A line sold at neither gets listPrice (that of then) and its mark; an earlier price
 // that had ended before the sale is marked as an older one, with the time it ended. A line whose
 // item is not in the list today and had no price at a proven time is marked as not in the list, also
-// when it is taken over from a replaced sale. The returned reason is for the order. It runs after the
-// bundle step and after the gifts are judged: gift lines and bundle pieces are not compared, a line
-// whose bundle fields were removed is. A marked gift without a giftListPrice gets it here. A
-// Backoffice correction compares no price: the marks of the replaced sale are copied with its lines,
-// and its price reason is returned unchanged.
+// when it is taken over from a replaced sale. The returned reason is for the order, with the mark the
+// bundle step gave pieces sold at another bundle price. It runs after the bundle step and after the
+// gifts are judged: gift lines and priced bundle pieces are not compared; the pieces of a group kept
+// unpriced are, and so is a line whose bundle fields were removed. A marked gift without a
+// giftListPrice gets it here. A Backoffice correction compares no price: the marks of the replaced
+// sale are copied with its lines, and its price reason is returned unchanged.
 //
 // A line a tablet sends in a void replacement, with the product, size and
 // whole-rupiah price of a normal line of the replaced sale, takes over that line's list price and
@@ -59,7 +61,7 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 	var valueOnly []bool // a marked gift: only its list price is read
 	for i, it := range in.Items {
 		value := it.giftListPrice == nil && hasGiftMark(it.mark)
-		compare := !in.copiedLines && !it.IsReward && it.BundleGroup == 0
+		compare := !in.copiedLines && !it.IsReward && (it.BundleGroup == 0 || it.bundle != nil && it.bundle.kept)
 		if !value && !compare {
 			continue
 		}
@@ -71,8 +73,14 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		idx, valueOnly = append(idx, i), append(valueOnly, !compare)
 		refs, prices = append(refs, variantRef{pid.String(), it.VariantSize}), append(prices, it.Price)
 	}
+	found := map[string]bool{}
+	for _, it := range in.Items {
+		if it.mark == PriceMarkBundle {
+			found[PriceMarkBundle] = true
+		}
+	}
 	if len(idx) == 0 {
-		return in.replacedPriceReason, nil
+		return priceReason(in, found), nil
 	}
 	listed, err := readListedLines(ctx, tx, in, refs, prices)
 	if err != nil {
@@ -101,7 +109,6 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		return "", err
 	}
 
-	found := map[string]bool{}
 	for n, l := range listed {
 		line := &in.Items[idx[n]]
 		item := history[refs[n]] // empty when not loaded
@@ -145,16 +152,22 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		}
 		line.mark = strings.Join(marks, ",")
 	}
+	return priceReason(in, found), nil
+}
+
+// priceReason is the price reason of a sale: each price mark found on its lines, in a fixed order. A
+// Backoffice correction keeps the replaced sale's reason.
+func priceReason(in *CreateOrderInput, found map[string]bool) string {
 	if in.copiedLines {
-		return in.replacedPriceReason, nil
+		return in.replacedPriceReason
 	}
 	var reasons []string
-	for _, mark := range []string{PriceMarkListDiffers, PriceMarkOlder, PriceMarkNotInList} {
+	for _, mark := range []string{PriceMarkListDiffers, PriceMarkOlder, PriceMarkBundle, PriceMarkNotInList} {
 		if found[mark] {
 			reasons = append(reasons, mark)
 		}
 	}
-	return strings.Join(reasons, ","), nil
+	return strings.Join(reasons, ",")
 }
 
 // listedLine is a line next to today's price list and the replaced sale.

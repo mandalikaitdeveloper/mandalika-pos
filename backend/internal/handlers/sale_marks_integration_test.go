@@ -2146,4 +2146,77 @@ func TestSaleMarksPostgres(t *testing.T) {
 			}
 		}
 	})
+
+	setReasons := func(id string) string {
+		return str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)
+	}
+	// setShares reads the bundle pieces of a sale as price total/list price total/marked pieces.
+	setShares := func(id string) string {
+		return str(`SELECT sum(price)::text||'/'||COALESCE(sum(list_price)::text,'-')||'/'||
+			count(*) FILTER (WHERE mark_reason='bundle_price_differs')::text FROM order_items WHERE order_id=$1 AND bundle_group IS NOT NULL`, id)
+	}
+	// soldSet is a bundle sold at the given bundle price, with pieces that sum to what it costs.
+	soldSet := func(price float64, shares [3]float64) []map[string]any {
+		out := []map[string]any{piece(champ, large, "large", shares[0], 1200000),
+			piece(champ, atom, "atomizer", shares[1], 250000), piece(champ, vial, "vial", shares[2], 60000)}
+		for _, l := range out {
+			l["bundlePrice"] = price
+		}
+		return out
+	}
+	todaySet := [3]float64{675498, 140728, 33774} // 850000
+	olderSet := [3]float64{667551, 139072, 33377} // 840000
+
+	// The pieces of a group that is kept unpriced are compared with the price list.
+	t.Run("price_mark_on_a_kept_bundle_group", func(t *testing.T) {
+		p := sale(piece(champ, large, "large", 400000, 1200000))
+		synced(t, p)
+		want(t, p, "list_price_differs|-|400000.00", "400000.00/1/400000.00/1200000.00")
+		wantLineMarks(t, orderID(p), "list_price_differs/-")
+		if got := setReasons(orderID(p)); got != "bundle_invalid" {
+			t.Errorf("discount reason = %s", got)
+		}
+	})
+
+	t.Run("price_mark_on_another_bundle_price", func(t *testing.T) {
+		items := soldSet(1000, [3]float64{998, 1, 1})
+		for i, basis := range []float64{998, 1, 1} {
+			items[i]["bundleBasisPrice"] = basis
+		}
+		p := sale(items...)
+		synced(t, p)
+		id := orderID(p)
+		if got := marks(id) + " " + setShares(id) + " " + setReasons(id); got != "bundle_price_differs|-|1000.00 1000.00/850000.00/3 bundle_price_changed" {
+			t.Errorf("sale = %s", got)
+		}
+		// Next to a line of its own, the marks are joined.
+		p = sale(append(soldSet(840000, olderSet), line(plain, size, 45000, 1))...)
+		synced(t, p)
+		if got := marks(orderID(p)); got != "list_price_differs,bundle_price_differs|-|885000.00" {
+			t.Errorf("with a normal line: marks = %s", got)
+		}
+	})
+
+	// The set price is taken with the same Diskon Bundle, so the difference is that of the price alone.
+	t.Run("price_mark_on_a_discounted_bundle", func(t *testing.T) {
+		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "SM diskon bundle", Type: "bundle_discount", IsActive: true,
+			Value: 50000, BundleDiscountConfig: &write.BundleDiscountConfigInput{Kind: "fixed"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer exec(`UPDATE promotions SET is_active=false WHERE id=$1`, promo)
+		p := sale(soldSet(840000, [3]float64{627813, 130793, 31394})...) // 790000
+		p["promotionIds"] = []string{promo}
+		synced(t, p)
+		id := orderID(p)
+		if got := marks(id) + " " + setShares(id); got != "bundle_price_differs|-|790000.00 790000.00/800000.00/3" {
+			t.Errorf("sale = %s", got)
+		}
+	})
+
+	// A tablet's correction of a bundle sale is judged like any sale: nothing is taken over.
+	t.Run("bundle_price_of_a_replacement", func(t *testing.T) {
+		tabletCorrected(t, func() []map[string]any { return soldSet(850000, todaySet) }, "-|-|850000.00 0/0")
+		tabletCorrected(t, func() []map[string]any { return soldSet(840000, olderSet) }, "bundle_price_differs|-|840000.00 0/0")
+	})
 }

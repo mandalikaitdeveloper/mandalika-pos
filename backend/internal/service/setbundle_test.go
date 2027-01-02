@@ -167,3 +167,39 @@ func TestPriceSetBundleShareNeverZero(t *testing.T) {
 		}
 	}
 }
+
+// A piece of a group sold at another bundle price gets its share of the set price as list price.
+func TestMarkSetPrice(t *testing.T) {
+	// A basis that only fits a price above the set one, and an atomizer without a single price: the
+	// group cannot be priced at the set price.
+	unpriceable := champGroup(5000000)
+	unpriceable.pieces[0].clientBasis, unpriceable.pieces[1].clientBasis, unpriceable.pieces[2].clientBasis = 1000000, 1, 1
+	unpriceable.pieces[1].catalogBasis = 0
+	for _, c := range []struct {
+		name  string
+		group setBundleGroup
+		want  []float64 // list price per piece, nil = not known
+	}{
+		{"priced", champGroup(1000), []float64{675498, 140728, 33774}},
+		{"cannot be priced at the set price", unpriceable, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got, _ := priceSetBundle(c.group, champPrices(), true, nil); !got.ok {
+				t.Fatalf("the group as sold is not priced: %+v", got)
+			}
+			items := make([]OrderItem, 3)
+			markSetPrice(items, c.group, champPrices(), nil)
+			for i, it := range items {
+				if it.mark != PriceMarkBundle {
+					t.Errorf("piece %d: mark = %q", i, it.mark)
+				}
+				switch {
+				case c.want == nil && it.listPrice != nil:
+					t.Errorf("piece %d: list price = %v, want none", i, *it.listPrice)
+				case c.want != nil && (it.listPrice == nil || *it.listPrice != c.want[i]):
+					t.Errorf("piece %d: list price = %v, want %v", i, it.listPrice, c.want[i])
+				}
+			}
+		})
+	}
+}

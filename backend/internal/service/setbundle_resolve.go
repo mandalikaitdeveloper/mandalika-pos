@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 
 	"github.com/jackc/pgx/v5"
@@ -136,7 +137,7 @@ func (s *OrderService) resolveSetBundles(ctx context.Context, tx pgx.Tx, in *Cre
 			addWarns(vios)
 			line, size := keptBundleLineSize(g)
 			for _, p := range g.pieces {
-				in.Items[p.idx].bundle = &setBundleInfo{line: line, size: size}
+				in.Items[p.idx].bundle = &setBundleInfo{line: line, size: size, kept: true}
 				if in.Items[p.idx].Price <= 0 {
 					// the tablet's own price is kept, but a free piece must be visible to the ERP owner
 					addWarns([]PromoViolation{ViolationBundleZeroPiece})
@@ -145,6 +146,9 @@ func (s *OrderService) resolveSetBundles(ctx context.Context, tx pgx.Tx, in *Cre
 			continue
 		}
 		addWarns(vios)
+		if slices.Contains(vios, ViolationBundlePriceChanged) {
+			markSetPrice(in.Items, g, prices, promos)
+		}
 		for _, p := range g.pieces {
 			ri := roleIndex[p.role]
 			it := &in.Items[p.idx]
@@ -163,6 +167,22 @@ func (s *OrderService) resolveSetBundles(ctx context.Context, tx pgx.Tx, in *Cre
 		return w, nil
 	}
 	return warnStripped, nil
+}
+
+// markSetPrice marks the pieces of a group that was sold at another bundle price than the set one.
+// Each piece gets its share of the set price, after the same discounts, as its list price; none when
+// the group cannot be priced at it. It changes items.
+func markSetPrice(items []OrderItem, g setBundleGroup, prices bundles.Prices, discounts []PromoSpec) {
+	g.clientPrice = 0 // price the group at the set price; its warnings are not about the sale
+	set, _ := priceSetBundle(g, prices, true, discounts)
+	for _, p := range g.pieces {
+		it := &items[p.idx]
+		it.mark = PriceMarkBundle
+		if set.ok {
+			share := float64(set.shares[roleIndex[p.role]])
+			it.listPrice = &share
+		}
+	}
 }
 
 // sanitizeOfflineBundleFields keeps a synced sale whose bundle fields fail the structural check:
