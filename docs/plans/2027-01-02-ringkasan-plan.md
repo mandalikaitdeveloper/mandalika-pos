@@ -33,6 +33,7 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | Baseline | Backoffice | Codex | 577258f1 | corepack pnpm --filter @mandalika/backoffice test | 0 | 3362 passed, 1 skipped |
 | Build | T1 | Codex | 666530a8 | Backoffice test src/screens/dashboard | 0 | 19 new failures before change, 206 passing afterwards. Net fixtures unchanged. |
 | Build | T2 | Codex | 450f9eef | Backoffice test src/screens/dashboard | 0 | 8 failed before change, 210 passed afterwards. |
+| Build | T3 | Codex | 0bc66ed7 | Backoffice test src/screens/dashboard and tsc -p apps/backoffice/tsconfig.json | 0 | 3 card failures and 1 date failure first, 214 passed afterwards. |
 
 ## Record
 
