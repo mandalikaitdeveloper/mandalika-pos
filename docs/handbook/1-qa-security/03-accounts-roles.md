@@ -43,7 +43,7 @@ The permission picker offers 17 permissions (as of this commit). The server enfo
 | `manage_promotions` | Kelola Promosi | "Promosi" screen and its writes. |
 | `manage_settings` | Pengaturan | "Pengaturan" screen. |
 | `process_refund` | Proses Refund | Refund and cross-outlet return routes. |
-| `void_any` | Batalkan Transaksi | Void routes in the Backoffice (within the void window). On the POS: voids any sale in the open shift, the own one included, and makes replacements. |
+| `void_any` | Batalkan Transaksi | Void routes in the Backoffice (within the void window). On the POS: voids any sale in the open shift, the own one included, and makes replacements. In the Backoffice it also checks the price and gift marks of a sale (not for a cashier). |
 | `void_own_shift` | Batalkan Transaksi Shift Sendiri | Cashier voids their own sale in the open shift (POS). |
 | `manage_inventory` | Kelola Gudang | "Inventori" tabs, "Persetujuan Stok", stock of warehouses, transfers, Stok Masuk/Keluar. |
 | `manage_stock_count` | Stock Count | Stock count ("Opname") routes. |

@@ -185,6 +185,21 @@ func RequireCatalogueWide() func(http.Handler) http.Handler {
 	}
 }
 
+// RequireSaleChecker limits a route to callers who may check the price and gift marks of sales: admin, or a
+// non-cashier with void_any (who may decide about other people's sales). The right alone is not enough for a cashier.
+func RequireSaleChecker() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			role, _ := r.Context().Value(auth.CtxRole).(string)
+			if role != "cashier" && auth.HasPermission(r.Context(), "void_any") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			httpx.Err(w, http.StatusForbidden, "Hanya admin, atau selain kasir dengan izin Batalkan Transaksi, yang dapat mengecek tanda transaksi.")
+		})
+	}
+}
+
 // RequireRecipesEnabled returns 404 when the Recipe/Formula module is
 // turned off in app_settings. We return 404 (not 403) so deployments
 // without the module look like the routes don't exist.

@@ -189,7 +189,7 @@ export const transactionsChecks = async (page: ScenarioPage) => {
     const sheet = book.Sheets.Data;
     const rows = workbookReader.utils.sheet_to_json(sheet);
     const headers = workbookReader.utils.sheet_to_json(sheet,{header:1})[0];
-    const expectedHeaders = ['No. Order','Waktu Transaksi','Diterima Server','Hari Bisnis','Status','Pembayaran','Kasir','Pelanggan','Jumlah Item','Subtotal','Diskon','Sumber Diskon','Tipe Diskon','Nilai Diskon','Rincian Diskon','Tukar Poin','Pajak','Biaya Tambahan','Total'];
+    const expectedHeaders = ['No. Order','Waktu Transaksi','Diterima Server','Hari Bisnis','Status','Pembayaran','Kasir','Pelanggan','Jumlah Item','Subtotal','Diskon','Sumber Diskon','Tipe Diskon','Nilai Diskon','Rincian Diskon','Tukar Poin','Pajak','Biaya Tambahan','Total','Outlet','Tanda','Status Cek','Harga Daftar','Lebih Rendah dari Daftar','Lebih Tinggi dari Daftar','Nilai Hadiah Bertanda','Dicek Oleh','Waktu Dicek','Alasan Cek'];
     if (JSON.stringify(headers) !== JSON.stringify(expectedHeaders)) throw Error('XLSX column contract changed');
     return {sheet,rows,filename:download.suggestedFilename(),bytes:bytes.length};
   };

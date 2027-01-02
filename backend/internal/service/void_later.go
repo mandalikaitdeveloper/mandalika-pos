@@ -168,6 +168,9 @@ func (s *OrderService) CreateReplacementOrder(ctx context.Context, in CreateOrde
 	if in.ServerSaleTime, err = replacedSaleTime(ctx, tx, vin.OrderID); err != nil {
 		return CreateOrderResult{}, err
 	}
+	if in.replacedMarked, err = saleMarked(ctx, tx, vin.OrderID); err != nil {
+		return CreateOrderResult{}, err
+	}
 
 	origCust := ""
 	if lv.row.custID != nil {

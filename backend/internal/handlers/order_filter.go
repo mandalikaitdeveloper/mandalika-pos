@@ -15,7 +15,7 @@ func validOrderStatus(s string) bool {
 
 // validOrderMark names the marks the list and the summary can be filtered by ("" = no filter).
 func validOrderMark(s string) bool {
-	return s == "" || s == "discount" || s == "price" || s == "gift"
+	return s == "" || s == "discount" || s == "price" || s == "gift" || s == "open" || s == "checked"
 }
 
 // dayRange validates the business-day pair shared by /orders, /shifts, the summary and the

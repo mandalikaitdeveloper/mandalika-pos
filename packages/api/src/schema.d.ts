@@ -2896,6 +2896,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{id}/marks/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close the price and gift marks of a sale with a reason; admin, or a non-cashier with void_any, who neither sold nor corrected it */
+        post: operations["checkSaleMarks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/order-marks/open-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales in the caller's scope whose price or gift mark is not checked (the total of the orders list with mark=open); admin, or a non-cashier with void_any */
+        get: operations["getOpenSaleMarkCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{id}/void-preview": {
         parameters: {
             query?: never;
@@ -5668,6 +5704,11 @@ export interface components {
             data: components["schemas"]["OversellRecord"][];
             meta: components["schemas"]["Meta"];
         };
+        SaleMarkOpenCountResponse: {
+            data: {
+                openCount: number;
+            };
+        };
         OversellOpenCountResponse: {
             data: {
                 openCount: number;
@@ -5993,9 +6034,21 @@ export interface components {
             readonly refundedQty?: number;
             /**
              * Format: double
-             * @description List price when the sale arrived; present only when the line was sold at another price.
+             * @description List price at the time of sale; present only when the line was sold at another price.
              */
             readonly listPrice?: number;
+            /** @description Comma-joined reasons this line is marked, price or gift, in the words of priceWarningReason and giftWarningReason of the order. Absent when none. */
+            readonly markReason?: string;
+            /**
+             * Format: double
+             * @description List price of one unit of a marked gift line; absent otherwise.
+             */
+            readonly giftListPrice?: number;
+            /**
+             * Format: date-time
+             * @description Present when the line was sold at an earlier list price: the time until which that price was valid.
+             */
+            readonly oldPriceUntil?: string;
         };
         OrderRefundItem: {
             /** Format: uuid */
@@ -6245,10 +6298,11 @@ export interface components {
             discountWarning?: boolean;
             discountWarningReason?: string | null;
             stockWarning?: boolean;
-            /** @description Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none. */
+            /** @description Comma-joined: list_price_differs (a line sold at another price than the price list), older_list_price (sold at a list price that was no longer valid), bundle_price_differs (a bundle price that is not the set price), not_in_price_list (a product or size that is not in it), replaces_marked_sale (the sale replaced one that had a price or gift mark). Absent when none. */
             priceWarningReason?: string | null;
             /** @description Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone, gift_yearly_taken (the yearly gift was already taken this year). Absent when none. */
             giftWarningReason?: string | null;
+            markCheck?: components["schemas"]["SaleMarkCheck"];
             /** @description Loyalty points spent on this order (0 when none) */
             pointsRedeemed?: number;
             /**
@@ -6324,6 +6378,13 @@ export interface components {
             replacesOrderNumber?: string;
             /** @description The device that rang the sale (used by the POS to tell its own unsynced sales apart). */
             deviceId?: string;
+        };
+        /** @description Who checked the price and gift marks of a sale, when and why. Absent while they are not checked. */
+        SaleMarkCheck: {
+            /** Format: date-time */
+            checkedAt: string;
+            checkedByName?: string;
+            note: string;
         };
         OrderVoidInfo: {
             /** Format: uuid */
@@ -9621,8 +9682,8 @@ export interface components {
         WIBDateTo: string;
         /** @description `partially_refunded` (C4a): orders with at least one per-line refund that are not yet fully refunded. */
         OrderStatusFilter: "completed" | "partially_refunded" | "refunded" | "cancelled";
-        /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value. */
-        OrderMarkFilter: "discount" | "price" | "gift";
+        /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed), `open` (a price or gift mark still to be checked, on a sale that is not cancelled), `checked` (a price or gift mark that was checked). 400 for any other value. */
+        OrderMarkFilter: "discount" | "price" | "gift" | "open" | "checked";
         /**
          * @description `sale` (default) bounds dateFrom/dateTo on the sale business day. `refund` bounds them on the
          *     refund business day, returns only refunded rows and orders them by refundedAt (newest first).
@@ -14289,7 +14350,7 @@ export interface operations {
                 paymentMethod?: components["parameters"]["OrderPaymentMethodFilter"];
                 /** @description Substring match on order number, cashier name, customer name, or linked customer phone/name. */
                 q?: components["parameters"]["OrderSearch"];
-                /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value. */
+                /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed), `open` (a price or gift mark still to be checked, on a sale that is not cancelled), `checked` (a price or gift mark that was checked). 400 for any other value. */
                 mark?: components["parameters"]["OrderMarkFilter"];
             };
             header?: {
@@ -15001,7 +15062,7 @@ export interface operations {
                 paymentMethod?: components["parameters"]["OrderPaymentMethodFilter"];
                 /** @description Substring match on order number, cashier name, customer name, or linked customer phone/name. */
                 q?: components["parameters"]["OrderSearch"];
-                /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value. */
+                /** @description Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed), `open` (a price or gift mark still to be checked, on a sale that is not cancelled), `checked` (a price or gift mark that was checked). 400 for any other value. */
                 mark?: components["parameters"]["OrderMarkFilter"];
             };
             header?: {
@@ -16540,6 +16601,89 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    checkSaleMarks: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description checked; also the answer to the same person repeating the same reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description reason missing or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no right to check, or the caller sold, voided or corrected this sale */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description order not found at this outlet */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description already checked, cancelled, or without a price or gift mark */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOpenSaleMarkCount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Active outlet override (admin only, or must match token outlet). */
+                "X-Outlet-Id"?: components["parameters"]["OutletHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaleMarkOpenCountResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
         };
     };
     getVoidPreview: {

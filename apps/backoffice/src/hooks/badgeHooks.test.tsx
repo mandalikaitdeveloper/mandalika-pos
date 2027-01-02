@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useApprovalCount } from '../screens/approvals/useApprovalCount'
 import { useErpWaiting } from '../screens/integration/useErpWaiting'
+import { useOpenSaleMarks } from '../screens/reports/useOpenSaleMarks'
 import { useOversellOpenCount } from '../screens/reports/useOversellOpenCount'
 import { useTabletAttention } from '../screens/settings/useTabletAttention'
 import { useLateSalesCount } from '../screens/stockcount/useLateSalesCount'
@@ -32,6 +33,7 @@ const HOOKS: [string, () => unknown][] = [
   ['tablets', () => useTabletAttention(true, null)],
   ['stock minus', () => useOversellOpenCount(true, null)],
   ['late sales', () => useLateSalesCount(true, null).count],
+  ['marked sales', () => useOpenSaleMarks(true, null)],
 ]
 
 describe('menu counts', () => {

@@ -35,6 +35,8 @@ REAL_PG_DUMP="$(command -v pg_dump)"; REAL_PG_RESTORE="$(command -v pg_restore)"
 export REAL_PG_DUMP REAL_PG_RESTORE REAL_PSQL
 
 WORK="$(mktemp -d)"
+# On Windows the temp folder can carry a drive letter, and its colon would split PATH.
+if command -v cygpath >/dev/null 2>&1; then WORK="$(cygpath -u "$WORK")"; fi
 stop_all() {
   pg_ctl -D "$WORK/data" -m immediate -w stop >/dev/null 2>&1 </dev/null
   rm -rf "$WORK"

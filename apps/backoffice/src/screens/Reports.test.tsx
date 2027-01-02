@@ -9,6 +9,9 @@ const s = vi.hoisted(() => ({
   chosen: null as string | null,
   tab: 'peak' as 'peak' | 'compare' | 'export' | 'shifts',
   path: ['laporan', 'x'] as string[],
+  marks: 0 as number | null,
+  asked: [] as boolean[],
+  askedFor: [] as (string | null)[],
 }))
 const outlets = [{ id: 'o1', name: 'Outlet Satu' }, { id: 'o2', name: 'Outlet Dua' }] as Outlet[]
 
@@ -25,6 +28,7 @@ vi.mock('../lib/router/useScreenTabs', () => ({
     tabs: [
       { key: 'peak', slug: 'jam-ramai', label: 'Jam Ramai' }, { key: 'compare', slug: 'bandingkan-periode', label: 'Bandingkan Periode' },
       { key: 'export', slug: 'unduh-data', label: 'Unduh data' }, { key: 'shifts', slug: 'shift', label: 'Shift' },
+      { key: 'orders', slug: 'transaksi', label: 'Transaksi' },
     ],
     tab: s.tab,
   }),
@@ -38,6 +42,13 @@ vi.mock('../lib/router/useListState', () => ({
 vi.mock('../lib/router/useRoute', () => ({ useRoute: () => ({ path: s.path, query: {} }) }))
 vi.mock('../lib/router/navigate', () => ({ getRouteLocation: () => ({ path: [], query: {} }), navigate: async () => {} }))
 vi.mock('./reports/useOversellOpenCount', () => ({ useOversellOpenCount: () => 0 }))
+vi.mock('./reports/useOpenSaleMarks', () => ({
+  useOpenSaleMarks: (enabled: boolean, outletId: string | null) => {
+    s.asked.push(enabled)
+    s.askedFor.push(outletId)
+    return enabled ? s.marks : 0
+  },
+}))
 vi.mock('./reports/useHistoricalPaymentIds', () => ({ useHistoricalPaymentIds: () => [] }))
 vi.mock('./reports/PeakHoursTab', () => ({
   PeakHoursTab: (p: { outletId: string; outletName: string | null }) => <output>{`peak name=${p.outletName ?? 'ALL'} req=${p.outletId || '-'}`}</output>,
@@ -99,5 +110,44 @@ describe('Reports hub header and chooser', () => {
     expect(html).toContain('data-tab-key="export"')
     expect(html).toContain('href="#/laporan/shift"')
     expect(html).not.toContain('export active=')
+  })
+})
+
+describe('the open marks in the chooser', () => {
+  const chooser = (user: typeof s.user, marks: number | null) => {
+    Object.assign(s, { user, chosen: null, tab: 'export', path: ['laporan'], marks, asked: [] })
+    return renderToStaticMarkup(<Reports />)
+  }
+
+  it('leads to all open sales of every date when some are open, or when the number is unknown', () => {
+    const link = 'href="#/laporan/transaksi?tanda=open&amp;semua=true"'
+    expect(chooser(admin, 2)).toContain(link)
+    expect(chooser(admin, 2)).toContain('Transaksi (2 belum dicek)')
+    expect(chooser(admin, null)).toContain(link)
+    expect(chooser(admin, null)).toContain('Transaksi (? belum dicek)')
+  })
+  it('asks again for another outlet', () => {
+    Object.assign(s, { user: admin, chosen: 'o2', tab: 'export', path: ['laporan'], askedFor: [] })
+    renderToStaticMarkup(<Reports />)
+    expect(s.askedFor).toEqual(['o2'])
+  })
+  it('is the plain report link when none is open', () => {
+    expect(chooser(admin, 0)).toContain('href="#/laporan/transaksi"')
+  })
+  it('asks only for somebody who may check and read sales, and only while the chooser shows', () => {
+    const checker = { ...manager(['o1']), permissions: ['view_reports', 'view_transactions', 'void_any'] }
+    chooser(checker, 2)
+    expect(s.asked).toEqual([true])
+    for (const user of [
+      { ...checker, role: 'cashier' as const },
+      { ...checker, permissions: ['view_reports', 'view_transactions'] },
+      { ...checker, permissions: ['view_reports', 'void_any'] },
+    ]) {
+      chooser(user, 2)
+      expect(s.asked).toEqual([false])
+    }
+    Object.assign(s, { asked: [] })
+    render(admin, null, 'shifts')
+    expect(s.asked).not.toContain(true)
   })
 })

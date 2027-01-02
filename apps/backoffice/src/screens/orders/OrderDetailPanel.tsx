@@ -12,9 +12,13 @@ import { canPartialRefundStatus } from './refundSelection'
 import { BRAND } from '../../lib/brand'
 import { isSplitOrder, orderMethodText, paymentLineRows } from '../../lib/splitPayment'
 import { Button } from '../../ui/Button'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { refundedByLine } from '../refundDisplay'
-import { saleMarkNotes } from '../../lib/saleMarks'
+import { SALE_MARKS_CHANGED, checkState, firstKeptLines, saleMarkNotes } from '../../lib/saleMarks'
+import { MarkTotals, MarkedLineNotes } from './SaleMarkNotes'
+import { SaleMarkCheck } from './SaleMarkCheck'
+import { useSaleCheck } from './useSaleCheck'
 import { receiptTotalLine } from '../quoteDisplay'
 import { OrderRefundSection } from './OrderRefundSection'
 import { AdminRefundForm } from './AdminRefundForm'
@@ -69,9 +73,20 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     await Promise.all([onDone(result), result?.completed ? fresh.guard.refresh() : Promise.resolve(null)])
   }
   const [action, setAction] = useState<'receipt' | 'refund' | 'void'>('receipt')
+  const marking = useSaleCheck(row.id, fresh.blocked, () => done({ completed: true }))
+  // A cancelled sale leaves the open marks and its replacement can join them, so their number is asked for again.
+  const voidDone = async (result?: { completed: boolean }) => {
+    const marked = checkState(o) !== null
+    await done(result)
+    // Also without a result: the answer to a cancellation can get lost, and the sale is then cancelled all the same.
+    if (marked) window.dispatchEvent(new Event(SALE_MARKS_CHANGED))
+  }
+  const [leaving, setLeaving] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const time = orderTimeLabels(o)
   const marks = saleMarkNotes(o)
+  const check = checkState(o)
+  const keptLines = firstKeptLines(o)
   const legacy = o.items.some(item => item.lineNo == null)
   const previousRefund = !!o.refunds?.length || o.status === 'partially_refunded'
   const refundable = canRefund && canPartialRefundStatus(o.status) && !(legacy && previousRefund)
@@ -82,6 +97,9 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   const refunding = action === 'refund' && refundable
   const voiding = action === 'void' && voidable
   const back = () => setAction('receipt')
+  const unsentNote = check === 'open' && marking.note.trim() !== ''
+  // A check on its way cannot be taken back, so the panel stays until the answer is there and nothing else starts.
+  const held = marking.sending
   const title = refunding ? 'Refund transaksi' : voiding ? 'Batalkan transaksi' : 'Detail transaksi'
   const previousTitle = useRef(title)
   // Footer actions disappear when a form opens. Keep focus inside the panel and show its new heading.
@@ -92,13 +110,15 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     heading.current?.scrollIntoView({ block: 'nearest' })
   }, [title])
   return (
-    <SlideOver open docked title={title} onClose={onClose} dirty={refunding || voiding}
+    <SlideOver open docked title={title} onClose={() => { if (!held) onClose() }}
+      dirty={refunding || voiding || (!held && unsentNote)}
       footer={!refunding && !voiding && (
         <div className="trx-actions flex flex-wrap items-center justify-end gap-2">
-          {voidable && canStart && <Button variant="ghost" className="mr-auto text-danger max-sm:w-full" icon={<Ban size={16} />}
+          {held && <p className="w-full text-[13px] text-ink-700">Tombol aktif setelah pemeriksaan selesai dikirim.</p>}
+          {voidable && canStart && <Button variant="ghost" className="mr-auto text-danger max-sm:w-full" icon={<Ban size={16} />} disabled={held}
             onClick={() => setAction('void')}>Batalkan Transaksi</Button>}
-          <Button variant="secondary" className="max-sm:flex-1" onClick={onClose}>Tutup rincian</Button>
-          {refundable && canStart && <Button variant="primary" className="max-sm:flex-1" icon={<RotateCcw size={16} />}
+          <Button variant="secondary" className="max-sm:flex-1" disabled={held} onClick={() => unsentNote ? setLeaving(true) : onClose()}>Tutup rincian</Button>
+          {refundable && canStart && <Button variant="primary" className="max-sm:flex-1" icon={<RotateCcw size={16} />} disabled={held}
             onClick={() => setAction('refund')}>Proses Refund</Button>}
         </div>
       )}>
@@ -135,11 +155,12 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
         {refunding ? (
           <AdminRefundForm order={o} methods={methods} guard={fresh.guard} onDone={done} onBack={back} />
         ) : voiding ? (
-          <VoidOrderForm order={o} methods={methods} guard={fresh.guard} onDone={done} onBack={back} />
+          <VoidOrderForm order={o} methods={methods} guard={fresh.guard} onDone={voidDone} onBack={back} />
         ) : <>
           {marks.length > 0 && (
-            <MessageStrip tone="warning" title="Perlu dicek">
+            <MessageStrip tone="warning" title={check === null || check === 'open' ? 'Perlu dicek' : 'Tanda transaksi'}>
               {marks.map((mark) => <p key={mark.label}>{mark.label}: {mark.text}</p>)}
+              <MarkTotals order={o} />
             </MessageStrip>
           )}
           <section>
@@ -149,7 +170,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
                 <div key={`${i}|${it.productId}|${it.variantSize}`} className="flex justify-between gap-4 py-3">
                   <span className="text-ink-900">{it.productName}{variantLabel(it.variantSize) ? ` ${variantLabel(it.variantSize)}` : ''}
                     <span className="block mt-0.5 text-xs text-ink-500">{it.quantity}{Number.isFinite(it.price) && ` × ${BRAND.currency.format(it.price)}`}</span>
-                    {it.listPrice != null && <span className="block text-xs text-warn-strong">Harga daftar {BRAND.currency.format(it.listPrice)}</span>}
+                    <MarkedLineNotes order={o} line={it} kept={keptLines.has(i)} />
                   </span>
                   <span className="font-semibold text-ink-900">{BRAND.currency.format(it.subtotal)}</span>
                 </div>
@@ -214,8 +235,13 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
           <OrderRefundSection order={o} methods={methods} />
           <OrderReplacementInfo order={o} />
           <OrderVoidInfo order={o} canVoid={canVoid && canStart} onDone={done} />
+          <SaleMarkCheck order={o} check={marking} blocked={fresh.blocked} />
         </>}
       </div>
+      {/* The footer button closes without the panel's own question, so a typed reason is asked about here. */}
+      <ConfirmDialog open={leaving} title="Buang perubahan?" consequence="Perubahan yang belum disimpan akan hilang."
+        confirmLabel="Buang perubahan" cancelLabel="Lanjut edit" tone="danger" onCancel={() => setLeaving(false)}
+        onConfirm={() => { setLeaving(false); onClose() }} />
     </SlideOver>
   )
 }

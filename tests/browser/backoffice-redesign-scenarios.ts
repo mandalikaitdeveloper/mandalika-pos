@@ -84,6 +84,8 @@ const stub = async (page: ScenarioPage, full = false) => {
       return route.fulfill({ json: { summary: { totalRedemptions: 2468, totalValue: 24691356, distinctCodes: 2 }, data: rows, meta: meta(rows.length) } })
     }
     if (path.endsWith('/oversell-report/open-count')) return route.fulfill({ json: { data: { openCount: 2 } } })
+    // No mark is open, so Transaksi opens on today as usual.
+    if (path.endsWith('/order-marks/open-count')) return route.fulfill({ json: { data: { openCount: 0 } } })
     if (path.endsWith('/oversell-report')) {
       const rows = full ? [oversellRow, { ...oversellRow, id: 'r2' }] : []
       return route.fulfill({ json: { data: rows, meta: meta(rows.length), summary: { orders: rows.length, lines: rows.length, totalShortfall: rows.length, activeShortfall: rows.length, reversedShortfall: 0, openCount: rows.length, byProduct: [], byCashier: [] } } })

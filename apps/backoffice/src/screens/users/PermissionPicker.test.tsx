@@ -19,6 +19,11 @@ describe('PermissionPicker', () => {
     }
   })
 
+  it('says that Batalkan Transaksi also checks price and gift marks', () => {
+    const html = renderToStaticMarkup(<PermissionPicker selected={[]} onToggle={() => {}} compact={false} />)
+    expect(html).toContain('membuat pengganti; juga memeriksa tanda harga dan hadiah')
+  })
+
   it('cashier role pre-selects void_own_shift', () => {
     expect(permissionsForRole('cashier', [])).toEqual(['void_own_shift'])
     expect(permissionsForRole('cashier', ['view_reports'])).toEqual(['view_reports'])

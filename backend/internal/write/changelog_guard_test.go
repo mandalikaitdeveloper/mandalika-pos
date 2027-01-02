@@ -52,7 +52,7 @@ var changeLogWriters = map[string]clWriter{
 	"internal/write/catalog.go:updateProduct":          {tables: "product_variants"},
 	"internal/write/catalog.go:setProductOutletConfig": {tables: "outlet_variant_price outlet_variant_stock"},
 	"internal/write/catalog.go:updateProductRow":       {tables: "products", by: "internal/write/catalog.go:updateProduct", callers: []string{"updateProduct"}},
-	"internal/write/catalog.go:moveVariantKeys":        {tables: "outlet_variant_price", by: "internal/write/catalog.go:updateProduct", callers: []string{"updateProduct"}},
+	"internal/write/catalog.go:moveVariantKeys":        {tables: "outlet_variant_price", by: "internal/write/catalog.go:updateProduct", callers: []string{"moveRenamedKeys"}},
 	"internal/write/catalog.go:dropRemovedVariants":    {tables: "outlet_variant_price product_variants", by: "internal/write/catalog.go:updateProduct", callers: []string{"updateProduct"}},
 	"internal/write/catalog.go:insertVariants":         {tables: "product_variants", by: "internal/write/catalog.go:CreateProduct", callers: []string{"CreateProduct"}},
 	"internal/write/bundles.go:UpdateBundleSettings":   {tables: "bundle_prices outlets"},
