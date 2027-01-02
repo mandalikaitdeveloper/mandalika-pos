@@ -778,6 +778,31 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, sold(t, proven, p), unmarked)
 	})
 
+	// One save of the product form removes a size and gives its name to another one, whose outlet price goes along.
+	for name, stockRow := range map[string]bool{"with a stock row of zero": true, "without a stock row": false} {
+		t.Run("a name taken over in one save "+name, func(t *testing.T) {
+			id, kept := newID(), newID()
+			exec(`INSERT INTO products(id,name) VALUES($1,$2)`, id, "PH "+id)
+			exec(`INSERT INTO product_variants(id,product_id,size,price,stock,sku)
+			      VALUES($1,$2,$3,100000,0,$4),($5,$2,'80ml',70000,0,$6)`, kept, id, size, "ph-a-"+id, newID(), "ph-b-"+id)
+			if stockRow {
+				exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'80ml',0)`, outlet, id)
+			}
+			setOutletPrice(id, 150000)
+			ago(id, 2*time.Hour)
+			late, after := named(id, "80ml", 70000), named(id, "80ml", 150000)
+			if err := wr.UpdateProduct(ctx, id, write.Product{Name: "PH " + id, Sellable: true, IsActive: true,
+				Variants: []write.Variant{{ID: kept, Size: "80ml", Price: 100000, SKU: "ph-a-" + id}}}); err != nil {
+				t.Fatal(err)
+			}
+			if got := str(`SELECT COALESCE(string_agg(variant_size||' '||price, ','), 'none') FROM outlet_variant_price WHERE product_id=$1`, id); got != "80ml 150000.00" {
+				t.Errorf("outlet price = %s", got)
+			}
+			check(t, sold(t, proven, late), unmarked)
+			check(t, sold(t, noProof, after), unmarked)
+		})
+	}
+
 	t.Run("gifts", func(t *testing.T) {
 		paid, gift := item(50000), item(40000)
 		promo, err := wr.CreatePromotion(ctx, write.Promotion{Name: "PH half", Type: "buy_x_get_y", IsActive: true,
@@ -815,8 +840,8 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, sold(t, noProof, u), "-|gift_no_reason gift_no_reason/-/-/-")
 	})
 
-	// A proven sale is judged by the list of then: a size deleted or renamed since does not mark its gift. When a
-	// product was switched off is not recorded, so the gift of one that is off stays marked, with its price of then.
+	// A proven sale is judged by the list of then: a size deleted or renamed since does not mark its gift. The price
+	// history does not say when a product was switched off, so the gift of one that is off stays marked.
 	t.Run("a gift of an item that left the list since", func(t *testing.T) {
 		const unmarked, granted = "-|- -/-/-/- -/-/-/-", "1/40000.00/20000.00"
 		const marked, notGranted = "-|gift_promo_mismatch -/-/-/- gift_promo_mismatch/-/", "0/0/0"

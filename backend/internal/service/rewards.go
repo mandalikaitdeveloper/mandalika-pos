@@ -37,8 +37,8 @@ type rewardCatalog struct {
 // else the general one, as the tablet's catalog shows it). A reward line whose product is
 // inactive or whose variant no longer exists is treated as invalid. With a time at (the
 // proven time of a sale) the price is the one of then, and a size that had one then is found,
-// also when it has been deleted or renamed since. An inactive product is never found: when it
-// was switched off is not recorded.
+// also when it has been deleted or renamed since. An inactive product is never found: the price
+// history does not say when it was switched off.
 func loadRewardCatalog(ctx context.Context, tx pgx.Tx, outletID, productID, size string, at *time.Time) (rewardCatalog, error) {
 	var name string
 	var active bool
