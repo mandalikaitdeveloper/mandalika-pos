@@ -14,12 +14,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/mandalika/pos-backend/internal/auth"
+	"github.com/mandalika/pos-backend/internal/cache"
 	"github.com/mandalika/pos-backend/internal/config"
 	"github.com/mandalika/pos-backend/internal/coverage"
+	"github.com/mandalika/pos-backend/internal/read"
+	"github.com/mandalika/pos-backend/internal/write"
 )
 
 // lastSQL keeps the last statement the server ran that reads the open or the checked marks, so that the plan
@@ -69,6 +75,7 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		plain   = "00000000-0000-4000-9f00-000000000017" // a manager without the right
 		wide    = "00000000-0000-4000-9f00-000000000018" // a manager of both outlets
 		away    = "00000000-0000-4000-9f00-000000000019" // a supervisor of the second outlet only
+		all     = "00000000-0000-4000-9f00-00000000001a" // a manager set to "Semua Outlet"
 		product = "00000000-0000-4000-9f00-000000000021"
 		size    = "110ml"
 		device  = "00000000-0000-4000-9f00-0000000000d1"
@@ -115,6 +122,8 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		exec(`INSERT INTO users(id,email,password_hash,display_name,role,outlet_id)
 		      VALUES($1,$2||'@example.invalid','x',$3,$4,NULLIF($5,'')::uuid)`, u.id, u.id, u.name, u.role, u.outlet)
 	}
+	exec(`INSERT INTO users(id,email,password_hash,display_name,role,all_outlets)
+	      VALUES($1,'mc-all@example.invalid','x','MC Semua','manager',true)`, all)
 	exec(`INSERT INTO products(id,name) VALUES($1,'MC parfum')`, product)
 	exec(`INSERT INTO product_variants(product_id,size,price,stock,sku) VALUES($1,$2,100000,0,'MCSKU1')`, product, size)
 	exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock)
@@ -151,6 +160,7 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		plain:   token(plain, "manager", outlet, none, "view_reports", "void_own_shift"),
 		wide:    token(wide, "manager", outlet, coverage.Coverage{OutletIDs: []string{outlet, second}}, "void_any"),
 		away:    token(away, "manager", second, none, "create_order", "void_any"),
+		all:     token(all, "manager", "", coverage.Coverage{All: true}, "void_any"),
 	}
 	cashierWithRight := token(cashier, "cashier", outlet, none, "create_order", "void_any")
 
@@ -385,6 +395,9 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 				t.Errorf("note of %d letters: %d %q, want 400 %q", len([]rune(note)), code, got, msg)
 			}
 		}
+		if code, got := check(tokens[spvA], id, strings.Repeat("a", 17<<10), ""); code != http.StatusRequestEntityTooLarge {
+			t.Errorf("oversized body: %d %q, want 413", code, got)
+		}
 		if got := stored(id); got != unchecked {
 			t.Fatalf("refused checks stored %s", got)
 		}
@@ -572,7 +585,8 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		refunded, voided := sell(cashier, outlet, 1000), sell(cashier, outlet, 1000)
 		for _, id := range []string{refunded, voided} {
 			want("check", tokens[spvB], id, http.StatusOK, "")
-			for _, set := range []string{`marks_check_note='lain'`, `marks_checked_at=NULL`, `price_warning_reason=NULL`} {
+			for _, set := range []string{`marks_check_note='lain'`, `marks_checked_at=NULL`, `price_warning_reason=NULL`,
+				`marks_checked_by=gen_random_uuid()`, `marks_checked_by_name='lain'`, `gift_warning_reason='gift_no_reason'`} {
 				if _, err := pool.Exec(ctx, `UPDATE orders SET `+set+` WHERE id=$1`, id); err == nil || !strings.Contains(err.Error(), "cannot be changed") {
 					t.Errorf("%s: err = %v", set, err)
 				}
@@ -588,6 +602,13 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		// The earlier check stays visible.
 		if !listed("mark=checked", voided) || !listed("mark=checked", refunded) {
 			t.Error("checked sales left the checked list")
+		}
+		// A lost answer stays safe to repeat after the sale was cancelled.
+		before := stored(voided)
+		want("the same again after the cancellation", tokens[spvB], voided, http.StatusOK, "")
+		want("another person after the cancellation", tokens[spvA], voided, http.StatusConflict, msgChecked("MC SPV B"))
+		if got := stored(voided); got != before {
+			t.Errorf("stored check = %s, was %s", got, before)
 		}
 	})
 
@@ -635,8 +656,84 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		}
 	})
 
+	run("a check that the database aborts is tried again", func(t *testing.T) {
+		id := sell(cashier, outlet, 1000)
+		// A sequence keeps its value through a rollback: only the first attempt is aborted, as a deadlock would.
+		exec(`CREATE SEQUENCE mc_attempts`)
+		exec(`CREATE FUNCTION mc_abort_once() RETURNS trigger LANGUAGE plpgsql AS $$
+		      BEGIN IF nextval('mc_attempts') = 1 THEN RAISE EXCEPTION 'MC' USING ERRCODE = '40P01'; END IF; RETURN NEW; END $$`)
+		exec(`CREATE TRIGGER mc_abort_once BEFORE UPDATE OF marks_checked_at ON orders
+		      FOR EACH ROW EXECUTE FUNCTION mc_abort_once()`)
+		defer func() {
+			exec(`DROP TRIGGER mc_abort_once ON orders`)
+			exec(`DROP FUNCTION mc_abort_once()`)
+			exec(`DROP SEQUENCE mc_attempts`)
+		}()
+		want("aborted once", tokens[spvA], id, http.StatusOK, "")
+		if got := str(`SELECT last_value::text FROM mc_attempts`); got != "2" || stored(id) == unchecked {
+			t.Errorf("attempts = %s, stored %s", got, stored(id))
+		}
+	})
+
+	run("a manager of every outlet", func(t *testing.T) {
+		there := sell(away, second, 1000)
+		everywhere := count(tokens[adminB], "", "")
+		if got := count(tokens[all], "", ""); got != everywhere {
+			t.Errorf("without a chosen outlet: %d, want %d", got, everywhere)
+		}
+		want("sale of an outlet that is not the chosen one", tokens[spvA], there, http.StatusNotFound, "not found")
+		if code, got := check(tokens[all], there, "sudah ditanya ke kasir", outlet); code != http.StatusNotFound {
+			t.Errorf("with the first outlet chosen: %d %q, want 404", code, got)
+		}
+		want("any outlet when none is chosen", tokens[all], there, http.StatusOK, "")
+	})
+
+	run("a check drops the cached reads", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		rc := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = rc.Close() })
+		cached := New(read.New(pool), cache.NewFromClient(rc), nil, write.New(pool), nil, nil, nil)
+		router := chi.NewRouter()
+		router.Get("/orders", cached.Orders)
+		router.Get("/reports/summary", cached.ReportSummary)
+		router.Post("/orders/{id}/marks/check", cached.CheckSaleMarks)
+		call := func(method, path, body string) (string, string) {
+			t.Helper()
+			r := httptest.NewRequest(method, path, strings.NewReader(body))
+			c := context.WithValue(r.Context(), auth.CtxRole, "admin")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r.WithContext(context.WithValue(c, auth.CtxUserID, adminB)))
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s %s = %d %s", method, path, w.Code, w.Body.String())
+			}
+			return w.Body.String(), w.Header().Get("X-Cache")
+		}
+		id := sell(cashier, outlet, 1000)
+		const listPath, summaryPath = "/orders?mark=open&limit=200", "/reports/summary?mark=open"
+		summary := func() (float64, string) {
+			body, hit := call(http.MethodGet, summaryPath, "")
+			var out struct{ Data map[string]any }
+			if err := json.Unmarshal([]byte(body), &out); err != nil {
+				t.Fatal(err)
+			}
+			return out.Data["grossOrders"].(float64), hit
+		}
+		call(http.MethodGet, listPath, "")
+		before, _ := summary()
+		rows, listHit := call(http.MethodGet, listPath, "")
+		if _, hit := summary(); listHit != "HIT" || hit != "HIT" || !strings.Contains(rows, id) {
+			t.Fatalf("before the check: list %s, summary %s", listHit, hit)
+		}
+		call(http.MethodPost, "/orders/"+id+"/marks/check", `{"note":"sudah ditanya ke kasir"}`)
+		rows, listHit = call(http.MethodGet, listPath, "")
+		after, hit := summary()
+		if listHit != "MISS" || hit != "MISS" || strings.Contains(rows, id) || after != before-1 {
+			t.Errorf("after the check: list %s, summary %s %v (was %v), still listed %v", listHit, hit, after, before, strings.Contains(rows, id))
+		}
+	})
+
 	run("the number, the list, the export and the summary agree", func(t *testing.T) {
-		sell(away, second, 1000)
+		openThere := sell(away, second, 1000)
 		checkedThere := sell(away, second, 1000)
 		want("check", tokens[adminB], checkedThere, http.StatusOK, "")
 		number := str(`SELECT order_number FROM orders WHERE id=$1`, checkedThere)
@@ -697,6 +794,10 @@ func TestSaleMarkCheckPostgres(t *testing.T) {
 		}
 		if got := total("open", "", url.Values{"q": {number}}); got != 0 {
 			t.Errorf("open by a checked number: %d", got)
+		}
+		openNumber := url.Values{"q": {str(`SELECT order_number FROM orders WHERE id=$1`, openThere)}}
+		if open, checked := total("open", "", openNumber), total("checked", "", openNumber); open != 1 || checked != 0 {
+			t.Errorf("by an open number: open %d, checked %d", open, checked)
 		}
 		for _, path := range []string{"/orders?mark=semua", "/reports/summary?mark=semua"} {
 			if code, _, raw := do(tokens[adminB], http.MethodGet, path, "", nil); code != http.StatusBadRequest {
