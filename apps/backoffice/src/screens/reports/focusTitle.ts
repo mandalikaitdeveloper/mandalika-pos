@@ -1,13 +1,14 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, type MouseEvent, type RefObject } from 'react'
 
-// Set by the chooser links and the "Pilih laporan" button: the page that opens next moves focus to its title
+// Set by the report and chooser links: the page that opens next moves focus to its title
 // (a first page load or a reload does not).
 let pending = false
-export const markFocusTitle = (): void => {
+export const focusOnReportClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   pending = true
 }
 
-/** On mount, when the move came from the chooser or its button, focus the page title inside `root`. */
+/** On mount, when the move came from a report link, focus the page title inside `root`. */
 export function useFocusTitle(root: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     if (!pending) return

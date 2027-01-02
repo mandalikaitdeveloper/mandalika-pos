@@ -3,6 +3,7 @@
 @import '../../../packages/ui-tokens/materials.css';
 
 @import './erp.css';
+@import './screens/reports/reports.css';
 
 /* ── Print sheets (PrintSheet): screen hides the portal, print shows only it ── */
 .print-root { display: none }

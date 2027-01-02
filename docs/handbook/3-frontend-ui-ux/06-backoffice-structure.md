@@ -45,7 +45,8 @@ Rules the route table keeps (and `routes.test.ts` checks):
 - Each route has a unique id and a unique path. Paths are lowercase Indonesian slugs matching `^[a-z]+(-[a-z]+)*$`.
 - Sections appear in a fixed order, and routes in the order of the sidebar.
 - Tabs have unique keys and slugs inside one screen. The first tab is what a bare `#/<screen>` shows. A tab can carry its own permission and can be hidden from cashiers.
-- "Laporan" is special: a bare `#/laporan` is a chooser ("Pilih laporan"), not a report. A user who may open exactly one report goes straight to it.
+- `#/laporan` groups reports under "Operasional outlet", "Analisis penjualan" and "Promosi dan produk". A user with access to a single report goes straight to it. Other users can return to "Pilih laporan" via "Daftar laporan" or the "Laporan" breadcrumb.
+- In "Transaksi" and "Rekap penjualan" (`#/laporan/ekspor`), choose a period separately. Open "Filter" to set status, payment method or, in "Transaksi", the sale mark. "Terapkan" applies the draft. Closing the dropdown or phone dialog discards the draft. Active filters can be removed individually.
 - Admin-only screens (Integrasi ERP, Log Kesalahan, Log Pencarian Outlet Lain, Riwayat Perubahan, and Pengguna in `canSeeNav`) are hidden from everyone else. The server also enforces it.
 
 Screens are loaded lazily, one chunk per screen, so heavy libraries (charts, PDF) stay out of the first bundle. After a deploy, an old tab may ask for a chunk that no longer exists. `lib/chunkReload.ts` reloads the page once to fetch the new `index.html`, guarded so it cannot loop.

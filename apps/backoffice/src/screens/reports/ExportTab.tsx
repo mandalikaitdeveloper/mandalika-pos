@@ -154,35 +154,21 @@ export function ExportTab({ filters, outletId, activeOutletId, outlets, paymentM
     { id: 'gross', header: 'Kotor', align: 'right', cell: r => money(r.gross) },
     { id: 'refund', header: 'Refund', align: 'right', cell: r => money(r.refunds) },
     { id: 'net', header: 'Bersih', align: 'right', cell: r => <span className={r.net < 0 ? 'font-semibold text-danger' : 'font-semibold'}>{money(r.net)}</span> },
-    { id: 'share', header: 'Porsi', align: 'right', cell: r => `${sharePercent(r.gross, grossTotal)}%` },
+    { id: 'share', header: 'Porsi', align: 'right', cell: r => {
+      const percent = sharePercent(r.gross, grossTotal)
+      return (
+        <span className="flex items-center justify-end gap-2">
+          <span aria-hidden="true" className="h-1.5 w-16 overflow-hidden rounded-full bg-paper-1">
+            <span className="block h-full bg-brand" style={{ width: `${percent}%` }} />
+          </span>
+          <span className="min-w-10">{percent}%</span>
+        </span>
+      )
+    } },
   ]
 
   return (
     <>
-      <section aria-label="Unduh CSV" className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-[13px] leading-relaxed text-ink-700">
-          <p id="sale-scope">CSV transaksi mengikuti semua filter dan mencakup seluruh halaman.</p>
-          <p id="refund-scope">CSV refund hanya mengikuti outlet dan tanggal refund.</p>
-        </div>
-        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
-          <Button onClick={() => void runExport('sale')} loading={exporting === 'sale'} disabled={!!reasons.sale}
-            aria-describedby={sharedReason ? 'export-hint' : reasons.sale ? 'export-sale-hint' : 'sale-scope'}
-            icon={<Download size={16} aria-hidden />}>Unduh CSV transaksi</Button>
-          <Button variant="secondary" onClick={() => void runExport('refund')} loading={exporting === 'refund'} disabled={!!reasons.refund}
-            aria-describedby={sharedReason ? 'export-hint' : reasons.refund ? 'export-refund-hint' : 'refund-scope'}
-            icon={<Download size={16} aria-hidden />}>Unduh CSV refund</Button>
-        </div>
-        {(reasons.sale || reasons.refund) && (
-          <p role="status" className="basis-full text-[13px] text-ink-700">
-            {sharedReason ? <span id="export-hint">{sharedReason}</span> : <>
-              {reasons.sale && <span id="export-sale-hint">CSV transaksi · {reasons.sale}</span>}
-              {reasons.refund && <span id="export-refund-hint">CSV refund · {reasons.refund}</span>}
-            </>}
-          </p>
-        )}
-      </section>
-      {exportError && <MessageStrip tone="error">Unduhan gagal. {exportError}</MessageStrip>}
-      {notice && <MessageStrip tone="info" role="status" onClose={() => setNotice(null)}>{notice}</MessageStrip>}
       {filteredMethod && (
         <p className="text-[13px] text-ink-700 wrap-anywhere">
           Untuk pembayaran gabungan, ringkasan hanya menghitung bagian {filteredMethod}. Pratinjau dan CSV transaksi menampilkan total struk lengkap.
@@ -192,7 +178,7 @@ export function ExportTab({ filters, outletId, activeOutletId, outlets, paymentM
         <StatTiles label="Ringkasan transaksi" className="report-summary" columns="grid-cols-2 md:grid-cols-4"
           tiles={[
             { label: 'Penjualan kotor', value: moneyOrDash(summary.grossSales, money), note: summary.grossOrders === undefined ? undefined : `${summary.grossOrders} penjualan` },
-            { label: 'Refund pada hari refund', value: hasRefundBasis(summary) ? money(summary.totalRefunds) : '–', note: hasRefundBasis(summary) && summary.refundedOrders != null ? `${summary.refundedOrders} struk dengan refund` : undefined },
+            { label: 'Refund yang diproses', value: hasRefundBasis(summary) ? money(summary.totalRefunds) : '–', note: hasRefundBasis(summary) && summary.refundedOrders != null ? `${summary.refundedOrders} struk dengan refund` : undefined },
             { label: 'Penjualan bersih', value: moneyOrDash(summary.netSales, money), negative: isNegative(summary.netSales), note: 'Kotor dikurangi refund' },
             { label: 'Jumlah transaksi', value: summary.totalOrders?.toLocaleString('id-ID') ?? '–', note: 'Tanpa refund penuh' },
           ]}
@@ -209,6 +195,30 @@ export function ExportTab({ filters, outletId, activeOutletId, outlets, paymentM
           empty={summary ? <p className="px-4 py-6 text-sm text-ink-500">Belum ada pembayaran pada rentang ini</p> : undefined}
         />
       </div>
+      <section aria-label="Unduh CSV" className="export-downloads">
+        <div>
+          <Button onClick={() => void runExport('sale')} loading={exporting === 'sale'} disabled={!!reasons.sale}
+            aria-describedby={sharedReason ? 'export-hint' : reasons.sale ? 'export-sale-hint' : 'sale-scope'}
+            icon={<Download size={16} aria-hidden />}>Unduh CSV transaksi</Button>
+          <p id="sale-scope">Semua transaksi yang sesuai dengan filter di seluruh halaman.</p>
+        </div>
+        <div>
+          <Button variant="secondary" onClick={() => void runExport('refund')} loading={exporting === 'refund'} disabled={!!reasons.refund}
+            aria-describedby={sharedReason ? 'export-hint' : reasons.refund ? 'export-refund-hint' : 'refund-scope'}
+            icon={<Download size={16} aria-hidden />}>Unduh CSV refund</Button>
+          <p id="refund-scope">Hanya mengikuti outlet dan tanggal refund.</p>
+        </div>
+        {(reasons.sale || reasons.refund) && (
+          <p role="status" className="col-span-full">
+            {sharedReason ? <span id="export-hint">{sharedReason}</span> : <>
+              {reasons.sale && <span id="export-sale-hint">CSV transaksi · {reasons.sale}</span>}
+              {reasons.refund && <span id="export-refund-hint">CSV refund · {reasons.refund}</span>}
+            </>}
+          </p>
+        )}
+      </section>
+      {exportError && <MessageStrip tone="error">Unduhan gagal. {exportError}</MessageStrip>}
+      {notice && <MessageStrip tone="info" role="status" onClose={() => setNotice(null)}>{notice}</MessageStrip>}
       <div className="trx-table">
         <DataTable
           title="Pratinjau transaksi" caption="Pratinjau transaksi"

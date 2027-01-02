@@ -8,6 +8,8 @@ Last updated: 2027-01-02 by Claude (Opus 5.6) - the follow-ups of the second QA 
 
 ## Progress board (update when a slice moves; show it at the end of every reply)
 
+> 2027-01-02 **Backoffice Laporan redesign prepared for staging review** on `kujangga/redesign-laporan`, based on `9f202e0b`. The directory groups 13 reports by task (5/5/3), subject to access. Transaksi and Rekap penjualan share a Filter dropdown and a period selector. Daftar laporan and the Laporan breadcrumb return to the directory. The [before and after screenshots](docs/plans/2027-01-02-backoffice-laporan/) use synthetic data. Next is PR review. This change has not been deployed.
+
 > 2027-01-02: **ALL PLANNED FIXES ARE ON STAGING (PRs #242 to #288 and #290); PRODUCTION IS UNCHANGED** (`mandalika-pos-00279-xef`, `main` `0c605bf5`). Owner, 2026-12-30: one production release with everything, just before 2027-01-12.
 > - **Staging server:** tag `stg-0102f` (from the merge of #290), rollback `mandalika-pos-staging-00069-hum` (tag `stg-0102e`), which needs no other step; newest migration file `0139` (0138 is not used).
 > - **Staging tablets:** app file 15 (version 2.4) and update 2.44.0 (from the merge of #290). Every update goes to the pilot outlet first and is opened in the Backoffice (Pengaturan > Tablet POS).

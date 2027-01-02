@@ -27,7 +27,7 @@ vi.mock('../lib/router/useScreenTabs', () => ({
   useScreenTabs: () => ({
     tabs: [
       { key: 'peak', slug: 'jam-ramai', label: 'Jam Ramai' }, { key: 'compare', slug: 'bandingkan-periode', label: 'Bandingkan Periode' },
-      { key: 'export', slug: 'unduh-data', label: 'Unduh data' }, { key: 'shifts', slug: 'shift', label: 'Shift' },
+      { key: 'export', slug: 'ekspor', label: 'Rekap penjualan' }, { key: 'shifts', slug: 'shift', label: 'Shift' },
       { key: 'orders', slug: 'transaksi', label: 'Transaksi' },
     ],
     tab: s.tab,
@@ -86,7 +86,7 @@ describe('Reports hub outlet label', () => {
   it('stays all outlets for admin with no choice', () => {
     expect(render(admin, null, 'peak')).toContain('peak name=ALL req=-')
   })
-  it('hands Unduh data and Shift the active outlet for their export names, next to the raw choice for requests', () => {
+  it('hands Rekap penjualan and Shift the active outlet for their export names, next to the raw choice for requests', () => {
     expect(render(manager(['o1']), null, 'export')).toContain('export active=o1 req=-')
     expect(render(manager(['o1']), null, 'shifts')).toContain('shifts active=o1 req=-')
     expect(render(admin, null, 'export')).toContain('export active=ALL req=-')
@@ -95,10 +95,11 @@ describe('Reports hub outlet label', () => {
 })
 
 describe('Reports hub header and chooser', () => {
-  it('titles a report page with its own name and offers Pilih laporan instead of a tab strip', () => {
+  it('titles a report page with its own name and links to Daftar laporan instead of a tab strip', () => {
     const html = render(admin, null, 'shifts')
     expect(html).toContain('>Shift</h1>')
-    expect(html).toContain('Pilih laporan')
+    expect(html).toContain('Daftar laporan')
+    expect(html).toContain('href="#/laporan"')
     expect(html).toContain('data-report="shifts"')
     expect(html).not.toContain('role="tablist"')
   })
@@ -106,7 +107,7 @@ describe('Reports hub header and chooser', () => {
     Object.assign(s, { user: admin, chosen: null, tab: 'export', path: ['laporan'] })
     const html = renderToStaticMarkup(<Reports />)
     expect(html).toContain('>Pilih laporan</h1>')
-    expect(html).toContain('Transaksi dan kasir')
+    expect(html).toContain('Operasional outlet')
     expect(html).toContain('data-tab-key="export"')
     expect(html).toContain('href="#/laporan/shift"')
     expect(html).not.toContain('export active=')

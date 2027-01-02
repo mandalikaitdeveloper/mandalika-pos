@@ -1,7 +1,7 @@
 // Fase D1b: routed tabs and views (deep links) and the leave guard against Forward, typed URLs and the screen's own
 // tabs (synthetic API, no real backend). BO-SETTINGS-GUARD already covers a refused and an allowed Back.
 import type { ScenarioPage } from './fixture'
-import { openBackoffice, deepLink, navTo, navItem, clickTab, openReport, tabItem } from './fixture'
+import { reportFilterButton, openBackoffice, deepLink, navTo, navItem, clickTab, openReport, tabItem } from './fixture'
 
 const OUTLET = '00000000-0000-4000-8f6b-0000000000a1'
 const TRANSFER_ID = '00000000-0000-4000-8f6b-0000000000c1'
@@ -91,8 +91,17 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   check((await hashOf(page)) === '#/laporan', 'a bare path is left as typed')
   check((await tabItem(page, 'export').count()) === 1, 'the chooser lists the reports')
   const search = page.getByRole('searchbox', { name: 'Cari laporan' })
+  const groups = await page.locator('.report-group').evaluateAll(items =>
+    items.map(group => [group.querySelector('h2')?.textContent, group.querySelectorAll('[data-tab-key]').length]))
+  check(JSON.stringify(groups) === JSON.stringify([['Operasional outlet', 5], ['Analisis penjualan', 5], ['Promosi dan produk', 3]]), 'admin sees 5–5–3')
+  await search.fill('QRIS')
+  check(await tabItem(page, 'export').isVisible(), 'QRIS finds Rekap penjualan')
   await search.fill('struk')
   check(await tabItem(page, 'orders').isVisible() && !(await tabItem(page, 'export').count()), 'description search filters report links')
+  await tabItem(page, 'orders').press('Enter')
+  await page.locator('[data-report="orders"]').waitFor()
+  await page.goBack()
+  check(await search.inputValue() === 'struk', 'Back restores the chooser search')
   await search.fill('zzz')
   await page.getByRole('button', { name: 'Hapus pencarian' }).click()
   check(await tabItem(page, 'export').isVisible(), 'clearing a search brings back the allowed reports')
@@ -100,7 +109,7 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   await page.locator('[data-report="orders"]').waitFor()
   check(await reportOn(page, 'orders'), 'an unknown report falls back to the first')
   await openReport(page, 'export')
-  check((await hashOf(page)) === '#/laporan/ekspor', `Unduh data click writes the path, got ${await hashOf(page)}`)
+  check((await hashOf(page)) === '#/laporan/ekspor', `Rekap penjualan click writes the path, got ${await hashOf(page)}`)
   await page.goBack()
   await page.waitForFunction(() => location.hash === '#/laporan')
   await page.getByRole('heading', { name: 'Pilih laporan' }).waitFor()
@@ -110,7 +119,7 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   await page.goForward()
   await page.goForward()
   await page.waitForFunction(() => location.hash === '#/laporan/ekspor')
-  check(await reportOn(page, 'export'), 'Forward returns to Unduh data')
+  check(await reportOn(page, 'export'), 'Forward returns to Rekap penjualan')
   results.push({ step: 'bare-unknown-and-history' })
 
   // (c) a transfer detail is a path: #/inventori/transfer/<id> opens it after a reload, Kembali goes to the list
@@ -159,15 +168,58 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   await openReport(page, 'export')
   await page.waitForFunction(() => location.hash.startsWith('#/laporan/ekspor'))
   check((await hashOf(page)) === '#/laporan/ekspor?dari=2026-10-01&sampai=2026-10-31', `tab switch carries the dates only, got ${await hashOf(page)}`)
-  check((await dari.inputValue()) === '2026-10-01', 'Dari survives the tab switch')
-  results.push({ step: 'laporan-tab-switch-carries-dates' })
+  const filter = reportFilterButton(page)
+  const period = page.getByLabel('Periode', { exact: true })
+  const apply = page.getByRole('dialog').getByRole('button', { name: 'Terapkan' })
+  await period.selectOption('edit')
+  check(await page.getByLabel('Dari tanggal').inputValue() === '2026-10-01', 'Dari survives the tab switch')
+  await page.keyboard.press('Escape')
 
-  // the Unduh data tab with status and payment
+  // The header and in-page link both reach the chooser, including after a filter change.
+  const trail = page.getByRole('navigation', { name: 'Posisi halaman' })
+  await filter.click()
+  await statusSelect.selectOption('refunded')
+  await apply.click()
+  await trail.getByRole('link', { name: 'Laporan', exact: true }).click()
+  await search.waitFor()
+  check(await hashOf(page) === '#/laporan?dari=2026-10-01&sampai=2026-10-31', 'the breadcrumb keeps only shared dates')
+  check(await page.locator('main h1:focus').count() === 1, 'the chooser heading receives focus')
+  await tabItem(page, 'orders').click()
+  await filter.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Filter transaksi' })
+  const rect = await dialog.boundingBox()
+  const anchor = await filter.boundingBox()
+  check(!!rect && !!anchor && rect.y >= anchor.y + anchor.height && rect.width < 400, 'dropdown below Filter')
+  await statusSelect.selectOption('refunded')
+  await page.locator('main h1').click()
+  await dialog.waitFor({ state: 'hidden' })
+  check(await hashOf(page) === '#/laporan/transaksi', 'outside click discards pending changes')
+  await filter.click()
+  check(await statusSelect.inputValue() === '', 'discarded status stays clear')
+  await statusSelect.selectOption('completed')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('[role=dialog][aria-modal=true]').waitFor()
+  check(await statusSelect.inputValue() === 'completed', 'draft survives the compact layout')
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.locator('main [role=dialog]').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('main [role=search] button[aria-expanded]:focus').waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('link', { name: 'Daftar laporan', exact: true }).click()
+  await search.waitFor()
+  check(await hashOf(page) === '#/laporan', 'Transaksi returns to all reports on compact screens')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await trail.getByRole('link', { name: 'Penjualan' }).click()
+  await page.waitForFunction(() => location.hash === '#/ringkasan')
+  results.push({ step: 'laporan-tab-switch-carries-dates', returnLinks: ['Laporan', 'Daftar laporan', 'Penjualan'] })
+
+  // the Rekap penjualan tab with status and payment
   await deepLink(page, '#/laporan/ekspor?status=refunded&bayar=qris')
   await page.locator('[data-report="export"]').waitFor()
-  await page.waitForFunction(() => document.querySelector('input[type="date"]') !== null)
+  await filter.click()
   check((await statusSelect.inputValue()) === 'refunded', 'Status comes from the URL')
   check((await paySelect.inputValue()) === 'qris', 'Pembayaran comes from the URL')
+  await page.keyboard.press('Escape')
   await page.waitForFunction(() => location.hash.includes('status=refunded'))
   const ordersReq = lastCall('/orders')
   check(ordersReq?.query.get('status') === 'refunded' && ordersReq.query.get('paymentMethod') === 'qris', 'the orders request carries status and payment')
@@ -177,16 +229,17 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   await mockApi(page)
   await deepLink(page, '#/laporan/ekspor?status=zzz&hal=-3&dari=nope&per=7')
   await page.locator('[data-report="export"]').waitFor()
-  await page.waitForFunction(() => document.querySelector('input[type="date"]') !== null)
+  await filter.click()
   const localToday = await page.evaluate(() => {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   })
   check((await statusSelect.inputValue()) === '', 'junk status falls back to all statuses')
-  check((await dari.inputValue()) === localToday, 'junk Dari falls back to today')
+  await page.keyboard.press('Escape')
+  check(await period.inputValue() === 'today', 'junk Dari falls back to today')
   await page.waitForFunction(() => (document.querySelector('main')?.innerText ?? '') !== '')
   const junkReq = lastCall('/orders')
-  check(junkReq !== undefined && !junkReq.query.has('status') && junkReq.query.get('page') === '1' && junkReq.query.get('limit') === '50', 'junk status, hal and per fall back in the request')
+  check(junkReq?.query.get('dateFrom') === localToday && !junkReq.query.has('status') && junkReq.query.get('page') === '1' && junkReq.query.get('limit') === '50', 'junk status, hal and per fall back in the request')
   results.push({ step: 'laporan-junk-values' })
 
   // (g) Back after a narrowing filter lands on the page it left: the clamp must not run on the previous answer
@@ -195,7 +248,9 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   await page.locator('[data-report="orders"]').waitFor()
   await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('Transaksi (500)'))
   const orderStatus = page.locator('select').filter({ has: page.locator('option[value="cancelled"]') })
+  await filter.click()
   await orderStatus.selectOption('refunded')
+  await apply.click()
   await page.waitForFunction(() => document.querySelector('main')?.innerText.includes('Transaksi (7)'))
   check(!/hal=/.test(await hashOf(page)) && /status=refunded/.test(await hashOf(page)), `the filter starts again on page 1, got ${await hashOf(page)}`)
   await page.goBack()

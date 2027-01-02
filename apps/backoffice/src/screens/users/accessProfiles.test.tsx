@@ -21,7 +21,7 @@ describe('backoffice access profiles', () => {
     expect(menus('admin')).toEqual(ROUTES.map(r => r.id))
     expect(menus('analyst')).toEqual(['dashboard', 'reports'])
     const reports = profileMenus(profile('analyst')).find(r => r.id === 'reports')
-    expect(reports?.tabs).toContain('Unduh data')
+    expect(reports?.tabs).toContain('Rekap penjualan')
     expect(reports?.tabs).toContain('Transaksi')
   })
 

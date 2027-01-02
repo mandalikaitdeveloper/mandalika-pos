@@ -23,7 +23,7 @@ export interface WeeklyAchievementPageProps {
   coverageCount?: number | null
   /** Admin or a manager covering all outlets: sees the edit actions and the strip links. */
   canEdit: boolean
-  /** The "Pilih laporan" button, or nothing when the user has a single report. */
+  /** The link to the report list, or nothing when the user has a single report. */
   chooserButton?: ReactNode
 }
 

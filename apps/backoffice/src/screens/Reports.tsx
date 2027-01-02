@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { ListChecks } from 'lucide-react'
 import type { AppSettings, Outlet } from '@mandalika/api'
 import { api } from '../api'
 import { useAuth } from '../auth'
@@ -11,7 +10,8 @@ import { usePolledQuery } from '../hooks/usePolledQuery'
 import { paymentFilterOptions } from '../lib/paymentOptions'
 import { OrdersPanel } from './Orders'
 import { ReportDateFilters } from './reports/ReportDateFilters'
-import { orderStatusLabel } from '../lib/orderStatus'
+import { SALES_STATUSES } from './reports/orderQuery'
+import { TransactionFilters } from './orders/TransactionFilters'
 import { ExportTab } from './reports/ExportTab'
 import { ShiftsTab } from './reports/ShiftsTab'
 import { PromoGrantsTab } from './reports/PromoGrantsTab'
@@ -31,16 +31,15 @@ import { coverageCountOf } from './reports/weekly/weeklyView'
 import { useOversellOpenCount } from './reports/useOversellOpenCount'
 import { useOpenSaleMarks } from './reports/useOpenSaleMarks'
 import { useHistoricalPaymentIds } from './reports/useHistoricalPaymentIds'
-import { PAGE_ONLY_SCHEMA, carriedDays, dateRangeError, dayOf, dayToQuery, enumOf, pageOf, paymentOf, withCurrent } from './reports/reportFilters'
+import { PAGE_ONLY_SCHEMA, dateRangeError, dayOf, dayToQuery, enumOf, pageOf, paymentOf, withCurrent } from './reports/reportFilters'
 import { Select } from '../ui/Field'
+import { cn } from '../ui/cn'
 import { PageHeader } from '../ui/PageHeader'
-import { Button } from '../ui/Button'
-import { buildHash } from '../lib/router/hash'
-import { getRouteLocation, navigate } from '../lib/router/navigate'
+import { ReportListLink } from './reports/ReportListLink'
 import { routeById } from '../lib/router/routes'
 import { useRoute } from '../lib/router/useRoute'
 import { ReportChooser } from './reports/ReportChooser'
-import { markFocusTitle, useFocusTitle } from './reports/focusTitle'
+import { useFocusTitle } from './reports/focusTitle'
 import { useListState, type ListSchema } from '../lib/router/useListState'
 import { useScreenTabs } from '../lib/router/useScreenTabs'
 import { useResetPageOnChange } from '../lib/useResetPageOnChange'
@@ -59,7 +58,7 @@ interface HubState {
   [key: string]: string | number
 }
 
-// The hub's own query keys: the date range every tab but Transaksi shares, the Unduh data filters, and hal (which
+// The hub's own query keys: the date range every tab but Transaksi shares, the Rekap penjualan filters, and hal (which
 // the hub resets to 1 whenever it changes the set). Each tab reads its own keys through its own schema.
 // dari/sampai default to '' = today, resolved when read: a module constant would go stale past midnight.
 const HUB_SCHEMA: ListSchema<HubState> = {
@@ -74,7 +73,6 @@ const HUB_SCHEMA: ListSchema<HubState> = {
   pbSampai: { key: 'pbSampai', default: '' },
 }
 
-const EXPORT_STATUSES = ['completed', 'partially_refunded', 'refunded'] as const
 
 const REPORTS_BASE = routeById('reports')?.path ?? 'laporan'
 // The report opened last in this session: the chooser highlights it. Kept per signed-in user.
@@ -99,19 +97,13 @@ export default function Reports() {
   return <ReportPage />
 }
 
-// "Pilih laporan" from Pencapaian Mingguan: Dari/Sampai ride along for the reports that share them, as from the others.
-function openChooserFromWeekly() {
-  markFocusTitle()
-  void navigate(buildHash([REPORTS_BASE], carriedDays(getRouteLocation().query, 'weekly', 'export')))
-}
-
 function WeeklyReportPage({ hasChooser }: { hasChooser: boolean }) {
   const { user } = useAuth()
   const { outletId, activeOutletId, activeOutletName: outletName } = useOutlet()
   useEffect(() => { if (user) lastReport = { userId: user.id, key: 'weekly' } }, [user])
   const root = useRef<HTMLDivElement>(null)
   useFocusTitle(root)
-  const chooser = hasChooser ? <Button variant="secondary" icon={<ListChecks className="h-4 w-4" aria-hidden="true" />} onClick={openChooserFromWeekly}>Pilih laporan</Button> : undefined
+  const chooser = hasChooser ? <ReportListLink tab="weekly" /> : undefined
   return (
     <div ref={root} className="p-6 space-y-5" data-report="weekly">
       <WeeklyAchievementPage
@@ -154,7 +146,7 @@ function ReportPage() {
   const fallback = hubDayFallbacks(tab, state.dari, state.sampai, today)
   const dateFrom = dayOf(state.dari, fallback.from)
   const dateTo = dayOf(state.sampai, fallback.to)
-  const fStatus = enumOf<string>(state.status, EXPORT_STATUSES, '')
+  const fStatus = enumOf<string>(state.status, SALES_STATUSES, '')
   const fPay = paymentOf(state.bayar)
   const validatePeriod = (from: string, to: string) => dateRangeError(from, to) ?? peakRangeError(from, to)
   const aError = tab === 'peak' || tab === 'compare' ? validatePeriod(dateFrom, dateTo) : dateRangeError(dateFrom, dateTo)
@@ -167,11 +159,6 @@ function ReportPage() {
   // outlet keep their race protection, this puts hal back to 1 (replace: Back must not return to the old page).
   useResetPageOnChange(outletId ?? null, pageOf(state.hal), () => setState({ hal: 1 }, { replace: true }))
 
-  // "Pilih laporan" opens the chooser; Dari/Sampai ride along for the reports that share them.
-  const openChooser = () => {
-    markFocusTitle()
-    void navigate(buildHash([REPORTS_BASE], carriedDays(getRouteLocation().query, tab, 'export')))
-  }
   const title = routeTabs.find((t) => t.key === tab)?.label ?? 'Laporan'
   const peakDefault = peakPresetRange('4-minggu', today)
   // Only the lightweight lookups live here; each tab fetches its own data while active.
@@ -182,16 +169,16 @@ function ReportPage() {
     { dateFrom, dateTo, status: fStatus, payment: '', q: '' }, outletId, tab === 'export' && canViewReports && !rangeError,
   )
   const payOptions = withCurrent(paymentFilterOptions(aq.data?.paymentMethods, [], historicalPay), fPay)
-  const payLabel = payOptions.find(o => o.id === fPay)?.label ?? fPay
   const outlets = ouq.data ?? []
   // The outlet a scoped tab's data comes from, by name: a Manajer with no choice is scoped to their home outlet.
   const activeName = activeOutletName(activeOutletId, outlets)
 
   return (
-    <div ref={root} className="bo-worklist p-4 space-y-5" data-report={tab}>
+    <div ref={root} className={cn('bo-worklist p-4 space-y-5', (tab === 'orders' || tab === 'export') && 'report-list')} data-report={tab}>
       <PageHeader
         title={title}
-        actions={routeTabs.length > 1 ? <Button variant="secondary" icon={<ListChecks className="h-4 w-4" aria-hidden="true" />} onClick={openChooser}>Pilih laporan</Button> : undefined}
+        className="report-title"
+        actions={routeTabs.length > 1 ? <ReportListLink tab={tab} /> : undefined}
       />
 
       {tab === 'orders' && <OrdersPanel key={outletId ?? 'all'} outlets={outlets} payMethods={aq.data?.paymentMethods} />}
@@ -230,28 +217,16 @@ function ReportPage() {
       )}
 
       {tab === 'export' && (
-        <ReportDateFilters title="Filter unduhan"
-          value={{ dateFrom, dateTo, status: fStatus, payment: fPay }}
-          reset={{ dateFrom: today, dateTo: today, status: '', payment: '' }}
-          summary={[fStatus && orderStatusLabel(fStatus), payLabel]}
-          onChange={v => setState({
-            dari: v.dateFrom === today ? '' : dayToQuery(v.dateFrom),
-            sampai: v.dateTo === today ? '' : dayToQuery(v.dateTo),
-            status: v.status, bayar: v.payment, hal: 1,
-          }, { replace: v.status === fStatus && v.payment === fPay })}
-          fields={(v, set) => <>
-            <Select label="Status" value={v.status} onChange={e => set({ ...v, status: e.target.value })}>
-              <option value="">Semua status</option>
-              {EXPORT_STATUSES.map(st => <option key={st} value={st}>{orderStatusLabel(st)}</option>)}
-            </Select>
-            <Select label="Pembayaran" value={v.payment} onChange={e => set({ ...v, payment: e.target.value })}>
-              <option value="">Semua metode</option>
-              {payOptions.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
-            </Select>
-          </>}
-          extra={() => <p data-filter-scope="" className="text-[13px] text-ink-700 max-lg:mt-4">
-            {activeName ?? 'Semua outlet'} · Hari bisnis tiap outlet
-          </p>}
+        <TransactionFilters
+          scope={activeName ?? 'Semua outlet'}
+          today={today}
+          payments={payOptions}
+          value={{ dateFrom, dateTo, status: fStatus, bayar: fPay, tanda: '', q: '', semua: !dateFrom && !dateTo }}
+          onChange={patch => setState({
+            ...(patch.dateFrom !== undefined && { dari: patch.dateFrom === today ? '' : dayToQuery(patch.dateFrom) }),
+            ...(patch.dateTo !== undefined && { sampai: patch.dateTo === today ? '' : dayToQuery(patch.dateTo) }),
+            status: patch.status ?? fStatus, bayar: patch.bayar ?? fPay, hal: 1,
+          }, { replace: patch.dateFrom !== undefined || patch.dateTo !== undefined })}
         />
       )}
 

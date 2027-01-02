@@ -1,7 +1,10 @@
 import { ChevronRight, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import type { User } from '@mandalika/api'
 import { OutletSwitcher } from '../outlet'
-import { sectionLabel, tabForPath, type RouteDef } from '../lib/router/routes'
+import { canSeeNav } from '../lib/navAccess'
+import { Link } from '../lib/router/Link'
+import { ReportListLink } from '../screens/reports/ReportListLink'
+import { canSeeTab, hashFor, routeById, sectionLabel, tabForPath, type RouteDef } from '../lib/router/routes'
 import { useRoute } from '../lib/router/useRoute'
 import { LegendPopover } from './LegendPopover'
 import { UserMenu } from './UserMenu'
@@ -23,6 +26,9 @@ export function Header({ route, user, compact, onToggle, onOpenMenu, onLogout, o
   const tabRaw = route ? tabForPath(route, path, user) : undefined
   // A tab named like its screen ("Produk › Produk") adds nothing: show the third level only when it says something new.
   const tab = tabRaw && tabRaw.label !== route?.label ? tabRaw : undefined
+  // Penjualan has no separate landing page. Ringkasan is its overview for users with access.
+  const overview = route?.id === 'reports' ? routeById('dashboard') : undefined
+  const hasChooser = route?.id === 'reports' && tab && route.tabs?.some(t => t.key !== tab.key && canSeeTab(t, user))
   return (
     // The ERP toolbar is opaque while <main> scrolls underneath. z-[25] sits above
     // every popover inside <main> (z-10/z-20) and below the drawer scrim (z-[26]), the drawer (z-30) and dialogs (z-50).
@@ -46,14 +52,18 @@ export function Header({ route, user, compact, onToggle, onOpenMenu, onLogout, o
           <ol className="flex items-center gap-3 text-sm text-ink-500">
             {sectionLabel(route.section) !== route.label && (
               <>
-                <li className="max-sm:sr-only">{sectionLabel(route.section)}</li>
+                <li className={overview ? 'hidden sm:block' : 'max-sm:sr-only'}>
+                  {overview && canSeeNav(overview.id, overview.perm, user)
+                    ? <Link to={hashFor(overview)} title={overview.label} className="inline-flex min-h-9 items-center text-brand-strong hover:underline">{sectionLabel(route.section)}</Link>
+                    : sectionLabel(route.section)}
+                </li>
                 <li aria-hidden="true" className="flex max-sm:sr-only">
                   <ChevronRight className="h-3.5 w-3.5" />
                 </li>
               </>
             )}
-            <li aria-current={tab ? undefined : 'page'} className={tab ? 'truncate max-sm:sr-only' : 'truncate font-semibold text-ink-900'}>
-              {route.label}
+            <li aria-current={tab ? undefined : 'page'} className={!tab ? 'truncate font-semibold text-ink-900' : hasChooser ? 'hidden shrink-0 sm:block' : 'truncate max-sm:sr-only'}>
+              {hasChooser && tab ? <ReportListLink tab={tab.key} breadcrumb /> : route.label}
             </li>
             {tab && (
               <>

@@ -113,11 +113,20 @@ export async function clickTab(page: Page, tabKey: string) {
   await tabItem(page, tabKey).click()
 }
 
-/** Open a report: from the chooser when it is showing, else through the report page's "Pilih laporan" button. */
+/** Open a report: from the chooser when it is showing, else through the report page's "Daftar laporan" link. */
 export async function openReport(page: Page, tabKey: string) {
   const link = tabItem(page, tabKey)
-  if (!(await link.isVisible())) await page.getByRole('button', { name: 'Pilih laporan', exact: true }).click()
+  if (!(await link.isVisible())) await page.getByRole('link', { name: 'Daftar laporan', exact: true }).click()
   await link.click()
+}
+
+export const reportFilterButton = (page: Page) => page.getByRole('button', { name: /^Filter(?: \(\d+\))?$/ })
+
+export async function applyReportFilter(page: Page, field: 'Status' | 'Pembayaran' | 'Tanda', value: string) {
+  await reportFilterButton(page).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(field, { exact: true }).selectOption(value)
+  await dialog.getByRole('button', { name: 'Terapkan', exact: true }).click()
 }
 
 /** Open a screen from the sidebar, then one of its tabs. */

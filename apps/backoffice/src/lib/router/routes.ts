@@ -100,12 +100,12 @@ const tab = (key: string, slug: string, label: string, perm?: string, noCashier?
 // Slugs are the final Indonesian names (D-69). The first tab is what a bare "#/<screen>" shows.
 const REPORT_TABS: readonly RouteTab[] = [
   tab('orders', 'transaksi', 'Transaksi', 'view_transactions'),
-  tab('export', 'ekspor', 'Unduh data', 'view_reports'),
+  tab('export', 'ekspor', 'Rekap penjualan', 'view_reports'),
   tab('shifts', 'shift', 'Shift', 'view_reports'),
   tab('grants', 'hadiah-promo', 'Hadiah Promo', 'view_reports'),
   tab('codeReport', 'kode-diskon', 'Kode Diskon', 'view_reports'),
   tab('refund', 'refund', 'Refund', 'view_reports'),
-  tab('bundles', 'bundle', 'Bundle', 'view_reports'),
+  tab('bundles', 'bundle', 'Penjualan Bundle', 'view_reports'),
   tab('voids', 'pembatalan', 'Pembatalan', 'view_reports'),
   tab('sales', 'performa-sales', 'Performa Sales', 'view_reports'),
   tab('peak', 'jam-ramai', 'Jam Ramai', 'view_reports'),

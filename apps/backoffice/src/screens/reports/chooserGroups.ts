@@ -13,25 +13,42 @@ export interface ReportGroup {
 }
 
 export const REPORT_GROUPS: readonly ReportGroup[] = [
-  { title: 'Transaksi dan kasir', keys: ['orders', 'export', 'shifts', 'refund', 'voids'] },
-  { title: 'Promosi dan produk', keys: ['grants', 'codeReport', 'bundles', 'oversell'] },
-  { title: 'Analisis penjualan', keys: ['weekly', 'sales', 'peak', 'compare'] },
+  { title: 'Operasional outlet', keys: ['orders', 'shifts', 'refund', 'voids', 'oversell'] },
+  { title: 'Analisis penjualan', keys: ['export', 'compare', 'weekly', 'sales', 'peak'] },
+  { title: 'Promosi dan produk', keys: ['grants', 'codeReport', 'bundles'] },
 ]
 
+// Include old menu names and terms staff use when looking for a report.
+const aliases: Record<string, string> = {
+  orders: 'order kasir pelanggan nota',
+  export: 'qris unduh data ekspor pembayaran csv transaksi refund tunai kartu transfer',
+  weekly: 'target mingguan botol',
+  voids: 'void batal',
+  codeReport: 'voucher kupon',
+  oversell: 'stok negatif selisih persediaan',
+  grants: 'bonus hadiah promo',
+  bundles: 'paket bundel',
+  peak: 'jam sibuk puncak',
+  sales: 'tenaga penjual',
+  shifts: 'sif',
+  refund: 'retur pengembalian uang',
+  compare: 'tren pertumbuhan',
+}
+
 export const reportDescriptions: Record<string, string> = {
-  orders: 'Telusuri struk dan rincian pembayaran.',
-  export: 'Ekspor transaksi untuk analisis.',
+  orders: 'Cek struk dan pembayaran.',
   shifts: 'Periksa jam kerja dan saldo kasir.',
-  refund: 'Lihat nilai dan riwayat pengembalian dana.',
-  voids: 'Tinjau alasan transaksi dibatalkan.',
-  grants: 'Periksa hadiah yang diberikan ke pelanggan.',
-  codeReport: 'Lihat pemakaian kode dan nilai potongan.',
-  bundles: 'Bandingkan penjualan paket produk.',
-  oversell: 'Telusuri produk dengan saldo negatif.',
-  weekly: 'Bandingkan penjualan botol dengan target mingguan.',
-  sales: 'Bandingkan hasil setiap anggota tim.',
-  peak: 'Temukan waktu dengan transaksi terbanyak.',
-  compare: 'Lihat perubahan hasil antarperiode.',
+  refund: 'Lihat nilai dan alasan pengembalian dana.',
+  voids: 'Tinjau transaksi yang dibatalkan dan alasannya.',
+  oversell: 'Cek stok kurang dan varian yang tidak ditemukan.',
+  export: 'Lihat omzet per metode bayar dan unduh CSV.',
+  compare: 'Lihat perubahan omzet dan jumlah transaksi.',
+  weekly: 'Cek target dan jumlah botol terjual tiap outlet.',
+  sales: 'Cek penjualan dan ulasan tiap anggota tim.',
+  peak: 'Temukan hari dan jam dengan transaksi terbanyak.',
+  grants: 'Lihat hadiah yang diterima pelanggan.',
+  codeReport: 'Lihat penggunaan kode dan total potongan harga.',
+  bundles: 'Lihat jumlah paket terjual dan omzet tiap paket.',
 }
 
 export interface ChooserGroup {
@@ -42,13 +59,17 @@ export interface ChooserGroup {
 /** The groups with only the reports this user may open (`tabs` is already permission-filtered); an empty group is left out. */
 export function chooserGroups(tabs: readonly RouteTab[], search = ''): ChooserGroup[] {
   const term = search.trim().toLocaleLowerCase('id')
-  const matches = tabs.filter(t => !term || [t.label, reportDescriptions[t.key]].some(
-    text => text?.toLocaleLowerCase('id').includes(term),
-  ))
-  return REPORT_GROUPS.map((g) => ({
-    title: g.title,
-    tabs: g.keys.flatMap((k) => matches.filter((t) => t.key === k)),
-  })).filter((g) => g.tabs.length > 0)
+  const allowed = new Map(tabs.map(t => [t.key, t]))
+  return REPORT_GROUPS.map(({ title, keys }) => ({
+    title,
+    tabs: keys.flatMap(key => {
+      const tab = allowed.get(key)
+      if (!tab) return []
+      return [title, tab.label, reportDescriptions[key], aliases[key]].some(
+        text => text?.toLocaleLowerCase('id').includes(term),
+      ) ? [tab] : []
+    }),
+  })).filter(g => g.tabs.length > 0)
 }
 
 /** The open numbers a chooser link can carry; null = could not be loaded. */

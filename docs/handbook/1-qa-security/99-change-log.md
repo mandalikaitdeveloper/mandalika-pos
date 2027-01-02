@@ -39,6 +39,7 @@
 | 32 | 2027-01-02 | Warehouses are managed by admins and "Semua Outlet" managers and appear in "Riwayat Perubahan" (3.3, 3.4); a transfer receipt names every line once (5.4). | IT Dev |
 | 33 | 2027-01-02 | Marked sales: the list price and the difference in rupiah, the value of a marked gift, the old price, and the check by a second person (cases QA-SALE-09, QA-SALE-17). | IT Dev |
 | 34 | 2027-01-02 | Units of a buy-and-get-free promotion on the same product are returned together; a return of a corrected sale pays from the amount the sale ended at (5.2, cases QA-REF-02, QA-REF-03 and QA-RPT-06). | IT Dev |
+| 35 | 2027-01-02 | Report groups and the export from Rekap penjualan (4, QA-RPT-01). | IT Dev |
 
 ## Related documents
 

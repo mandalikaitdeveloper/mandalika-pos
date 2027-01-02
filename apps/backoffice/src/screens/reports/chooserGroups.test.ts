@@ -7,9 +7,9 @@ const all = tabsOf('reports')
 describe('chooserGroups', () => {
   it('lists the three groups with their reports in the agreed order', () => {
     expect(chooserGroups(all).map((g) => [g.title, g.tabs.map((t) => t.label)])).toEqual([
-      ['Transaksi dan kasir', ['Transaksi', 'Unduh data', 'Shift', 'Refund', 'Pembatalan']],
-      ['Promosi dan produk', ['Hadiah Promo', 'Kode Diskon', 'Bundle', 'Stok Minus']],
-      ['Analisis penjualan', ['Pencapaian Mingguan', 'Performa Sales', 'Jam Ramai', 'Bandingkan Periode']],
+      ['Operasional outlet', ['Transaksi', 'Shift', 'Refund', 'Pembatalan', 'Stok Minus']],
+      ['Analisis penjualan', ['Rekap penjualan', 'Bandingkan Periode', 'Pencapaian Mingguan', 'Performa Sales', 'Jam Ramai']],
+      ['Promosi dan produk', ['Hadiah Promo', 'Kode Diskon', 'Penjualan Bundle']],
     ])
   })
   it('searches allowed names and descriptions and recalculates groups', () => {
@@ -19,13 +19,20 @@ describe('chooserGroups', () => {
     expect(chooserGroups(all.filter(t => t.key !== 'orders'), 'struk')).toEqual([])
     expect(chooserGroups(all, '  ')).toEqual(chooserGroups(all))
   })
+  it.each([
+    ['QRIS', 'export'], ['Unduh data', 'export'], ['voucher', 'codeReport'],
+    ['stok negatif', 'oversell'], ['void', 'voids'], ['order', 'orders'],
+  ])('finds %s only with access to its report', (term, key) => {
+    expect(chooserGroups(all, term).flatMap(g => g.tabs.map(t => t.key))).toEqual([key])
+    expect(chooserGroups(all.filter(t => t.key !== key), term)).toEqual([])
+  })
   it('covers every report exactly once', () => {
     expect(chooserGroups(all).flatMap((g) => g.tabs.map((t) => t.key)).sort()).toEqual(all.map((t) => t.key).sort())
   })
   it('leaves out reports the user may not open and any group that ends up empty', () => {
     const groups = chooserGroups(all.filter((t) => t.key === 'peak' || t.key === 'orders'))
     expect(groups.map((g) => [g.title, g.tabs.map((t) => t.key)])).toEqual([
-      ['Transaksi dan kasir', ['orders']],
+      ['Operasional outlet', ['orders']],
       ['Analisis penjualan', ['peak']],
     ])
     expect(chooserGroups([])).toEqual([])

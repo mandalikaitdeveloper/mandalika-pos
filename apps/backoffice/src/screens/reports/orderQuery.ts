@@ -1,6 +1,9 @@
 import type { ListOrdersParams, ReportSummaryParams } from '@mandalika/api'
 import { format, subDays } from 'date-fns'
 
+export const SALES_STATUSES = ['completed', 'partially_refunded', 'refunded'] as const
+export const TRANSACTION_STATUSES = [...SALES_STATUSES, 'cancelled'] as const
+
 /** Filters shared by the order list, the report summary and the CSV export. */
 export interface OrderFilters {
   /** YYYY-MM-DD, interpreted by the server as a WIB calendar day. '' = unbounded. */
@@ -81,7 +84,7 @@ export function transaksiTotalLabel(sales: number | undefined, formatMoney: (n: 
  *  Split-Payment) the server totals only that method's part of each order. */
 export function transaksiTotalNote(payment: string): string {
   const base =
-    'Total menjumlahkan penjualan yang masih berlaku pada transaksi ini: refund sudah dikurangi dan transaksi yang dibatalkan tidak dihitung. Angka di tiap baris adalah total struk sebelum refund. Penjualan bersih per hari refund ada di Ringkasan dan Unduh data.'
+    'Total menjumlahkan penjualan yang masih berlaku pada transaksi ini: refund sudah dikurangi dan transaksi yang dibatalkan tidak dihitung. Angka di tiap baris adalah total struk sebelum refund. Penjualan bersih per hari refund ada di Ringkasan dan Rekap penjualan.'
   const id = payment.trim().toLowerCase()
   if (!id || id === 'split') return base
   return `${base} Dengan filter metode pembayaran, Total hanya menjumlahkan bagian metode itu, dikurangi refund lewat metode itu.`

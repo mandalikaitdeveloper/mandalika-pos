@@ -25,7 +25,7 @@ import { DataTable, type Column } from '../ui/DataTable'
 import { EmptyState } from '../ui/EmptyState'
 import { MessageStrip } from '../ui/MessageStrip'
 import { Pagination } from '../ui/Pagination'
-import { canViewSummary, lastDaysRange, orderFilterParams, paymentFilterHint, transaksiFilters, transaksiTotalLabel, transaksiTotalNote } from './reports/orderQuery'
+import { TRANSACTION_STATUSES, canViewSummary, lastDaysRange, orderFilterParams, paymentFilterHint, transaksiFilters, transaksiTotalLabel, transaksiTotalNote } from './reports/orderQuery'
 import { useOrderReport } from './reports/useOrderReport'
 import { useUrlSearchText } from './reports/useUrlSearchText'
 import { useHistoricalPaymentIds } from './reports/useHistoricalPaymentIds'
@@ -41,7 +41,6 @@ const badgeTone = orderStatusTone
 
 const label = orderStatusLabel
 
-const TRANSAKSI_STATUSES = ['completed', 'partially_refunded', 'refunded', 'cancelled'] as const
 
 interface OrdersListState {
   q: string
@@ -77,7 +76,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
   const [state, setState] = useListState(ORDERS_SCHEMA)
   // Opened from Ringkasan's "Lihat transaksi": asal/periode ride in the URL (so a reload or a filter change keeps the way back).
   const backToRingkasan = backToRingkasanHash(useRoute().query)
-  const fStatus = enumOf<string>(state.status, TRANSAKSI_STATUSES, '')
+  const fStatus = enumOf<string>(state.status, TRANSACTION_STATUSES, '')
   const fPay = paymentOf(state.bayar)
   const fMark = enumOf<string>(state.tanda, SALE_MARKS.map(([code]) => code), '')
   // Default window: today (D-108); "Semua tanggal" lifts the date bounds (search then spans all dates).
@@ -261,15 +260,16 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
           }, { replace: dateFrom !== undefined || dateTo !== undefined }) // a date edit must not bury Back
         }}
       />
-      {fPay.trim() !== '' && (
+      {fPay.trim() !== '' && !totalLabel && (
         <p className="text-xs text-ink-500">{paymentFilterHint(fPay, methodLabel(fPay, payMethods))}</p>
       )}
       {totalLabel && !rangeError && (
         <details className="text-[13px] text-ink-700">
           <summary className="inline-flex min-h-7 items-center gap-2 cursor-pointer text-brand-strong">
             <Info className="shrink-0" size={16} aria-hidden="true" />
-            {fPay && fPay !== 'split' ? 'Total mengikuti metode pembayaran yang dipilih.' : 'Total sudah dikurangi refund dan tidak termasuk transaksi yang dibatalkan.'}
+            {fPay && fPay !== 'split' ? 'Total mengikuti metode pembayaran yang dipilih.' : 'Total setelah refund, tanpa transaksi yang dibatalkan.'}
           </summary>
+          {fPay && <p className="mt-1">{paymentFilterHint(fPay, methodLabel(fPay, payMethods))}</p>}
           <p className="mt-1 max-w-4xl leading-relaxed">{transaksiTotalNote(fPay)}</p>
         </details>
       )}
@@ -280,7 +280,7 @@ export function OrdersPanel({ outlets, payMethods }: { outlets: Outlet[]; payMet
           title="Transaksi"
           rowHeight={64}
           titleCount={rangeError ? undefined : shownTotal}
-          titleDescription={!rangeError && totalLabel ? `· ${totalLabel}` : undefined}
+          titleDescription={!rangeError && totalLabel ? <><span className="max-sm:hidden">· </span>{totalLabel}</> : undefined}
           titleActions={
             <Button
               variant="secondary"

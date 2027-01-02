@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, ListFilter, RotateCcw } from 'lucide-react'
 import { Button } from '../../ui/Button'
 import { Input, Select } from '../../ui/Field'
 import { Modal } from '../../ui/Modal'
+import { useReportFilterFocus } from './useReportFilterFocus'
 import { reportRangeLabel } from './chooserGroups'
 import { dateRangeError } from './reportFilters'
 
@@ -26,6 +27,7 @@ interface Props<T extends Range> {
 export function ReportDateFilters<T extends Range>({ title, value, reset, onChange, summary, rangeSummary, fields, fieldsFirst, extra, validateRange = dateRangeError }: Props<T>) {
   const [draft, setDraft] = useState<T | null>(null)
   const [collapsed, setCollapsed] = useState(false)
+  const root = useReportFilterFocus(draft !== null, collapsed)
   const error = draft && draft.rangeActive !== false && validateRange(draft.dateFrom, draft.dateTo, draft)
   const { dateFrom, dateTo } = value
   const range = value.rangeActive === false ? 'Semua tanggal' : reportRangeLabel(dateFrom, dateTo) || (dateFrom ? 'Sejak ' + reportRangeLabel(dateFrom, dateFrom)
@@ -52,7 +54,7 @@ export function ReportDateFilters<T extends Range>({ title, value, reset, onChan
     </div>
   )
   return (
-    <div role="search" aria-label={title}>
+    <div ref={root} role="search" aria-label={title}>
       <div className="flex items-center gap-3 lg:hidden">
         <p className="flex-1 text-sm text-ink-700 wrap-anywhere">{appliedText}</p>
         <Button variant="secondary" icon={<ListFilter size={16} />} onClick={() => setDraft(value)}>

@@ -6,17 +6,13 @@ import type { OrderFilters } from '../reports/orderQuery'
 const h = vi.hoisted(() => ({
   filters: undefined as unknown, buttons: new Map<string, () => void>(),
   list: {} as Record<string, unknown>, patches: [] as unknown[], search: [] as string[], typed: '',
-  marks: 0 as number | null, dialog: false, drafts: [] as unknown[],
-  selects: new Map<string, (e: { target: { value: string } }) => void>(),
+  marks: 0 as number | null,
   user: { role: 'admin', permissions: [] as string[] }, outletId: '', asked: [] as unknown[][],
 }))
 vi.mock('../../ui/Field', () => ({
   Input: () => null,
   ListSearch: () => null,
-  Select: (p: { id: string; onChange: (e: { target: { value: string } }) => void }) => {
-    h.selects.set(p.id, p.onChange)
-    return null
-  },
+  Select: () => null,
 }))
 vi.mock('../../auth', () => ({ useAuth: () => ({ user: h.user }) }))
 vi.mock('../../outlet', () => ({ useOutlet: () => ({ outletId: h.outletId }) }))
@@ -38,20 +34,6 @@ vi.mock('../reports/useUrlSearchText', () => ({ useUrlSearchText: () => [h.typed
 vi.mock('../reports/useOpenSaleMarks', () => ({
   useOpenSaleMarks: (...args: unknown[]) => { h.asked.push(args); return h.marks },
 }))
-// The dialog of narrow screens shows only after "Filter": `dialog` opens it from the first render on.
-vi.mock('react', async (actual) => {
-  const react = await actual<typeof import('react')>()
-  return {
-    ...react,
-    useState: (initial: unknown) => h.dialog && initial === null
-      ? [
-          { q: '', status: '', bayar: '', tanda: '', dateFrom: '2026-12-31', dateTo: '2026-12-31', semua: false },
-          (draft: unknown) => { h.drafts.push(draft) },
-        ]
-      : react.useState(initial),
-  }
-})
-vi.mock('../../ui/Modal', () => ({ Modal: (p: { children: ReactNode; footer: ReactNode }) => <>{p.children}{p.footer}</> }))
 vi.mock('../reports/useHistoricalPaymentIds', () => ({ useHistoricalPaymentIds: () => [] }))
 vi.mock('../reports/useOrderReport', () => ({
   useOrderReport: (filters: unknown) => {
@@ -62,6 +44,7 @@ vi.mock('../reports/useOrderReport', () => ({
 }))
 
 import { OrdersPanel } from '../Orders'
+import { appliedFilters } from './transactionFilterModel'
 import { TransactionFilters } from './TransactionFilters'
 
 describe('the mark filter', () => {
@@ -70,54 +53,23 @@ describe('the mark filter', () => {
     expect((h.filters as OrderFilters).mark).toBe('gift')
   })
 
-  it('is set by its own field and named in the filter summary', () => {
-    const onChange = vi.fn()
+  it('names the selected mark and number of filters on the closed trigger', () => {
     const html = renderToStaticMarkup(
       <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: 'gift', dateFrom: '', dateTo: '', semua: true }}
-        today="2026-12-31" payments={[]} onChange={onChange} />,
+        today="2026-12-31" payments={[]} onChange={() => {}} />,
     )
-    expect(html).toContain('Semua tanggal · Hadiah perlu dicek')
-    h.selects.get('orders-tanda')!({ target: { value: 'price' } })
-    expect(onChange).toHaveBeenCalledWith({ tanda: 'price' })
+    expect(html).toContain('Hapus tanda Hadiah perlu dicek')
+    expect(html).toContain('Filter (1)')
+    expect(html).not.toContain('role="dialog"')
   })
 
-  it('is cleared by "Atur ulang"', () => {
-    const onChange = vi.fn()
-    renderToStaticMarkup(
-      <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: 'gift', dateFrom: '', dateTo: '', semua: true }}
-        today="2026-12-31" payments={[]} onChange={onChange} />,
-    )
-    h.buttons.get('Atur ulang')!()
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ tanda: '' }))
-  })
-})
-
-describe('"Belum dicek"', () => {
-  const fields = (onChange: (patch: object) => void) => renderToStaticMarkup(
-    <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: '', dateFrom: '2026-12-31', dateTo: '2026-12-31', semua: false }}
-      today="2026-12-31" payments={[]} onChange={onChange} />,
-  )
-
-  it('ticks "Semua tanggal" with it in the live filters, and no other mark does', () => {
-    const onChange = vi.fn()
-    fields(onChange)
-    h.selects.get('orders-tanda')!({ target: { value: 'open' } })
-    expect(onChange).toHaveBeenLastCalledWith({ tanda: 'open', semua: true })
-    h.selects.get('orders-tanda')!({ target: { value: 'checked' } })
-    expect(onChange).toHaveBeenLastCalledWith({ tanda: 'checked' })
-  })
-
-  it('ticks it in the draft of the dialog too, which "Terapkan" then sends', () => {
-    const onChange = vi.fn()
-    h.dialog = true
-    try {
-      fields(onChange)
-      h.selects.get('orders-tanda')!({ target: { value: 'open' } })
-      expect(onChange).not.toHaveBeenCalled()
-      expect(h.drafts).toEqual([expect.objectContaining({ tanda: 'open', semua: true })])
-    } finally {
-      h.dialog = false
-    }
+  it('lifts the date bounds only when switching to Belum dicek', () => {
+    const empty = { status: '', bayar: '', tanda: '' }
+    const open = { ...empty, tanda: 'open' }
+    expect(appliedFilters(empty, open)).toEqual({ ...open, semua: true })
+    expect(appliedFilters(open, { ...open, bayar: 'qris' })).toEqual({ ...open, bayar: 'qris' })
+    expect(appliedFilters(open, empty)).toEqual(empty)
+    expect(appliedFilters(empty, { ...empty, tanda: 'checked' })).not.toHaveProperty('semua')
   })
 })
 

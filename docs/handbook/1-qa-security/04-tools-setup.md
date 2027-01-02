@@ -40,7 +40,7 @@ Sign in with your account. Useful screens (sidebar sections in brackets):
 | Screen | Where | You use it to |
 |---|---|---|
 | "Ringkasan" | Penjualan | Totals for a day; compare with the sales you made |
-| "Laporan" | Penjualan | Tabs: "Transaksi", "Unduh data", "Shift", "Hadiah Promo", "Kode Diskon", "Refund", "Bundle", "Pembatalan", "Performa Sales", "Jam Ramai", "Bandingkan Periode", "Pencapaian Mingguan", "Stok Minus" |
+| "Laporan" | Penjualan | "Operasional outlet" (Transaksi, Shift, Refund, Pembatalan, Stok Minus), "Analisis penjualan" (Rekap penjualan, Bandingkan Periode, Pencapaian Mingguan, Performa Sales, Jam Ramai) and "Promosi dan produk" (Hadiah Promo, Kode Diskon, Penjualan Bundle). Only reports allowed for your account appear. |
 | "Pelanggan", "Promosi" | Pelanggan | Customers and promotions |
 | "Produk" | Produk & Stok | Products, categories, bundles |
 | "Inventori" | Produk & Stok | Tabs: "Stok Produk", "Transfer", "Stok Masuk/Keluar", "Barang Masuk", "Bahan", "Opname" |

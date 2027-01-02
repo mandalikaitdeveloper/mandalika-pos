@@ -14,7 +14,7 @@ vi.mock('./OrderVoidInfo', () => ({ OrderReplacementInfo: () => null, OrderVoidI
 
 import { OrderStatusCell } from '../Orders'
 import { OrderDetailPanel } from './OrderDetailPanel'
-import { TransactionFilters } from './TransactionFilters'
+import { TransactionFilterFields } from './TransactionFilters'
 import { BRAND } from '../../lib/brand'
 
 const plain = {
@@ -64,10 +64,10 @@ describe('sale marks on screen', () => {
 
   it('offers the mark filter', () => {
     const html = renderToStaticMarkup(
-      <TransactionFilters value={{ q: '', status: '', bayar: '', tanda: 'gift', dateFrom: '', dateTo: '', semua: true }}
-        today="2026-12-31" payments={[]} onChange={() => {}} />,
+      <TransactionFilterFields value={{ status: '', bayar: '', tanda: 'gift' }}
+        recap={false} payments={[]} onChange={() => {}} />,
     )
-    for (const text of ['Filter tanda', 'Semua tanda', 'Belum dicek', 'Sudah dicek', 'Diskon perlu dicek', 'Harga beda dari daftar', 'Hadiah perlu dicek']) {
+    for (const text of ['Tanda', 'Semua tanda', 'Belum dicek', 'Sudah dicek', 'Diskon perlu dicek', 'Harga beda dari daftar', 'Hadiah perlu dicek']) {
       expect(html).toContain(text)
     }
     expect(html).toContain('<option value="gift" selected="">')

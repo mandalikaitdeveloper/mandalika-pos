@@ -25,6 +25,7 @@
 | 20 | 2027-01-01 | Loyalty points and gifts are checked with the server before the sale (2.8). | IT Dev |
 | 21 | 2027-01-01 | A tablet update names the app file the tablets run when the code already carries a newer one (2.7, 13.1, 13.3). | IT Dev |
 | 22 | 2027-01-02 | Content policy of the browser POS that only reports, build check of both pages, scenario `POS-POLICY` (8.7, 12). | IT Dev |
+| 23 | 2027-01-02 | Report directory, return links and filters for Transaksi and Rekap penjualan (6.3). | IT Dev |
 
 ## How to add a row
 

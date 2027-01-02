@@ -1,5 +1,5 @@
 // Ordinary imported scenario functions, converted from the accepted manual scripts.
-import { openBackoffice, navTo, openTab, openReport, type ScenarioPage } from './fixture'
+import { applyReportFilter, openBackoffice, navTo, openTab, openReport, type ScenarioPage } from './fixture'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
@@ -94,9 +94,9 @@ export const backofficeChecks = async (page: ScenarioPage) => {
     check(csvRows===n,`CSV ${csvRows} expected ${n}`);
     const report=await page.locator('main').innerText();
     check(report.replace(/\s/g,'').includes(`Rp${(n*1000).toLocaleString('id-ID')}`),'report total');
-    await page.locator('select').filter({has:page.locator('option[value="qris"]')}).selectOption('qris');
+    await applyReportFilter(page, 'Pembayaran', 'qris');
     const filtered=await capture();check(filtered.split('\n').length-1===Math.floor(n/2),'payment filter');
-    await page.locator('select').filter({has:page.locator('option[value="refunded"]')}).selectOption('refunded');
+    await applyReportFilter(page, 'Status', 'refunded');
     await page.getByText('0 transaksi', { exact: true }).waitFor()
     if (n === 51) {
       check(await page.getByRole('button', { name: 'Unduh CSV transaksi' }).isDisabled(), 'empty transaction CSV disabled')
@@ -106,20 +106,19 @@ export const backofficeChecks = async (page: ScenarioPage) => {
       check(params.has('dateFrom') && params.has('dateTo') && !params.has('status') && !params.has('paymentMethod'), 'refund CSV has independent date filters')
       await page.getByText('Tidak ada refund untuk outlet dan tanggal yang dipilih.').waitFor()
     }
-    await page.locator('select').filter({has:page.locator('option[value="refunded"]')}).selectOption('');
-    await page.locator('select').filter({has:page.locator('option[value="qris"]')}).selectOption('');
+    await applyReportFilter(page, 'Status', '');
+    await applyReportFilter(page, 'Pembayaran', '');
+    await page.getByLabel('Periode', { exact: true }).selectOption('edit')
     await page.locator('input[type=date]').first().fill('2099-01-01');
     // F10: Dari after Sampai is explained, not shown as an empty result.
-    await page.getByTestId('range-error').waitFor();
-    check(!(await page.locator('main').innerText()).includes('0 transaksi'),'reversed range shows no empty table');
+    await page.getByTestId('draft-range-error').waitFor();
+    check(await page.getByRole('dialog').getByRole('button', { name: 'Terapkan' }).isDisabled(), 'invalid range blocks Apply')
+    await page.getByText(`${n} transaksi`, { exact: true }).waitFor()
     await page.locator('input[type=date]').nth(1).fill('2099-01-01');
-    await page.getByTestId('range-error').waitFor({state:'detached'});
-    await page.waitForFunction(()=>document.querySelector('main')?.innerText.includes('0 transaksi'));
-    check((await page.locator('main').innerText()).includes('0 transaksi'),'date filter');
-    // Restore "today" in the browser's timezone (Asia/Jakarta), matching the Reports default.
-    const localToday=await page.evaluate(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
-    await page.locator('input[type=date]').nth(1).fill(localToday);
-    await page.locator('input[type=date]').first().fill(localToday);
+    await page.getByTestId('draft-range-error').waitFor({state:'detached'});
+    await page.getByRole('button', { name: 'Terapkan', exact: true }).click()
+    await page.getByText('0 transaksi', { exact: true }).waitFor()
+    await page.getByLabel('Periode', { exact: true }).selectOption('today')
     await openReport(page, 'shifts');
     const shifts=await capture('Unduh CSV');check(shifts.split('\n').length-1===n,'shift CSV');
     if (n === 201) {
@@ -214,16 +213,16 @@ export const transactionsChecks = async (page: ScenarioPage) => {
       if(sheet[address].t!=='s'||sheet[address].f!==undefined||sheet[`S${i+2}`].t!=='n'||sheet[`B${i+2}`].t!=='s')throw Error('identifier/amount/date cell type changed');
       cells.push({id:sheet[address],date:sheet[`B${i+2}`],amount:sheet[`S${i+2}`],row});
     }
-    await page.getByLabel('Filter pembayaran').selectOption('qris');
+    await applyReportFilter(page, 'Pembayaran', 'qris');
     const qris=await capture();
     if(qris.rows.length!==Math.floor(n/2)||qris.rows.some(r=>r.Pembayaran!=='qris'))throw Error('XLSX payment filter changed');
-    await page.getByLabel('Filter pembayaran').selectOption('');
-    await page.getByLabel('Cari order / kasir / pelanggan').fill('0000123');
+    await applyReportFilter(page, 'Pembayaran', '');
+    await page.getByLabel('Cari transaksi').fill('0000123');
     const single=await capture();if(single.rows.length!==1||single.rows[0]['No. Order']!=='0000123')throw Error('single-row/search export changed');
-    await page.getByLabel('Cari order / kasir / pelanggan').fill('');
-    await page.getByLabel('Filter status').selectOption('refunded');
+    await page.getByLabel('Cari transaksi').fill('');
+    await applyReportFilter(page, 'Status', 'refunded');
     if(!await page.getByRole('button',{name:'Unduh Excel',exact:true}).isDisabled())throw Error('empty/status export enabled');
-    await page.getByLabel('Filter status').selectOption('');
+    await applyReportFilter(page, 'Status', '');
     // Totals now load from the server after each filter change; wait for the unfiltered figure.
     await page.waitForFunction(([count,total])=>{const t=document.querySelector('main')!.innerText.replace(/\s/g,'');return t.includes(`Transaksi(${count})·TotalRp${total}`)},[n.toLocaleString('id-ID'),(n*1000).toLocaleString('id-ID')]);
     const body=(await page.locator('main').innerText()).replace(/\s/g,'');

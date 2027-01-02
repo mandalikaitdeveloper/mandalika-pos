@@ -14,7 +14,7 @@ const money = (n: number) => BRAND.currency.format(n)
 export const whenShort = (iso: string | null | undefined) => (iso ? format(parseISO(iso), 'dd MMM yyyy HH:mm', { locale: idLocale }) : '-')
 
 export const REFUND_SHIFT_LABEL = 'Refund penjualan shift'
-export const REFUND_SHIFT_HINT = 'Mengikuti shift yang membuat penjualan. Tab Unduh data menghitung refund pada hari refund, jadi angkanya bisa berbeda.'
+export const REFUND_SHIFT_HINT = 'Mengikuti shift yang membuat penjualan. Tab Rekap penjualan menghitung refund pada hari refund, jadi angkanya bisa berbeda.'
 
 export const CORRECTED_TAG = 'dikoreksi setelah ditutup'
 

@@ -1,7 +1,7 @@
 // C6c backoffice split payment: Transaksi list/detail/filter/CSV, the admin refund payout chips, and the
 // "Bayar terpisah" setting (synthetic API, no real backend).
 import type { ScenarioPage } from './fixture'
-import { openBackoffice, openTab, openReport } from './fixture'
+import { reportFilterButton, openBackoffice, openTab, openReport } from './fixture'
 
 const OUTLET = '00000000-0000-4000-8f6a-0000000000a1'
 const uuid = (n: number) => `00000000-0000-4000-8f6a-${String(n).padStart(12, '0')}`
@@ -111,14 +111,14 @@ export const splitOrderFlow = async (page: ScenarioPage) => {
   if (viewport) {
     const initialUrl = page.url()
     await page.setViewportSize({ width: 390, height: 844 })
-    const filter = page.getByRole('button', { name: /^Filter \(/ })
+    const filter = reportFilterButton(page)
     await filter.click()
-    await page.getByLabel('Filter pembayaran').selectOption('split')
+    await page.getByRole('dialog').getByLabel('Pembayaran', { exact: true }).selectOption('split')
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     check(page.url() === initialUrl, 'closing phone filters discards the draft')
     await filter.click()
-    await page.getByLabel('Filter pembayaran').selectOption('split')
+    await page.getByRole('dialog').getByLabel('Pembayaran', { exact: true }).selectOption('split')
     await page.getByRole('button', { name: 'Terapkan' }).click()
     await page.getByRole('button', { name: /INV-S-2001/ }).waitFor({ state: 'hidden' })
     check(page.url().includes('bayar=split'), 'phone filter reaches URL')
@@ -131,36 +131,53 @@ export const splitOrderFlow = async (page: ScenarioPage) => {
   results.push({ step: 'detail-lines' })
 
   // filter: Split-Payment is an option, the raw split id is not; selecting it reaches the API and explains itself
-  const payFilter = page.getByLabel('Filter pembayaran')
+  const toggle = reportFilterButton(page)
+  const apply = page.getByRole('dialog').getByRole('button', { name: 'Terapkan' })
+  await toggle.click()
+  const payFilter = page.getByRole('dialog').getByLabel('Pembayaran', { exact: true })
   const optionTexts = await payFilter.locator('option').allInnerTexts()
   check(optionTexts.includes('Split-Payment') && !optionTexts.some((t) => t.trim().toLowerCase() === 'split'), `options ${optionTexts.join('|')}`)
   await payFilter.selectOption('split')
+  await apply.click()
+  const info = page.locator('[data-report=orders] details')
+  await info.locator('summary').click()
   await page.getByText(/Menampilkan transaksi Split-Payment/).waitFor()
   check(orderCalls.some((q) => q.get('paymentMethod') === 'split'), 'split filter query')
   await page.getByRole('button', { name: /INV-S-2001/ }).waitFor({ state: 'detached' })
+  await toggle.click()
   await payFilter.selectOption('qris')
+  await apply.click()
+  const qrisInfo = info.filter({ hasText: /berisi metode QRIS/ })
+  await qrisInfo.locator('summary').waitFor()
+  if (!(await qrisInfo.evaluate(el => el.hasAttribute('open')))) await qrisInfo.locator('summary').click()
   await page.getByText(/berisi metode QRIS/).waitFor()
+  await toggle.click()
   await payFilter.selectOption('')
+  await apply.click()
+  await toggle.click()
   // F06/F07: a method removed from settings stays filterable; the legacy cash id is clearly named, not a twin of "Tunai"
-  await page.waitForFunction(() => Array.from(document.querySelectorAll('select[aria-label="Filter pembayaran"] option')).some((o) => o.textContent === 'GOPAY (nonaktif)'))
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[role="dialog"] select option')).some((o) => o.textContent === 'GOPAY (nonaktif)'))
   const payTexts = await payFilter.locator('option').allInnerTexts()
   check(payTexts.includes('GOPAY (nonaktif)'), `historical method option (retired id, readable label) ${payTexts.join('|')}`)
   check(payTexts.includes('Tunai') && payTexts.includes('Tunai (data lama)'), `cash options ${payTexts.join('|')}`)
   check(payTexts.filter((t) => t.trim().toLowerCase() === 'tunai').length === 1, 'exactly one plain Tunai option')
 
   // F10: a start after the end explains itself instead of showing an empty table
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Periode', { exact: true }).selectOption('edit')
   const fromInput = page.getByLabel('Dari tanggal')
   const toInput = page.getByLabel('Sampai tanggal')
   const [origFrom, origTo] = [await fromInput.inputValue(), await toInput.inputValue()]
   await fromInput.fill('2026-12-31')
   await toInput.fill('2026-01-01')
-  await page.getByTestId('range-error').waitFor()
-  check(/lebih akhir/.test(await page.getByTestId('range-error').innerText()), 'range error text')
-  check((await page.getByRole('button', { name: /INV-S-1001/ }).count()) === 0, 'no rows while the range is reversed')
+  await page.getByTestId('draft-range-error').waitFor()
+  check(/lebih akhir/.test(await page.getByTestId('draft-range-error').innerText()), 'range error text')
+  check(await apply.isDisabled(), 'a reversed range cannot replace the last applied results')
   await toInput.fill('2027-01-01')
-  await page.getByTestId('range-error').waitFor({ state: 'detached' })
+  await page.getByTestId('draft-range-error').waitFor({ state: 'detached' })
   await fromInput.fill(origFrom)
   await toInput.fill(origTo)
+  await apply.click()
   await page.getByRole('button', { name: /INV-S-1001/ }).waitFor()
   results.push({ step: 'filter' })
 

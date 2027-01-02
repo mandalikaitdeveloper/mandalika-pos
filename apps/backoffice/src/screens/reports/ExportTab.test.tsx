@@ -27,17 +27,17 @@ describe('ExportTab summary', () => {
   it('uses sentence-case tiles with their sub lines, and states the two CSV scopes', () => {
     setSummary({ grossSales: 900000, grossOrders: 3, totalRefunds: 100000, refundedOrders: 1, netSales: 800000, totalOrders: 3, grossByPaymentMethod: { cash: 900000 }, refundsByPaymentMethod: { cash: 100000 } })
     const html = render()
-    for (const t of ['Penjualan kotor', 'Refund pada hari refund', 'Penjualan bersih', 'Jumlah transaksi', '3 penjualan', '1 struk dengan refund']) expect(html).toContain(t)
-    expect(html).toContain('CSV transaksi mengikuti semua filter dan mencakup seluruh halaman.')
-    expect(html).toContain('CSV refund hanya mengikuti outlet dan tanggal refund.')
+    for (const t of ['Penjualan kotor', 'Refund yang diproses', 'Penjualan bersih', 'Jumlah transaksi', '3 penjualan', '1 struk dengan refund']) expect(html).toContain(t)
+    expect(html).toContain('Semua transaksi yang sesuai dengan filter di seluruh halaman.')
+    expect(html).toContain('Hanya mengikuti outlet dan tanggal refund.')
   })
-  it('shows Rincian pembayaran with its columns after both CSV buttons', () => {
+  it('shows Rincian pembayaran with its columns before both CSV buttons', () => {
     setSummary({ grossSales: 900000, netSales: 800000, totalOrders: 3, grossByPaymentMethod: { cash: 900000 }, refundsByPaymentMethod: { cash: 100000 } })
     report.list.total = 3
     const html = render()
     expect(html).toContain('Rincian pembayaran')
     for (const h of ['Metode', 'Kotor', 'Refund', 'Bersih', 'Porsi']) expect(html).toContain(`>${h}</th>`)
-    expect(html.indexOf('Rincian pembayaran')).toBeGreaterThan(html.indexOf('Unduh CSV refund'))
+    expect(html.indexOf('Rincian pembayaran')).toBeLessThan(html.indexOf('Unduh CSV transaksi'))
     expect(html).toContain('Pratinjau transaksi')
     expect(html).not.toContain('Breakdown Pembayaran')
     expect(isOff(button(html, 'Unduh CSV refund'))).toBe(false)

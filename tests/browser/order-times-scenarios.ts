@@ -2,7 +2,7 @@
 // visible text, and rows show the real date and time (never "Hari ini"/"Kemarin"), with a second "Diterima server"
 // time for an offline sale. The Backoffice order list shows the same two times. Synthetic API only.
 import type { ScenarioPage } from './fixture'
-import { navTo, openBackoffice, openTab, tabItem } from './fixture'
+import { applyReportFilter, navTo, openBackoffice, openTab, tabItem } from './fixture'
 import { setupPos } from './pos-scenarios'
 import { hubRoutes } from './backoffice-refund-scenarios'
 
@@ -83,7 +83,7 @@ export const boOrderTimes = async (page: ScenarioPage) => {
   const chip = page.getByText('⚠ Diskon').first()
   check((await chip.getAttribute('title')) === words, `the chip has the words: ${await chip.getAttribute('title')}`)
   const asked = page.waitForRequest((r) => r.url().includes('/orders?') && new URL(r.url()).searchParams.get('mark') === 'discount')
-  await page.getByLabel('Filter tanda').selectOption('discount')
+  await applyReportFilter(page, 'Tanda', 'discount')
   await asked
   await page.getByText('INV-T-0001').first().click()
   await page.getByText(words).waitFor()
@@ -208,7 +208,7 @@ export const boSaleCheck = async (page: ScenarioPage) => {
   await section.waitFor({ state: 'detached' })
 
   // Outside the open ones the strip says how many are left, and leads back to them.
-  await page.getByLabel('Filter tanda').selectOption('')
+  await applyReportFilter(page, 'Tanda', '')
   await page.getByText('5 transaksi dengan tanda harga atau hadiah belum dicek.').waitFor()
   await page.getByText('⚠ Harga').first().waitFor()
   await page.getByText('Harga · dicek').waitFor()

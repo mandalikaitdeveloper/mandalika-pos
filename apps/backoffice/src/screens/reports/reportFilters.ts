@@ -103,7 +103,7 @@ export function isAnswerFor(meta: { page?: number; limit?: number } | null | und
 
 /**
  * The date range survives a switch between the tabs that share it (everything but Transaksi, which keeps its own
- * 30-day window); every other key belongs to the tab it was set on and is dropped.
+ * date window); every other key belongs to the tab it was set on and is dropped.
  */
 export function carriedDays(
   query: Readonly<Record<string, string>>,

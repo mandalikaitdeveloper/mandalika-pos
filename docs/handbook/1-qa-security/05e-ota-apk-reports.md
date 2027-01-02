@@ -263,7 +263,7 @@ Reports are read endpoints scoped to the caller's outlets. The rules that matter
 **QA-RPT-01: totals tie out**
 
 1. For one day, compute gross sales, refunds, net, order count and tender totals from your sheet.
-2. Compare with "Ringkasan", "Laporan" > "Transaksi", "Shift", the export from "Unduh data", and
+2. Compare with "Ringkasan", "Laporan" > "Transaksi", "Shift", the export from "Rekap penjualan", and
    "Performa Sales".
 
 Expected: all agree, allowing the documented basis differences. Any other difference is a bug.

@@ -256,20 +256,27 @@ export const dateHistoryFlow = async (page: ScenarioPage) => {
   await stub(page)
   await openBackoffice(page)
   const cases = [
-    { name: 'Transaksi', hash: '#/laporan/transaksi', from: (p: ScenarioPage) => p.locator('#orders-dari') },
+    { name: 'Transaksi', hash: '#/laporan/transaksi', from: (p: ScenarioPage) => p.getByLabel('Dari tanggal') },
     { name: 'Refund', hash: '#/laporan/refund', from: (p: ScenarioPage) => p.getByLabel('Dari', { exact: true }) },
     { name: 'Pembatalan', hash: '#/laporan/pembatalan', from: (p: ScenarioPage) => p.getByLabel('Dari', { exact: true }) },
     { name: 'Shift', hash: '#/laporan/shift', from: (p: ScenarioPage) => p.getByLabel('Dari', { exact: true }) },
   ]
   for (const c of cases) {
     await deepLink(page, c.hash)
+    const transaction = c.name === 'Transaksi'
+    const period = page.getByLabel('Periode', { exact: true })
+    const apply = page.getByRole('dialog').getByRole('button', { name: 'Terapkan' })
+    if (transaction) await period.selectOption('edit')
     const field = c.from(page)
     await field.waitFor()
     await page.waitForTimeout(300)
     const before = await historyLength(page)
     await field.fill('2026-01-02')
+    if (transaction) await apply.click()
     await page.waitForFunction(() => location.hash.includes('dari=2026-01-02'))
+    if (transaction) await period.selectOption('edit')
     await field.fill('2026-01-01')
+    if (transaction) await apply.click()
     await page.waitForFunction(() => location.hash.includes('dari=2026-01-01'))
     const after = await historyLength(page)
     check(after === before, `${c.name}: two date edits added ${after - before} history entries`)
