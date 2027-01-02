@@ -154,6 +154,9 @@ describe('CashierScreen wiring', () => {
     expect(confirm).toContain('due: payDerived.total')
     expect(confirm).toContain('correction: voidPay.correction')
   })
+  it('the one due amount takes a correction in either direction', () => {
+    expect(screen).toContain('const payDerived = voidPay.correction === 0 ? derived : { ...derived, total: derived.total + voidPay.correction }')
+  })
   it('the line shares follow the amount the sale ends at, not the price of the cart', () => {
     const call = confirm.slice(confirm.indexOf('withSaleLineData({'), confirm.indexOf('onError:'))
     expect(call).toContain('total: payDerived.total')
