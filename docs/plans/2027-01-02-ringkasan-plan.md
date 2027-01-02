@@ -31,6 +31,7 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | Stage | Task | Agent | Commit | Command | Exit | Evidence |
 |---|---|---|---|---|---|---|
 | Baseline | Backoffice | Codex | 577258f1 | corepack pnpm --filter @mandalika/backoffice test | 0 | 3362 passed, 1 skipped |
+| Build | T1 | Codex | 666530a8 | Backoffice test src/screens/dashboard | 0 | 19 new failures before change, 206 passing afterwards. Net fixtures unchanged. |
 
 ## Record
 
