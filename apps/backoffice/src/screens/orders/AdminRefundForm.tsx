@@ -165,7 +165,7 @@ export function AdminRefundForm({ order, methods, guard, onDone, onBack }: Props
             const label = `${it.productName}${variantLabel(it.variantSize) ? ` ${variantLabel(it.variantSize)}` : ''}`
             return (
               <div key={lineNo} className="flex flex-wrap items-center justify-between gap-2 text-sm py-2 border-b border-paper-2">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="text-ink-900 font-medium">{label}</p>
                   <p className="text-xs text-ink-700" data-testid="refund-available">Tersedia {max} dari {it.quantity}</p>
                   {it.refundGroup && !lock && <p className="text-xs text-ink-500">{groupHint(it.refundGroup)}</p>}
