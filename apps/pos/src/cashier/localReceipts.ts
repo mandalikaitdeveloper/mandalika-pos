@@ -84,6 +84,9 @@ export function localReceiptOrder(r: LocalReceipt, methods?: readonly CashFlagMe
   const last = lines[lines.length - 1]
   const giveawayIdx = giveaway && last && last.isReward && last.qty === 1 && last.amount === 0 && last.productId === giveaway.productId && last.variantSize === giveaway.variantSize ? lines.length - 1 : -1
   const nets = r.lineNets && r.lineNets.length > 0 && lines.length >= r.lineNets.length && lines.length - r.lineNets.length <= 1 ? r.lineNets : null
+  // A share is what a return pays, so the shares count only when they add up to the total. A total may carry a fraction
+  // the allocator tolerates (it shares out the whole rupiah). Without them the sale is treated as one with no shares.
+  const addsUp = !!nets && (typeof r.quotedTotal !== 'number' || Math.abs(nets.reduce((sum, n) => sum + n, 0) - r.quotedTotal) <= 0.004)
   const manual = r.discountBreakdown?.find(isManualDiscount)
   return {
     id: r.orderUuid,
@@ -106,13 +109,13 @@ export function localReceiptOrder(r: LocalReceipt, methods?: readonly CashFlagMe
       ...(l.isReward && r.lineRewards?.[i] ? { rewardPromotionId: r.lineRewards[i] } : {}),
       ...(l.isBundle ? { isBundle: true } : {}),
       ...(l.bundleGroup != null ? { bundleGroup: l.bundleGroup, bundleRole: l.bundleRole, bundleLine: l.bundleLine, bundleSize: l.bundleSize, bundleDiscount: l.bundleDiscount, bundlePromotionId: l.bundlePromotionId } : {}),
-      ...(nets && i < nets.length ? { lineNo: i, netAmount: nets[i], refundGroup: r.lineGroups?.[i] ?? null } : {}),
+      ...(nets && i < nets.length ? { lineNo: i, ...(addsUp ? { netAmount: nets[i] } : {}), refundGroup: r.lineGroups?.[i] ?? null } : {}),
       ...((nets && i >= nets.length) || (!nets && i === giveawayIdx) ? { isGiveaway: true } : {}),
     })),
   } as unknown as Order
 }
 
-/** A synced sale whose receipt carries no per-line data (archived before per-line refunds, or its allocation failed):
+/** A synced sale whose receipt carries no usable per-line data (none stored, or shares that do not add up):
  *  this tablet cannot tell what is left to refund (another tablet or the backoffice may have part-refunded it), so the
  *  refund is made from Riwayat, which reads the server order. Unsynced sales and receipts with line data are unaffected. */
 export function refundViaHistory(r: Pick<LocalReceipt, 'serverOrderId'>, order: Order, cache?: RefundCache): boolean {

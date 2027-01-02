@@ -77,6 +77,19 @@ export function setLineQty(
   return next
 }
 
+/** The minus button: a grouped line clears its whole group (one unit less would still mean "on"), any other line
+ *  goes down by one. */
+export function lowerLineQty(items: readonly RefundableItem[], sel: Selection, lineNo: number): Selection {
+  const grouped = !!items.find((i) => i.lineNo === lineNo)?.refundGroup
+  return setLineQty(items, sel, lineNo, grouped ? 0 : (sel[lineNo] ?? 0) - 1)
+}
+
+/** Why the lines of a group are picked together. */
+export const groupHint = (group: string): string =>
+  group.startsWith('same:')
+    ? 'Satu promo beli-gratis: semua dikembalikan bersama, tidak bisa sebagian'
+    : 'Satu paket: dipilih bersama'
+
 /** Items payload for api.refundOrder; empty = nothing picked (submit blocked). */
 export function selectionToItems(sel: Selection): { lineNo: number; quantity: number }[] {
   return Object.entries(sel)

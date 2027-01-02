@@ -387,7 +387,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		if otherCustomer {
 			it.storedMark = forAnotherCustomer(it.storedMark)
 		}
-		it.SentRefundGroup = group // used only if a gift of the group cannot be confirmed
+		it.SentRefundGroup = group // used for a promotion on the same products, and if a gift of the group cannot be confirmed
 		in.Items = append(in.Items, it)
 		groups = append(groups, group)
 	}

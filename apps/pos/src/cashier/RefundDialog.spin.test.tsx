@@ -23,3 +23,22 @@ describe('RefundDialog group labels', () => {
     expect(render(orderWith('bxgy:P:1'))).toContain('Paket (refund bersama)')
   })
 })
+
+describe('RefundDialog promotion on the same products', () => {
+  const NOTE = 'Semua barang promo ini dikembalikan bersama, tidak bisa sebagian.'
+  const twoUnits = (refundGroup: string | null): Order => {
+    const o = orderWith('x')
+    return { ...o, items: [{ lineNo: 0, productId: 'p1', productName: 'Oud', variantSize: '50 ml', price: 50000, quantity: 2, subtotal: 100000, netAmount: 100000, refundGroup }] } as unknown as Order
+  }
+
+  it('names the group and says why it goes back together', () => {
+    const html = render(twoUnits('same:P:1'))
+    expect(html).toContain('Promo beli-gratis (refund bersama)')
+    expect(html).toContain(NOTE)
+  })
+  it('gives a line of two units no plus or minus', () => {
+    expect(render(twoUnits(null))).toContain('Tambah Oud')
+    expect(render(twoUnits('same:P:1'))).not.toMatch(/Tambah Oud|Kurangi Oud/)
+  })
+  it('keeps the note off a gift group', () => expect(render(orderWith('bxgy:P:1'))).not.toContain(NOTE))
+})

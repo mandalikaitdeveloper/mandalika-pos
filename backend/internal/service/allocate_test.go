@@ -399,3 +399,67 @@ func TestDiscountComponentsTrackEngine(t *testing.T) {
 		})
 	}
 }
+
+func TestWithSameProductGroups(t *testing.T) {
+	const (
+		same  = "same:00000000-0000-4000-8000-0000000000b1:1"
+		same2 = "same:00000000-0000-4000-8000-0000000000b2:1"
+		bxgy  = "bxgy:00000000-0000-4000-8000-0000000000a1:1"
+		bxgy2 = "bxgy:00000000-0000-4000-8000-0000000000a2:1"
+		bndl  = "bundle:00000000-0000-4000-8000-0000000000a3:1"
+		spin  = "spin:00000000-0000-4000-8000-0000000000a4:1"
+	)
+	paid := func(sent string) OrderItem { return OrderItem{SentRefundGroup: sent} }
+	gift := func(sent string) OrderItem { return OrderItem{IsReward: true, SentRefundGroup: sent} }
+	for _, c := range []struct {
+		name         string
+		items        []OrderItem
+		groups, want []string
+	}{
+		{name: "one line of two units", items: []OrderItem{{Quantity: 2, SentRefundGroup: same}},
+			groups: []string{""}, want: []string{same}},
+		{name: "two lines and a line in no group", items: []OrderItem{paid(same), paid(""), paid(same)},
+			groups: []string{"", "", ""}, want: []string{same, "", same}},
+		{name: "other text is not a group",
+			items: []OrderItem{paid("same:x1:1"), paid("same:00000000-0000-4000-8000-0000000000b1:2"),
+				paid("bogo:00000000-0000-4000-8000-0000000000b1:1"), paid("set:1"), paid("spin:00000000-0000-4000-8000-0000000000b1:1")},
+			groups: []string{"", "", "", "", ""}, want: []string{"", "", "", "", ""}},
+		{name: "gift lines and bundle pieces are no members",
+			items:  []OrderItem{paid(same), gift(same), {BundleGroup: 1, SentRefundGroup: same}, {soldAsGift: true, SentRefundGroup: same}},
+			groups: []string{"", "", "set:1", ""}, want: []string{same, "", "set:1", ""}},
+		{name: "a gift group sharing a line is taken whole and keeps its key",
+			items:  []OrderItem{paid(bxgy), paid(bxgy), gift(bxgy)},
+			groups: []string{bxgy, "", bxgy}, want: []string{bxgy, bxgy, bxgy}},
+		{name: "a gift group sharing only one line with the sent key is not split",
+			items:  []OrderItem{paid(same), paid(""), paid(same), gift("")},
+			groups: []string{"", bxgy, bxgy, bxgy}, want: []string{bxgy, bxgy, bxgy, bxgy}},
+		{name: "a gift key the sale has no group for is ignored",
+			items:  []OrderItem{paid(bxgy2), paid(bxgy), gift(bxgy)},
+			groups: []string{"", bxgy, bxgy}, want: []string{"", bxgy, bxgy}},
+		{name: "two promotions stay two groups", items: []OrderItem{paid(same), paid(same2), paid(same)},
+			groups: []string{"", "", ""}, want: []string{same, same2, same}},
+		{name: "a key renamed in an earlier step",
+			items:  []OrderItem{paid(same), paid(same), paid(bxgy)},
+			groups: []string{bxgy, bndl, ""}, want: []string{bndl, bndl, bndl}},
+		{name: "a gift group holding a line of the sent key moves along whole",
+			items:  []OrderItem{paid(bndl), paid(bndl), gift(bndl), gift(bndl)},
+			groups: []string{bndl, bxgy, bndl, bxgy}, want: []string{bndl, bndl, bndl, bndl}},
+		{name: "the group of the sent key itself moves along",
+			items:  []OrderItem{paid(bxgy), gift(bxgy), gift(bndl)},
+			groups: []string{bndl, bxgy, bndl}, want: []string{bndl, bndl, bndl}},
+		{name: "a key renamed twice",
+			items:  []OrderItem{paid(same), paid(same), paid(same2), paid(same2), paid(bxgy2)},
+			groups: []string{bxgy2, bxgy, bxgy, bndl, ""}, want: []string{bndl, bndl, bndl, bndl, bndl}},
+		{name: "a spin wheel key is not a sent group", items: []OrderItem{paid(spin), {BundleGroup: 1}},
+			groups: []string{"", spin}, want: []string{"", spin}},
+	} {
+		items := append([]OrderItem(nil), c.items...)
+		groups := append([]string(nil), c.groups...)
+		if got := withSameProductGroups(c.items, c.groups); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if !reflect.DeepEqual(c.items, items) || !reflect.DeepEqual(c.groups, groups) {
+			t.Errorf("%s: the input changed", c.name)
+		}
+	}
+}

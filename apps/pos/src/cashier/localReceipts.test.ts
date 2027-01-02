@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { LocalReceipt } from '@mandalika/sync'
 import {
-  LOCAL_BADGE, filterLocalReceipts, localBadge, localReceiptOrder, localSaleRef, newestReprintable, reprintReceiptData,
+  LOCAL_BADGE, filterLocalReceipts, localBadge, localReceiptOrder, localSaleRef, newestReprintable, refundViaHistory, reprintReceiptData,
 } from './localReceipts'
+import { buildRefundBasis } from './refundSelection'
 
 const snapshot = {
   v: 1, refVersion: 3, subtotal: 250000, discountAmount: 0, surchargeAmount: 0, taxAmount: 0, redeemAmount: 0,
@@ -132,6 +133,27 @@ describe('C4b local receipt lines for a per-line refund', () => {
   it('ignores line data that does not fit the snapshot (never guesses a mapping)', () => {
     const o = localReceiptOrder(base({ lineNets: [1, 2, 3, 4] })) as unknown as { items: Record<string, unknown>[] }
     expect(o.items.every((i) => i.lineNo === undefined)).toBe(true)
+  })
+
+  it('uses the shares only when they add up to the total: otherwise the sale is whole, or made from Riwayat', () => {
+    for (const lineNets of [[120000, 0], [80000, 0], [100001, 0], [99999, 0], [100000.5, 0], [99999.5, 0]]) {
+      const o = localReceiptOrder(base({ lineNets }))
+      const items = o.items as unknown as Record<string, unknown>[]
+      expect(items.every((i) => i.netAmount === undefined)).toBe(true)
+      expect(items.map((i) => i.lineNo)).toEqual([0, 1, undefined])
+      // The bag is told by its position and the group by the line: neither depends on the amounts.
+      expect(items[2].isGiveaway).toBe(true)
+      expect(items[1].refundGroup).toBe('bxgy:p:1')
+      expect(buildRefundBasis(o)).toMatchObject({ kind: 'whole', total: 100000, giveaway: 'Tas', items: [{ quantity: 2 }, { quantity: 1 }] })
+      expect(refundViaHistory({ serverOrderId: 'srv' }, o)).toBe(true)
+      expect(refundViaHistory({}, o)).toBe(false)
+    }
+  })
+
+  it('keeps the shares of a sale of Rp0, of a total with a fraction of a rupiah and of a receipt without a total', () => {
+    for (const over of [{ quotedTotal: 0, lineNets: [0, 0] }, { quotedTotal: 100000.001 }, { quotedTotal: null }]) {
+      expect(buildRefundBasis(localReceiptOrder(base(over))).kind).toBe('lines')
+    }
   })
 
   it('badges a part-refunded sale and a sale whose every unit is back', () => {

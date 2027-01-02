@@ -6,7 +6,9 @@ import (
 	"math"
 	"math/big"
 	"math/bits"
+	"regexp"
 	"sort"
+	"strings"
 )
 
 // C4a per-line refund: the sale stores, for every order line, the share of the order total
@@ -394,7 +396,8 @@ type refundGroupInfo struct {
 // while any reward line it helped earn is kept. Conservative by design: extra paid units
 // of the same product are in the group too, which only makes a return stricter. Loyalty
 // reward lines carry no group and stay independent (D-35), also when a Backoffice correction copies
-// them; the C3 giveaway is not a line.
+// them; the C3 giveaway is not a line. The group of a promotion on the same products is added by
+// withSameProductGroups.
 func refundGroups(items []OrderItem) []string {
 	out := make([]string, len(items))
 	// A bundle is its own all-or-nothing group, keyed by its per-order number. Set before the
@@ -467,6 +470,58 @@ func refundGroups(items []OrderItem) []string {
 		}
 		if len(matches[i]) > 0 {
 			out[i] = keyOf(matches[i][0])
+		}
+	}
+	return out
+}
+
+// sentLineGroup is a refund group a normal line can be sent with.
+var sentLineGroup = regexp.MustCompile(`^(same|bxgy|bundle):[0-9a-fA-F-]{36}:1$`)
+
+// withSameProductGroups returns a copy of the refund groups in which the normal lines sent with one
+// key are one group: the key of a promotion on the same products ("same:<promotionId>:1"), or of a
+// gift group the server built, which such a promotion shares a line with. A group that holds one of
+// those lines moves along whole. The smallest key wins, as in refundGroups.
+func withSameProductGroups(items []OrderItem, groups []string) []string {
+	out := append([]string(nil), groups...)
+	built := map[string]bool{}
+	for _, g := range groups {
+		built[g] = true
+	}
+	member := make([]bool, len(items)) // once per line: a sale can have many lines and keys
+	for i, it := range items {
+		key := it.SentRefundGroup
+		member[i] = !it.IsReward && !it.soldAsGift && it.BundleGroup == 0 && sentLineGroup.MatchString(key) &&
+			(strings.HasPrefix(key, "same:") || built[key])
+	}
+	movedTo := map[string]string{} // always to a smaller key, so it never loops
+	done := map[string]bool{}
+	for i, first := range items {
+		key := first.SentRefundGroup
+		if !member[i] || done[key] {
+			continue
+		}
+		done[key] = true
+		name := key
+		for movedTo[name] != "" {
+			name = movedTo[name]
+		}
+		target, joined := name, map[string]bool{name: true}
+		for j, it := range items {
+			if member[j] && it.SentRefundGroup == key && out[j] != "" {
+				joined[out[j]] = true
+				target = min(target, out[j])
+			}
+		}
+		for g := range joined {
+			if g != target {
+				movedTo[g] = target
+			}
+		}
+		for j, it := range items {
+			if joined[out[j]] || member[j] && it.SentRefundGroup == key {
+				out[j] = target
+			}
 		}
 	}
 	return out

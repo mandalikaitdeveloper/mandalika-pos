@@ -229,6 +229,15 @@ describe('where a correction reads promotions from', () => {
     expect(ids({})).toEqual(['p2'])
     expect(ids({ discountBreakdown: [entry()] })).toEqual(['p1'])
   })
+  it('the group of a promotion on the same products adds no promotion and no gift', () => {
+    const id = '00000000-0000-4000-8000-0000000000b1'
+    const paid = item({ quantity: 2, subtotal: 200, refundGroup: `same:${id}:1` })
+    const h = heldOrderFromVoidedOrder(order([paid]), 1, [{ id, name: 'X', type: 'bogo' } as components['schemas']['Promotion']])
+    expect(h.lines.map((l) => [l.productId, l.quantity, l.price])).toEqual([['a', 2, 100]])
+    expect(h.promotions).toEqual([])
+    expect(h.rewardPicks).toEqual({})
+    expect(h.bundleGifts).toBeUndefined()
+  })
   it('asks to apply other codes again only when the entries carry no code version', () => {
     const notes = (codeVersion?: number) => (heldOrderFromVoidedOrder(order([item()], {
       discountCode: 'X', discountBreakdown: [entry({ promotionId: undefined, ...(codeVersion ? { codeVersion } : {}) })],

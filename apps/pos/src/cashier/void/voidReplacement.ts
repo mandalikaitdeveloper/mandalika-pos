@@ -13,6 +13,13 @@ type DiscountCode = components['schemas']['DiscountCode']
 type DiscountComponent = components['schemas']['DiscountComponent']
 type Promotion = components['schemas']['Promotion']
 
+/** A group of a promotion on the same products (same:<id>:1) of the replaced sale, by product and size. */
+export interface KeptGroup {
+  key: string
+  productId: string
+  variantSize: string
+}
+
 /** The open "Batalkan & perbaiki" / "Buat pengganti" flow: what is being voided and how its replacement settles. */
 export interface VoidDraft {
   orderId: string
@@ -46,6 +53,8 @@ export interface VoidDraft {
   /** Set by startVoidDraftActions: the customer of the replaced sale and the points it used, which the replacement
    *  may use again. */
   reuse?: { customerId: string; points: number }
+  /** Set by startVoidDraftActions: the groups the replacement keeps while it keeps the price of the sale. */
+  keptGroups?: KeptGroup[]
 }
 
 const adjustment = (type: string | null | undefined, value: number | null | undefined): HeldAdjustment =>

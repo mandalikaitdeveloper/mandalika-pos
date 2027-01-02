@@ -16,12 +16,13 @@ money mistakes cost most, so test every rule here, offline as well as online.
   (`backend/internal/service/refund_input.go`). Errors end with: "Data tetap tersimpan. Jika uang sudah dikembalikan, jangan bayar ulang." (the data is
   saved; if the cash was already paid out, do not pay again).
 - **Per-line refund (C4a).** A refund can return some units of some lines. The value of a unit is the line's
-  allocated net share after discounts, in whole rupiah. Quantity beyond what is left is refused. These go back
-  together, all at once: the pieces of a bundle, a promotion gift that is a line of its own with the bought lines
-  that earned it, and every bundle of a sale with a spin wheel prize. A loyalty gift goes back on its own. A
-  promotion that only lowers the price of the same products (buy 2 get 1 of one product, buy one get one) has no
-  such group: each unit is refunded alone at its share, and nothing is taken back when the rest no longer meets
-  the promotion.
+  allocated net share after discounts, in whole rupiah. A return of a corrected sale pays each line its share of
+  the amount the sale ended at. Quantity beyond what is left is refused. These go back together, all at once: the
+  pieces of a bundle, a promotion gift that is a line of its own with the bought lines that earned it, every bundle
+  of a sale with a spin wheel prize, and all units a promotion on the same products counted (buy one get one, buy 2
+  get 1 of one product), also when more were bought than the promotion needs. A loyalty gift goes back on its own.
+  After a percentage or amount discount each unit can be returned alone at its share. A correction that keeps the
+  lower promotion price for the same products keeps the group.
 - Older tablets send a whole-order refund (no item list). If another tablet already part-refunded that order,
   the old shape is refused with "Perbarui aplikasi lalu refund sisa barang" so the remainder is never paid
   twice.
@@ -90,7 +91,7 @@ refund amount (only a void negates the sale's own tenders).
 
 **QA-REF-02: per-line partial refund**
 
-1. Refund one unit of a line that has quantity 3.
+1. Refund one unit of a line that has quantity 3 and no buy-and-get-free promotion.
 2. Refund the remaining two units from a second refund.
 3. Try a third refund of that line.
 
@@ -101,11 +102,12 @@ of payouts equals the order total (allow rounding of whole rupiah; record any di
 **QA-REF-03: promotion refunds**
 
 1. On a sale with a bundle or a gift line, try to refund only one item of the group.
-2. Sell three units of one product at Rp 100.000 with buy 2 get 1 (paid Rp 200.000). Refund them one at a time.
+2. Sell three units of one product at Rp 100.000 with buy 2 get 1 (paid Rp 200.000). Try to refund one unit, then
+   all three.
 
 Expected for step 1: refused with "Barang promo paket/beli-gratis harus direfund bersamaan seluruhnya".
-Refunding the whole group works. Expected for step 2: each refund is accepted and pays Rp 66.666, Rp 66.667 and
-Rp 66.667, together Rp 200.000.
+Refunding the whole group works. Expected for step 2: the tablet and the Backoffice pick all three together and
+say why. One unit through the API is refused with the same message. All three pay Rp 200.000.
 
 **QA-REF-04: refund reasons and input rules**
 

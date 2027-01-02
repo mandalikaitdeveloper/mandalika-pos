@@ -188,6 +188,12 @@
       "source": "apps/pos/tests/offline-return/main.tsx"
     },
     {
+      "id": "POS-REFUND-SAME-PRODUCT",
+      "finding": "C4b",
+      "description": "Offline sale of two units with buy one get one: the refund dialog holds both units in one group with its reason and no stepper, and the queued refund carries both units and the whole amount",
+      "source": "apps/pos/tests/offline-return/main.tsx"
+    },
+    {
       "id": "HOOK-01",
       "finding": "A31",
       "description": "01 B success then A success",
@@ -418,7 +424,7 @@
     {
       "id": "BO-REFUND-ADMIN-PARTIAL",
       "finding": "C4c",
-      "description": "Admin per-line refund on Transaksi: bundle group is all-or-nothing, pick qty 1 on a line, reason preset, confirm modal states item and estimate, POST body is {reason, reasonCode, items:[{lineNo,quantity}]}, order then shows Refund ke-1 and the remaining refundable amount",
+      "description": "Admin per-line refund on Transaksi: bundle group is all-or-nothing, a line of two units of a buy-and-get-free promotion is picked and cleared whole, pick qty 1 on a line, reason preset, confirm modal states item and estimate, POST body is {reason, reasonCode, items:[{lineNo,quantity}]}, order then shows Refund ke-1 and the remaining refundable amount",
       "source": "tests/browser/backoffice-refund-scenarios.ts"
     },
     {

@@ -15,6 +15,15 @@ export const WHOLE_ONLY_NOTE = 'Transaksi lama: refund seluruhnya'
 export const GIVEAWAY_NOTE = 'Tas hadiah tidak ikut direfund'
 export const GROUP_PARTIAL_NOTE = 'Paket sudah sebagian direfund, tidak bisa dipilih sebagian'
 export const LINE_DONE_NOTE = 'Sudah direfund semua'
+export const SAME_PRODUCT_NOTE = 'Semua barang promo ini dikembalikan bersama, tidak bisa sebagian.'
+
+/** The heading of a group box, by the kind in its key. */
+export function groupTitle(group: string): string {
+  if (group.startsWith('set:')) return 'Bundle (refund bersama)'
+  if (group.startsWith('spin:')) return 'Spin wheel (refund bersama)'
+  if (group.startsWith('same:')) return 'Promo beli-gratis (refund bersama)'
+  return 'Paket (refund bersama)'
+}
 
 export interface RefundLine {
   lineNo: number

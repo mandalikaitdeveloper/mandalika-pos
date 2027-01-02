@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import { receiptEntryFromItem, type LocalReceipt, type OutboxItem } from '@mandalika/sync'
 import { localReceiptOrder } from '../localReceipts'
+import { buildRefundBasis, EMPTY_SELECTION, refundAmountFor, selectAll, toggleLine } from '../refundSelection'
 import { buildBundleLines } from '../setBundles'
 import { computePricing } from '../pricing'
 import { planPromotionFulfillment, type FulfillmentChoice } from '../promotionFulfillment'
@@ -82,25 +83,32 @@ const ring = (steps: Step[]): CashierState => {
 
 const SETTINGS = { taxEnabled: false, taxRate: 0, roundingEnabled: false, roundingType: 'none' } as never
 const LOYALTY = { enabled: false, pointsPerThousand: 0, redemptionRate: 0 } as never
-const price = (s: CashierState) => computePricing({
+/** How the money of a sale is set up: a plain one by default. */
+interface Money { settings: never; loyalty: never; points: number; bag: boolean }
+const PLAIN: Money = { settings: SETTINGS, loyalty: LOYALTY, points: 0, bag: false }
+const BAG = { productId: 'tas', productName: 'Tas', variantSize: '', price: 0, quantity: 1, subtotal: 0, isReward: true }
+
+const price = (s: CashierState, money: Money = PLAIN) => computePricing({
   cart: s.cart, discountType: s.appliedDiscountType, surchargeType: s.appliedSurchargeType, discountRunning: s.discountRunning,
   surchargeRunning: s.surchargeRunning, appliedPromotions: s.appliedPromotions, appliedPromoCodes: s.appliedPromoCodes,
-  settings: SETTINGS, loyalty: LOYALTY, hasCustomer: false, pointsRedeemed: 0, customerPoints: 0,
+  settings: money.settings, loyalty: money.loyalty, hasCustomer: money.points > 0, pointsRedeemed: money.points, customerPoints: money.points,
 })
 
 /** The outbox payload of the rung sale, built by the same functions as the screen's confirm. */
-function payloadOf(s: CashierState, promotions: Promotion[]): Record<string, unknown> {
-  const derived = price(s)
+function payloadOf(s: CashierState, promotions: Promotion[], money: Money = PLAIN): Record<string, unknown> {
+  const derived = price(s, money)
+  const { correction, payable } = voidPayable(s.voidDraft, s.voidCorrectionChoice, derived.total)
   const items = withSaleLineData({
     cart: s.cart, appliedPromotions: s.appliedPromotions, appliedPromoCodes: s.appliedPromoCodes, discountType: s.appliedDiscountType,
-    discountRunning: s.discountRunning, total: derived.total, knownPromotions: promotions,
+    discountRunning: s.discountRunning, total: payable, knownPromotions: promotions,
+    keptGroups: correction < 0 ? s.voidDraft?.keptGroups : undefined,
   }) ?? s.cart
-  const quote = buildReceiptQuote({ cart: s.cart, derived, tender: { amountPaid: derived.total, change: 0 }, refVersion: 1 })
+  const quote = buildReceiptQuote({ cart: money.bag ? [...s.cart, BAG] : s.cart, derived, tender: { amountPaid: payable, change: 0 }, refVersion: 1, correction })
   return {
     orderUuid: 'u1',
     ...buildSaleOrderPayload({
-      orderNumber: 'BSD-1', items, plan: { ok: true, lines: [{ method: 'qris', amount: derived.total }], amountPaid: derived.total, change: 0, paymentMethod: 'qris', split: false },
-      state: s, promotionMetadata: buildPromotionMetadata(s, derived), redeemedPoints: 0, shiftId: 's1', quote,
+      orderNumber: 'BSD-1', items, plan: { ok: true, lines: [{ method: 'qris', amount: payable }], amountPaid: payable, change: 0, paymentMethod: 'qris', split: false },
+      state: s, promotionMetadata: buildPromotionMetadata(s, derived), redeemedPoints: derived.redeemedPoints, shiftId: 's1', quote,
     }),
   }
 }
@@ -110,7 +118,7 @@ function serverOrder(s: CashierState, promotions: Promotion[]): Order {
   const p = payloadOf(s, promotions)
   const derived = price(s)
   return {
-    id: 'ord1', orderNumber: 'BSD-1', status: 'completed', total: derived.total, discountAmount: derived.discountAmount, paymentMethod: 'qris',
+    id: 'ord1', orderNumber: 'BSD-1', status: 'completed', total: p.quotedTotal, discountAmount: derived.discountAmount, paymentMethod: 'qris',
     discountType: p.discountType, discountValue: p.discountValue, discountCode: p.discountCode, discountBreakdown: p.discountBreakdown,
     surchargeType: p.surchargeType, surchargeValue: p.surchargeValue,
     items: (p.items as components['schemas']['CartItem'][]).map((it, i) => {
@@ -121,8 +129,8 @@ function serverOrder(s: CashierState, promotions: Promotion[]): Order {
 }
 
 /** The sale as "Struk di tablet ini" shows it, from the receipt the tablet archives. */
-function localOrder(s: CashierState, promotions: Promotion[]): Order {
-  const item = { type: 'order', idempotencyKey: 'd:u1', payload: payloadOf(s, promotions), clientCreatedAt: NOW.toISOString() } as unknown as OutboxItem
+function localOrder(s: CashierState, promotions: Promotion[], money: Money = PLAIN): Order {
+  const item = { type: 'order', idempotencyKey: 'd:u1', payload: payloadOf(s, promotions, money), clientCreatedAt: NOW.toISOString() } as unknown as OutboxItem
   const entry = receiptEntryFromItem(item)!
   return localReceiptOrder({ ...entry, state: 'synced' } as unknown as LocalReceipt)
 }
@@ -211,6 +219,175 @@ describe('a correction brings back the same sale', () => {
         expect(voidPayable(got.state.voidDraft, 'adjust', price(got.state).total).correction).toBe(0)
       })
     }
+  }
+})
+
+describe('a corrected sale is shared out by the amount it ended at', () => {
+  const onlyA = promo({ id: 'bogo', name: 'Beli 1 Gratis 1', type: 'bogo', applicableProductIds: ['a'] })
+  const ended = promo({ id: 'bogo', name: 'Beli 1 Gratis 1', type: 'bogo', applicableProductIds: ['a'], isActive: false })
+  const shares = (o: Order) => (o.items as { netAmount?: number }[]).map((i) => i.netAmount)
+  const basisOf = (o: Order, qtyByLine?: ReadonlyMap<number, number>, amount?: number) => {
+    const basis = buildRefundBasis(o, { qtyByLine, amount })
+    if (basis.kind !== 'lines') throw new Error('no line shares')
+    return basis
+  }
+
+  for (const source of SOURCES) {
+    const replacement = (state: CashierState) => source === 'Riwayat' ? serverOrder(state, [ended]) : localOrder(state, [ended])
+
+    it(`a replacement below the price of its cart (${source})`, () => {
+      const original = ring([add('a', 2), add('b'), apply(onlyA)])
+      expect(price(original).total).toBe(150000)
+      const got = restore(original, source, env([ended]))
+      expect(price(got.state).total).toBe(250000)
+
+      const order = replacement(got.state)
+      expect(order.total).toBe(150000)
+      expect(shares(order)).toEqual([120000, 30000])
+      const all = basisOf(order)
+      expect(refundAmountFor(all, { 0: 2 }).amount).toBe(120000)
+      expect(refundAmountFor(all, selectAll(all.lines)).amount).toBe(150000)
+      // The rest, returned later, brings the refunds to exactly what was paid.
+      const rest = basisOf(order, new Map([[0, 2]]), 120000)
+      expect(refundAmountFor(rest, { 1: 1 }).amount).toBe(30000)
+    })
+
+    it(`a replacement above the price of its cart (${source})`, () => {
+      const original = ring([add('a', 2)])
+      const got = restore(original, source, env([]))
+      const edited = fold([{ type: 'CART_SET_QTY', productId: 'a', variantSize: 'S', quantity: 1 }], got.state)
+      expect(price(edited).total).toBe(100000)
+
+      const order = replacement(edited)
+      expect(order.total).toBe(200000)
+      expect(shares(order)).toEqual([200000])
+      const all = basisOf(order)
+      expect(refundAmountFor(all, selectAll(all.lines)).amount).toBe(200000)
+    })
+  }
+})
+
+describe('a correction that keeps the price of the sale keeps its group', () => {
+  const onlyA = promo({ id: 'bogo', name: 'Beli 1 Gratis 1', type: 'bogo', applicableProductIds: ['a'] })
+  const ended = { ...onlyA, isActive: false } as Promotion
+  const KEY = 'same:bogo:1'
+  const groups = (o: Order) => (o.items as { refundGroup?: string | null }[]).map((i) => i.refundGroup ?? null)
+  const original = ring([add('a', 2), add('b'), apply(onlyA)])
+  const settle = (s: CashierState) => fold([{ type: 'SET_VOID_CORRECTION_CHOICE', choice: 'settle' }], s)
+
+  for (const source of SOURCES) {
+    const replacement = (state: CashierState, p: Promotion) => source === 'Riwayat' ? serverOrder(state, [p]) : localOrder(state, [p])
+
+    it(`after the promotion ended the pair is still returned together (${source})`, () => {
+      const got = restore(original, source, env([ended]))
+      const order = replacement(got.state, ended)
+      expect(groups(order)).toEqual([KEY, null])
+      const basis = buildRefundBasis(order)
+      if (basis.kind !== 'lines') throw new Error('no line shares')
+      const pair = toggleLine(basis.lines, EMPTY_SELECTION, 0)
+      expect(pair).toEqual({ 0: 2 })
+      expect(refundAmountFor(basis, pair).amount).toBe(120000)
+      expect(refundAmountFor(basis, selectAll(basis.lines)).amount).toBe(150000)
+    })
+
+    it(`a replacement at the normal price has no group (${source})`, () => {
+      const got = restore(original, source, env([ended]))
+      const order = replacement(settle(got.state), ended)
+      expect(order.total).toBe(250000)
+      expect(groups(order)).toEqual([null, null])
+    })
+
+    it(`"Buat pengganti" keeps the price and so the group, whatever the choice (${source})`, () => {
+      const got = restore(original, source, env([ended]), { kind: 'create_replacement' })
+      expect(groups(replacement(settle(got.state), ended))).toEqual([KEY, null])
+    })
+
+    it(`a promotion that still applies gives the group itself (${source})`, () => {
+      const got = restore(original, source, env([onlyA]))
+      expect(groups(replacement(got.state, onlyA))).toEqual([KEY, null])
+    })
+
+    it(`other products in the cart get no group (${source})`, () => {
+      const got = restore(original, source, env([ended]))
+      const swapped = fold([{ type: 'CART_SET_QTY', productId: 'a', variantSize: 'S', quantity: 0 }, add('c', 2)], got.state)
+      expect(swapped.cart.map((c) => c.productId).sort()).toEqual(['b', 'c'])
+      const order = replacement(swapped, ended)
+      expect(order.total).toBe(150000)
+      expect(groups(order)).toEqual([null, null])
+    })
+  }
+
+  const onlyC = { ...onlyA, id: 'bogo2', applicableProductIds: ['c'] } as Promotion
+  const ac = { ...onlyA, applicableProductIds: ['a', 'c'] } as Promotion
+  const KEY2 = 'same:bogo2:1'
+  const SEVERAL: { name: string; promotions: Promotion[]; steps: Step[]; keys: Record<string, string | null> }[] = [
+    { name: 'two scents', promotions: [ac], steps: [add('a'), add('c'), add('b'), apply(ac)], keys: { a: KEY, c: KEY, b: null } },
+    {
+      name: 'five products under a promotion without a product list', promotions: [bogo],
+      steps: [add('a'), add('b'), add('c'), add('d'), add('e'), apply(bogo)], keys: { a: KEY, b: KEY, c: KEY, d: KEY, e: KEY },
+    },
+    {
+      name: 'two promotions on different products', promotions: [onlyA, onlyC],
+      steps: [add('a', 2), add('c', 2), add('b'), apply(onlyA), apply(onlyC)], keys: { a: KEY, c: KEY2, b: null },
+    },
+  ]
+
+  for (const c of SEVERAL) {
+    for (const source of SOURCES) {
+      it(`${c.name}: every line keeps its group after the promotion ended (${source})`, () => {
+        const over = c.promotions.map((p) => ({ ...p, isActive: false }) as Promotion)
+        const got = restore(ring(c.steps), source, env(over))
+        const order = source === 'Riwayat' ? serverOrder(got.state, over) : localOrder(got.state, over)
+        expect(Object.fromEntries(order.items.map((i, n) => [i.productId, groups(order)[n]]))).toEqual(c.keys)
+      })
+    }
+  }
+
+  it('only the groups of promotions on the same products are kept', () => {
+    const gifted = ring([add('a'), picks(bxgy(), 'b')])
+    const bundled = ring([add('a'), add('b'), fulfil(pair)])
+    for (const [sold, p, key] of [[gifted, bxgy(), 'bxgy:gift:1'], [bundled, pair, 'bundle:paket:1']] as const) {
+      expect(groups(serverOrder(sold, [p]))).toEqual([key, key])
+      expect(restore(sold, 'Riwayat', env([p])).state.voidDraft?.keptGroups).toBeUndefined()
+    }
+  })
+
+  it('a sale opened from "Struk di tablet ini" has its group, and its correction both bottles as paid lines', () => {
+    const sold = ring([add('a', 2), apply(bogo)])
+    expect(groups(localOrder(sold, [bogo]))).toEqual(['same:bogo:1'])
+    const got = restore(sold, 'Struk di tablet ini', env([bogo]))
+    expect(got.state.cart.map((c) => [c.productId, c.quantity, c.price, !!c.isReward])).toEqual([['a', 2, 100000, false]])
+  })
+})
+
+describe('the shares of a sale add up to the total on its receipt', () => {
+  const settings = (over: Record<string, unknown>) => ({ ...(SETTINGS as object), ...over }) as never
+  const points = { enabled: true, pointsPerThousand: 1, redemptionRate: 0.7 } as never
+  const charge = (kind: 'percentage' | 'fixed', value: number): CashierAction[] =>
+    [{ type: 'SET_DISCOUNT_TYPE', discountType: kind }, { type: 'APPLY_SURCHARGE', value }]
+  const VARIANTS: { name: string; money: Money; steps: CashierAction[] }[] = [
+    { name: 'as rung', money: PLAIN, steps: [] },
+    { name: 'tax and a fixed surcharge', money: { ...PLAIN, settings: settings({ taxEnabled: true, taxRate: 11 }) }, steps: charge('fixed', 1234) },
+    { name: 'tax, a percentage surcharge and rounding to 1000', money: { ...PLAIN, settings: settings({ taxEnabled: true, taxRate: 11, roundingEnabled: true, roundingType: 'nearest_1000' }) }, steps: charge('percentage', 3) },
+    { name: 'points, rounding to 500 and the giveaway bag', money: { settings: settings({ roundingEnabled: true, roundingType: 'nearest_500' }), loyalty: points, points: 4321, bag: true }, steps: [] },
+    { name: 'points that cover the whole sale', money: { ...PLAIN, loyalty: points, points: 10_000_000 }, steps: [] },
+    { name: 'a manual discount larger than what is left', money: PLAIN, steps: manual(10_000_000) },
+    { name: 'a manual percentage discount', money: PLAIN, steps: [{ type: 'SET_DISCOUNT_TYPE', discountType: 'percentage' }, { type: 'APPLY_DISCOUNT', value: 7.5 }] },
+  ]
+
+  for (const v of VARIANTS) {
+    it(v.name, () => {
+      for (const c of CASES) {
+        const s = fold(v.steps, ring(c.steps))
+        const order = localOrder(s, c.promotions, v.money)
+        const lines = (order.items as { netAmount?: number; isGiveaway?: boolean }[]).filter((i) => !i.isGiveaway)
+        expect(order.total, c.name).toBe(price(s, v.money).total)
+        if (v.name === 'a manual discount larger than what is left') expect(order.total, c.name).toBe(0)
+        expect(lines.map((l) => typeof l.netAmount), c.name).toEqual(s.cart.map(() => 'number'))
+        expect(lines.reduce((sum, l) => sum + (l.netAmount as number), 0), c.name).toBe(order.total)
+        expect(buildRefundBasis(order).kind, c.name).toBe('lines')
+      }
+    })
   }
 })
 

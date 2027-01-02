@@ -64,8 +64,8 @@ type OrderItem struct {
 	IsReward          bool   `json:"isReward"`
 	RewardConditionID string `json:"rewardConditionId"`
 	RewardPromotionID string `json:"rewardPromotionId"` // SP-Promo-3b reward fulfillment: the buy_x_get_y promo that gave this line
-	// SentRefundGroup is the tablet's refund group of this line. It is used only for a gift the
-	// server could not confirm (withSentGiftGroups).
+	// SentRefundGroup is the refund group this line was sent with. It is used for a promotion on the
+	// same products (withSameProductGroups) and for a gift the server could not confirm (withSentGiftGroups).
 	SentRefundGroup string `json:"refundGroup"`
 
 	// Bundles (migration 0090): a bundle is three lines (large, atomizer, vial), qty 1 each,
@@ -1012,7 +1012,7 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	allocLines, allocOK := allocateOrderLines(in.Items, pricingIn, finalTotal)
 	var groupKeys []string
 	if allocOK {
-		groupKeys = withSentGiftGroups(in.Items, refundGroups(in.Items))
+		groupKeys = withSameProductGroups(in.Items, withSentGiftGroups(in.Items, refundGroups(in.Items)))
 	}
 	freeQty := freeQuantities(in.Items, pricingIn) // also without an allocation: a gift is still known
 	itemIDs := make([]string, len(in.Items))

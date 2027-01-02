@@ -1949,12 +1949,12 @@ components:
         promotionIds: { type: array, items: { type: string }, nullable: true }
         discountCodes: { type: array, items: { type: string }, nullable: true }
         # C4a response-only fields (Order.items). Ignored by the server when sent as sale input,
-        # except refundGroup on a gift the server could not confirm.
+        # except refundGroup, see its description.
         # NOT nullable-$ref: all inline types.
         id: { type: string, format: uuid, readOnly: true }
         lineNo: { type: integer, nullable: true, readOnly: true, description: 'Position of the line in the sale; null on orders created before per-line refunds (whole-order refund only).' }
         netAmount: { type: number, format: double, nullable: true, readOnly: true, description: 'What the customer paid for the line after discounts; null on pre-C4a orders.' }
-        refundGroup: { type: string, nullable: true, readOnly: true, description: 'Lines sharing a key (bundle / buy-X-get-Y) refund all-or-nothing. As sale input it is read only for a gift the server could not confirm.' }
+        refundGroup: { type: string, nullable: true, readOnly: true, description: 'Lines sharing a key (bundle, buy-X-get-Y, or a promotion on the same products) refund all-or-nothing. As sale input it is read for a promotion on the same products and for a gift the server could not confirm.' }
         refundedQty: { type: integer, readOnly: true, description: 'Units of the line refunded so far.' }
         listPrice: { type: number, format: double, readOnly: true, description: 'List price at the time of sale; present only when the line was sold at another price.' }
         markReason: { type: string, readOnly: true, description: 'Comma-joined reasons this line is marked, price or gift, in the words of priceWarningReason and giftWarningReason of the order. Absent when none.' }

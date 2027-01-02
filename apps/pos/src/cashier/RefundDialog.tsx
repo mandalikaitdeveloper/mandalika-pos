@@ -5,8 +5,8 @@ import { formatRupiah } from './pricing'
 import { MAX_REFUND_REASON_CHARS } from '@mandalika/types'
 import { defaultPayoutMethod, isSplitOrder, paidByText, payoutChoices, payoutWarning, refundPartialNote, tenderName, type PayoutMethodCfg } from './refundView'
 import {
-  EMPTY_SELECTION, GIVEAWAY_NOTE, REASON_PRESETS, WHOLE_ONLY_NOTE, buildReason, buildRefundBasis, lineLockReason, pickedUnits,
-  refundAmountFor, remainingAmount, selectAll, setLineQty, toggleLine,
+  EMPTY_SELECTION, GIVEAWAY_NOTE, REASON_PRESETS, SAME_PRODUCT_NOTE, WHOLE_ONLY_NOTE, buildReason, buildRefundBasis, groupTitle, lineLockReason,
+  pickedUnits, refundAmountFor, remainingAmount, selectAll, setLineQty, toggleLine,
   type RefundBasis, type RefundCache, type RefundLine, type Selection,
 } from './refundSelection'
 import { formatHistoryStamp } from './historyStamp'
@@ -120,7 +120,8 @@ function LinesList({ basis, sel, setSel }: { basis: Extract<RefundBasis, { kind:
       </div>
       {groups.map((g) => (
         <div key={g} className="rounded-control surface-group" data-testid="refund-group">
-          <p className="px-3 pt-2 text-xs font-semibold text-promo">{g.startsWith('set:') ? 'Bundle (refund bersama)' : g.startsWith('spin:') ? 'Spin wheel (refund bersama)' : 'Paket (refund bersama)'}</p>
+          <p className="px-3 pt-2 text-xs font-semibold text-promo">{groupTitle(g)}</p>
+          {g.startsWith('same:') && <p className="px-3 text-xs text-ink-700">{SAME_PRODUCT_NOTE}</p>}
           <div className="divide-y divide-paper-2">
             {lines.filter((l) => l.group === g).map((l) => <LineRow key={l.lineNo} line={l} lines={lines} sel={sel} onChange={change} onToggle={toggle} />)}
           </div>

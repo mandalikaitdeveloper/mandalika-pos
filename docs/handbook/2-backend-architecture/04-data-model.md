@@ -56,6 +56,8 @@ procedure for adding a migration. It is not an ERD; read the migration files for
   `legacy_full`), the amount of record (capped at what the order still had left), the tablet's claim kept apart
   (`claimed_amount`) and a unique `ledger_document_key` so a stock document is booked once. Line detail lives in
   `order_refund_items`. A trigger inserts a refund row when an order flips to `refunded` by the legacy path.
+  `order_items.refund_group` names the lines that are returned only together, for example `set:<n>` for a bundle
+  and `same:<promotion id>:1` for a promotion on the same products.
 - **Cross-outlet returns** (A18, online only) book the stock and the shift payout at the returning outlet; the
   returning outlet's drawer pays out and the original outlet's net sales drop.
 - **Exactly-once keyed writes.** `operation_receipts` records the outcome of keyed writes (refund, shift open and

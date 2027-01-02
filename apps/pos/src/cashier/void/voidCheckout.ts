@@ -148,10 +148,13 @@ export function startVoidDraftActions(order: Order, draft: VoidDraft, env: HeldR
     ...(localGifts ? { restoreNotes: [...(sold.restoreNotes ?? []), LOCAL_GIFT_NOTE] } : {}),
   }
   const plan = planSameSale(held, salePromotionIds(order, sold, env, fromReceipt), restoreEnv)
+  const keptGroups = order.items.flatMap((it) =>
+    it.refundGroup?.startsWith('same:') ? [{ key: it.refundGroup, productId: it.productId, variantSize: it.variantSize }] : [])
   const started: VoidDraft = {
     ...draft, replacementUuid: ctx.replacementUuid, startedShiftId: ctx.shiftId, sale,
     ...(returnedCodes ? { returnedCodes } : {}),
     ...(sold.customer && sold.reusePoints ? { reuse: { customerId: sold.customer.id, points: sold.reusePoints } } : {}),
+    ...(keptGroups.length > 0 ? { keptGroups } : {}),
   }
   return {
     actions: [...plan.actions, { type: 'VOID_DRAFT_START', draft: started }],

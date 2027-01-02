@@ -328,7 +328,7 @@ test('POS-HISTORY-TIMES Riwayat labels the shift-day chips visibly, rows show th
 
 test('BO-REFUND-ADMIN-PARTIAL admin picks one unit on one line, confirms, and posts the per-line shape; the order shows Refund ke-1 and the remainder', async ({ page }, info) => {
   const result = await adminPartialRefundFlow(page as ScenarioPage)
-  expect(result).toHaveLength(3)
+  expect(result).toHaveLength(4)
   await evidence(info, result)
 })
 
@@ -780,6 +780,41 @@ test('POS-REFUND-GROUP-GUEST a guest sale with a bundle group and a giveaway bag
   const queued = await current()
   expect(queued.outboxRefunds[0]).toMatchObject({ orderId: '', refundAmount: 100000 })
   expect(queued.outboxRefunds[0].items).toEqual([{ lineNo: 0, quantity: 1 }, { lineNo: 1, quantity: 1 }])
+
+  await page.getByRole('button', { name: 'Sambungkan jaringan', exact: true }).click()
+  await page.getByRole('button', { name: 'Kirim sekarang', exact: true }).click()
+  await expect.poll(async () => (await current()).pending).toBe(0)
+  const synced = await current()
+  expect(synced.batches).toEqual([['order'], ['refund']])
+  expect(synced.serverStatuses).toEqual(['refunded'])
+  await evidence(info, { queued, synced })
+})
+
+test('POS-REFUND-SAME-PRODUCT two units sold with buy one get one go back together, with the reason shown', async ({ page }, info) => {
+  await page.goto(`${POS}/tests/offline-return/`)
+  const current = async () => JSON.parse(await page.getByLabel('Offline return evidence').innerText())
+  await page.getByRole('button', { name: 'Jual offline beli 1 gratis 1 (simulasi)', exact: true }).click()
+  await expect.poll(async () => (await current()).pending).toBe(1)
+
+  await page.getByRole('button', { name: 'Buka Struk di tablet ini', exact: true }).click()
+  const panel = page.getByTestId('local-receipts')
+  await panel.getByTestId('local-receipt-row').getByRole('button', { name: 'Refund Transaksi Ini', exact: true }).click()
+
+  // One group box with its reason; the line of two units has no stepper.
+  const group = page.getByTestId('refund-group')
+  await expect(group).toHaveCount(1)
+  await expect(group).toContainText('Promo beli-gratis (refund bersama)')
+  await expect(group).toContainText('Semua barang promo ini dikembalikan bersama, tidak bisa sebagian.')
+  await expect(page.getByRole('button', { name: /^(Tambah|Kurangi) / })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: /^Pilih Mandalika Amber/ }).click()
+  await expect(page.getByTestId('refund-amount')).toHaveText(/Rp\s*100\.000/)
+
+  await page.getByRole('button', { name: 'Rusak/cacat', exact: true }).click()
+  await page.getByRole('button', { name: /Konfirmasi Refund/ }).click()
+  await expect.poll(async () => (await current()).outboxRefunds.length).toBe(1)
+  const queued = await current()
+  expect(queued.outboxRefunds[0]).toMatchObject({ orderId: '', refundAmount: 100000 })
+  expect(queued.outboxRefunds[0].items).toEqual([{ lineNo: 0, quantity: 2 }])
 
   await page.getByRole('button', { name: 'Sambungkan jaringan', exact: true }).click()
   await page.getByRole('button', { name: 'Kirim sekarang', exact: true }).click()
