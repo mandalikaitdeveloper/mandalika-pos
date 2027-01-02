@@ -10,6 +10,7 @@ import { RefundDialog, type RefundConfirmInput } from '../../src/cashier/RefundD
 import { localReceiptOrder, localSaleRef, reprintReceiptData } from '../../src/cashier/localReceipts'
 import { planRefundSubmit, refundGateProps, type LocalSaleRef } from '../../src/cashier/refundView'
 import { buildReceiptQuote } from '../../src/cashier/receiptQuote'
+import { withSaleLineData } from '../../src/cashier/saleLineData'
 import type { RefundCache } from '../../src/cashier/refundSelection'
 import type { components } from '@mandalika/api'
 
@@ -124,6 +125,25 @@ function Harness() {
     })
     update()
   }
+  // Buy one get one over two units: the lines carry what the production sale path writes on them.
+  const sellSameProduct = async () => {
+    const bogo: components['schemas']['Promotion'] = { id: '00000000-0000-4000-8000-0000000000b1', name: 'Beli 1 Gratis 1', type: 'bogo', value: 0, isActive: true, createdAt: '' }
+    const items = withSaleLineData({
+      cart: [{ productId: 'p5', productName: 'Mandalika Amber', variantSize: '50ml', price: 100000, quantity: 2, subtotal: 200000 }],
+      appliedPromotions: [bogo], appliedPromoCodes: [], discountType: 'fixed', discountRunning: 0, total: 100000, knownPromotions: [bogo],
+    })
+    if (!items) throw new Error('no line data for the synthetic sale')
+    const quote = buildReceiptQuote({
+      cart: items,
+      derived: { subtotal: 200000, discountAmount: 100000, surchargeAmount: 0, taxAmount: 0, redeemAmount: 0, total: 100000 },
+      tender: { amountPaid: 100000, change: 0 }, refVersion: 1,
+    })
+    await engine.enqueue('order', {
+      orderNumber: 'HAR-0004', paymentMethod: 'cash', amountPaid: 100000, items, shiftId: SHIFT_ID,
+      quotedTotal: quote.quotedTotal, receiptSnapshot: quote.receiptSnapshot,
+    })
+    update()
+  }
   const connect = () => { localStorage.setItem(NET_KEY, 'on'); update() }
   const flush = async () => { await engine.flushNow(); await engine.idle(); update() }
   const reprint = (r: LocalReceipt) => {
@@ -161,6 +181,7 @@ function Harness() {
     <button onClick={() => { void sell() }}>Jual offline (simulasi)</button>
     <button onClick={() => { void sellLines() }}>Jual offline per baris (simulasi)</button>
     <button onClick={() => { void sellGroup() }}>Jual offline paket + tas (simulasi)</button>
+    <button onClick={() => { void sellSameProduct() }}>Jual offline beli 1 gratis 1 (simulasi)</button>
     <button onClick={() => setOpen(true)}>Buka Struk di tablet ini</button>
     <button onClick={connect}>Sambungkan jaringan</button>
     <button onClick={() => { void flush() }}>Kirim sekarang</button>

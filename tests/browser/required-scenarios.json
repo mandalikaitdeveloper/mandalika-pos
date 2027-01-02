@@ -188,6 +188,12 @@
       "source": "apps/pos/tests/offline-return/main.tsx"
     },
     {
+      "id": "POS-REFUND-SAME-PRODUCT",
+      "finding": "C4b",
+      "description": "Offline sale of two units with buy one get one: the refund dialog holds both units in one group with its reason and no stepper, and the queued refund carries both units and the whole amount",
+      "source": "apps/pos/tests/offline-return/main.tsx"
+    },
+    {
       "id": "HOOK-01",
       "finding": "A31",
       "description": "01 B success then A success",
