@@ -546,7 +546,7 @@ func TestReceiveApprovalPostgres(t *testing.T) {
 
 	t.Run("backoffice-receive-without-approval-still-works", func(t *testing.T) {
 		tid := newTransfer(t)
-		if err := wr.ReceiveTransfer(ctx, tid, write.TransferReceive{}, write.ReceiveMeta{ReceivedBy: adminU, ReceivedVia: "backoffice"}); err != nil {
+		if err := wr.ReceiveTransfer(ctx, tid, write.TransferReceive{Items: total(3)(product)}, write.ReceiveMeta{ReceivedBy: adminU, ReceivedVia: "backoffice"}); err != nil {
 			t.Fatal(err)
 		}
 		if status(t, tid) != "completed" {

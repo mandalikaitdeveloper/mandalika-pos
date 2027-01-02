@@ -347,11 +347,11 @@ func TestCaptureEnvelopePostgres(t *testing.T) {
 		}
 		// A08: the approval is minted online (requester = the captured user at the captured outlet).
 		grant, err := wr.MintReceiveApproval(ctx, write.MintInput{OutletID: outX, RequesterID: adminU, TransferID: tid,
-			ReceiptKey: device + ":op-recv", ApproverID: adminU, PIN: pin})
+			ReceiptKey: device + ":op-recv", ApproverID: adminU, PIN: pin, Items: total(2)(product)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		recv := map[string]any{"transferId": tid, "items": []any{}, "approverUserId": adminU, "approvalGrantId": grant.GrantID}
+		recv := map[string]any{"transferId": tid, "items": total(2)(product), "approverUserId": adminU, "approvalGrantId": grant.GrantID}
 		wantOK("transfer_receive", flush(tokAdmin, outY, item("transfer_receive", "op-recv", recv, envelope(outX, adminU, device, ""))))
 	})
 	sub("8 legacy items without an envelope: accepted before the cutoff, refused after", func(t *testing.T) {
@@ -466,11 +466,11 @@ func TestCaptureEnvelopePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		grant, err := wr.MintReceiveApproval(ctx, write.MintInput{OutletID: outX, RequesterID: userX, TransferID: tid,
-			ReceiptKey: device + ":na-recv", ApproverID: adminU, PIN: pin})
+			ReceiptKey: device + ":na-recv", ApproverID: adminU, PIN: pin, Items: total(1)(product)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		recv := map[string]any{"transferId": tid, "items": []any{}, "approverUserId": adminU, "approvalGrantId": grant.GrantID}
+		recv := map[string]any{"transferId": tid, "items": total(1)(product), "approverUserId": adminU, "approvalGrantId": grant.GrantID}
 		wantOK("non-admin transfer_receive", flush(tokX, "", item("transfer_receive", "na-recv", recv, envelope(outX, userX, device, ""))))
 	})
 	sub("12 replay under a different envelope outlet is key_conflict, not a second effect", func(t *testing.T) {

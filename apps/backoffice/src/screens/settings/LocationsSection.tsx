@@ -4,7 +4,7 @@ import { Edit2, Plus, Trash2 } from 'lucide-react'
 import { api } from '../../api'
 import { useAuth } from '../../auth'
 import { useOutlet } from '../../outlet'
-import { canEditOutlet } from '../../lib/navAccess'
+import { canEditOutlet, canManageWarehouses } from '../../lib/navAccess'
 import { OUTLET_TIMEZONES } from '../../lib/businessDay'
 import { usePolledQuery, type PolledQuery } from '../../hooks/usePolledQuery'
 import { Badge } from '../../ui/Badge'
@@ -103,7 +103,7 @@ export function LocationsSection() {
   const outlets = usePolledQuery(() => api.listOutlets(), [])
   const warehouses = usePolledQuery(() => api.listWarehouses(), [])
   const manageOutlets = user?.role === 'admin' || !!user?.permissions?.includes('manage_outlets')
-  const manageWarehouses = user?.role === 'admin' || !!user?.permissions?.includes('manage_inventory')
+  const manageWarehouses = canManageWarehouses(user)
   const editable = (row: Outlet) => manageOutlets && canEditOutlet(user, row.id)
   // undefined closes the editor, null opens an empty form.
   const [outlet, setOutlet] = useState<Outlet | null>()

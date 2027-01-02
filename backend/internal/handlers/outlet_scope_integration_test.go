@@ -336,7 +336,8 @@ func TestOutletScopePostgres(t *testing.T) {
 			{"view", "GET", "", false, nil, "", ""},
 			{"edit", "PUT", "", false, map[string]any{"note": "edited", "items": items}, "", ""},
 			{"send", "POST", "/send", false, nil, "source", msgTransferSourceSends},
-			{"receive", "POST", "/receive", true, map[string]any{}, "dest", msgTransferDestReceives},
+			{"receive", "POST", "/receive", true, map[string]any{"items": []any{map[string]any{"productId": prod, "variantSize": "110ml", "receivedQty": 1}}},
+				"dest", msgTransferDestReceives},
 			{"cancel draft", "POST", "/cancel", false, nil, "", ""},
 			{"cancel sent", "POST", "/cancel", true, nil, "source", write.MsgCancelSentSourceOnly},
 		}
@@ -610,6 +611,48 @@ func TestOutletScopePostgres(t *testing.T) {
 		if got := str(`SELECT (i.received_qty=3.5 AND s.qty=13.5)::text FROM ingredient_transfer_items i, ingredient_outlet_stock s
 			WHERE i.transfer_id=$1 AND s.outlet_id=$2`, five, outA); got != "true" {
 			t.Fatal("ingredient receive did not book 3.5")
+		}
+
+		// A receipt names every line of its transfer once.
+		twoLines := func() (string, []string) {
+			id, err := wr.CreateIngredientTransfer(ctx, admin, write.IngredientTransferCreate{Source: loc(w1), Dest: loc(a),
+				Items: []write.IngredientTransferItemInput{{IngredientID: ingr, Qty: 2}, {IngredientID: ingr, Qty: 3}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := wr.SendIngredientTransfer(ctx, admin, id); err != nil {
+				t.Fatal(err)
+			}
+			return id, []string{
+				str(`SELECT id::text FROM ingredient_transfer_items WHERE transfer_id=$1 AND sent_qty=2`, id),
+				str(`SELECT id::text FROM ingredient_transfer_items WHERE transfer_id=$1 AND sent_qty=3`, id)}
+		}
+		two, ids := twoLines()
+		_, otherIDs := twoLines()
+		got := func(id string, qty int) map[string]any { return map[string]any{"itemId": id, "receivedQty": qty} }
+		lines := func(items ...any) map[string]any {
+			return map[string]any{"items": items, "discrepancyReason": "osc"}
+		}
+		stockNow := func() string { return str(`SELECT qty::text FROM ingredient_outlet_stock WHERE outlet_id=$1`, outA) }
+		before := stockNow()
+		for _, c := range []struct {
+			text string
+			body any
+		}{
+			{"Semua baris transfer wajib diisi", lines(got(ids[0], 2))},
+			{"lebih dari sekali", lines(got(ids[0], 2), got(ids[0], 2))},
+			{"bukan bagian dari transfer ini", lines(got(ids[0], 2), got(ids[1], 3), got(otherIDs[0], 2))},
+			{"Semua baris transfer wajib diisi", map[string]any{"items": []any{}}},
+			{"Semua baris transfer wajib diisi", map[string]any{}},
+		} {
+			ingRefused(400, c.text, asA, "POST", "/ingredient-transfers/"+two+"/receive", c.body)
+			if now := stockNow(); now != before {
+				t.Fatalf("%v moved stock %s -> %s", c.body, before, now)
+			}
+		}
+		want(200, asA, "", "POST", "/ingredient-transfers/"+two+"/receive", lines(got(ids[0], 2), got(ids[1], 3)))
+		if got := str(`SELECT (qty = $2::numeric + 5)::text FROM ingredient_outlet_stock WHERE outlet_id=$1`, outA, before); got != "true" {
+			t.Fatalf("stock %s after %s", stockNow(), before)
 		}
 	})
 

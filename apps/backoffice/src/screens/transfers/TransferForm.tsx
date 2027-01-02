@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type {
   Outlet,
   Warehouse,
@@ -8,11 +8,15 @@ import type {
 import { ArrowLeft, Save } from 'lucide-react'
 import { api } from '../../api'
 import { usePolledQuery } from '../../hooks/usePolledQuery'
+import { useStockDocumentGuard } from '../../hooks/useStockDocumentGuard'
+import { newIdempotencyKey } from '../../lib/inventoryApproval'
 import { Button } from '../../ui/Button'
 import { Select, Textarea, fieldClass } from '../../ui/Field'
 import { Card } from '../../ui/Card'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { PageHeader } from '../../ui/PageHeader'
+import { stillUnclear } from '../warehouses/stockWrite'
+import { createTransferError } from './transferAction'
 import { NO_DEST_HINT, SOURCE_LIMIT_HINT, destAllowed, sourceOutlets, type TransferAccess } from './transferEnds'
 
 type LocKind = 'outlet' | 'warehouse'
@@ -65,6 +69,14 @@ export function TransferForm({ outlets, warehouses, access, onCancel, onCreated,
   const [qty, setQty] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // One key per opened form and never a new one: a repeat of a send that got no answer makes no second draft.
+  const [key] = useState(newIdempotencyKey)
+  const inFlight = useRef(false)
+  const [unclear, setUnclear] = useState(false)
+  const dirty = note.trim() !== '' || Object.values(qty).some((v) => v !== '')
+  const savedRef = useStockDocumentGuard('transfer', dirty || unclear, busy, unclear
+    ? 'Hasil simpan belum pasti: draft ini mungkin sudah tersimpan. Periksa daftar Transfer sebelum membuatnya lagi.'
+    : undefined)
 
   // Options as "kind:id" so a single <select> spans both warehouses + outlets.
   const options = useMemo(
@@ -100,6 +112,7 @@ export function TransferForm({ outlets, warehouses, access, onCancel, onCreated,
   const retryStock = () => void stockQ.refetch()
 
   const submit = async () => {
+    if (inFlight.current) return
     if (!source || !dest) {
       setErr('Pilih sumber dan tujuan.')
       return
@@ -133,15 +146,20 @@ export function TransferForm({ outlets, warehouses, access, onCancel, onCreated,
       setErr('Qty melebihi stok sumber.')
       return
     }
+    inFlight.current = true
     setBusy(true)
     setErr(null)
     try {
       const body: TransferCreateInput = { source, dest, note: note.trim() || null, items }
-      const { id } = await api.createTransfer(body)
+      const { id } = await api.createTransfer(body, key)
+      savedRef.current = true
       onCreated(id)
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Gagal membuat transfer.')
+      const still = stillUnclear(unclear, e)
+      setUnclear(still)
+      setErr(createTransferError(e, still))
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -153,7 +171,7 @@ export function TransferForm({ outlets, warehouses, access, onCancel, onCreated,
         subtitle="Pindahkan stok antar gudang / outlet"
         actions={
           <>
-            <Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onCancel}>
+            <Button variant="secondary" icon={<ArrowLeft className="w-4 h-4" />} onClick={onCancel} disabled={busy}>
               Kembali ke Transfer
             </Button>
             <Button icon={<Save className="w-4 h-4" />} onClick={submit} loading={busy}>
@@ -256,7 +274,7 @@ export function TransferForm({ outlets, warehouses, access, onCancel, onCreated,
             </p>
           </div>
         )}
-        {err && <p className="text-sm text-danger mt-3">{err}</p>}
+        {err && <p role="alert" className="text-sm text-danger mt-3">{err}</p>}
       </Card>
     </div>
   )

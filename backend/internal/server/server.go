@@ -364,9 +364,13 @@ func New(cfg *config.Config, database *db.DB, c *cache.Cache, sentry *observabil
 			r.Group(func(r chi.Router) {
 				r.Use(mw.RequirePermission("manage_inventory"))
 				r.Get("/warehouses/{id}/stock", h.WarehouseStock)
-				r.Post("/warehouses", h.CreateWarehouse)
-				r.Put("/warehouses/{id}", h.UpdateWarehouse)
-				r.Delete("/warehouses/{id}", h.DeleteWarehouse)
+				// The warehouses themselves are the same for every outlet.
+				r.Group(func(r chi.Router) {
+					r.Use(handlers.RequireWarehouseManager())
+					r.Post("/warehouses", h.CreateWarehouse)
+					r.Put("/warehouses/{id}", h.UpdateWarehouse)
+					r.Delete("/warehouses/{id}", h.DeleteWarehouse)
+				})
 				// inventory location stock ops (polymorphic: outlet OR warehouse)
 				r.Post("/inventory/goods-receipt", h.CreateLocationGoodsReceipt)
 				r.Post("/inventory/adjust", h.AdjustLocationStock)

@@ -15,6 +15,7 @@ vi.mock('react', async (orig) => {
 })
 vi.mock('../../hooks/usePolledQuery', async () => ({ usePolledQuery: (await import('../../testing/loadStates')).polled }))
 vi.mock('../../ui/Button', async () => ({ Button: (await import('../../testing/loadStates')).Button }))
+vi.mock('../../hooks/useStockDocumentGuard', () => ({ useStockDocumentGuard: () => ({ current: false }) }))
 vi.mock('../../api', () => ({ api: {} }))
 vi.mock('../../auth', () => ({ useAuth: () => ({ user: { id: 'me', role: 'admin', outletId: null } }) }))
 vi.mock('../../lib/router/navigate', () => ({ navigate: () => {} }))

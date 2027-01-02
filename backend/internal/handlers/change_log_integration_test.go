@@ -105,6 +105,7 @@ func TestChangeLogPostgres(t *testing.T) {
 	t.Run("sale_writes_nothing", g.saleWritesNothing)
 	t.Run("settings_from_three_places", g.settingsFromThreePlaces)
 	t.Run("loyalty_and_outlets", g.loyaltyAndOutlets)
+	t.Run("warehouses", g.warehouses)
 	t.Run("templates_and_layouts", g.templatesAndLayouts)
 	t.Run("pilot_outlet", g.pilotOutlet)
 	t.Run("each_setting_under_its_own_name", g.eachSettingUnderItsOwnName)
@@ -427,7 +428,9 @@ func (g *clGate) everyKindReads(t *testing.T) {
 		layout  = "00000000-0000-4000-8c00-000000000081"
 		role    = "00000000-0000-4000-8c00-000000000091"
 		user    = "00000000-0000-4000-8c00-0000000000a1"
+		store   = "00000000-0000-4000-8c00-0000000000b1"
 	)
+	g.exec(`INSERT INTO warehouses(id,name,code) VALUES($1,'CL Gudang Jenis','CLG')`, store)
 	g.exec(`INSERT INTO users(id,email,password_hash,display_name,role) VALUES($1,'cl-kind@example.test','x','CL Jenis','admin')`, user)
 	g.exec(`INSERT INTO custom_roles(id,name) VALUES($1,'CL Jenis')`, role)
 	g.exec(`INSERT INTO products(id,name) VALUES($1,'CL Parfum')`, product)
@@ -462,6 +465,7 @@ func (g *clGate) everyKindReads(t *testing.T) {
 		{changelog.Loyalty, "", "enabled[] false"},
 		{changelog.LoyaltyCondition, rule, "rewardType[] set_points"},
 		{changelog.Outlet, clOutletA, "code[] CL1"},
+		{changelog.Warehouse, store, "code[] CLG"},
 		{changelog.ReceiptTemplate, tpl, "paperWidth[] 58"},
 		{changelog.PosLayout, layout, "name[] CL Tata"},
 		{changelog.ReceiptTemplateOutlets, "", "outlet[CL Satu (CL1)] CL Struk"},

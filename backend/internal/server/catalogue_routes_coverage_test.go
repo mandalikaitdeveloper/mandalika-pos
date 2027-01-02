@@ -132,3 +132,71 @@ func TestBottleTargetRoutesAreGuarded(t *testing.T) {
 		t.Errorf("GET /reports/weekly-achievement as admin without month = %d, want 400", code)
 	}
 }
+
+// The warehouses are the same for every outlet, so creating, changing and deleting one is for an
+// admin or a "Semua Outlet" manager who holds manage_inventory. Their stock, and the transfers and
+// requests that use them, stay open to a manager of single outlets. Checked on the real router.
+func TestWarehouseRoutesFollowCoverage(t *testing.T) {
+	router, _ := newRouteHarness(t)
+	const outlet = "44444444-4444-4444-8444-444444444444"
+	const id = "22222222-2222-2222-2222-222222222222"
+	const warehouseMsg = "Hanya admin atau Manajer Semua Outlet yang dapat mengubah data gudang."
+
+	token := func(role string, perms []string, cov coverage.Coverage, home string) string {
+		t.Helper()
+		tok, err := auth.IssueAccessCov(routeHarnessSecret, time.Hour, adminUID, role, home, perms, 0, cov)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	errorOf := func(method, path, tok string) (int, string) {
+		t.Helper()
+		rec := send(router, method, path, tok, `{}`)
+		var out struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out.Error
+	}
+	perm := []string{"manage_inventory"}
+	one := coverage.Coverage{OutletIDs: []string{outlet}}
+	covered := token("manager", perm, one, outlet)
+	cashier := token("cashier", perm, one, outlet)
+	all := token("manager", perm, coverage.Coverage{All: true}, "")
+	allNoPerm := token("manager", nil, coverage.Coverage{All: true}, "")
+	admin := token("admin", nil, coverage.Coverage{}, "")
+
+	gated := []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/warehouses"},
+		{http.MethodPut, "/api/v1/warehouses/" + id},
+		{http.MethodDelete, "/api/v1/warehouses/" + id},
+	}
+	for _, r := range gated {
+		for name, tok := range map[string]string{"covered-only manager": covered, "cashier": cashier} {
+			if code, msg := errorOf(r.method, r.path, tok); code != http.StatusForbidden || msg != warehouseMsg {
+				t.Errorf("%s %s as %s = %d %q, want 403 %q", r.method, r.path, name, code, msg, warehouseMsg)
+			}
+		}
+		if code, msg := errorOf(r.method, r.path, allNoPerm); code != http.StatusForbidden || !strings.Contains(msg, "manage_inventory") {
+			t.Errorf("%s %s as all-outlets manager without the permission = %d %q, want 403 missing permission", r.method, r.path, code, msg)
+		}
+		for name, tok := range map[string]string{"all-outlets manager": all, "admin": admin} {
+			if code, msg := errorOf(r.method, r.path, tok); code == http.StatusForbidden || code == http.StatusNotFound || code == http.StatusMethodNotAllowed || msg == warehouseMsg {
+				t.Errorf("%s %s as %s = %d %q, must reach its handler", r.method, r.path, name, code, msg)
+			}
+		}
+	}
+
+	open := []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/warehouses/" + id + "/stock"},
+		{http.MethodPost, "/api/v1/transfers"},
+		{http.MethodPost, "/api/v1/inventory/goods-receipt"},
+		{http.MethodPost, "/api/v1/requisitions/" + id + "/fulfil"},
+	}
+	for _, r := range open {
+		if code, msg := errorOf(r.method, r.path, covered); code == http.StatusNotFound || code == http.StatusMethodNotAllowed || msg == warehouseMsg {
+			t.Errorf("%s %s as covered-only manager = %d %q, must reach its handler", r.method, r.path, code, msg)
+		}
+	}
+}

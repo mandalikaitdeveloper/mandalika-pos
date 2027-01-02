@@ -17,6 +17,7 @@ vi.mock('react', async (orig) => ({
     return [hooks.state[i], (v: unknown) => { hooks.state[i] = v }]
   },
   useMemo: (make: () => unknown) => make(),
+  useRef: (value: unknown) => ({ current: value }),
   useEffect: (run: () => void, deps: unknown[]) => {
     const i = hooks.effectAt++
     const last = hooks.deps[i]
@@ -24,6 +25,7 @@ vi.mock('react', async (orig) => ({
     if (!last || deps.some((d, n) => d !== last[n])) run()
   },
 }))
+vi.mock('../../hooks/useStockDocumentGuard', () => ({ useStockDocumentGuard: () => ({ current: false }) }))
 vi.mock('../../api', () => ({
   api: { getTransferLocationStock: () => Promise.reject(new Error('lokasi di luar jangkauan')) },
 }))

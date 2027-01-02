@@ -36,6 +36,7 @@
 | 29 | 2027-01-01 | Check O1 of a tablet update: its target is the app file the tablets run (6.6). | IT Dev |
 | 30 | 2027-01-02 | Integrasi ERP: "Alasan" says why a document is held (5, cases QA-ERP-03 and QA-ERP-05). | IT Dev |
 | 31 | 2027-01-02 | The shift report names who closed a shift; closing a shift of another outlet answers 404 (case QA-SALE-13). | IT Dev |
+| 32 | 2027-01-02 | Warehouses are managed by admins and "Semua Outlet" managers and appear in "Riwayat Perubahan" (3.3, 3.4); a transfer receipt names every line once (5.4). | IT Dev |
 
 ## Related documents
 

@@ -2515,7 +2515,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet or setting; admin) */
+        /** Riwayat Perubahan (who changed which user, right, price, promotion, discount code, outlet, warehouse or setting; admin) */
         get: operations["listChangeLog"];
         put?: never;
         post?: never;
@@ -4907,6 +4907,7 @@ export interface components {
             receivedQty: number;
         };
         IngredientTransferReceiveInput: {
+            /** @description Every line of the transfer exactly once; 0 for what did not arrive. */
             items: components["schemas"]["IngredientTransferReceiveItemInput"][];
             discrepancyReason?: string | null;
         };
@@ -5094,6 +5095,7 @@ export interface components {
             receivedQty: number;
         };
         TransferReceiveInput: {
+            /** @description Every line of the transfer exactly once; 0 for what did not arrive. */
             items: components["schemas"]["TransferReceiveItemInput"][];
             discrepancyReason?: string | null;
         };
@@ -12486,6 +12488,7 @@ export interface operations {
                     "application/json": components["schemas"]["IdResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
         };
     };
     updateWarehouse: {
@@ -12512,6 +12515,7 @@ export interface operations {
                     "application/json": components["schemas"]["OkResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -12535,6 +12539,7 @@ export interface operations {
                     "application/json": components["schemas"]["OkResponse"];
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description A stocked warehouse (D13) or a zeroed warehouse with stock history (receipts, adjustments, stock counts or transfers) (deactivate it instead), or a lock conflict (retryable) */
             409: {
@@ -13458,6 +13463,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     cancelIngredientTransfer: {
@@ -13830,7 +13844,10 @@ export interface operations {
     createTransfer: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional. One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. */
+                "Idempotency-Key"?: components["parameters"]["WriteIdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13847,6 +13864,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Idempotency-Key reused with a different request, or a conflicting state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -13979,6 +14006,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransferReceiveResponse"];
+                };
+            };
+            /** @description a line that is not part of the transfer, a line twice, a missing line, or a missing reason for a difference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             404: components["responses"]["NotFound"];
