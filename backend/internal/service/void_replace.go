@@ -68,6 +68,9 @@ func (s *OrderService) VoidAndReplaceTx(ctx context.Context, tx pgx.Tx, in VoidI
 	if repl.ServerSaleTime, err = replacedSaleTime(ctx, tx, in.OrderID); err != nil {
 		return VoidResult{}, err
 	}
+	if repl.replacedMarked, err = saleMarked(ctx, tx, in.OrderID); err != nil {
+		return VoidResult{}, err
+	}
 	switch {
 	case forced:
 		if err := checkLockedAmounts(repl, ap.Total); err != nil {

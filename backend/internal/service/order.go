@@ -185,7 +185,10 @@ type CreateOrderInput struct {
 	// copiedLines (Backoffice correction only, never taken from the caller) says that the server copied
 	// the lines, with their list prices, from the replaced sale: they get no new price mark.
 	// replacedPriceReason and replacedGiftMarks are that sale's price and gift reasons.
-	copiedLines         bool
+	copiedLines bool
+	// replacedMarked (void paths only, never taken from the caller) says that the replaced sale has a
+	// price or gift mark.
+	replacedMarked      bool
 	replacedPriceReason string
 	replacedGiftMarks   string
 	// replacedDiscountReason and replacedCustomerReason (Backoffice correction only, never taken from
@@ -819,6 +822,12 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	if in.CorrectionTarget != nil {
 		correction = correctionAmount(*in.CorrectionTarget, int64(math.Round(finalTotal)))
 		finalTotal = float64(*in.CorrectionTarget)
+	}
+	// A tablet's replacement of a marked sale stays marked when it has a correction amount or no mark
+	// of its own, so that a correction does not close the mark. A Backoffice correction copies the
+	// reason, with this mark in it.
+	if in.replacedMarked && !in.copiedLines && (correction != 0 || priceWarnReason == "" && giftWarnReason == "") {
+		priceWarnReason = withCopiedMarks(priceWarnReason, PriceMarkReplaced, []string{PriceMarkReplaced})
 	}
 	if err := saleMoney("finalTotal", finalTotal); err != nil {
 		return "", false, false, err

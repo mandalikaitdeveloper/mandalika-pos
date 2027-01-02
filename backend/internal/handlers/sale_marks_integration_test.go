@@ -528,7 +528,8 @@ func TestSaleMarksPostgres(t *testing.T) {
 				price            int
 			}{
 				{fmt.Sprintf("8ml-%d", i), "list_price_differs", "50000.00", 50000},
-				{fmt.Sprintf("9ml-%d", i), "-", "-", 12345},
+				// Without an own mark the replacement of a marked sale says what it replaces.
+				{fmt.Sprintf("9ml-%d", i), "replaces_marked_sale", "-", 12345},
 			} {
 				l := line(plain, added.size, 12345, 1)
 				original := sold(t, l)
@@ -2218,5 +2219,86 @@ func TestSaleMarksPostgres(t *testing.T) {
 	t.Run("bundle_price_of_a_replacement", func(t *testing.T) {
 		tabletCorrected(t, func() []map[string]any { return soldSet(850000, todaySet) }, "-|-|850000.00 0/0")
 		tabletCorrected(t, func() []map[string]any { return soldSet(840000, olderSet) }, "bundle_price_differs|-|840000.00 0/0")
+	})
+
+	// inShiftSale is a sale into the given shift; replaced corrects the original the way a tablet does:
+	// with the void in one item, or voided for later and then replaced.
+	inShiftSale := func(shift string, lines ...map[string]any) map[string]any {
+		p := sale(lines...)
+		p["shiftId"] = shift
+		return p
+	}
+	replaced := func(t *testing.T, withVoid bool, original string, repl map[string]any) string {
+		t.Helper()
+		if withVoid {
+			item := batchItem(repl)
+			item["type"] = "void"
+			item["payload"] = map[string]any{"orderId": original, "reasonCode": "salah_barang", "mode": "replace",
+				"deviceId": device, "orderUuid": newID(), "replacement": repl}
+			send(t, item, "ok")
+		} else {
+			voidSale(t, original, "later")
+			repl["replacesOrderId"] = original
+			synced(t, repl)
+		}
+		return str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, original)
+	}
+
+	// A replacement of a marked sale that has a correction amount, or no mark of its own, says so.
+	t.Run("replacement_of_a_marked_sale", func(t *testing.T) {
+		replacedAs := func(t *testing.T, id, wantMarks, wantCorrection, wantLines string) {
+			t.Helper()
+			if got := marks(id) + " " + str(`SELECT correction_amount::text FROM orders WHERE id=$1`, id) + " " + lines(id); got != wantMarks+" "+wantCorrection+" "+wantLines {
+				t.Errorf("replacement = %s, want %s %s %s", got, wantMarks, wantCorrection, wantLines)
+			}
+		}
+		for name, withVoid := range map[string]bool{"later": false, "with_the_void": true} {
+			// correct sends the lines as the replacement, paid with the total of the original.
+			correct := func(t *testing.T, shift, original string, total float64, items ...map[string]any) string {
+				t.Helper()
+				repl := inShiftSale(shift, items...)
+				repl["amountPaid"] = total
+				if withVoid {
+					repl["correctionTarget"] = "original_total"
+				}
+				return replaced(t, withVoid, original, repl)
+			}
+			t.Run("at the list price with the original total "+name, func(t *testing.T) {
+				shift := openShift("open")
+				p := inShiftSale(shift, line(duo, size, 1000, 1))
+				synced(t, p)
+				id := correct(t, shift, orderID(p), 1000, line(duo, size, 100000, 1))
+				replacedAs(t, id, "replaces_marked_sale|-|1000.00", "-99000", "100000.00/1/100000.00/-")
+				wantLineMarks(t, id, "-/-")
+			})
+			// An own mark and a correction amount: both.
+			t.Run("another price with a correction amount "+name, func(t *testing.T) {
+				shift := openShift("open")
+				p := inShiftSale(shift, line(duo, size, 1000, 1))
+				synced(t, p)
+				replacedAs(t, correct(t, shift, orderID(p), 1000, line(duo, size, 90000, 1)),
+					"list_price_differs,replaces_marked_sale|-|1000.00", "-89000", "90000.00/1/90000.00/100000.00")
+			})
+			t.Run("without its unproven gift, again and again "+name, func(t *testing.T) {
+				shift := openShift("open")
+				gone := line(gift, size, 0, 1)
+				gone["isReward"], gone["rewardConditionId"] = true, newID()
+				p := inShiftSale(shift, line(plain, size, 50000, 1), gone)
+				synced(t, p)
+				const marked, kept = "replaces_marked_sale|-|50000.00", "50000.00/1/50000.00/-"
+				id := correct(t, shift, orderID(p), 50000, line(plain, size, 50000, 1))
+				replacedAs(t, id, marked, "0", kept)
+				id = correct(t, shift, id, 50000, line(plain, size, 50000, 1))
+				replacedAs(t, id, marked, "0", kept)
+				replacedAs(t, voidSale(t, id, "replace"), marked, "0", kept)
+			})
+			t.Run("unmarked sale with a correction amount "+name, func(t *testing.T) {
+				shift := openShift("open")
+				p := inShiftSale(shift, line(duo, size, 100000, 1))
+				synced(t, p)
+				replacedAs(t, correct(t, shift, orderID(p), 100000, line(plain, size, 50000, 1)),
+					"-|-|100000.00", "50000", "50000.00/1/50000.00/-")
+			})
+		}
 	})
 }

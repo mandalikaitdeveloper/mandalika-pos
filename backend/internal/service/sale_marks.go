@@ -20,6 +20,7 @@ const (
 	PriceMarkOlder       = "older_list_price"     // a line sold at an earlier price of the list, ended before the sale
 	PriceMarkNotInList   = "not_in_price_list"    // a line whose product or size is not in the price list
 	PriceMarkBundle      = "bundle_price_differs" // a bundle sold at another price than the set one
+	PriceMarkReplaced    = "replaces_marked_sale" // the sale replaces a marked one; on the sale only, not a line
 
 	GiftMarkPromoInactive = "gift_promo_inactive"   // promotion switched off or removed
 	GiftMarkPromoMismatch = "gift_promo_mismatch"   // date, hours, outlet, code, item or number does not fit
@@ -168,6 +169,16 @@ func priceReason(in *CreateOrderInput, found map[string]bool) string {
 		}
 	}
 	return strings.Join(reasons, ",")
+}
+
+// saleMarked reports whether a stored sale has a price or gift mark.
+func saleMarked(ctx context.Context, tx pgx.Tx, orderID string) (bool, error) {
+	var marked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id=$1
+		AND (price_warning_reason IS NOT NULL OR gift_warning_reason IS NOT NULL))`, orderID).Scan(&marked); err != nil {
+		return false, fmt.Errorf("read the mark of the replaced sale: %w", err)
+	}
+	return marked, nil
 }
 
 // listedLine is a line next to today's price list and the replaced sale.
