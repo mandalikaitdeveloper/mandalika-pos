@@ -61,7 +61,7 @@ export function MarkTotals({ order }: { order: Order }) {
       {higher > 0 && <p>Lebih tinggi dari daftar: {money(higher)}</p>}
       {gift > 0 && <p>Nilai hadiah bertanda: {money(gift)}</p>}
       {hasToken(order.priceWarningReason, 'replaces_marked_sale') && correction !== 0 && (
-        <p>Termasuk penyesuaian koreksi {correction < 0 ? '-' : '+'}{money(Math.abs(correction))}</p>
+        <p>Termasuk penyesuaian koreksi <span className="whitespace-nowrap">{correction < 0 ? '-' : '+'}{money(Math.abs(correction))}</span></p>
       )}
       {bundle && <p>Belum termasuk barang yang selisihnya tidak diketahui.</p>}
       {unknown && outside && <p>Belum termasuk barang yang tidak ada di daftar harga.</p>}
