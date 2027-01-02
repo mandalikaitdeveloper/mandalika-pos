@@ -137,6 +137,17 @@ describe('the marks in the export', () => {
   })
 
 
+  it('keep the price of a gift without a value that was compared too', async () => {
+    const gift = { markReason: 'gift_no_reason,list_price_differs', listPrice: 100000 }
+    const marks = { priceWarningReason: 'list_price_differs', giftWarningReason: 'gift_no_reason' }
+    const [compared, outside] = await exported([
+      sale([line(gift)], marks),
+      sale([line({ markReason: 'gift_no_reason,not_in_price_list' })], { ...marks, priceWarningReason: 'not_in_price_list' }),
+    ])
+    expect(compared['Harga Daftar']).toBe('Oud 50ml: nilai hadiah tidak diketahui; Oud 50ml: 1 x 100000, dijual 1000')
+    expect(outside['Harga Daftar']).toBe('Oud 50ml: nilai hadiah tidak diketahui; Oud 50ml: tidak ada di daftar harga')
+  })
+
   it('say that the price of a bundle piece is its share of the bundle price', async () => {
     const [row] = await exported([sale([
       line({ markReason: 'bundle_price_differs', bundleGroup: 1, listPrice: 133334, price: 333, quantity: 2, subtotal: 666 }),
