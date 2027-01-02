@@ -22,7 +22,7 @@ money mistakes cost most, so test every rule here, offline as well as online.
   of a sale with a spin wheel prize, and all units a promotion on the same products counted (buy one get one, buy 2
   get 1 of one product), also when more were bought than the promotion needs. A loyalty gift goes back on its own.
   After a percentage or amount discount each unit can be returned alone at its share. A correction that keeps the
-  price of the sale keeps the group.
+  lower promotion price for the same products keeps the group.
 - Older tablets send a whole-order refund (no item list). If another tablet already part-refunded that order,
   the old shape is refused with "Perbarui aplikasi lalu refund sisa barang" so the remainder is never paid
   twice.
