@@ -277,7 +277,7 @@ describe('the shares of a sale add up to the total on its receipt', () => {
     { name: 'tax, a percentage surcharge and rounding to 1000', money: { ...PLAIN, settings: settings({ taxEnabled: true, taxRate: 11, roundingEnabled: true, roundingType: 'nearest_1000' }) }, steps: charge('percentage', 3) },
     { name: 'points, rounding to 500 and the giveaway bag', money: { settings: settings({ roundingEnabled: true, roundingType: 'nearest_500' }), loyalty: points, points: 4321, bag: true }, steps: [] },
     { name: 'points that cover the whole sale', money: { ...PLAIN, loyalty: points, points: 10_000_000 }, steps: [] },
-    { name: 'a manual discount larger than what is left', money: PLAIN, steps: manual(999) },
+    { name: 'a manual discount larger than what is left', money: PLAIN, steps: manual(10_000_000) },
     { name: 'a manual percentage discount', money: PLAIN, steps: [{ type: 'SET_DISCOUNT_TYPE', discountType: 'percentage' }, { type: 'APPLY_DISCOUNT', value: 7.5 }] },
   ]
 
@@ -288,6 +288,7 @@ describe('the shares of a sale add up to the total on its receipt', () => {
         const order = localOrder(s, c.promotions, v.money)
         const lines = (order.items as { netAmount?: number; isGiveaway?: boolean }[]).filter((i) => !i.isGiveaway)
         expect(order.total, c.name).toBe(price(s, v.money).total)
+        if (v.name === 'a manual discount larger than what is left') expect(order.total, c.name).toBe(0)
         expect(lines.map((l) => typeof l.netAmount), c.name).toEqual(s.cart.map(() => 'number'))
         expect(lines.reduce((sum, l) => sum + (l.netAmount as number), 0), c.name).toBe(order.total)
         expect(buildRefundBasis(order).kind, c.name).toBe('lines')
