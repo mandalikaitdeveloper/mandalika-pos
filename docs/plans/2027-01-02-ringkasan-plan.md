@@ -21,6 +21,7 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | T4b | fe-bo | Native dropdown insets | /apps/backoffice/src/erp.css, /apps/backoffice/src/outlet.tsx, /tests/browser/backoffice-dashboard-scenarios.ts | frontend-dev-flow | F06–07,18–19 | Browser styles, open/closed, forced colors | T4 |
 | T5 | docs | QA | /docs/handbook/1-qa-security/05e-ota-apk-reports.md, /docs/handbook/1-qa-security/README.md, /docs/handbook/3-frontend-ui-ux/{README,10-tokens-components,99-change-log}.md, /docs/handbook/1-qa-security/99-change-log.md, /HANDOFF.md | frontend-dev-flow 0 | HB 1/05e, 3/10 | Check QA examples, links and diff | T4b |
 | T6 | fe-bo | Review fixes | ../Dashboard.tsx, OverviewCards.tsx, ProductRanking.tsx, RingkasanCards.tsx, ringkasanView.ts, ringkasanView.test.ts, /tests/browser/backoffice-dashboard-scenarios.ts | bug-fix | F02,18 | Failed catalogue poll and first sale with search open, incomplete refund data | T5 |
+| T7 | fe-bo | Filter widths | /apps/backoffice/src/erp.css | bug-fix | F18,19 | BO-COLUMNS at 1280 and 1366 px | T4b |
 
 ## Execution Context
 
