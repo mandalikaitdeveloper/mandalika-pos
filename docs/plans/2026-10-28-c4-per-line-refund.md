@@ -241,7 +241,7 @@ Algorithm `AllocateNet`. Integer rupiah, deterministic, one implementation in Go
 |---|---|---|
 | Bundle lines (paid + GRATIS cheapest) | Plain order items; a whole refund restocks all of them (`refund.go:156-211`) | **One `refund_group`, set at sale from the bundle resolution: the group is refunded whole or not at all.** Returning the paid perfume and keeping the free one is the abuse case. D-34. |
 | BXGY buy + get (separate-set reward line, `promo_reward_grants`) | Reward line is a plain item at its net price | Same group rule (buy lines + reward line). The `promo_reward_grants` audit rows are not touched; the reward report counts grants, not refunds (D-34 note). |
-| BXGY same-set (discount on a set) | Order-level discount | No group; the allocation spreads it. |
+| BXGY same-set (discount on a set) | Order-level discount | **One `refund_group`** `same:<promotionId>:1` over every line the promotion counted, refunded whole or not at all; also for buy one get one (owner, 2027-01-02). The allocation still spreads the discount. |
 | Loyalty product reward (SP-CRM-9, Rp0 line) | Plain item; the application row is immutable (`refund.go:215-217`) | **Independent**: refundable alone (Rp0, restocked). Paid lines can be refunded without returning it. This matches today's choice not to reverse applications. D-35. |
 | C3 giveaway bag | Not an order item, never restocked (`ledger_hooks.go:180-189`); the local dialog lists it at Rp0 | **Never refundable, never listed as selectable.** The dialog shows a note "Tas hadiah tidak ikut direfund". D-41. |
 
