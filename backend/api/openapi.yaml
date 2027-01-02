@@ -56,8 +56,8 @@ components:
       name: mark
       in: query
       required: false
-      description: 'Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed). 400 for any other value.'
-      schema: { type: string, enum: [discount, price, gift] }
+      description: 'Keeps the sales with one mark: `discount` (discount to check), `price` (a line sold at another price than the price list, or not in it), `gift` (a gift that was not confirmed), `open` (a price or gift mark still to be checked, on a sale that is not cancelled), `checked` (a price or gift mark that was checked). 400 for any other value.'
+      schema: { type: string, enum: [discount, price, gift, open, checked] }
     OrderDateBasis:
       name: dateBasis
       in: query
@@ -1610,6 +1610,15 @@ components:
         summary: { $ref: '#/components/schemas/OversellSummary' }
         data: { type: array, items: { $ref: '#/components/schemas/OversellRecord' } }
         meta: { $ref: '#/components/schemas/Meta' }
+    SaleMarkOpenCountResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [openCount]
+          properties:
+            openCount: { type: integer }
     OversellOpenCountResponse:
       type: object
       required: [data]
@@ -1947,7 +1956,10 @@ components:
         netAmount: { type: number, format: double, nullable: true, readOnly: true, description: 'What the customer paid for the line after discounts; null on pre-C4a orders.' }
         refundGroup: { type: string, nullable: true, readOnly: true, description: 'Lines sharing a key (bundle / buy-X-get-Y) refund all-or-nothing. As sale input it is read only for a gift the server could not confirm.' }
         refundedQty: { type: integer, readOnly: true, description: 'Units of the line refunded so far.' }
-        listPrice: { type: number, format: double, readOnly: true, description: 'List price when the sale arrived; present only when the line was sold at another price.' }
+        listPrice: { type: number, format: double, readOnly: true, description: 'List price at the time of sale; present only when the line was sold at another price.' }
+        markReason: { type: string, readOnly: true, description: 'Comma-joined reasons this line is marked, price or gift, in the words of priceWarningReason and giftWarningReason of the order. Absent when none.' }
+        giftListPrice: { type: number, format: double, readOnly: true, description: 'List price of one unit of a marked gift line; absent otherwise.' }
+        oldPriceUntil: { type: string, format: date-time, readOnly: true, description: 'Present when the line was sold at an earlier list price: the time until which that price was valid.' }
     OrderRefundItem:
       type: object
       required: [orderItemId, quantity, amount]
@@ -2137,8 +2149,10 @@ components:
         discountWarning: { type: boolean }
         discountWarningReason: { type: string, nullable: true }
         stockWarning: { type: boolean }
-        priceWarningReason: { type: string, nullable: true, description: 'Comma-joined: list_price_differs (a line sold at another price than the price list), not_in_price_list (a product or size that is not in it). Absent when none.' }
+        priceWarningReason: { type: string, nullable: true, description: 'Comma-joined: list_price_differs (a line sold at another price than the price list), older_list_price (sold at a list price that was no longer valid), bundle_price_differs (a bundle price that is not the set price), not_in_price_list (a product or size that is not in it), replaces_marked_sale (the sale replaced one that had a price or gift mark). Absent when none.' }
         giftWarningReason: { type: string, nullable: true, description: 'Comma-joined reasons a gift line was not confirmed: gift_promo_inactive, gift_promo_mismatch, gift_price_differs, gift_no_reason, gift_loyalty_unproven, gift_customer_gone, gift_yearly_taken (the yearly gift was already taken this year). Absent when none.' }
+        # The check of the price and gift marks. NOT nullable: $ref + nullable is dropped by the TS generator.
+        markCheck: { $ref: '#/components/schemas/SaleMarkCheck' }
         # Loyalty points redeemed on this order and their Rupiah value (frozen at sale time). Read-only; absent
         # on orders from an older server. pointsRedemptionAmount is null for a pre-0085 order that could not be derived.
         pointsRedeemed: { type: integer, description: 'Loyalty points spent on this order (0 when none)' }
@@ -2183,6 +2197,14 @@ components:
         correctionAmount: { type: number, format: double, description: "Penyesuaian koreksi on a replacement sale: the corrected price minus what the cart priced to (negative: the store received less). 0 or absent otherwise." }
         replacesOrderNumber: { type: string }
         deviceId: { type: string, description: "The device that rang the sale (used by the POS to tell its own unsynced sales apart)." }
+    SaleMarkCheck:
+      type: object
+      description: 'Who checked the price and gift marks of a sale, when and why. Absent while they are not checked.'
+      required: [checkedAt, note]
+      properties:
+        checkedAt: { type: string, format: date-time }
+        checkedByName: { type: string }
+        note: { type: string }
     OrderVoidInfo:
       type: object
       required: [id, reasonCode, voidedAt, source, afterClose, mode]
@@ -9177,6 +9199,52 @@ paths:
         '400': { description: "invalid order id or note" }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { description: "the void already has a replacement or a mark, was not made with mode later, or the order was not voided" }
+  /api/v1/orders/{id}/marks/check:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: checkSaleMarks
+      tags: [sales]
+      summary: Close the price and gift marks of a sale with a reason; admin, or a non-cashier with void_any, who neither sold nor corrected it
+      parameters:
+        - $ref: '#/components/parameters/OutletHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: checked; also the answer to the same person repeating the same reason
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+        '400': { description: "reason missing or too long" }
+        '403': { description: "no right to check, or the caller sold, voided or corrected this sale" }
+        '404': { description: "order not found at this outlet" }
+        '409': { description: "already checked, cancelled, or without a price or gift mark" }
+  /api/v1/order-marks/open-count:
+    get:
+      operationId: getOpenSaleMarkCount
+      tags: [sales]
+      summary: Sales in the caller's scope whose price or gift mark is not checked (the total of the orders list with mark=open); admin, or a non-cashier with void_any
+      parameters:
+        - $ref: '#/components/parameters/OutletHeader'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleMarkOpenCountResponse' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/orders/{id}/void-preview:
     parameters:
       - name: id
