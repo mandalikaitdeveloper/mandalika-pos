@@ -3,6 +3,7 @@ import {
   backToRingkasanHash,
   canOpenTransactions,
   contextLine,
+  emptySalesMessage,
   periodRangeLabel,
   paymentShareRows,
   periodUnit,
@@ -15,6 +16,11 @@ import { buildTrend, type PayRow, type TrendPoint } from './metrics'
 const NOW = new Date(2026, 11, 5, 14, 30)
 
 const points = (labels: string[]): TrendPoint[] => labels.map((label) => ({ label, revenue: 0, orders: 0 }))
+
+it('limits the empty claim to completed sales when the server has no refund data', () => {
+  expect(emptySalesMessage('today', false)).toBe('Belum ada transaksi selesai hari ini')
+  expect(emptySalesMessage('7d', true)).toBe('Belum ada transaksi pada periode ini')
+})
 
 describe('contextLine', () => {
   it('keeps the compact range unambiguous across years', () => {

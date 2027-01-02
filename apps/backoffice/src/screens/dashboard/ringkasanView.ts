@@ -30,6 +30,11 @@ export function contextLine(period: Period, now: Date, outletName: string | null
   return [periodRangeLabel(period, now), periodUnit(period), outletName ?? 'Semua outlet'].join(' · ')
 }
 
+export function emptySalesMessage(period: Period, hasRefundData: boolean): string {
+  const subject = hasRefundData ? 'transaksi' : 'transaksi selesai'
+  return `Belum ada ${subject} ${period === 'today' ? 'hari ini' : 'pada periode ini'}`
+}
+
 const TODAY_TICKS = ['00', '04', '08', '12', '16', '20', '23']
 const THIRTY_DAY_STEP = 5
 const MAX_MONTH_TICKS = 8

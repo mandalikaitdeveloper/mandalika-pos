@@ -19,7 +19,7 @@ import { overview } from './dashboard/overview'
 import { SalesKpis, DashboardActions, CashierTable, SalesDetails } from './dashboard/OverviewCards'
 import { CARD_TITLE, CardLink, PromoCard, StockCard } from './dashboard/RingkasanCards'
 import { ProductRanking } from './dashboard/ProductRanking'
-import { canOpenTransactions, periodRangeLabel, periodUnit, paymentShareRows, transactionsLink, trendTicks } from './dashboard/ringkasanView'
+import { canOpenTransactions, emptySalesMessage, periodRangeLabel, periodUnit, paymentShareRows, transactionsLink, trendTicks } from './dashboard/ringkasanView'
 import { useListState } from '../lib/router/useListState'
 import { DASHBOARD_SCHEMA, periodFromSlug, periodSlug } from './dashboard/periodRoute'
 import { type Period, PERIOD_TABS, dashboardFetchWindow } from './dashboard/metrics'
@@ -193,31 +193,32 @@ export default function Dashboard() {
     </Card>
   )
 
-  const cashierCard = <CashierTable v={v} supervisor={model.supervisor} />
+  const salesWarning = oq.error && (
+    <MessageStrip tone="warning">
+      Pembaruan gagal. Angka terakhir yang berhasil dimuat masih ditampilkan.{' '}
+      <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
+    </MessageStrip>
+  )
+  const cashierCard = <CashierTable salesWarning={salesWarning} v={v} supervisor={model.supervisor} />
   const actions = model.actions.length > 0 && <DashboardActions model={model} />
   const stock = <StockCard canOpenInventory={canInventory} products={pq.data} loading={pq.loading}
     error={!!pq.error} onRetry={() => void pq.refetch()} />
-  const promotions = <PromoCard canOpenPromotions={canPromotions} promo={promo} error={!!prq.error && !prq.data}
+  const promotions = <PromoCard salesWarning={salesWarning} canOpenPromotions={canPromotions} promo={promo} error={!!prq.error && !prq.data}
     refreshFailed={!!prq.error && !!prq.data} loading={prq.loading && !prq.data} onRetry={() => void prq.refetch()} />
 
   return (
     <div className="overview">
       {header}
       {/* A change of outlet or period clears the data, so numbers still on screen next to an error belong to this scope. */}
-      {oq.error && (
-        <MessageStrip tone="warning">
-          Pembaruan gagal. Angka terakhir yang berhasil dimuat masih ditampilkan.{' '}
-          <Button variant="secondary" size="sm" onClick={() => void oq.refetch()}>Coba lagi</Button>
-        </MessageStrip>
-      )}
+      {salesWarning}
       {!net && <MessageStrip tone="info">Data refund belum tersedia. Penjualan menampilkan transaksi selesai.</MessageStrip>}
 
       <SalesKpis v={v} compare={compare} />
-      {trendEmpty ? <>
+      {trendEmpty && (
         <MessageStrip tone="info" className="items-center border border-paper-2 rounded-md">
           <div className="flex flex-wrap justify-between items-center gap-2">
             <div>
-              <p className="font-semibold">{period === 'today' ? 'Belum ada transaksi hari ini' : 'Belum ada transaksi pada periode ini'}</p>
+              <p className="font-semibold">{emptySalesMessage(period, !!net)}</p>
               {period !== 'all' && <p>Pilih periode lain untuk melihat penjualan.</p>}
             </div>
             {period === 'today' && <Button variant="secondary" onClick={() => {
@@ -226,24 +227,22 @@ export default function Dashboard() {
             }}>Lihat 7 hari terakhir</Button>}
           </div>
         </MessageStrip>
-        <div className="overview-grid overview-empty">
-          {stock}
-          {actions}
-          {promotions}
-        </div>
-      </> : (
-        <div className="overview-grid">
+      )}
+      {/* Keep the stock search mounted when the first sale arrives during a poll. */}
+      <div className={trendEmpty ? 'overview-grid overview-empty' : 'overview-grid'}>
+        {!trendEmpty && <>
           {model.supervisor ? cashierCard : trendCard}
           {actions}
           {model.supervisor && trendCard}
           {paymentCard}
-          <ProductRanking top={v.top} bottom={v.bottom} wide={model.supervisor} />
+          <ProductRanking top={v.top} bottom={v.bottom} wide={model.supervisor} salesWarning={salesWarning} />
           {(model.supervisor || model.analyst) && <SalesDetails v={v} />}
-          {stock}
-          {promotions}
-          {!model.supervisor && cashierCard}
-        </div>
-      )}
+        </>}
+        {stock}
+        {trendEmpty && actions}
+        {promotions}
+        {!trendEmpty && !model.supervisor && cashierCard}
+      </div>
     </div>
   )
 }

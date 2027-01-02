@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { Modal } from '../../ui/Modal'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Card } from '../../ui/Card'
 import { Select } from '../../ui/Field'
 import { RankedList } from './components'
@@ -13,12 +13,13 @@ interface RankedProduct {
 
 interface ProductRankingProps {
   wide?: boolean
+  salesWarning?: ReactNode
   top: readonly RankedProduct[]
   bottom: readonly RankedProduct[]
 }
 
 /** Keep the preview height stable while the full ranking is open. */
-export function ProductRanking({ top, bottom, wide }: ProductRankingProps) {
+export function ProductRanking({ top, bottom, wide, salesWarning }: ProductRankingProps) {
   const [order, setOrder] = useState<RankOrder>('top')
   const [open, setOpen] = useState(false)
   const view = rankingView(top, bottom, order)
@@ -42,6 +43,7 @@ export function ProductRanking({ top, bottom, wide }: ProductRankingProps) {
       </div>}
       <Modal open={open} onClose={() => setOpen(false)} title="Peringkat produk"
         subtitle={order === 'top' ? 'Terlaris · Unit terjual per varian' : 'Terbawah · Unit terjual per varian'}>
+        {salesWarning}
         {list(view.all)}
       </Modal>
     </Card>

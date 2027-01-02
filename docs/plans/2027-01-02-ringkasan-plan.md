@@ -20,6 +20,7 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | T4 | fe-bo | Browser | /tests/browser/backoffice-dashboard-scenarios.ts, /tests/browser/backoffice-catalogue-scenarios.ts, /tests/browser/backoffice-scenarios.ts, /tests/browser/required-scenarios.json | frontend-dev-flow F | F13,18–20 | Existing Ringkasan scenarios, visually compare 390, 834, 1024, 1366, 1440 and 1920 | T3 |
 | T4b | fe-bo | Native dropdown insets | /apps/backoffice/src/erp.css, /apps/backoffice/src/outlet.tsx, /tests/browser/backoffice-dashboard-scenarios.ts | frontend-dev-flow | F06–07,18–19 | Browser styles, open/closed, forced colors | T4 |
 | T5 | docs | QA | /docs/handbook/1-qa-security/05e-ota-apk-reports.md, /docs/handbook/1-qa-security/README.md, /docs/handbook/3-frontend-ui-ux/{README,10-tokens-components,99-change-log}.md, /docs/handbook/1-qa-security/99-change-log.md, /HANDOFF.md | frontend-dev-flow 0 | HB 1/05e, 3/10 | Check QA examples, links and diff | T4b |
+| T6 | fe-bo | Review fixes | ../Dashboard.tsx, OverviewCards.tsx, ProductRanking.tsx, RingkasanCards.tsx, ringkasanView.ts, ringkasanView.test.ts, /tests/browser/backoffice-dashboard-scenarios.ts | bug-fix | F02,18 | Failed catalogue poll and first sale with search open, incomplete refund data | T5 |
 
 ## Execution Context
 
@@ -39,6 +40,7 @@ Paths below are relative to apps/backoffice/src/screens/dashboard unless prefixe
 | Build | T3 | Codex | 0bc66ed7 | Backoffice test src/screens/dashboard and tsc -p apps/backoffice/tsconfig.json | 0 | 3 card failures and 1 date failure first, 214 passed afterwards. |
 | Build | T4 | Codex | fdcb65d2 | Chromium BO-PAGES-CSV, BO-CATALOGUE-CACHE, BO-DASHBOARD-AGGREGATE | 0 | 3 passed. Admin, SPV and analyst smoke checks. |
 | Build | T4b | Codex | 78f8f794 | Chromium BO-DASHBOARD-AGGREGATE | 0 | Inset failed first, passed after fix. Both dropdowns flipped on open and retained native forced-colors rendering. |
+| Docs | T5 | Codex | ce05adb0 | Check plan links and handbook revisions, git diff --check | 0 | Part 1 rev 34, Part 3 rev 23. |
 
 ## Record
 
@@ -46,4 +48,4 @@ Security gate: closed on 78f8f794.
 
 Compared desktop, tablet and phone screens at 320, 390, 834, 1024, 1366, 1440 and 1920 px. Kept the application's navigation widths, live routes and badges. The kit and chart library retain their colours and axis spacing. On narrow screens the cashier name gets its own line. On desktop long data can wrap within the bounded previews. No horizontal page overflow. Keyboard, 200% text, error/retry, stale warning and restricted links checked with synthetic data.
 
-Code review and full verification pending.
+Round one found refresh warnings behind dialogs (RingkasanCards.tsx:61), a stock search remount on the first sale (Dashboard.tsx:216), and overly broad empty wording for old servers. Reproduced in Chromium and a unit test. T6 shares the warnings with the affected dialogs, preserves the grid and qualifies the message. Delta review and full verification pending.

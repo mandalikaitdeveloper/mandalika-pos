@@ -1,5 +1,5 @@
 import { Modal } from '../../ui/Modal'
-import { useContext, useState } from 'react'
+import { type ReactNode, useContext, useState } from 'react'
 import { ChevronRight, Package, ReceiptText, Users, Wallet } from 'lucide-react'
 import { BRAND } from '../../lib/brand'
 import { formatCount } from '../../lib/countLabel'
@@ -89,7 +89,7 @@ export function SalesDetails({ v }: { v: DashboardView }) {
   )
 }
 
-export function CashierTable({ v, supervisor = false }: { v: DashboardView; supervisor?: boolean }) {
+export function CashierTable({ v, supervisor = false, salesWarning }: { v: DashboardView; supervisor?: boolean; salesWarning?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const rows = v.cashiers
   const preview = supervisor ? rows : rows.slice(0, 3)
@@ -119,6 +119,7 @@ export function CashierTable({ v, supervisor = false }: { v: DashboardView; supe
           Lihat {formatCount(rows.length)} kasir<ChevronRight aria-hidden="true" size={16} />
         </button>
         <Modal open={open} title="Performa kasir" subtitle="Hingga 8 kasir dengan transaksi selesai terbanyak" onClose={() => setOpen(false)}>
+          {salesWarning}
           {table(rows)}
         </Modal>
       </>}

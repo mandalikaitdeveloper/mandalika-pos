@@ -13,7 +13,7 @@ const settings = {
   inventoryApprovalRequired: false, splitTenderEnabled: true, documents: { brandName: 'Mandalika' },
 }
 
-interface Counts { aggregate: number; saleOrders: number; refundOrders: number; lastParams: Record<string, string> }
+interface Counts { failProducts?: boolean; firstSale?: boolean; aggregate: number; saleOrders: number; refundOrders: number; lastParams: Record<string, string> }
 
 /** Three completed orders of Rp 100.000 each, today (the order lists the fallback computes from). */
 const order = (i: number) => ({
@@ -53,10 +53,11 @@ async function mockApi(page: ScenarioPage, aggregateRoute: 'serve' | 'missing'):
       if (aggregateRoute === 'missing') return json({ error: 'not found' }, 404)
       const { trend, dateTo } = counts.lastParams
       const data = aggregate(trend === 'month' ? dateTo.slice(0, 7) : dateTo)
-      if (trend === 'hour') {
+      if (trend === 'hour' && !counts.firstSale) {
         return json({ data: { ...data, current: data.previous, trend: [], topProducts: [], bottomProducts: [],
           distinctProducts: 0, grossByPaymentMethod: {}, cashiers: [] } })
       }
+      if (trend === 'hour') data.trend[0].bucket = '09'
       // A refund for an older sale reduces today's net, never turnover.
       data.current.refunds = data.trend[0].refunds = 20000
       data.current.refundedCount = 1
@@ -64,6 +65,7 @@ async function mockApi(page: ScenarioPage, aggregateRoute: 'serve' | 'missing'):
       return json({ data: { ...data, refundsByPaymentMethod: { qris: 20000 } } })
     }
     if (path === '/products') {
+      if (counts.failProducts) return json({ error: 'unavailable' }, 503)
       return paged(Array.from({ length: 377 }, (_, i) => ({ id: 'p-' + i, name: 'Parfum pengujian ' + i,
         isActive: true, variants: [{ id: 'v-' + i, size: 'Satuan', price: 10000, stock: 0 }] })))
     }
@@ -173,6 +175,19 @@ export const dashboardAggregateFlow = async (page: ScenarioPage) => {
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('searchbox', { name: 'Cari varian' }).fill('pengujian 376')
   await dialog.getByText('Parfum pengujian 376 Satuan').waitFor()
+  served.failProducts = true
+  await idle(page, 80_000)
+  await dialog.getByText('Pembaruan stok gagal.', { exact: false }).waitFor()
+  served.failProducts = false
+  await dialog.getByRole('button', { name: 'Coba lagi' }).click()
+  await dialog.getByRole('status').waitFor({ state: 'hidden' })
+  served.firstSale = true
+  await idle(page, 20_000)
+  check(await kpi(page, 'Omzet') === 'Rp300.000', 'the first sale appeared during the stock search')
+  check(await dialog.isVisible() && await dialog.getByRole('searchbox').inputValue() === 'pengujian 376',
+    'the first sale preserves the stock dialog and search')
+  served.firstSale = false
+  await idle(page, 20_000)
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   check(await more.evaluate(el => el === document.activeElement), 'stock list returns focus')

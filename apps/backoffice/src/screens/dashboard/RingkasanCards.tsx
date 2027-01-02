@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Modal } from '../../ui/Modal'
 import { ListSearch } from '../../ui/Field'
 import { Button } from '../../ui/Button'
@@ -44,6 +44,10 @@ export function StockCard({ canOpenInventory, products, loading, error, onRetry 
   const stock = products ? lowStock(products) : []
   const outCount = stock.filter(s => s.stock <= 0).length
   const lowCount = stock.length - outCount
+  const warning = error && <MessageStrip tone={products ? 'warning' : 'error'}>
+    {products ? 'Pembaruan stok gagal. Data terakhir ditampilkan.' : 'Stok belum dapat dimuat.'}
+    {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Coba lagi</Button>}
+  </MessageStrip>
   const hasVariants = products?.some(p => p.isActive !== false && p.variants.length > 0)
   return (
     <Card className="overview-stock">
@@ -58,10 +62,7 @@ export function StockCard({ canOpenInventory, products, loading, error, onRetry 
         </p>}
       </div>
       <div className="my-2 grow">
-        {error && <MessageStrip tone={products ? 'warning' : 'error'}>
-          {products ? 'Pembaruan stok gagal. Data terakhir ditampilkan.' : 'Stok belum dapat dimuat.'}
-          {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Coba lagi</Button>}
-        </MessageStrip>}
+        {warning}
         {loading ? <p>Memuat stok…</p> : !products ? null : !hasVariants ? (
           <p className="py-4 text-ink-500">Belum ada varian aktif.</p>
         ) : stock.length ? <StockRows rows={stock.slice(0, PREVIEW_ROWS)} /> : (
@@ -78,7 +79,7 @@ export function StockCard({ canOpenInventory, products, loading, error, onRetry 
         )}
         {canOpenInventory && <CardLink to="#/inventori/stok">Inventori</CardLink>}
       </div>}
-      {open && <StockDetails rows={stock} close={() => setOpen(false)} />}
+      {open && <StockDetails warning={warning} rows={stock} close={() => setOpen(false)} />}
     </Card>
   )
 }
@@ -96,10 +97,11 @@ function StockRows({ rows }: { rows: StockRow[] }) {
   </div>
 }
 
-function StockDetails({ rows, close }: { rows: StockRow[]; close: () => void }) {
+function StockDetails({ rows, close, warning }: { rows: StockRow[]; close: () => void; warning: ReactNode }) {
   const [query, setQuery] = useState('')
   const filtered = rows.filter(s => s.name.toLowerCase().includes(query.trim().toLowerCase()))
   return <Modal open title="Stok habis dan menipis" onClose={close} confirmDiscard={false}>
+    {warning}
     <ListSearch label="Cari varian" value={query} onChange={setQuery} />
     {filtered.length ? <StockRows rows={filtered} /> : <p className="mt-4">Tidak ada varian yang cocok.</p>}
   </Modal>
@@ -111,7 +113,7 @@ function StockDetails({ rows, close }: { rows: StockRow[]; close: () => void }) 
  * While the list is still loading (`loading`) there are no numbers yet. Only the link to Daftar promosi follows the
  * promotions permission.
  */
-export function PromoCard({ canOpenPromotions, promo, error, loading, refreshFailed = false, onRetry }: {
+export function PromoCard({ canOpenPromotions, promo, error, loading, refreshFailed = false, onRetry, salesWarning }: {
   canOpenPromotions: boolean
   promo: PromoUsage
   /** The promotion list never loaded: the numbers count every discount label on the orders. */
@@ -120,8 +122,14 @@ export function PromoCard({ canOpenPromotions, promo, error, loading, refreshFai
   /** A refresh failed but an earlier list is still used. */
   onRetry?: () => void
   refreshFailed?: boolean
+  salesWarning?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  const warning = (error || refreshFailed) && <MessageStrip tone="warning" className="mb-3">
+    {error ? 'Daftar promosi gagal dimuat. Angka di bawah mencakup semua diskon, termasuk manual dan kode.'
+      : 'Daftar nama promosi belum dapat diperbarui.'}
+    {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Coba lagi</Button>}
+  </MessageStrip>
   const used = promo.rows.filter(r => r.count > 0)
   const list = (rows: PromoUsage['rows']) => (
     <RankedList rows={rows.map(r => ({ name: r.name, right: formatCount(r.count) }))}
@@ -133,11 +141,7 @@ export function PromoCard({ canOpenPromotions, promo, error, loading, refreshFai
         <h2 className={CARD_TITLE}>Promosi</h2>
         {canOpenPromotions && <CardLink to="#/promosi/daftar">Daftar promosi</CardLink>}
       </div>
-      {(error || refreshFailed) && <MessageStrip tone="warning" className="mb-3">
-        {error ? 'Daftar promosi gagal dimuat. Angka di bawah mencakup semua diskon, termasuk manual dan kode.'
-          : 'Daftar nama promosi belum dapat diperbarui.'}
-        {onRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Coba lagi</Button>}
-      </MessageStrip>}
+      {warning}
       {loading ? <p className="text-sm text-ink-500">Memuat promosi…</p> : <>
         <div className="overview-promo-body">
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1">
@@ -156,6 +160,8 @@ export function PromoCard({ canOpenPromotions, promo, error, loading, refreshFai
           Lihat {formatCount(used.length)} {error ? 'diskon' : 'promosi'}<ChevronRight aria-hidden="true" size={16} />
         </button>}
         <Modal open={open} title={error ? 'Penggunaan diskon' : 'Penggunaan promosi'} onClose={() => setOpen(false)}>
+          {salesWarning}
+          {warning}
           {list(used)}
         </Modal>
       </>}
