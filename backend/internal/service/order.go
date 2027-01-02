@@ -200,7 +200,11 @@ type CreateOrderInput struct {
 	// comparing it with stock counts. The sync batch sets it; a void replacement, sent with the void or
 	// later, gets that of the sale it replaces. nil = the sale happens now.
 	ServerSaleTime *time.Time
-	Offline        bool
+	// PriceTime is that time only where the tablet's signed contact and offline time prove it; the sale's
+	// prices are compared with the ones of then. A tablet's void replacement gets the time of the
+	// correction. nil = not proven: only today's prices are valid.
+	PriceTime *time.Time
+	Offline   bool
 }
 
 // appliedSelections is the promotions and codes of a sale. SP-Promo-3a: the plural lists, else the

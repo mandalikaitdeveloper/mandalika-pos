@@ -83,7 +83,9 @@ func TestSaleFingerprintSameSale(t *testing.T) {
 		"refund group":             func(in *CreateOrderInput) { in.Items[0].SentRefundGroup = "g1" },
 		"bundle basis, isBundle":   func(in *CreateOrderInput) { in.Items[3].BundleBasisPrice, in.Items[0].IsBundle = 5, true },
 		"legacy payment with list": func(in *CreateOrderInput) { in.PaymentMethod, in.AmountPaid = "card", 1 },
-		"server evaluation time":   func(in *CreateOrderInput) { in.EvalTime, in.ServerSaleTime, in.ClockSkew = &later, &later, true },
+		"server evaluation time": func(in *CreateOrderInput) {
+			in.EvalTime, in.ServerSaleTime, in.PriceTime, in.ClockSkew = &later, &later, &later, true
+		},
 	}
 	for name, change := range cases {
 		in := fingerprintInput()

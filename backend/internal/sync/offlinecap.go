@@ -126,6 +126,16 @@ func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Ti
 	return arrival
 }
 
+// provenSaleTime is the time of sale on the server's clock when a verified contact and the offline
+// duration prove it, else nil.
+func provenSaleTime(ev offlineEvidence, arrival time.Time) *time.Time {
+	if !ev.LOK || !ev.HasE {
+		return nil
+	}
+	t := saleServerTime(ev, nil, arrival)
+	return &t
+}
+
 // movementTime is when a return or a cancellation was made on the server's clock, for comparing it
 // with a stock count like a sale. nil: the item does not say, so it counts as made when it arrives.
 func (e *Engine) movementTime(env Envelope, arrival time.Time) *time.Time {

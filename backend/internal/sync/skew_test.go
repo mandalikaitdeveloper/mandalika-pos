@@ -84,3 +84,27 @@ func TestReadEvidenceSinceContact(t *testing.T) {
 		t.Fatalf("got %+v", ev)
 	}
 }
+
+// provenSaleTime is set only when a signed contact and an offline time prove when the sale was.
+func TestProvenSaleTime(t *testing.T) {
+	L := capA.Add(-10 * time.Hour)
+	offline := func(e *Envelope) { e.OfflineMs = ms(time.Hour) }
+	for _, c := range []struct {
+		name string
+		env  Envelope
+		want *time.Time
+	}{
+		{"signed contact and offline time", capEnv(10*time.Hour, offline), tp(L.Add(time.Hour))},
+		{"clock ahead of the server: the arrival", capEnv(10*time.Hour, func(e *Envelope) { e.OfflineMs = ms(30 * time.Hour) }), tp(capA)},
+		{"clock set back: not before the contact", capEnv(10*time.Hour, func(e *Envelope) { e.OfflineMs = ms(-time.Hour) }), tp(L)},
+		{"no contact", Envelope{DeviceID: "dev1", OfflineMs: ms(time.Hour)}, nil},
+		{"signature of another device", capEnv(10*time.Hour, func(e *Envelope) { e.DeviceID = "dev2"; offline(e) }), nil},
+		{"contact without an offline time", capEnv(10*time.Hour, nil), nil},
+		{"no evidence", Envelope{}, nil},
+	} {
+		got := provenSaleTime(readEvidence(c.env, capA, capKey), capA)
+		if (got == nil) != (c.want == nil) || got != nil && !got.Equal(*c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

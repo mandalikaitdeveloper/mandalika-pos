@@ -382,7 +382,7 @@ func (e *Engine) processOneWithSeq(ctx context.Context, c Caller, it BatchItem,
 		}
 		in := p.createInput(c, it.IdempotencyKey, shiftID, evalTime, skew)
 		soldAt := saleServerTime(ev, p.ClientCreatedAt, arrival)
-		in.ServerSaleTime = &soldAt
+		in.ServerSaleTime, in.PriceTime = &soldAt, provenSaleTime(ev, arrival)
 		if shiftID == "" {
 			in.ShiftID, in.PendingShiftOpenKey = c.EnvelopeShiftID, c.PendingShiftOpenKey
 		}
