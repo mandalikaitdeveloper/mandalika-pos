@@ -2299,6 +2299,40 @@ func TestSaleMarksPostgres(t *testing.T) {
 				replacedAs(t, correct(t, shift, orderID(p), 100000, line(plain, size, 50000, 1)),
 					"-|-|100000.00", "50000", "50000.00/1/50000.00/-")
 			})
+			// A mark of its own and no correction amount: no word about the replaced sale.
+			t.Run("own gift mark only "+name, func(t *testing.T) {
+				shift := openShift("open")
+				sold := func() []map[string]any {
+					return []map[string]any{line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, "")}
+				}
+				p := inShiftSale(shift, sold()...)
+				synced(t, p)
+				replacedAs(t, correct(t, shift, orderID(p), 50000, sold()...),
+					"-|gift_no_reason|50000.00", "0", "50000.00/1/50000.00/- 0.00/1/0.00/-")
+			})
 		}
+		// A Backoffice correction keeps the price reason as copied, also with a correction amount: here
+		// for another customer, who cannot use the points of the first one again.
+		t.Run("backoffice with a correction amount", func(t *testing.T) {
+			defer exec(`UPDATE loyalty_settings SET enabled=false, redemption_rate=0 WHERE id=1`)
+			exec(`UPDATE loyalty_settings SET enabled=true, redemption_rate=100 WHERE id=1`)
+			customer := func() string {
+				id := newID()
+				exec(`INSERT INTO customers(id,name,phone,points) VALUES($1,'SM buyer',$2,100)`, id, "+62"+id[len(id)-11:])
+				return id
+			}
+			p := inShiftSale(openShift("open"), line(duo, size, 90000, 1))
+			p["customerId"], p["pointsRedeemed"], p["amountPaid"] = customer(), 10, 89000
+			synced(t, p)
+			if got := marks(orderID(p)); got != "list_price_differs|-|89000.00" {
+				t.Fatalf("original = %s", got)
+			}
+			if code, _, raw := call("/orders/"+orderID(p)+"/void", "", map[string]any{"reasonCode": "salah_barang", "mode": "replace",
+				"clientVoidUuid": newID(), "replacement": map[string]any{"customerId": customer()}}); code != http.StatusOK {
+				t.Fatalf("void with a customer: %d %s", code, raw)
+			}
+			replacedAs(t, str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, orderID(p)),
+				"list_price_differs|-|89000.00", "-1000", "90000.00/1/90000.00/100000.00")
+		})
 	})
 }

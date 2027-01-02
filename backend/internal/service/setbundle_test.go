@@ -175,6 +175,9 @@ func TestMarkSetPrice(t *testing.T) {
 	unpriceable := champGroup(5000000)
 	unpriceable.pieces[0].clientBasis, unpriceable.pieces[1].clientBasis, unpriceable.pieces[2].clientBasis = 1000000, 1, 1
 	unpriceable.pieces[1].catalogBasis = 0
+	// The same basis with a normal catalog: at the set price the catalog prices replace it.
+	basisReplaced := champGroup(5000000)
+	basisReplaced.pieces[0].clientBasis, basisReplaced.pieces[1].clientBasis, basisReplaced.pieces[2].clientBasis = 1000000, 1, 1
 	for _, c := range []struct {
 		name  string
 		group setBundleGroup
@@ -182,6 +185,7 @@ func TestMarkSetPrice(t *testing.T) {
 	}{
 		{"priced", champGroup(1000), []float64{675498, 140728, 33774}},
 		{"cannot be priced at the set price", unpriceable, nil},
+		{"priced at the set price with the catalog basis", basisReplaced, []float64{675498, 140728, 33774}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got, _ := priceSetBundle(c.group, champPrices(), true, nil); !got.ok {
