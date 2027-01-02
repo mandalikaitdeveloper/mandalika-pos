@@ -11,6 +11,7 @@ const s = vi.hoisted(() => ({
   path: ['laporan', 'x'] as string[],
   marks: 0 as number | null,
   asked: [] as boolean[],
+  askedFor: [] as (string | null)[],
 }))
 const outlets = [{ id: 'o1', name: 'Outlet Satu' }, { id: 'o2', name: 'Outlet Dua' }] as Outlet[]
 
@@ -42,7 +43,11 @@ vi.mock('../lib/router/useRoute', () => ({ useRoute: () => ({ path: s.path, quer
 vi.mock('../lib/router/navigate', () => ({ getRouteLocation: () => ({ path: [], query: {} }), navigate: async () => {} }))
 vi.mock('./reports/useOversellOpenCount', () => ({ useOversellOpenCount: () => 0 }))
 vi.mock('./reports/useOpenSaleMarks', () => ({
-  useOpenSaleMarks: (enabled: boolean) => { s.asked.push(enabled); return enabled ? s.marks : 0 },
+  useOpenSaleMarks: (enabled: boolean, outletId: string | null) => {
+    s.asked.push(enabled)
+    s.askedFor.push(outletId)
+    return enabled ? s.marks : 0
+  },
 }))
 vi.mock('./reports/useHistoricalPaymentIds', () => ({ useHistoricalPaymentIds: () => [] }))
 vi.mock('./reports/PeakHoursTab', () => ({
@@ -120,6 +125,11 @@ describe('the open marks in the chooser', () => {
     expect(chooser(admin, 2)).toContain('Transaksi (2 belum dicek)')
     expect(chooser(admin, null)).toContain(link)
     expect(chooser(admin, null)).toContain('Transaksi (? belum dicek)')
+  })
+  it('asks again for another outlet', () => {
+    Object.assign(s, { user: admin, chosen: 'o2', tab: 'export', path: ['laporan'], askedFor: [] })
+    renderToStaticMarkup(<Reports />)
+    expect(s.askedFor).toEqual(['o2'])
   })
   it('is the plain report link when none is open', () => {
     expect(chooser(admin, 0)).toContain('href="#/laporan/transaksi"')
