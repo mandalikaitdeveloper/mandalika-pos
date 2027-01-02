@@ -12,6 +12,7 @@ import { canPartialRefundStatus } from './refundSelection'
 import { BRAND } from '../../lib/brand'
 import { isSplitOrder, orderMethodText, paymentLineRows } from '../../lib/splitPayment'
 import { Button } from '../../ui/Button'
+import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { refundedByLine } from '../refundDisplay'
 import { checkState, firstKeptLines, saleMarkNotes } from '../../lib/saleMarks'
@@ -73,6 +74,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   const [action, setAction] = useState<'receipt' | 'refund' | 'void'>('receipt')
   // Held here: the reason typed for a check must survive a look at the refund or void form.
   const [checkNote, setCheckNote] = useState('')
+  const [leaving, setLeaving] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const time = orderTimeLabels(o)
   const marks = saleMarkNotes(o)
@@ -88,6 +90,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   const refunding = action === 'refund' && refundable
   const voiding = action === 'void' && voidable
   const back = () => setAction('receipt')
+  const unsentNote = check === 'open' && checkNote.trim() !== ''
   const title = refunding ? 'Refund transaksi' : voiding ? 'Batalkan transaksi' : 'Detail transaksi'
   const previousTitle = useRef(title)
   // Footer actions disappear when a form opens. Keep focus inside the panel and show its new heading.
@@ -98,12 +101,12 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
     heading.current?.scrollIntoView({ block: 'nearest' })
   }, [title])
   return (
-    <SlideOver open docked title={title} onClose={onClose} dirty={refunding || voiding || (check === 'open' && checkNote.trim() !== '')}
+    <SlideOver open docked title={title} onClose={onClose} dirty={refunding || voiding || unsentNote}
       footer={!refunding && !voiding && (
         <div className="trx-actions flex flex-wrap items-center justify-end gap-2">
           {voidable && canStart && <Button variant="ghost" className="mr-auto text-danger max-sm:w-full" icon={<Ban size={16} />}
             onClick={() => setAction('void')}>Batalkan Transaksi</Button>}
-          <Button variant="secondary" className="max-sm:flex-1" onClick={onClose}>Tutup rincian</Button>
+          <Button variant="secondary" className="max-sm:flex-1" onClick={() => unsentNote ? setLeaving(true) : onClose()}>Tutup rincian</Button>
           {refundable && canStart && <Button variant="primary" className="max-sm:flex-1" icon={<RotateCcw size={16} />}
             onClick={() => setAction('refund')}>Proses Refund</Button>}
         </div>
@@ -224,6 +227,10 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
           <SaleMarkCheck order={o} note={checkNote} onNote={setCheckNote} blocked={fresh.blocked} onDone={done} />
         </>}
       </div>
+      {/* The footer button closes without the panel's own question, so a typed reason is asked about here. */}
+      <ConfirmDialog open={leaving} title="Buang perubahan?" consequence="Perubahan yang belum disimpan akan hilang."
+        confirmLabel="Buang perubahan" cancelLabel="Lanjut edit" tone="danger" onCancel={() => setLeaving(false)}
+        onConfirm={() => { setLeaving(false); onClose() }} />
     </SlideOver>
   )
 }
