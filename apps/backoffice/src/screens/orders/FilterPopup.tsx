@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { SlideOver } from '../../ui/SlideOver'
 import { useOverlayLayer } from '../../ui/overlayStack'
 
-const compact = '(max-width: 599px)'
+const compact = '(width < 37.5rem)'
 function subscribe(update: () => void) {
   const media = window.matchMedia(compact)
   media.addEventListener('change', update)

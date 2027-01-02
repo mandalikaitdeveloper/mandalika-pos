@@ -242,6 +242,12 @@ export const routeDeepLinkFlow = async (page: ScenarioPage) => {
   check(junkReq?.query.get('dateFrom') === localToday && !junkReq.query.has('status') && junkReq.query.get('page') === '1' && junkReq.query.get('limit') === '50', 'junk status, hal and per fall back in the request')
   results.push({ step: 'laporan-junk-values' })
 
+  // The full period must be readable without hovering over a truncated select on a tablet.
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await deepLink(page, '#/laporan/ekspor?dari=2025-09-30&sampai=2026-09-30')
+  await page.getByText('30 September 2025 – 30 September 2026', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 1440, height: 1000 })
+
   // (g) Back after a narrowing filter lands on the page it left: the clamp must not run on the previous answer
   await mockApi(page)
   await deepLink(page, '#/laporan/transaksi?hal=4')

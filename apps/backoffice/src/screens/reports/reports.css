@@ -37,7 +37,7 @@
   gap: 1rem;
 }
 .report-group {
-  border-color: #d5e0eb;
+  border-color: var(--border);
   border-radius: 0.75rem;
   box-shadow: var(--shadow-card-value);
 }
@@ -62,7 +62,7 @@
   outline-offset: -3px;
 }
 .report-recent {
-  background: #f0f7fc;
+  background: var(--background);
   box-shadow: inset 3px 0 var(--primary);
 }
 @container (min-width: 56rem) {
@@ -156,7 +156,7 @@
   }
 }
 .report-group .group-heading {
-  background: color-mix(in srgb, var(--muted) 43%, white);
+  background: color-mix(in srgb, var(--muted) 43%, var(--card));
 }
 .report-group .group-heading h2 {
   font-size: 1.0625rem;
@@ -170,8 +170,8 @@
 }
 .report-entry .pending-stock {
   display: inline-flex;
-  background: #fff3da;
-  color: #864000;
+  background: color-mix(in srgb, var(--warning) 11%, var(--card));
+  color: var(--warning);
   font-weight: 600;
   padding: 0.125rem 0.45rem;
   font-size: 0.75rem;
@@ -251,7 +251,7 @@
   appearance: none;
   border: 1px solid var(--primary);
   border-radius: 0.425rem;
-  background: white;
+  background: var(--card);
   height: 2.5rem;
   width: 100%;
   padding: 0 2rem 0 2.3rem;
@@ -267,7 +267,7 @@
 }
 .report-filter-trigger {
   background: var(--primary);
-  color: white;
+  color: var(--primary-foreground);
   border-radius: 0.425rem;
   cursor: pointer;
   justify-content: center;
@@ -279,7 +279,7 @@
   white-space: nowrap;
 }
 .report-filter-trigger:hover {
-  background: #305a77;
+  background: color-mix(in srgb, var(--primary) 75%, var(--foreground));
 }
 .report-tags {
   flex-wrap: wrap;
@@ -294,13 +294,13 @@
   padding: 0.25rem 0.55rem;
   border-radius: 0.425rem;
   cursor: pointer;
-  border: 1px solid #acc9db;
-  background: #eef6fc;
-  color: #234962;
+  border: 1px solid var(--input);
+  background: var(--background);
+  color: var(--accent-foreground);
   text-align: left;
 }
 .report-tags button:hover {
-  background: #e0effa;
+  background: var(--muted);
 }
 .report-tags .clear-tags {
   background: transparent;
@@ -314,14 +314,8 @@
 .report-tags svg {
   flex-shrink: 0;
 }
-@media (min-width: 760px) {
-  .report-period:has(option[hidden]:checked) {
-    width: 18.5rem;
-  }
-}
-
 .report-filter-trigger[aria-expanded="true"] {
-  background: #2b5876;
+  background: color-mix(in srgb, var(--primary) 65%, var(--foreground));
 }
 .report-filter-trigger[aria-expanded="true"] svg:last-child {
   transform: rotate(180deg);
@@ -333,12 +327,10 @@
   flex-direction: column;
   width: min(20rem, calc(100vw - 1.5rem));
   color: var(--foreground);
-  background: #fff;
-  border: 1px solid #c1d0dc;
+  background: var(--popover);
+  border: 1px solid var(--input);
   border-radius: 0.75rem;
-  box-shadow:
-    0 4px 10px #132c4014,
-    0 10px 32px #132c4026;
+  box-shadow: var(--shadow-elevated-value);
 }
 .report-popover:before {
   content: "";
@@ -347,8 +339,8 @@
   left: var(--point);
   width: 13px;
   height: 13px;
-  background: white;
-  border: solid #c1d0dc;
+  background: var(--popover);
+  border: solid var(--input);
   border-width: 1px 0 0 1px;
   transform: translateX(-50%) rotate(45deg);
 }
@@ -369,7 +361,7 @@
 .report-popover .report-filter-footer {
   padding: 0.7rem 1rem;
   gap: 0.5rem;
-  border-top: 1px solid #d6e0ea;
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 .report-popover .report-filter-footer button {
@@ -382,14 +374,25 @@
 .report-filter-fields select {
   appearance: none;
   padding-right: 2rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23375c76' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.65rem center;
-  background-size: 1.1rem;
   cursor: pointer;
 }
+.report-filter-fields > div:has(> select) {
+  position: relative;
+}
+.report-filter-fields > div:has(> select)::after {
+  content: "";
+  position: absolute;
+  right: 1rem;
+  bottom: 1.15rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  transform: rotate(45deg);
+  border: solid var(--primary);
+  border-width: 0 0.1rem 0.1rem 0;
+  pointer-events: none;
+}
 
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   .report-tools :is(input, select, button),
   .report-tags button,
   .report-filter-fields :is(input, select),
@@ -397,7 +400,7 @@
     min-height: 2.75rem;
   }
 }
-@media (max-width: 599px) {
+@media (width < 37.5rem) {
   .bo-docked:has(.report-filter-fields) [role="dialog"] {
     max-width: none !important;
     height: 100dvh;
@@ -431,7 +434,7 @@
     gap: 0.25rem;
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 22.5rem) {
   .report-period svg:first-child,
   .report-filter-footer button:first-child svg,
   .report-filter-trigger svg:first-child {

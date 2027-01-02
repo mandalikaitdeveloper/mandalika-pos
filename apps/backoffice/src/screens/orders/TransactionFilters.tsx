@@ -121,7 +121,7 @@ export function TransactionFilters({ value, today, payments, onChange, scope }: 
           <CalendarDays size={17} aria-hidden="true" />
           <select ref={period} aria-label="Periode" disabled={searching} value={mode} title={custom || undefined}
             onChange={e => selectPeriod(e.target.value)}>
-            {custom && <option value="custom" hidden>{custom}</option>}
+            {custom && <option value="custom" hidden>Kustom</option>}
             {presets.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
             <option value="edit">{custom ? 'Ubah tanggal…' : 'Pilih tanggal…'}</option>
           </select>
@@ -137,13 +137,13 @@ export function TransactionFilters({ value, today, payments, onChange, scope }: 
         {!dates && surface}
       </div>
       {searching && <p role="status" className="mt-2 text-xs text-ink-500">Pencarian mencakup semua tanggal.</p>}
-      {custom && <p className="mt-2 text-xs text-ink-500 min-[760px]:hidden">{custom}</p>}
+      {custom && <p className="mt-2 text-xs text-ink-500">{custom}</p>}
       {tags.length > 0 && (
         <div className="report-tags" role="group" aria-label="Filter aktif">
           {tags.map(({ key, label, name }) => (
             <button type="button" key={key} aria-label={`Hapus ${label.toLowerCase()} ${name}`}
               onClick={() => { onChange({ [key]: '' }); trigger.current?.focus() }}>
-              <span><span className="min-[600px]:inline hidden">{label}: </span><strong>{name}</strong></span>
+              <span><span className="min-[37.5rem]:inline hidden">{label}: </span><strong>{name}</strong></span>
               <X size={15} aria-hidden="true" />
             </button>
           ))}
