@@ -333,6 +333,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		return in, err
 	}
 	in.EvalTime = &soldAt // promotions and loyalty rules judge the sale at its own time (the chain's first sale), not today
+	otherCustomer := false
 	if ov.CustomerID != nil {
 		if *ov.CustomerID != in.CustomerID {
 			in.CustomerName, in.PointsRedeemed = "", 0 // another customer cannot spend these points
@@ -344,7 +345,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 			if err != nil {
 				return in, err
 			}
-			if !same {
+			if otherCustomer = !same; otherCustomer {
 				in.replacedGiftMarks = forAnotherCustomer(in.replacedGiftMarks)
 			}
 		}
@@ -362,7 +363,7 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		               ON op.outlet_id = $2 AND op.product_id = v.product_id AND op.variant_size = v.size
 		            WHERE v.product_id = order_items.product_id AND v.size = order_items.variant_size
 		              AND COALESCE(op.price, v.price) = 0))),
-		        free_quantity
+		        free_quantity, COALESCE(mark_reason, ''), gift_list_price::float8, old_price_until
 		   FROM order_items WHERE order_id=$1 ORDER BY line_no NULLS LAST, id`, orderID, outletID)
 	if err != nil {
 		return in, err
@@ -373,11 +374,15 @@ func replacementFromOriginal(ctx context.Context, tx pgx.Tx, outletID, orderID s
 		var it OrderItem
 		var inSet bool
 		var group string
-		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift, &it.keptFree); err != nil {
+		if err := rows.Scan(&it.ProductID, &it.ProductName, &it.VariantSize, &it.Price, &it.Quantity, &it.Subtotal, &it.IsBundle, &inSet, &group, &it.storedPromo, &it.listPrice, &it.soldAsGift, &it.keptFree,
+			&it.storedMark, &it.giftListPrice, &it.oldPriceUntil); err != nil {
 			return in, err
 		}
 		if inSet {
 			return in, errReplaceBundleBackoffice
+		}
+		if otherCustomer {
+			it.storedMark = forAnotherCustomer(it.storedMark)
 		}
 		it.SentRefundGroup = group // used only if a gift of the group cannot be confirmed
 		in.Items = append(in.Items, it)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -32,11 +33,12 @@ const (
 	PointsMarkDebt        = "points_debt"        // the balance did not cover the points; the rest is points debt
 )
 
-// markListPrices compares each normal line, as captured, with the price list (the outlet price,
-// else the product price) in whole rupiah. A differing line gets listPrice; the returned reason
-// is for the order. It runs on the lines as the sale sent them, before the bundle step can remove
-// bundle fields. Gift lines and bundle pieces are not compared. A Backoffice correction does not
-// run it: the marks of the replaced sale are copied with its lines.
+// markListPrices compares each normal line with the price list (the outlet price, else the product
+// price) in whole rupiah. A differing line gets listPrice and its mark; the returned reason is for
+// the order. It runs after the bundle step and after the gifts are judged: gift lines and bundle
+// pieces are not compared, a line whose bundle fields were removed is. A marked gift without a
+// giftListPrice gets it here. A Backoffice correction compares no price: the marks of the replaced
+// sale are copied with its lines, and its price reason is returned unchanged.
 //
 // A line a tablet sends in a void replacement, with the product, size and
 // whole-rupiah price of a normal line of the replaced sale, takes over that line's list price. A
@@ -47,8 +49,11 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 	var idx []int
 	var pids, sizes []string
 	var prices []float64
+	var valueOnly []bool // a marked gift: only its list price is read
 	for i, it := range in.Items {
-		if it.IsReward || it.BundleGroup != 0 || it.BundleRole != "" || it.BundlePrice != 0 || it.BundleBasisPrice != 0 {
+		value := it.giftListPrice == nil && hasGiftMark(it.mark)
+		compare := !in.copiedLines && !it.IsReward && it.BundleGroup == 0
+		if !value && !compare {
 			continue
 		}
 		// A malformed id is left out, so that this read cannot abort the sale's transaction.
@@ -56,11 +61,11 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		if err != nil {
 			continue
 		}
-		idx = append(idx, i)
+		idx, valueOnly = append(idx, i), append(valueOnly, !compare)
 		pids, sizes, prices = append(pids, pid.String()), append(sizes, it.VariantSize), append(prices, it.Price)
 	}
 	if len(idx) == 0 {
-		return "", nil
+		return in.replacedPriceReason, nil
 	}
 	// A size may be stored twice for a product: any of its prices counts as the list price.
 	// $5 is the replaced sale, NULL for any other sale.
@@ -102,10 +107,12 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		if err := rows.Scan(&n, &known, &key, &units, &takenList, &same, &list); err != nil {
 			return "", fmt.Errorf("compare list prices: %w", err)
 		}
-		if !known {
-			missing = true // in a replacement too; a list price it takes over stays with it
-		}
 		line := &in.Items[idx[n-1]]
+		if valueOnly[n-1] {
+			line.giftListPrice = list // nil when the item is not in the price list
+			continue
+		}
+		var marks []string
 		qty := line.Quantity
 		if key != nil && used[*key]+qty <= *units {
 			used[*key] += qty
@@ -116,10 +123,19 @@ func markListPrices(ctx context.Context, tx pgx.Tx, in *CreateOrderInput) (strin
 		if list != nil {
 			line.listPrice = list
 			differs = true
+			marks = append(marks, PriceMarkListDiffers)
 		}
+		if !known {
+			missing = true // in a replacement too; a list price it takes over stays with it
+			marks = append(marks, PriceMarkNotInList)
+		}
+		line.mark = strings.Join(marks, ",")
 	}
 	if err := rows.Err(); err != nil {
 		return "", fmt.Errorf("compare list prices: %w", err)
+	}
+	if in.copiedLines {
+		return in.replacedPriceReason, nil
 	}
 	var reasons []string
 	if differs {
@@ -176,6 +192,7 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 		default:
 			mark = GiftMarkLoyalty
 		}
+		items[i].mark = mark
 		if mark != "" && !contains(reasons, mark) {
 			reasons = append(reasons, mark)
 		}
@@ -187,6 +204,21 @@ func judgeGifts(items []OrderItem, applied []AppliedCondition, customerGone bool
 // of them. The lines are copied, so they are still true, whatever the promotions say today.
 var copiedGiftMarks = []string{GiftMarkPromoInactive, GiftMarkPromoMismatch, GiftMarkPriceDiffers,
 	GiftMarkNoReason, GiftMarkLoyalty, GiftMarkCustomerGone, GiftMarkYearlyTaken}
+
+// copiedLineMarks are the line marks a Backoffice correction takes over with a line.
+var copiedLineMarks = append([]string{PriceMarkListDiffers, PriceMarkNotInList}, copiedGiftMarks...)
+
+// withCopiedLineMarks adds to each line the marks of the line it copies. It changes items.
+func withCopiedLineMarks(items []OrderItem) {
+	for i := range items {
+		items[i].mark = withCopiedMarks(items[i].mark, items[i].storedMark, copiedLineMarks)
+	}
+}
+
+// hasGiftMark reports whether a line's mark holds a gift token.
+func hasGiftMark(mark string) bool {
+	return slices.ContainsFunc(strings.Split(mark, ","), func(m string) bool { return contains(copiedGiftMarks, m) })
+}
 
 // forAnotherCustomer rewrites the gift marks of a sale that moves to another customer: a mark that
 // speaks about the old customer only says that the gift is not proven.

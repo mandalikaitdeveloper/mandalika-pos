@@ -182,6 +182,17 @@ func TestSaleMarksPostgres(t *testing.T) {
 		return str(`SELECT string_agg(concat_ws('/', price::text, quantity::text, subtotal::text, COALESCE(list_price::text,'-')), ' ' ORDER BY line_no)
 		              FROM order_items WHERE order_id=$1`, id)
 	}
+	// markedLines reads every line of a sale as mark/list price of a marked gift, in sale order.
+	markedLines := func(id string) string {
+		return str(`SELECT string_agg(concat_ws('/', COALESCE(mark_reason,'-'), COALESCE(gift_list_price::text,'-')), ' ' ORDER BY line_no)
+		              FROM order_items WHERE order_id=$1`, id)
+	}
+	wantLineMarks := func(t *testing.T, id, want string) {
+		t.Helper()
+		if got := markedLines(id); got != want {
+			t.Errorf("line marks = %s, want %s", got, want)
+		}
+	}
 	stock := func(pid, size string) int {
 		t.Helper()
 		var n int
@@ -281,8 +292,8 @@ func TestSaleMarksPostgres(t *testing.T) {
 		want(t, p, "not_in_price_list|-|12345.00", "12345.00/1/12345.00/-")
 	})
 
-	// A bundle field on a line outside a bundle: refused on the direct route, removed and marked as
-	// an invalid bundle on the sync route.
+	// A bundle field on a line outside a bundle: refused on the direct route; removed and marked as
+	// an invalid bundle on the sync route, where the line is then compared with the price list.
 	t.Run("stray_bundle_field", func(t *testing.T) {
 		for field, value := range map[string]any{"bundleRole": "large", "bundlePrice": 850000.0, "bundleBasisPrice": 1200000.0} {
 			l := line(plain, size, 45000, 1)
@@ -292,7 +303,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 			}
 			p := sale(l)
 			synced(t, p)
-			want(t, p, "-|-|45000.00", "45000.00/1/45000.00/-")
+			want(t, p, "list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
 			if got := str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, orderID(p)); got != "bundle_invalid" {
 				t.Errorf("%s: discount reason = %s", field, got)
 			}
@@ -342,14 +353,13 @@ func TestSaleMarksPostgres(t *testing.T) {
 		}
 	})
 
-	// Broken bundle fields are removed from a synced sale later on; the line was still captured
-	// as a piece, so it gets no price mark.
-	t.Run("no_price_mark_on_a_stripped_bundle", func(t *testing.T) {
+	// Broken bundle fields are removed from a synced sale, so the line is compared like a normal one.
+	t.Run("price_mark_on_a_stripped_bundle", func(t *testing.T) {
 		l := piece(champ, large, "large", 400000, 1200000)
 		l["quantity"], l["subtotal"] = 2, 800000.0
 		p := sale(l)
 		synced(t, p)
-		want(t, p, "-|-|800000.00", "400000.00/2/800000.00/-")
+		want(t, p, "list_price_differs|-|800000.00", "400000.00/2/800000.00/1200000.00")
 		if got := str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, orderID(p)); got != "bundle_invalid" {
 			t.Errorf("discount reason = %s, want the fields removed", got)
 		}
@@ -435,7 +445,9 @@ func TestSaleMarksPostgres(t *testing.T) {
 				l := line(plain, size, 45000, 1)
 				original := sold(t, l)
 				setPrice(60000)
-				check(t, "marked", way.replace(t, original, l), original, "list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+				repl := way.replace(t, original, l)
+				check(t, "marked", repl, original, "list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+				wantLineMarks(t, repl, "list_price_differs/-")
 
 				// An unmarked sale stays unmarked, though the price list changed since.
 				setPrice(50000)
@@ -462,8 +474,10 @@ func TestSaleMarksPostgres(t *testing.T) {
 				if way.name == "backoffice" {
 					marked = "list_price_differs"
 				}
-				repl := way.replace(t, original, l)
+				repl = way.replace(t, original, l)
 				check(t, "marked, then not in the list", repl, original, marked+"|-|45000.00", "45000.00/1/45000.00/50000.00")
+				// A copied line keeps its own mark; one compared again gets both.
+				wantLineMarks(t, repl, marked+"/-")
 				if way.name != "backoffice" {
 					return
 				}
@@ -568,6 +582,19 @@ func TestSaleMarksPostgres(t *testing.T) {
 			original, _ = sell(2)
 			check(t, way.name+" two lines against one unit", way.replace(t, original, line(plain, size, 50000, 1), line(plain, size, 50000, 1)), original,
 				"list_price_differs|-|100000.00", "50000.00/1/50000.00/- 50000.00/1/50000.00/60000.00")
+		}
+
+		// A marked gift takes nothing over: the normal line behind it still does.
+		for _, way := range ways[1:] {
+			setPrice(50000)
+			original := sold(t, line(plain, size, 50000, 1), line(priced, small, 25000, 2))
+			setPrice(60000)
+			g := line(plain, size, 50000, 1)
+			g["isReward"] = true
+			repl := way.replace(t, original, g, line(plain, size, 50000, 1))
+			check(t, way.name+" gift before the line", repl, original,
+				"-|gift_no_reason|100000.00", "50000.00/1/50000.00/- 50000.00/1/50000.00/-")
+			wantLineMarks(t, repl, "gift_no_reason/60000.00 -/-")
 		}
 
 		// Neither a price of Rp0 nor the share of a bundle piece is taken over.
@@ -1067,7 +1094,7 @@ func TestSaleMarksPostgres(t *testing.T) {
 	// stored is everything a correction has to keep: marks and total, lines, grants per product,
 	// stamps, refund groups, which lines are gifts and how many units were free, and the discount reason.
 	stored := func(id string) string {
-		return strings.Join([]string{marks(id), lines(id),
+		return strings.Join([]string{marks(id), lines(id), markedLines(id),
 			str(`SELECT COALESCE(string_agg(product_id::text||' '||variant_size||' '||reward_price::text, ',' ORDER BY product_id, variant_size, reward_price),'-') FROM promo_reward_grants WHERE order_id=$1`, id),
 			str(`SELECT string_agg(COALESCE(reward_promotion_id::text,'-')||' '||COALESCE(refund_group,'-')||' '||COALESCE(sold_as_gift::text,'-')||' '||COALESCE(free_quantity::text,'-'), ',' ORDER BY line_no) FROM order_items WHERE order_id=$1`, id),
 			str(`SELECT COALESCE(discount_warning_reason,'-') FROM orders WHERE id=$1`, id)}, " | ")
@@ -1532,6 +1559,95 @@ func TestSaleMarksPostgres(t *testing.T) {
 				p["shiftId"] = openShift("open")
 				synced(t, p)
 				corrected(t, gifted(t, p, c.mark))
+			})
+		}
+	})
+
+	// Each line carries its own mark, and a marked gift the list price it had.
+	t.Run("mark_of_each_line", func(t *testing.T) {
+		for _, route := range routes {
+			p := sale(line(plain, size, 50000, 1), line(plain, size, 45000, 1), line(plain, size, 50000, 1))
+			route.sell(t, p)
+			wantLineMarks(t, orderID(p), "-/- list_price_differs/- -/-")
+			p = sale(line(plain, "9ml", 1000, 1), line(plain, size, 50000, 1))
+			route.sell(t, p)
+			wantLineMarks(t, orderID(p), "not_in_price_list/- -/-")
+		}
+
+		// Two gifts, one proven: only the other is marked. Another customer rewrites what was said
+		// about the old one, on the line too.
+		promo := bxgy(t, 100)
+		gone, buyer := newID(), newID()
+		exec(`INSERT INTO customers(id,name,phone,deleted_at) VALUES($1,'SM gone line',$2,now())`, gone, "+62"+gone[len(gone)-11:])
+		exec(`INSERT INTO customers(id,name,phone) VALUES($1,'SM next buyer',$2)`, buyer, "+62"+buyer[len(buyer)-11:])
+		for _, c := range []struct{ name, customer, mark, after string }{
+			{"no reason", "", "gift_no_reason", "gift_no_reason"},
+			{"customer gone", gone, "gift_customer_gone", "gift_loyalty_unproven"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				other := giftLine(gift, size, 0, 1, "")
+				if c.customer != "" {
+					other["rewardConditionId"] = newID()
+				}
+				p := sale(line(plain, size, 50000, 1), giftLine(gift, size, 0, 1, promo), other)
+				if c.customer != "" {
+					p["customerId"] = c.customer
+				}
+				p["shiftId"] = openShift("open")
+				synced(t, p)
+				id := gifted(t, p, c.mark)
+				wantLineMarks(t, id, "-/- -/- "+c.mark+"/40000.00")
+				corrected(t, id)
+				last := str(`SELECT (WITH RECURSIVE r AS (SELECT id FROM orders WHERE id=$1
+					UNION ALL SELECT o.id FROM orders o JOIN r ON o.replaces_order_id=r.id)
+					SELECT id::text FROM orders WHERE id IN (SELECT id FROM r) AND status='completed')`, id)
+				if code, _, raw := call("/orders/"+last+"/void", "", map[string]any{"reasonCode": "salah_barang", "mode": "replace",
+					"clientVoidUuid": newID(), "replacement": map[string]any{"customerId": buyer}}); code != http.StatusOK {
+					t.Fatalf("void with a customer: %d %s", code, raw)
+				}
+				repl := str(`SELECT (SELECT id::text FROM orders WHERE replaces_order_id=$1)`, last)
+				wantLineMarks(t, repl, "-/- -/- "+c.after+"/40000.00")
+			})
+		}
+
+		// A gift that is not in the price list has no value, and gets no price mark.
+		p := sale(line(plain, size, 50000, 1), giftLine(plain, "9ml", 0, 1, ""))
+		synced(t, p)
+		id := gifted(t, p, "gift_no_reason")
+		wantLineMarks(t, id, "-/- gift_no_reason/-")
+		if got := marks(id); got != "-|gift_no_reason|50000.00" {
+			t.Errorf("unlisted gift: marks = %s", got)
+		}
+	})
+
+	// A copied gift is not judged again: its mark comes with the line, and a value that was not
+	// recorded is read in the correction.
+	t.Run("value_of_a_copied_gift", func(t *testing.T) {
+		loyal := giftLine(gift, size, 0, 1, "")
+		loyal["rewardConditionId"] = newID()
+		for _, c := range []struct {
+			name, mark, since, want string
+			gift                    map[string]any
+		}{
+			{"loyalty", "gift_loyalty_unproven", `UPDATE order_items SET gift_list_price=NULL WHERE order_id=$1`,
+				"-/- gift_loyalty_unproven/40000.00", loyal},
+			{"no reason", "gift_no_reason", `UPDATE order_items SET gift_list_price=NULL WHERE order_id=$1`,
+				"-/- gift_no_reason/40000.00", giftLine(gift, size, 0, 1, "")},
+			// A sale from before the line marks does not say which line was marked.
+			{"sale without line marks", "gift_no_reason", `UPDATE order_items SET mark_reason=NULL, gift_list_price=NULL WHERE order_id=$1`,
+				"-/- -/-", giftLine(gift, size, 0, 1, "")},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				p := sale(line(plain, size, 50000, 1), c.gift)
+				p["shiftId"] = openShift("open")
+				synced(t, p)
+				id := gifted(t, p, c.mark)
+				exec(c.since, id)
+				repl := voidSale(t, id, "replace")
+				wantLineMarks(t, repl, c.want)
+				if got := marks(repl); got != "-|"+c.mark+"|50000.00" {
+					t.Errorf("marks = %s", got)
+				}
 			})
 		}
 	})

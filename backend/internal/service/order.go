@@ -85,6 +85,13 @@ type OrderItem struct {
 	group       *refundGroupInfo
 	bundle      *setBundleInfo // filled by resolveSetBundles
 	listPrice   *float64       // the list price, only on a line sold at another price (markListPrices)
+	// mark, server-internal: what this line is marked for, price or gift (order_items.mark_reason);
+	// storedMark is that of the line a Backoffice correction copies. giftListPrice is the unit list
+	// price of a marked gift, oldPriceUntil until when an earlier list price it was sold at was valid.
+	mark          string
+	storedMark    string
+	giftListPrice *float64
+	oldPriceUntil *time.Time
 
 	// Spin Wheel (migration 0115), server-internal: spinPrize marks a reward line whose
 	// RewardPromotionID names a spin_wheel promo (markSpinWheelLines); rewardPromoOK marks a
@@ -439,12 +446,6 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	for i := range in.Items {
 		in.Items[i].payloadLine = i // C4a: order_items.line_no = index in the sale payload
 	}
-	priceWarnReason := in.replacedPriceReason
-	if !in.copiedLines {
-		if priceWarnReason, err = markListPrices(ctx, tx, &in); err != nil {
-			return "", false, false, err
-		}
-	}
 
 	// SP-Promo-1: validate the applied discount against its stored rules. Subtotal
 	// (pre-discount) is needed for min_purchase; saleTime (outlet-local) for date/hour/day
@@ -667,6 +668,13 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 	// Gifts are judged here, when the customer and the loyalty outcome are known.
 	giftWarnReason, earnedGifts := judgeGifts(in.Items, outcome.Applied, customerWarnReason != "", outcome.AlreadyTaken)
 	giftWarnReason = withCopiedGiftMarks(giftWarnReason, in.replacedGiftMarks)
+	withCopiedLineMarks(in.Items)
+	// After the bundle step, so that a line whose bundle fields were removed is compared too, and after
+	// the gifts are judged, which need their list price when marked.
+	priceWarnReason, err := markListPrices(ctx, tx, &in)
+	if err != nil {
+		return "", false, false, err
+	}
 	// Void replacement for the same customer: do not re-earn the points the void already wrote off.
 	deducted := 0
 	if in.PointsDeduction > 0 && in.CustomerID != "" {
@@ -1007,12 +1015,14 @@ func (s *OrderService) createOrderBody(ctx context.Context, tx pgx.Tx, in Create
 			  variant_size, price, quantity, subtotal, is_bundle,
 			  line_no, net_amount, refund_group,
 			  bundle_group, bundle_role, bundle_line, bundle_size, bundle_discount, bundle_promotion_id,
-			  reward_promotion_id, list_price, sold_as_gift, free_quantity)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+			  reward_promotion_id, list_price, sold_as_gift, free_quantity,
+			  mark_reason, gift_list_price, old_price_until)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
 			itemIDs[i], orderID, it.ProductID, it.ProductName, it.VariantSize,
 			it.Price, it.Quantity, it.Subtotal, it.IsBundle,
 			lineNoArg, netArg, groupArg, bundleCols[0], bundleCols[1], bundleCols[2],
-			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice, it.IsReward || it.soldAsGift, freeQty[i]); e != nil {
+			bundleCols[3], bundleCols[4], bundleCols[5], it.rewardPromotionColumn(), it.listPrice, it.IsReward || it.soldAsGift, freeQty[i],
+			nullStr(it.mark), it.giftListPrice, it.oldPriceUntil); e != nil {
 			return "", false, false, fmt.Errorf("insert item: %w", e)
 		}
 	}
