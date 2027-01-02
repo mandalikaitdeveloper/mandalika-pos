@@ -16,10 +16,12 @@ import (
 	"github.com/mandalika/pos-backend/internal/config"
 	mw "github.com/mandalika/pos-backend/internal/middleware"
 	"github.com/mandalika/pos-backend/internal/service"
+	"github.com/mandalika/pos-backend/internal/write"
 )
 
 // boKeyedWrites covers the optional Idempotency-Key on the remaining backoffice writes:
-// points adjust, cash-flow create, discount-code batch and raw material receipt. Run from
+// points adjust, cash-flow create, discount-code batch, raw material receipt and new transfer
+// draft. Run from
 // TestOperationReceiptsPostgres. Each: the same key twice is one effect and a
 // byte-identical answer, the same key with another body is a 409 that writes nothing,
 // and no key behaves as before (a fresh effect each call, same status).
@@ -30,6 +32,7 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 	router.Post("/discount-codes/batch", h.CreateDiscountCodeBatch)
 	router.Post("/customers/{id}/points/adjust", h.AdjustPoints)
 	router.Post("/inventory/ingredient-goods-receipt", h.CreateIngredientLocationGoodsReceipt)
+	router.Post("/transfers", h.CreateTransfer)
 	do := func(path, key, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
@@ -278,5 +281,150 @@ func boKeyedWrites(t *testing.T, ctx context.Context, pool *pgxpool.Pool, h *Han
 			t.Fatalf("unkeyed: %s %s", u1.Body.String(), u2.Body.String())
 		}
 		wantState([4]int{6, 6, 10, 2}, "no key")
+	})
+
+	t.Run("transfer-create", func(t *testing.T) {
+		insert := func(sql string, args ...any) (id string) {
+			t.Helper()
+			if err := pool.QueryRow(ctx, sql, args...).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		wh1 := insert(`INSERT INTO warehouses(name) VALUES('BO transfer 1') RETURNING id`)
+		wh2 := insert(`INSERT INTO warehouses(name) VALUES('BO transfer 2') RETURNING id`)
+		product := insert(`INSERT INTO products(name) VALUES('BO transfer parfum') RETURNING id`)
+		draft := func(dest, note, items string) string {
+			return `{"source":{"kind":"outlet","id":"` + outlet + `"},"dest":{"kind":"warehouse","id":"` + dest +
+				`"},"note":"` + note + `","items":[` + items + `]}`
+		}
+		line := func(qty string) string {
+			return `{"productId":"` + product + `","variantSize":"50ml","qty":` + qty + `}`
+		}
+		drafts := func(note string) [2]int {
+			return [2]int{
+				count(`SELECT count(*) FROM transfers WHERE note=$1`, note),
+				count(`SELECT count(*) FROM transfer_items i JOIN transfers t ON t.id=i.transfer_id WHERE t.note=$1`, note),
+			}
+		}
+		wantDrafts := func(note string, transfers, lines int, why string) {
+			t.Helper()
+			if got := drafts(note); got != [2]int{transfers, lines} {
+				t.Fatalf("%s: transfers/lines = %v, want [%d %d]", why, got, transfers, lines)
+			}
+		}
+		idOf := func(w *httptest.ResponseRecorder) string {
+			t.Helper()
+			var env struct {
+				Data struct {
+					ID string `json:"id"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(w.Body.Bytes(), &env) != nil || env.Data.ID == "" {
+				t.Fatalf("no data.id in %s", w.Body.String())
+			}
+			return env.Data.ID
+		}
+
+		body := draft(wh1, "BO keyed", line("2"))
+		first := do("/transfers", "bo-tf-1", body)
+		wantCode(first, 201)
+		id := idOf(first)
+		same := func(why string) {
+			t.Helper()
+			again := do("/transfers", "bo-tf-1", body)
+			wantCode(again, 201)
+			if again.Body.String() != first.Body.String() {
+				t.Fatalf("%s: %s vs %s", why, again.Body.String(), first.Body.String())
+			}
+		}
+		same("same key twice")
+		wantDrafts("BO keyed", 1, 1, "same key twice")
+		wantCode(do("/transfers", "bo-tf-1", draft(wh1, "BO keyed", line("3"))), 409)
+		wantCode(do("/transfers", "bo-tf-1", draft(wh2, "BO keyed", line("2"))), 409)
+		wantDrafts("BO keyed", 1, 1, "conflicts")
+
+		// A repeat still answers with the first draft after that draft was edited and after it was sent.
+		var edit write.TransferCreate
+		if err := json.Unmarshal([]byte(draft(wh1, "BO edited", line("1"))), &edit); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Write.UpdateTransferDraft(ctx, id, edit); err != nil {
+			t.Fatal(err)
+		}
+		same("after an edit")
+		if _, err := pool.Exec(ctx, `INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock) VALUES($1,$2,'50ml',9)`, outlet, product); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Write.SendTransfer(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		same("after the send")
+		wantDrafts("BO keyed", 0, 0, "repeats after edit and send")
+		wantDrafts("BO edited", 1, 1, "repeats after edit and send")
+
+		var wg sync.WaitGroup
+		var parallel [2]*httptest.ResponseRecorder
+		for i := range parallel {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				r := httptest.NewRequest(http.MethodPost, "/transfers", strings.NewReader(draft(wh1, "BO parallel", line("1"))))
+				r.Header.Set("Authorization", "Bearer "+token)
+				r.Header.Set("Idempotency-Key", "bo-tf-par")
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, r)
+				parallel[i] = w
+			}()
+		}
+		wg.Wait()
+		wantCode(parallel[0], 201)
+		wantCode(parallel[1], 201)
+		if parallel[0].Body.String() != parallel[1].Body.String() {
+			t.Fatalf("parallel: %s vs %s", parallel[0].Body.String(), parallel[1].Body.String())
+		}
+		wantDrafts("BO parallel", 1, 1, "parallel sends")
+
+		// A refused entry leaves the key free for the corrected one.
+		wantCode(do("/transfers", "bo-tf-fix", draft(wh1, "BO fix", line("0"))), 400)
+		wantCode(do("/transfers", "bo-tf-fix", draft(wh1, "BO fix", line("1")+","+line("1"))), 400)
+		wantDrafts("BO fix", 0, 0, "refused entries")
+		wantCode(do("/transfers", "bo-tf-fix", draft(wh1, "BO fix", line("1"))), 201)
+		wantDrafts("BO fix", 1, 1, "corrected entry")
+
+		// The draft is written in the key's transaction: when that transaction does not commit, nothing is saved.
+		before := h.receipts
+		h.receipts = func(ctx context.Context, _ service.ReceiptClaim, effect service.ReceiptEffect) (json.RawMessage, bool, error) {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			defer tx.Rollback(ctx)
+			if _, err := effect(tx); err != nil {
+				return nil, false, err
+			}
+			return nil, false, errors.New("commit lost")
+		}
+		cut := do("/transfers", "bo-tf-cut", draft(wh1, "BO cut", line("1")))
+		h.receipts = before
+		if !strings.Contains(cut.Body.String(), "commit lost") {
+			t.Fatalf("the draft did not run through the key's transaction: %d %s", cut.Code, cut.Body.String())
+		}
+		wantDrafts("BO cut", 0, 0, "key transaction rolled back")
+
+		// No key: every call is a new draft, answered in the same form as a keyed one.
+		u1 := do("/transfers", "", draft(wh1, "BO unkeyed", line("1")))
+		u2 := do("/transfers", "", draft(wh1, "BO unkeyed", line("1")))
+		wantCode(u1, 201)
+		wantCode(u2, 201)
+		for _, w := range []*httptest.ResponseRecorder{u1, u2} {
+			if want := `{"data":{"id":"` + idOf(w) + `"}}`; strings.TrimSpace(w.Body.String()) != want {
+				t.Fatalf("unkeyed answer %s, want %s", w.Body.String(), want)
+			}
+		}
+		if want := `{"data":{"id":"` + id + `"}}`; strings.TrimSpace(first.Body.String()) != want {
+			t.Fatalf("keyed answer %s, want %s", first.Body.String(), want)
+		}
+		wantDrafts("BO unkeyed", 2, 2, "no key")
 	})
 }

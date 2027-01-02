@@ -225,19 +225,25 @@ func guardedStatusUpdate(ctx context.Context, q pgx.Tx, from, sql, id string, ex
 
 // CreateTransfer records a draft (no stock movement, no version bump).
 func (r *Repo) CreateTransfer(ctx context.Context, createdBy string, t TransferCreate) (string, error) {
+	var id string
+	err := r.noBumpTx(ctx, func(tx pgx.Tx) error {
+		var e error
+		id, e = r.CreateTransferTx(ctx, tx, createdBy, t)
+		return e
+	})
+	return id, err
+}
+
+// CreateTransferTx is CreateTransfer inside the caller's transaction (an idempotency receipt
+// claim). It neither begins, commits nor retries.
+func (r *Repo) CreateTransferTx(ctx context.Context, tx pgx.Tx, createdBy string, t TransferCreate) (string, error) {
 	if e := validateLocs(t.Source, t.Dest); e != nil {
 		return "", e
 	}
 	if e := validateItems(t.Items); e != nil {
 		return "", e
 	}
-	var id string
-	err := r.noBumpTx(ctx, func(tx pgx.Tx) error {
-		var e error
-		id, e = createTransferTx(ctx, tx, createdBy, t)
-		return e
-	})
-	return id, err
+	return createTransferTx(ctx, tx, createdBy, t)
 }
 
 // createTransferTx inserts a draft transfer and its lines inside the caller's

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -154,8 +155,21 @@ func (h *Handlers) CreateTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := h.caller(r)
-	id, err := h.Write.CreateTransfer(r.Context(), c.userID, body)
-	h.created(w, r, id, err)
+	var id string
+	h.keyedMutated(w, r, keyedWrite{
+		OpType: "bo.transfer.create", Payload: body, Status: http.StatusCreated,
+		Unkeyed: func() (err error) {
+			id, err = h.Write.CreateTransfer(r.Context(), c.userID, body)
+			return err
+		},
+		Effect: func(ctx context.Context, tx pgx.Tx) (err error) {
+			id, err = h.Write.CreateTransferTx(ctx, tx, c.userID, body)
+			return err
+		},
+		Outcome: func(context.Context, read.RowQuerier) (json.RawMessage, error) {
+			return json.Marshal(map[string]any{"data": map[string]string{"id": id}})
+		},
+	})
 }
 
 func (h *Handlers) UpdateTransfer(w http.ResponseWriter, r *http.Request) {

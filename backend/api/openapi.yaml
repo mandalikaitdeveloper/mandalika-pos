@@ -7672,6 +7672,8 @@ paths:
       operationId: createTransfer
       tags: [catalog]
       summary: Create a draft transfer (Backoffice)
+      parameters:
+        - $ref: '#/components/parameters/WriteIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -7683,6 +7685,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IdResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: 'Idempotency-Key reused with a different request, or a conflicting state', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/transfers/location-stock:
     get:
       operationId: getTransferLocationStock

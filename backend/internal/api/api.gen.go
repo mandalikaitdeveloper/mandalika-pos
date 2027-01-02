@@ -11706,6 +11706,12 @@ type ListTransfersParams struct {
 // ListTransfersParamsLocKind defines parameters for ListTransfers.
 type ListTransfersParamsLocKind string
 
+// CreateTransferParams defines parameters for CreateTransfer.
+type CreateTransferParams struct {
+	// IdempotencyKey Optional. One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409.
+	IdempotencyKey *WriteIdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
 // GetTransferLocationStockParams defines parameters for GetTransferLocationStock.
 type GetTransferLocationStockParams struct {
 	Kind GetTransferLocationStockParamsKind `form:"kind" json:"kind"`
@@ -12979,7 +12985,7 @@ type ServerInterface interface {
 	ListTransfers(w http.ResponseWriter, r *http.Request, params ListTransfersParams)
 	// Create a draft transfer (Backoffice)
 	// (POST /api/v1/transfers)
-	CreateTransfer(w http.ResponseWriter, r *http.Request)
+	CreateTransfer(w http.ResponseWriter, r *http.Request, params CreateTransferParams)
 	// On-hand stock rows for a transfer source/dest location (Backoffice)
 	// (GET /api/v1/transfers/location-stock)
 	GetTransferLocationStock(w http.ResponseWriter, r *http.Request, params GetTransferLocationStockParams)
@@ -14661,7 +14667,7 @@ func (_ Unimplemented) ListTransfers(w http.ResponseWriter, r *http.Request, par
 
 // Create a draft transfer (Backoffice)
 // (POST /api/v1/transfers)
-func (_ Unimplemented) CreateTransfer(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) CreateTransfer(w http.ResponseWriter, r *http.Request, params CreateTransferParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -28592,14 +28598,41 @@ func (siw *ServerInterfaceWrapper) ListTransfers(w http.ResponseWriter, r *http.
 // CreateTransfer operation middleware
 func (siw *ServerInterfaceWrapper) CreateTransfer(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
 	ctx := r.Context()
 
 	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
 
 	r = r.WithContext(ctx)
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateTransferParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey WriteIdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateTransfer(w, r)
+		siw.Handler.CreateTransfer(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -43033,7 +43066,8 @@ func (response ListTransfers200JSONResponse) VisitListTransfersResponse(w http.R
 }
 
 type CreateTransferRequestObject struct {
-	Body *CreateTransferJSONRequestBody
+	Params CreateTransferParams
+	Body   *CreateTransferJSONRequestBody
 }
 
 type CreateTransferResponseObject interface {
@@ -43050,6 +43084,34 @@ func (response CreateTransfer201JSONResponse) VisitCreateTransferResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransfer403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateTransfer403JSONResponse) VisitCreateTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTransfer409JSONResponse Error
+
+func (response CreateTransfer409JSONResponse) VisitCreateTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -53094,8 +53156,10 @@ func (sh *strictHandler) ListTransfers(w http.ResponseWriter, r *http.Request, p
 }
 
 // CreateTransfer operation middleware
-func (sh *strictHandler) CreateTransfer(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) CreateTransfer(w http.ResponseWriter, r *http.Request, params CreateTransferParams) {
 	var request CreateTransferRequestObject
+
+	request.Params = params
 
 	var body CreateTransferJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -54988,39 +55052,39 @@ var swaggerSpec = []string{
 	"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",
-	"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",
-	"/lEc592D/v7P/xcAAP//",
+	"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",
+	"UTb/KI7z7kF//+f/CwAA//8=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

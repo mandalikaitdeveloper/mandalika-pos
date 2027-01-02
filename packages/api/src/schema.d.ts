@@ -13840,7 +13840,10 @@ export interface operations {
     createTransfer: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional. One uuid per form submit, reused on retry; the same key with the same body replays the stored response, with a different body returns 409. */
+                "Idempotency-Key"?: components["parameters"]["WriteIdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -13857,6 +13860,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Idempotency-Key reused with a different request, or a conflicting state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
