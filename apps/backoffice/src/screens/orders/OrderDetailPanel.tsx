@@ -15,7 +15,7 @@ import { Button } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { MessageStrip } from '../../ui/MessageStrip'
 import { refundedByLine } from '../refundDisplay'
-import { checkState, firstKeptLines, saleMarkNotes } from '../../lib/saleMarks'
+import { SALE_MARKS_CHANGED, checkState, firstKeptLines, saleMarkNotes } from '../../lib/saleMarks'
 import { MarkTotals, MarkedLineNotes } from './SaleMarkNotes'
 import { SaleMarkCheck } from './SaleMarkCheck'
 import { useSaleCheck } from './useSaleCheck'
@@ -74,6 +74,12 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
   }
   const [action, setAction] = useState<'receipt' | 'refund' | 'void'>('receipt')
   const marking = useSaleCheck(row.id, fresh.blocked, () => done({ completed: true }))
+  // A cancelled sale leaves the open marks and its replacement can join them, so their number is asked for again.
+  const voidDone = async (result?: { completed: boolean }) => {
+    const marked = checkState(o) !== null
+    await done(result)
+    if (result?.completed && marked) window.dispatchEvent(new Event(SALE_MARKS_CHANGED))
+  }
   const [leaving, setLeaving] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const time = orderTimeLabels(o)
@@ -148,7 +154,7 @@ export function OrderDetailPanel({ order: row, outletName, methods, canRefund, c
         {refunding ? (
           <AdminRefundForm order={o} methods={methods} guard={fresh.guard} onDone={done} onBack={back} />
         ) : voiding ? (
-          <VoidOrderForm order={o} methods={methods} guard={fresh.guard} onDone={done} onBack={back} />
+          <VoidOrderForm order={o} methods={methods} guard={fresh.guard} onDone={voidDone} onBack={back} />
         ) : <>
           {marks.length > 0 && (
             <MessageStrip tone="warning" title={check === null || check === 'open' ? 'Perlu dicek' : 'Tanda transaksi'}>
