@@ -95,6 +95,9 @@ func TestProvenSaleTime(t *testing.T) {
 		want *time.Time
 	}{
 		{"signed contact and offline time", capEnv(10*time.Hour, offline), tp(L.Add(time.Hour))},
+		{"contact of a few minutes ago", capEnv(5*time.Minute, func(e *Envelope) { e.OfflineMs = ms(time.Minute) }), tp(capA.Add(-4 * time.Minute))},
+		{"contact of exactly seven days ago", capEnv(7*24*time.Hour, offline), tp(capA.Add(-7*24*time.Hour + time.Hour))},
+		{"contact a second older than that", capEnv(7*24*time.Hour+time.Second, offline), nil},
 		{"clock ahead of the server: the arrival", capEnv(10*time.Hour, func(e *Envelope) { e.OfflineMs = ms(30 * time.Hour) }), tp(capA)},
 		{"clock set back: not before the contact", capEnv(10*time.Hour, func(e *Envelope) { e.OfflineMs = ms(-time.Hour) }), tp(L)},
 		{"no contact", Envelope{DeviceID: "dev1", OfflineMs: ms(time.Hour)}, nil},

@@ -11,6 +11,11 @@ const (
 	ClockTolerance = 5 * time.Minute
 )
 
+// PriceProofMaxAge is how old the signed contact may be, at arrival, to prove the time of a sale for
+// the price list. With an older contact the sale is compared with today's prices, and an earlier
+// price shows as an older one.
+const PriceProofMaxAge = 7 * 24 * time.Hour
+
 // offlineExpiredMessage is shown on the tablet's review screen and in backoffice.
 const offlineExpiredMessage = "Transaksi dicatat lebih dari 12 jam setelah tablet terakhir online sehingga tidak diproses otomatis. Data tetap tersimpan dan ditinjau kantor pusat. Jangan input ulang."
 
@@ -126,10 +131,10 @@ func saleServerTime(ev offlineEvidence, c *time.Time, arrival time.Time) time.Ti
 	return arrival
 }
 
-// provenSaleTime is the time of sale on the server's clock when a verified contact and the offline
-// duration prove it, else nil.
+// provenSaleTime is the time of sale on the server's clock when a verified contact of the last
+// PriceProofMaxAge and the offline duration prove it, else nil.
 func provenSaleTime(ev offlineEvidence, arrival time.Time) *time.Time {
-	if !ev.LOK || !ev.HasE {
+	if !ev.LOK || !ev.HasE || arrival.Sub(ev.L) > PriceProofMaxAge {
 		return nil
 	}
 	t := saleServerTime(ev, nil, arrival)

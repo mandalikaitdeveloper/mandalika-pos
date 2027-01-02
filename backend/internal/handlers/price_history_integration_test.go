@@ -591,6 +591,26 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 		check(t, direct(t, q), "older_list_price|- older_list_price/120000.00/-/ended")
 	})
 
+	// The price of then counts when the tablet was in contact within the last 7 days.
+	t.Run("sold before the price rose, by the age of the contact", func(t *testing.T) {
+		for _, c := range []struct {
+			contact time.Duration
+			want    string
+		}{
+			{8 * 24 * time.Hour, "older_list_price|- older_list_price/120000.00/-/ended"},
+			{2 * 24 * time.Hour, unmarked},
+		} {
+			id := item(100000)
+			p := sale(line(id, 100000, 1))
+			setPrice(id, 120000)
+			order := sold(t, c.contact, p)
+			check(t, order, c.want)
+			if got := str(`SELECT total::text FROM orders WHERE id=$1`, order); got != "100000.00" {
+				t.Errorf("total = %s, want the one of the tablet", got)
+			}
+		}
+	})
+
 	// The time proves nothing about a price that began after the sale.
 	t.Run("a price that began after the sale", func(t *testing.T) {
 		id := item(100000)
