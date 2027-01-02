@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { components } from '@mandalika/api'
 import { receiptEntryFromItem, type LocalReceipt, type OutboxItem } from '@mandalika/sync'
 import { localReceiptOrder } from '../localReceipts'
+import { buildRefundBasis, refundAmountFor, selectAll } from '../refundSelection'
 import { buildBundleLines } from '../setBundles'
 import { computePricing } from '../pricing'
 import { planPromotionFulfillment, type FulfillmentChoice } from '../promotionFulfillment'
@@ -91,15 +92,16 @@ const price = (s: CashierState) => computePricing({
 /** The outbox payload of the rung sale, built by the same functions as the screen's confirm. */
 function payloadOf(s: CashierState, promotions: Promotion[]): Record<string, unknown> {
   const derived = price(s)
+  const { correction, payable } = voidPayable(s.voidDraft, s.voidCorrectionChoice, derived.total)
   const items = withSaleLineData({
     cart: s.cart, appliedPromotions: s.appliedPromotions, appliedPromoCodes: s.appliedPromoCodes, discountType: s.appliedDiscountType,
-    discountRunning: s.discountRunning, total: derived.total, knownPromotions: promotions,
+    discountRunning: s.discountRunning, total: payable, knownPromotions: promotions,
   }) ?? s.cart
-  const quote = buildReceiptQuote({ cart: s.cart, derived, tender: { amountPaid: derived.total, change: 0 }, refVersion: 1 })
+  const quote = buildReceiptQuote({ cart: s.cart, derived, tender: { amountPaid: payable, change: 0 }, refVersion: 1, correction })
   return {
     orderUuid: 'u1',
     ...buildSaleOrderPayload({
-      orderNumber: 'BSD-1', items, plan: { ok: true, lines: [{ method: 'qris', amount: derived.total }], amountPaid: derived.total, change: 0, paymentMethod: 'qris', split: false },
+      orderNumber: 'BSD-1', items, plan: { ok: true, lines: [{ method: 'qris', amount: payable }], amountPaid: payable, change: 0, paymentMethod: 'qris', split: false },
       state: s, promotionMetadata: buildPromotionMetadata(s, derived), redeemedPoints: 0, shiftId: 's1', quote,
     }),
   }
@@ -110,7 +112,7 @@ function serverOrder(s: CashierState, promotions: Promotion[]): Order {
   const p = payloadOf(s, promotions)
   const derived = price(s)
   return {
-    id: 'ord1', orderNumber: 'BSD-1', status: 'completed', total: derived.total, discountAmount: derived.discountAmount, paymentMethod: 'qris',
+    id: 'ord1', orderNumber: 'BSD-1', status: 'completed', total: p.quotedTotal, discountAmount: derived.discountAmount, paymentMethod: 'qris',
     discountType: p.discountType, discountValue: p.discountValue, discountCode: p.discountCode, discountBreakdown: p.discountBreakdown,
     surchargeType: p.surchargeType, surchargeValue: p.surchargeValue,
     items: (p.items as components['schemas']['CartItem'][]).map((it, i) => {
@@ -211,6 +213,51 @@ describe('a correction brings back the same sale', () => {
         expect(voidPayable(got.state.voidDraft, 'adjust', price(got.state).total).correction).toBe(0)
       })
     }
+  }
+})
+
+describe('a corrected sale is shared out by the amount it ended at', () => {
+  const onlyA = promo({ id: 'bogo', name: 'Beli 1 Gratis 1', type: 'bogo', applicableProductIds: ['a'] })
+  const ended = promo({ id: 'bogo', name: 'Beli 1 Gratis 1', type: 'bogo', applicableProductIds: ['a'], isActive: false })
+  const shares = (o: Order) => (o.items as { netAmount?: number }[]).map((i) => i.netAmount)
+  const basisOf = (o: Order, qtyByLine?: ReadonlyMap<number, number>, amount?: number) => {
+    const basis = buildRefundBasis(o, { qtyByLine, amount })
+    if (basis.kind !== 'lines') throw new Error('no line shares')
+    return basis
+  }
+
+  for (const source of SOURCES) {
+    const replacement = (state: CashierState) => source === 'Riwayat' ? serverOrder(state, [ended]) : localOrder(state, [ended])
+
+    it(`a replacement below the price of its cart (${source})`, () => {
+      const original = ring([add('a', 2), add('b'), apply(onlyA)])
+      expect(price(original).total).toBe(150000)
+      const got = restore(original, source, env([ended]))
+      expect(price(got.state).total).toBe(250000)
+
+      const order = replacement(got.state)
+      expect(order.total).toBe(150000)
+      expect(shares(order)).toEqual([120000, 30000])
+      const all = basisOf(order)
+      expect(refundAmountFor(all, { 0: 2 }).amount).toBe(120000)
+      expect(refundAmountFor(all, selectAll(all.lines)).amount).toBe(150000)
+      // The rest, returned later, brings the refunds to exactly what was paid.
+      const rest = basisOf(order, new Map([[0, 2]]), 120000)
+      expect(refundAmountFor(rest, { 1: 1 }).amount).toBe(30000)
+    })
+
+    it(`a replacement above the price of its cart (${source})`, () => {
+      const original = ring([add('a', 2)])
+      const got = restore(original, source, env([]))
+      const edited = fold([{ type: 'CART_SET_QTY', productId: 'a', variantSize: 'S', quantity: 1 }], got.state)
+      expect(price(edited).total).toBe(100000)
+
+      const order = replacement(edited)
+      expect(order.total).toBe(200000)
+      expect(shares(order)).toEqual([200000])
+      const all = basisOf(order)
+      expect(refundAmountFor(all, selectAll(all.lines)).amount).toBe(200000)
+    })
   }
 })
 

@@ -154,6 +154,10 @@ describe('CashierScreen wiring', () => {
     expect(confirm).toContain('due: payDerived.total')
     expect(confirm).toContain('correction: voidPay.correction')
   })
+  it('the line shares follow the amount the sale ends at, not the price of the cart', () => {
+    const call = confirm.slice(confirm.indexOf('withSaleLineData({'), confirm.indexOf('onError:'))
+    expect(call).toContain('total: payDerived.total')
+  })
   it('prints the slip only after the save, then the replacement receipt', () => {
     expect(confirm.indexOf('printVoidSlip(')).toBeGreaterThan(confirm.indexOf("outcome.status === 'failed'"))
     expect(confirm).toContain('replacesOrderRef = voidDraft.orderNumber')
