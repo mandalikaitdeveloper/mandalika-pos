@@ -488,16 +488,17 @@ func withSameProductGroups(items []OrderItem, groups []string) []string {
 	for _, g := range groups {
 		built[g] = true
 	}
-	member := func(it OrderItem) bool {
+	member := make([]bool, len(items)) // once per line: a sale can have many lines and keys
+	for i, it := range items {
 		key := it.SentRefundGroup
-		return !it.IsReward && !it.soldAsGift && it.BundleGroup == 0 && sentLineGroup.MatchString(key) &&
+		member[i] = !it.IsReward && !it.soldAsGift && it.BundleGroup == 0 && sentLineGroup.MatchString(key) &&
 			(strings.HasPrefix(key, "same:") || built[key])
 	}
 	movedTo := map[string]string{} // always to a smaller key, so it never loops
 	done := map[string]bool{}
-	for _, first := range items {
+	for i, first := range items {
 		key := first.SentRefundGroup
-		if !member(first) || done[key] {
+		if !member[i] || done[key] {
 			continue
 		}
 		done[key] = true
@@ -507,7 +508,7 @@ func withSameProductGroups(items []OrderItem, groups []string) []string {
 		}
 		target, joined := name, map[string]bool{name: true}
 		for j, it := range items {
-			if member(it) && it.SentRefundGroup == key && out[j] != "" {
+			if member[j] && it.SentRefundGroup == key && out[j] != "" {
 				joined[out[j]] = true
 				target = min(target, out[j])
 			}
@@ -518,7 +519,7 @@ func withSameProductGroups(items []OrderItem, groups []string) []string {
 			}
 		}
 		for j, it := range items {
-			if joined[out[j]] || member(it) && it.SentRefundGroup == key {
+			if joined[out[j]] || member[j] && it.SentRefundGroup == key {
 				out[j] = target
 			}
 		}
