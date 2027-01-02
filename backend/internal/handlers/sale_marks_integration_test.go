@@ -637,6 +637,21 @@ func TestSaleMarksPostgres(t *testing.T) {
 			}
 		}
 
+		// A sale from before the lines were compared: its removed bundle field is all that says so.
+		setPrice(50000)
+		for _, way := range ways[1:] {
+			l := line(plain, size, 45000, 1)
+			l["bundleRole"] = "vial"
+			original = sold(t, l)
+			exec(`UPDATE order_items SET list_price=NULL, mark_reason=NULL WHERE order_id=$1`, original)
+			exec(`UPDATE orders SET price_warning_reason=NULL WHERE id=$1`, original)
+			if got := str(`SELECT discount_warning_reason FROM orders WHERE id=$1`, original); got != "bundle_invalid" {
+				t.Fatalf("%s older sale: discount reason = %s", way.name, got)
+			}
+			check(t, way.name+" older sale with a stray bundle field", way.replace(t, original, line(plain, size, 45000, 1)), original,
+				"list_price_differs|-|45000.00", "45000.00/1/45000.00/50000.00")
+		}
+
 		// A loyalty gift that the Backoffice copies is not compared.
 		loyal := line(gift, size, 0, 1)
 		loyal["isReward"], loyal["rewardConditionId"] = true, newID()
@@ -1647,6 +1662,45 @@ func TestSaleMarksPostgres(t *testing.T) {
 				wantLineMarks(t, repl, c.want)
 				if got := marks(repl); got != "-|"+c.mark+"|50000.00" {
 					t.Errorf("marks = %s", got)
+				}
+			})
+		}
+	})
+
+	// A correction keeps what its lines recorded when they were sold, and its price mark, also when
+	// it reads the value of a gift.
+	t.Run("correction_keeps_what_a_line_recorded", func(t *testing.T) {
+		setGiftPrice := func(price int) {
+			exec(`UPDATE product_variants SET price=$1 WHERE product_id=$2 AND size=$3`, price, gift, size)
+		}
+		for _, c := range []struct {
+			name  string
+			since func(original string)
+		}{
+			{"value not recorded", func(original string) {
+				exec(`UPDATE order_items SET gift_list_price=NULL WHERE order_id=$1`, original)
+			}},
+			{"gift price rose", func(string) { setGiftPrice(70000) }},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				defer setGiftPrice(40000)
+				p := sale(line(plain, size, 45000, 1), giftLine(gift, size, 0, 1, ""))
+				p["shiftId"] = openShift("open")
+				synced(t, p)
+				id := orderID(p)
+				exec(`UPDATE order_items SET old_price_until='2026-01-02T03:04:05Z' WHERE order_id=$1 AND list_price IS NOT NULL`, id)
+				c.since(id)
+				repl := voidSale(t, id, "replace")
+				if got, want := marks(repl), "list_price_differs|gift_no_reason|45000.00"; got != want {
+					t.Errorf("marks = %s, want %s", got, want)
+				}
+				if got, want := lines(repl), "45000.00/1/45000.00/50000.00 0.00/1/0.00/-"; got != want {
+					t.Errorf("lines = %s, want %s", got, want)
+				}
+				wantLineMarks(t, repl, "list_price_differs/- gift_no_reason/40000.00")
+				if got := str(`SELECT string_agg(COALESCE((old_price_until = '2026-01-02T03:04:05Z')::text,'-'), ' ' ORDER BY line_no)
+				                 FROM order_items WHERE order_id=$1`, repl); got != "true -" {
+					t.Errorf("old price until = %s, want it kept on the first line", got)
 				}
 			})
 		}
