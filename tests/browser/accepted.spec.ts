@@ -305,7 +305,7 @@ test('BO-REFUND-LIST Laporan Refund shows one row per refund with claimed amount
   await evidence(info, result)
 })
 
-test('BO-ORDER-TIMES the order list shows the tablet time as the sale time and a labelled server time only for an offline sale, and a marked sale is checked once with its reason, its panel held while the check is sent', async ({ page }, info) => {
+test('BO-ORDER-TIMES the order list shows the tablet time as the sale time and a labelled server time only for an offline sale, and the open marked sales are reached from the menu and checked once with a reason, the panel held while the check is sent', async ({ page }, info) => {
   const result = await boOrderTimes(page as ScenarioPage)
   expect(result).toHaveLength(1)
   const checks = await boSaleCheck(page as ScenarioPage)

@@ -2,7 +2,7 @@
 // visible text, and rows show the real date and time (never "Hari ini"/"Kemarin"), with a second "Diterima server"
 // time for an offline sale. The Backoffice order list shows the same two times. Synthetic API only.
 import type { ScenarioPage } from './fixture'
-import { openBackoffice, openTab } from './fixture'
+import { navTo, openBackoffice, openTab, tabItem } from './fixture'
 import { setupPos } from './pos-scenarios'
 import { hubRoutes } from './backoffice-refund-scenarios'
 
@@ -90,7 +90,7 @@ export const boOrderTimes = async (page: ScenarioPage) => {
   return [{ main, received }]
 }
 
-/** The check of a marked sale on Transaksi: sending, closing while it is sent, and every kind of answer. */
+/** The check of a marked sale on Transaksi: the way to the open ones, sending, closing while it is sent, and every kind of answer. */
 export const boSaleCheck = async (page: ScenarioPage) => {
   const marked = (n: number) => ({
     ...order(n, `INV-M-000${n}`, '2026-01-03T09:00:00+07:00'), outletId: '00000000-0000-4000-8f69-0000000000a1',
@@ -117,7 +117,7 @@ export const boSaleCheck = async (page: ScenarioPage) => {
       const n = stored.findIndex((o) => o.id === sent[1]) + 1
       const { note } = route.request().postDataJSON() as { note: string }
       posted.push(`${n}:${note}`)
-      if (n === 1) { await answer; store(1, 'MV Admin', note); gone.add(stored[0]!.id) }
+      if (n === 1) { await answer; store(1, 'MV Admin', note) }
       if (n === 2) {
         store(2, 'Rani', 'Sudah dicek lebih dulu')
         return route.fulfill({ status: 409, json: { error: 'Tanda ini sudah dicek oleh Rani. Muat ulang transaksi untuk melihat alasannya.' } })
@@ -133,12 +133,27 @@ export const boSaleCheck = async (page: ScenarioPage) => {
       loaded.add(one.id)
       return unreadable.has(one.id) ? route.fulfill({ status: 500, json: { error: 'internal error' } }) : route.fulfill({ json: { data: one } })
     }
-    const rows = stored.filter((o) => !gone.has(o.id))
+    // As the server does it: a checked sale is no longer among the open ones.
+    const open = new URL(route.request().url()).searchParams.get('mark') === 'open'
+    const rows = stored.filter((o) => !gone.has(o.id) && !(open && o.markCheck))
+    if (path.endsWith('/order-marks/open-count')) return route.fulfill({ json: { data: { openCount: stored.filter((o) => !o.markCheck).length } } })
     if (path.endsWith('/orders')) return route.fulfill({ json: { data: rows, meta: { total: rows.length, page: 1, limit: 50 } } })
     return route.fulfill({ json: { data: [], meta: { total: 0, page: 1, limit: 50 } } })
   })
   await openBackoffice(page)
-  await openTab(page, 'reports', 'orders')
+  // The menu and the chooser give the number, and the chooser leads to all open sales of every date.
+  const menu = page.locator('[data-nav-id="reports"]')
+  await menu.locator('[aria-label="6 tanda transaksi belum dicek"]').waitFor()
+  await navTo(page, 'reports')
+  const link = tabItem(page, 'orders')
+  await link.getByText('Transaksi (6 belum dicek)').waitFor()
+  const first = page.waitForRequest((r) => r.url().includes('/orders?'))
+  await link.click()
+  const asked = new URL((await first).url()).searchParams
+  check(asked.get('mark') === 'open' && !asked.has('dateFrom') && !asked.has('dateTo'), `all open sales are asked for: ${asked}`)
+  await page.getByText('INV-M-0001').first().waitFor()
+  const strip = page.getByText('transaksi dengan tanda harga atau hadiah belum dicek.')
+  check((await strip.count()) === 0, 'no strip where all open ones are shown')
   await page.evaluate(() => {
     const w = window as unknown as { __marks: number }
     w.__marks = 0
@@ -185,8 +200,21 @@ export const boSaleCheck = async (page: ScenarioPage) => {
   await onHeading()
   await events(1)
   check(posted.join('|') === '1:Sudah ditanya ke kasir', `the trimmed reason was sent once: ${posted.join('|')}`)
+  await page.locator('.trx-table').getByText('INV-M-0001').waitFor({ state: 'detached' })
+  await section.getByText(/Dicek oleh MV Admin · 04 Jan 2026/).waitFor()
+  // The menu number drops with the check, long before it is asked for again.
+  await menu.locator('[aria-label="5 tanda transaksi belum dicek"]').waitFor()
   await close.click()
   await section.waitFor({ state: 'detached' })
+
+  // Outside the open ones the strip says how many are left, and leads back to them.
+  await page.getByLabel('Filter tanda').selectOption('')
+  await page.getByText('5 transaksi dengan tanda harga atau hadiah belum dicek.').waitFor()
+  await page.getByText('⚠ Harga').first().waitFor()
+  await page.getByText('Harga · dicek').waitFor()
+  await page.getByRole('button', { name: 'Tampilkan semua' }).click()
+  await strip.waitFor({ state: 'detached' })
+  await page.getByText('Harga · dicek').waitFor({ state: 'detached' })
 
   // Somebody else was first: the message stays beside the check that is now shown.
   await open(2)
