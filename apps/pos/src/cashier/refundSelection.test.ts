@@ -193,3 +193,13 @@ describe('C4b review fixes', () => {
     expect(cacheHasRefunds({ amount: 10 })).toBe(true)
   })
 })
+
+describe('a promotion on the same products', () => {
+  it('one tap picks both units of the line, and one unit cannot be set', () => {
+    const b = lines(order([item(0, 'A', 2, 100000, { refundGroup: 'same:00000000-0000-4000-8000-0000000000b1:1' })], { total: 100000 }))
+    const on = toggleLine(b.lines, EMPTY_SELECTION, 0)
+    expect(on).toEqual({ 0: 2 })
+    expect(refundAmountFor(b, on).amount).toBe(100000)
+    expect(setLineQty(b.lines, EMPTY_SELECTION, 0, 1)).toEqual({ 0: 2 })
+  })
+})
