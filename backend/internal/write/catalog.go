@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 
@@ -293,6 +294,7 @@ func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 		if e := dropRemovedVariants(ctx, t, id, matched, byID); e != nil {
 			return e
 		}
+		var renames []sizeRename
 		for i, v := range p.Variants {
 			vid := matched[i]
 			if vid == "" {
@@ -309,13 +311,11 @@ func (r *Repo) updateProduct(ctx context.Context, id string, p Product) error {
 				return e
 			}
 			if cur := byID[vid]; cur.size != v.Size {
-				if e := ensureSizeFree(ctx, t, id, v.Size); e != nil {
-					return e
-				}
-				if e := moveVariantKeys(ctx, t, id, cur.size, v.Size); e != nil {
-					return e
-				}
+				renames = append(renames, sizeRename{from: cur.size, to: v.Size})
 			}
+		}
+		if e := moveRenamedKeys(ctx, t, id, renames); e != nil {
+			return e
 		}
 		if e := logged.Done(ctx, t); e != nil {
 			return e
@@ -405,6 +405,38 @@ func sizesAtRisk(vs []Variant, matched []string, byID map[string]existingVariant
 	return sizes
 }
 
+type sizeRename struct{ from, to string }
+
+// moveRenamedKeys re-keys the rows of all sizes renamed in one save. The rows are found by the size's
+// name, so a name that another size of the save is leaving is filled only after that one has left. When
+// names are exchanged in a circle none can go first, and the save is refused while one of them has rows.
+func moveRenamedKeys(ctx context.Context, t pgx.Tx, productID string, renames []sizeRename) error {
+	for len(renames) > 0 {
+		leaving := map[string]bool{}
+		for _, r := range renames {
+			leaving[r.from] = true
+		}
+		next := slices.IndexFunc(renames, func(r sizeRename) bool { return !leaving[r.to] })
+		if next < 0 {
+			for name := range leaving {
+				if e := ensureSizeFree(ctx, t, productID, name); e != nil {
+					return e
+				}
+			}
+			return nil
+		}
+		r := renames[next]
+		if e := ensureSizeFree(ctx, t, productID, r.to); e != nil {
+			return e
+		}
+		if e := moveVariantKeys(ctx, t, productID, r.from, r.to); e != nil {
+			return e
+		}
+		renames = slices.Concat(renames[:next], renames[next+1:])
+	}
+	return nil
+}
+
 // moveVariantKeys re-keys a renamed variant's outlet stock, outlet price and warehouse
 // stock rows. The pre-lock proved them zero; the RETURNING check keeps that true if a
 // writer created a non-zero row since (D13).
@@ -426,12 +458,13 @@ func moveVariantKeys(ctx context.Context, t pgx.Tx, productID, from, to string) 
 }
 
 // dropRemovedVariants deletes the variants missing from the payload together with
-// their outlet and warehouse stock rows and outlet price rows.
+// their outlet and warehouse stock rows and outlet price rows. It runs before the kept ones are
+// renamed: rows of a name that a kept variant still has (a size stored twice) stay with that one.
 func dropRemovedVariants(ctx context.Context, t pgx.Tx, id string, matched []string, byID map[string]existingVariant) error {
-	kept := map[string]bool{}
+	kept, keptSize := map[string]bool{}, map[string]bool{}
 	for _, vid := range matched {
 		if vid != "" {
-			kept[vid] = true
+			kept[vid], keptSize[byID[vid].size] = true, true
 		}
 	}
 	for vid, cur := range byID {
@@ -440,6 +473,9 @@ func dropRemovedVariants(ctx context.Context, t pgx.Tx, id string, matched []str
 		}
 		if _, e := t.Exec(ctx, `DELETE FROM product_variants WHERE id=$1`, vid); e != nil {
 			return e
+		}
+		if keptSize[cur.size] {
+			continue
 		}
 		// D13 guarded zero-stock delete (RETURNING check), not a quantity change.
 		if e := guardedZeroWrite(ctx, t, "outlet", `

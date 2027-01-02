@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -802,6 +803,55 @@ func salesAtTheirTime(t *testing.T, pool *pgxpool.Pool, ctx context.Context) {
 			check(t, sold(t, noProof, after), unmarked)
 		})
 	}
+
+	// Sizes removed and renamed in one save: the outlet's own price and its stock row stay with their size.
+	t.Run("sizes renamed in one save", func(t *testing.T) {
+		type change struct {
+			from, to string // to "" = removed
+			price    int    // the outlet's own price, with a stock row of zero; 0 = no rows
+		}
+		for _, c := range []struct {
+			name    string
+			changes []change
+			want    string
+			refused bool
+		}{
+			{"a name taken over", []change{{"50ml", "80ml", 150}, {"80ml", "", 90}}, "80ml 150", false},
+			{"a name the product had twice", []change{{"50ml", "80ml", 150}, {"50ml", "", 0}}, "80ml 150", false},
+			{"a name the product had twice stays", []change{{"50ml", "50ml", 150}, {"50ml", "", 0}}, "50ml 150", false},
+			{"a name handed on", []change{{"50ml", "80ml", 150}, {"80ml", "100ml", 0}}, "80ml 150", false},
+			{"names handed on, both with a price", []change{{"50ml", "80ml", 150}, {"80ml", "100ml", 90}}, "100ml 90,80ml 150", false},
+			{"names handed on, the last one removed", []change{{"50ml", "80ml", 150}, {"80ml", "100ml", 90}, {"100ml", "", 70}}, "100ml 90,80ml 150", false},
+			{"names exchanged without rows", []change{{"50ml", "80ml", 0}, {"80ml", "50ml", 0}}, "", false},
+			{"names exchanged with a row", []change{{"50ml", "80ml", 150}, {"80ml", "50ml", 0}}, "50ml 150", true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				id := newID()
+				exec(`INSERT INTO products(id,name) VALUES($1,$2)`, id, "PH "+id)
+				var vs []write.Variant
+				for i, ch := range c.changes {
+					vid, sku := newID(), fmt.Sprintf("ph-%d-%s", i, id)
+					exec(`INSERT INTO product_variants(id,product_id,size,price,stock,sku) VALUES($1,$2,$3,1000,0,$4)`, vid, id, ch.from, sku)
+					if ch.price > 0 {
+						exec(`INSERT INTO outlet_variant_price(outlet_id,product_id,variant_size,price) VALUES($1,$2,$3,$4)`, outlet, id, ch.from, ch.price)
+						exec(`INSERT INTO outlet_variant_stock(outlet_id,product_id,variant_size,stock,par_level) VALUES($1,$2,$3,0,$4)`, outlet, id, ch.from, ch.price)
+					}
+					if ch.to != "" {
+						vs = append(vs, write.Variant{ID: vid, Size: ch.to, Price: 1000, SKU: sku})
+					}
+				}
+				err := wr.UpdateProduct(ctx, id, write.Product{Name: "PH " + id, Sellable: true, IsActive: true, Variants: vs})
+				if c.refused != errors.Is(err, write.ErrSizeResidue) || !c.refused && err != nil {
+					t.Fatalf("save: %v", err)
+				}
+				prices := str(`SELECT COALESCE(string_agg(variant_size||' '||price::int, ',' ORDER BY variant_size), '') FROM outlet_variant_price WHERE product_id=$1`, id)
+				stock := str(`SELECT COALESCE(string_agg(variant_size||' '||par_level, ',' ORDER BY variant_size), '') FROM outlet_variant_stock WHERE product_id=$1`, id)
+				if prices != c.want || stock != c.want {
+					t.Errorf("prices = %q, stock rows = %q, want %q", prices, stock, c.want)
+				}
+			})
+		}
+	})
 
 	t.Run("gifts", func(t *testing.T) {
 		paid, gift := item(50000), item(40000)
